@@ -2319,7 +2319,7 @@ async function sideBar(b, where) {
   s = await sideNow(page);
   const { channels: c, bots: a } = s;
   say("much of both: each list scrolls, the side bar does not", !!c && !!a && c.high > c.room && a.high > a.room && /auto|scroll/.test(c.over) && /auto|scroll/.test(a.over) && still(s.side), s);
-  say("much of both: the two are about as high", !!c && !!a && c.height >= 88 && Math.abs(c.height - a.height) <= 20, { channels: c?.height, bots: a?.height });
+  say("much of both: the two are about as high, but for a row or so", !!c && !!a && c.height >= 88 && Math.abs(c.height - a.height) <= 88, { channels: c?.height, bots: a?.height });
   const stayed = (t) => t.heads.every((h, i) => h.shown && Math.abs(h.x - s.heads[i].x) < 1 && Math.abs(h.y - s.heads[i].y) < 1);
   say("much of both: the headings and each + are in sight", s.heads.every((h) => h.shown), s.heads);
   for (const [id, other] of [["channels", "bots"], ["bots", "channels"]]) {
@@ -2635,12 +2635,17 @@ async function sideNames(b, where) {
 
   // Alike at the start, in the middle or at both ends, and one that shares only its first word with the others.
   const long = make(["claude-code-workstation-taipei-01", "claude-code-workstation-taipei-02", "claude-code-workstation-tainan-01", "claude-code-workstation-tainan-02", "claude-company",
-    ["Twin", "twin-workstation-one"], ["Twin", "twin-workstation-two"], ["小幫手", "helpdesk"], ["claude-workstation-taipei-kiosk", "other-one"]]);
+    ["Twin", "twin-workstation-one"], ["Twin", "twin-workstation-two"], ["小幫手", "helpdesk"], ["claude-workstation-taipei-kiosk", "other-one"], ["Harbor", "harbor-desk"], ["小otter", "otter"], ["TW-IN", "twin-capitals"],
+    ["workstation-for-the-whole-office", "office-1"], ["workstation-for-the-whole-office", "office-2"], ["Relay", "relay-number-one-for-the-taipei-build-workstation-of-the-office"], ["relay", "relay-number-one-for-the-tainan-build-workstation-of-the-office"]]);
   await show(long);
   let rows = await sideRows(page), all = Object.values(rows);
   say("of four long names alike, each can be told from the others", differ(all.slice(0, 4)) && all.slice(0, 4).every((r) => !r.cut && /^claude-.*….*(taipei|tainan)-0[12]$/.test(r.head[0])), all.slice(0, 4));
   say("one that is short enough is there in full", rows.n4.head.join() === "claude-company", rows.n4);
-  say("the @handle beside a name is there in full, and so is all there is to a name that leaves it no room", ["n5", "n6", "n7"].every((id, i) => rows[id].head.join(" ") === `${long[5 + i].display_name} @${long[5 + i].handle}`) && rows.n8.head.at(-1) === "@other-one" && differ(all) && all.every((r) => !r.cut && !r.wide), rows);
+say("of bots with one name, also in other capitals or with a hyphen, each has its @handle", ["n5", "n6", "n11"].every((id) => rows[id].head.join(" ") === `${long[id.slice(1)].display_name} @${long[id.slice(1)].handle}`), [rows.n5, rows.n6, rows.n11]);
+  say("one that is nothing like the @handle has it too, and one that is like it stands alone", rows.n7.head.join(" ") === "小幫手 @helpdesk" && rows.n9.head.join() === "Harbor" && rows.n10.head.join() === "小otter", [rows.n7, rows.n9, rows.n10]);
+  say("a name that leaves the @handle no room is cut for it", rows.n8.head.length === 2 && rows.n8.head[0].startsWith("claude-w") && rows.n8.head[1] === "@other-one", rows.n8);
+  say("a long name makes room for the @handle on its line", ["n12", "n13"].every((id, i) => /^work.*…$/.test(rows[id].head[0]) && rows[id].head[1] === ["@office-1", "@office-2"][i]), [rows.n12, rows.n13]);
+  say("a long @handle keeps what tells it from the others", /taip/.test(rows.n14.head[1]) && /tain/.test(rows.n15.head[1]) && differ(all) && all.every((r) => !r.cut && !r.wide), rows);
   await shot(b, `side-names-${where.replace(" ", "-")}`);
 
   // The room changes: the names are cut to the new one, and not cut at all when there is enough.
@@ -2651,12 +2656,12 @@ async function sideNames(b, where) {
   say("in a wider one they are there in full", await until(async () => (await sideRows(page)).n0.head[0] === "claude-code-workstation-taipei-01", 2000), (await sideRows(page)).n0);
   await $("#sidebar").evaluate((n) => { n.style.width = ""; });
 
-  // What tells these apart is too far apart for one row, so the @handle has to. The longest there can be takes a line more.
+  // What tells these apart is too far apart for one row, so the @handle has to. It is fitted to the same line.
   const far = make([["taipei-research-assistant-for-the-office-01", "northresearchassistantoftheofficenumber1"], ["tainan-research-assistant-for-the-office-01", "south-research-assistant-of-the-office-1"], ["taipei-research-assistant-for-the-office-02", "north-research-assistant-of-the-office-2"], ["tainan-research-assistant-for-the-office-02", "south-research-assistant-of-the-office-2"],
     ["aaaa-middle-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaa-middle-1"], ["aaaa-muddle-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaa-muddle-2"], ["aaaa-m" + "a".repeat(44) + "1" + "b".repeat(29), "aaaa-m"], ["aaaa-m" + "a".repeat(44) + "2" + "b".repeat(29), "aaaa"]]);
   await show(far);
   rows = await sideRows(page); all = Object.values(rows);
-  say("names that no cut can tell apart have their @handle, all of it", differ(all) && all.every((r) => !r.cut && !r.wide) && ["n6", "n7"].every((id, i) => rows[id].head.at(-1) === `@${far[6 + i].handle}`), rows);
+  say("names that no cut can tell apart have their @handle", differ(all) && all.every((r) => !r.cut && !r.wide) && ["n6", "n7"].every((id, i) => rows[id].head.at(-1) === `@${far[6 + i].handle}`), rows);
 
   // A flag, a skin colour, a family of signs and an accent are each one sign: whole, or not there.
   const signs = ["Bots🇹🇼", "Bots🇹🇭", "Dev 👍🏻", "Dev 👍🏿", "Home👩‍💻", "Home👩‍🍳", "Cafe\u0301", "Cafe\u0300", ...["🇹🇼", "🇹🇭", "👍🏻", "👍🏿", "👩‍💻", "👩‍🍳", "e\u0301", "e\u0300"].map((x) => `workstation-in-the-office-${x}`), ...["👩‍💻", "👩‍🍳"].map((x) => x.repeat(20)), "🇹🇼".repeat(14), "🇹🇼".repeat(13) + "🇹🇭"];
@@ -2668,7 +2673,7 @@ async function sideNames(b, where) {
   say("no sign is cut in two", !broken.length && Object.values(rows).every((r) => !r.cut), { broken, rows });
   say("a sign at the end that tells two apart is in sight", signs.slice(0, 16).every((name, i) => rows[`n${i}`].head[0].normalize().endsWith(parts(name).at(-1))) && differ(Object.values(rows)), rows);
 
-  // All there is to say under a name: first what is wrong. Nothing of it is cut off.
+  // All there is to say under a name: first what is wrong. What has no room is counted.
   const old = { last_heartbeat_at: iso(90000), last_poll_at: iso(90000), status: "offline" }, was = { version: "botdle-py/0.11.0" };
   const ill = make(["plain", "paused", "waiting", "everything", "failing"]);
   Object.assign(ill[1], { human_only: true, plan_pause: "rate" }); ill[2].human_only = true; Object.assign(ill[3], { human_only: true, plan_pause: "quota" }); ill[4].human_only = true;
@@ -2680,17 +2685,20 @@ async function sideNames(b, where) {
   const says = { n0: [], n1: [plan, off, only], n2: [off, twelve, fresh, only], n3: [plan, off, twelve, fresh, only], n4: [words["health.auth"], fresh, only] };
   for (const [id, want] of Object.entries(says)) {
     const { sub, cut, wide, title } = rows[id], at = want.map((x) => sub.indexOf(x));
-    say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, all in sight, what is wrong first`, !cut && !wide && (want.length ? at.every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && want.every((x) => title.includes(x)), rows[id]);
+    const there = at.filter((x) => x >= 0).length, more = want.length - there;
+    say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, from the first on, whole, and how many more`, !cut && !wide && (want.length ? there >= Math.min(2, want.length) && at.slice(0, there).every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && (more ? sub.endsWith(` +${more}`) : !sub.includes("+")) && want.every((x) => title.includes(x)), rows[id]);
   }
   await shot(b, `side-states-${where.replace(" ", "-")}`);
 
+  const spoken = (await $("#bots").ariaSnapshot()).split("\n");
+  for (const [id, want] of Object.entries(says)) say(`a screen reader hears all of ${ill[id.slice(1)].display_name}, each thing once`, want.every((x) => spoken.find((l) => l.includes(`- button "${ill[id.slice(1)].display_name} `))?.split(x).length === 2), spoken);
   p.tables.delivery_events = [];
 
   // What a screen reader says: the name in one piece, the @handle and how it is, each once.
   await show([...long, ...make([["paused", "paused"]]).map((a) => ({ ...a, id: "ill", human_only: true, plan_pause: "rate" }))], { ill: old });
   const heard = await $("#bots").ariaSnapshot(), online = words["health.online"];
   for (const a of long) say(`a screen reader hears "${a.display_name} @${a.handle}" and how it is`, heard.split("\n").some((x) => x.trim() === `- button "${a.display_name} @${a.handle} ${online}"`), heard);
-  say("and of one with more to say, each thing once", [`paused @paused`, plan, off, only].every((x) => heard.split("\n").find((l) => l.includes("@paused"))?.split(x).length === 2), heard);
+  say("and of one with more to say, each thing once", [`paused @paused`, plan, off, only].every((x) => heard.split("\n").find((l) => l.includes("@paused") && l.includes("- button"))?.split(x).length === 2), heard);
 
   // Another bot comes, and a name is cut in another place: the keyboard stays on its row.
   const row = (id) => $(`#bots li[data-id="${id}"] button`);
@@ -2715,6 +2723,76 @@ async function sideNames(b, where) {
 }
 await Promise.all([["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", PHONE]].flatMap(([where, options]) =>
   [["", {}], [" English", { locale: "en-US" }]].map(([more, lang]) => part(`side names, ${where}${more}`, { ...options, ...lang }, (b) => sideNames(b, where + more)))));
+
+// Ten channels and thirteen bots, of every kind there is: the lists show whole rows, all as high, and use the height there is.
+async function sideRoom(b, where) {
+  const { page, $, p } = b, phone = where === "phone", [bot, conn] = [p.tables.agents[1], p.tables.connectors[1]];
+  const say = (what, ok, detail) => check(`side bar, rows, ${where}: ${what}`, ok, detail);
+  const old = { last_heartbeat_at: iso(90000), last_poll_at: iso(90000), status: "offline" }, was = { version: "botdle-py/0.11.0" };
+  const kinds = { ready: {}, asleep: old, failing: { self_status: "model_auth_failed", ...was }, busy: { self_status: "busy" }, people: {}, update: was, none: null, unstarted: { last_heartbeat_at: null, last_poll_at: null }, "twin-one": {}, "twin-two": old,
+    mcp: { version: "mcp", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }, everything: { ...old, ...was }, "revoked-workstation-in-the-office-far-away": { status: "revoked" } };
+  const all = Object.keys(kinds);
+  p.tables.agents = all.map((handle, i) => ({ ...bot, id: handle, handle, display_name: handle.startsWith("twin") ? "Twin" : handle, created_at: iso(9000 - i), human_only: ["people", "failing", "everything"].includes(handle), plan_pause: handle === "everything" ? "rate" : null }));
+  p.tables.connectors = all.filter((id) => kinds[id]).map((id) => ({ ...conn, id: `k-${id}`, agent_id: id, version: "botdle-py/0.13.0", ...kinds[id] }));
+  p.tables.delivery_events = [1, 2].map((i) => ({ id: `d${i}`, message_id: "m1", channel_id: CH, workspace_id: WS, connector_id: "k-everything", state: "dispatched", created_at: iso(60), updated_at: iso(60) }));
+  p.tables.channels = Array.from({ length: 10 }, (_, i) => ({ ...p.tables.channels[0], id: i ? `c-${i}` : CH, name: i ? `room-${i}` : "general" }));
+  await enter(b);
+  if (phone) { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); }
+  await until(async () => (await sideRows(page)).failing.sub.includes((phone ? zhHant : en).text["bot.new"])); // the last to be known
+  const now = () => page.evaluate(() => {
+    const rect = (n) => n.getBoundingClientRect(), get = (id) => document.getElementById(id), bar = get("sidebar");
+    const list = (id) => {
+      const v = rect(get(`${id}-rows`)), rows = [...document.querySelectorAll(`#${id} > li`)].map((li) => { const r = rect(li); return { high: r.height, seen: Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top) }; });
+      return { whole: rows.filter((r) => r.seen >= r.high - 1).length, part: rows.filter((r) => r.seen > 1 && r.seen < r.high - 1).length, high: [Math.min(...rows.map((r) => r.high)), Math.max(...rows.map((r) => r.high))] };
+    };
+    return { channels: list("channels"), bots: list("bots"), itself: bar.scrollHeight - bar.clientHeight, blank: rect(get("channels-fold")).top - rect([...get("side-scroll").parentNode.children].at([...bar.children].indexOf(get("side-scroll")) - 1)).bottom + rect(get("side-foot")).top - rect(get("bots-rows")).bottom };
+  });
+  const good = (s, least) => !s.channels.part && !s.bots.part && s.channels.whole >= least && s.bots.whole >= least && s.bots.high[1] - s.bots.high[0] < 1 && s.blank >= -1 && s.blank <= s.channels.whole + s.bots.whole && s.itself <= 1;
+  const sizes = phone ? [[360, 640, 4], [390, 844, 6]] : [[1280, 600, 4], [1280, 700, 5], [1280, 720, 5], [1366, 768, 6], [1280, 800, 6], [1440, 900, 7]];
+  for (const [width, height, least] of sizes) {
+    await page.setViewportSize({ width, height });
+    let s; const ok = await until(async () => good(s = await now(), least), 2000);
+    say(`${width} by ${height}: ${least} or more of each, none in part, the bots all as high, and no height left over`, ok, s);
+  }
+  await shot(b, `side-rows-${where}`);
+
+  // One more row in the side bar, above the lists.
+  await page.setViewportSize({ width: sizes[0][0], height: 720 });
+  await $("#side-head").evaluate((n) => { const row = document.createElement("div"); row.id = "more-above"; row.style.cssText = "flex: none; height: 44px"; n.after(row); });
+  let s; say("720 high with a row more above: 4 or more of each, whole", await until(async () => good(s = await now(), 4), 2000), s);
+  await $("#more-above").evaluate((n) => n.remove());
+
+  // Scrolled by the keyboard, and then in a window of another height, what is in sight are whole rows.
+  await $("#bots li:last-child button").focus();
+  say("the keyboard on the last bot: it is in sight, and no other in part", await until(async () => { s = await now(); return !s.bots.part && await $("#bots li:last-child").evaluate((n) => n.getBoundingClientRect().bottom <= document.getElementById("side-foot").getBoundingClientRect().top + 1); }, 2000), s);
+  await $("#bots-rows").evaluate((n) => { n.scrollTop = 2 * n.querySelector("li").getBoundingClientRect().height; });
+  await page.setViewportSize({ width: sizes[0][0], height: 700 });
+  say("scrolled two rows and in a lower window: still whole rows", await until(async () => !(s = await now()).bots.part, 2000), s);
+  await $("#bots-fold").click();
+  say("the bots folded: all the channels are there, with nothing set on them", await until(async () => (s = await now()).channels.whole === 10, 2000), s);
+  await $("#bots-fold").click();
+
+  // One line under a name at most: the first thing there is to say is whole, the others are counted.
+  const lines = await sideRows(page), words = (phone ? zhHant : en).text;
+  say("nothing in a row is cut off", Object.values(lines).every((r) => !r.cut && !r.wide), lines);
+  say("of much to say, what is wrong is there and the rest is a number", lines.everything.sub.startsWith(words["task.plan_paused"]) && / \+\d$/.test(lines.everything.sub), lines.everything);
+  say("two of one name have their @handle beside it", lines["twin-one"].head.join(" ") === "Twin @twin-one" && lines["twin-two"].head.join(" ") === "Twin @twin-two", lines);
+
+  // The dot says how a bot is, by its shape as well, and no z's lie on it.
+  const dots = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#bots li")].map((li) => { const d = li.querySelector(".dot"), c = getComputedStyle(d); return [li.dataset.id, { there: d.checkVisibility() && d.offsetWidth > 9, shape: d.childElementCount ? "pill" : c.backgroundImage === "none" ? "full" : c.backgroundImage.includes("closest-side") ? "ring" : "moon", z: !!li.querySelector(".zzz")?.checkVisibility() }]; })));
+  const want = { ready: "full", asleep: "moon", failing: "full", busy: "pill", people: "full", update: "full", none: "ring", unstarted: "ring", "twin-one": "full", "twin-two": "moon", mcp: "full", everything: "moon", "revoked-workstation-in-the-office-far-away": "ring" };
+  say("each bot has a dot, whose shape tells asleep from not connected and from there, and no z's", Object.entries(want).every(([id, shape]) => dots[id].there && dots[id].shape === shape && !dots[id].z), dots);
+  await page.emulateMedia({ forcedColors: "active" });
+  const forced = await page.evaluate(() => {
+    if (!matchMedia("(forced-colors: active)").matches) return null; // not in this browser
+    const of = (id) => getComputedStyle(document.querySelector(`#bots [data-id="${id}"] .dot`));
+    return { page: getComputedStyle(document.body).backgroundColor, full: of("ready").backgroundColor, moon: of("asleep").backgroundImage, ring: of("none").backgroundImage, own: of("asleep").forcedColorAdjust };
+  });
+  say("with the system's own few colours the dots keep their shapes", !forced || ![forced.page, "rgba(0, 0, 0, 0)"].includes(forced.full) && forced.moon !== "none" && forced.ring !== "none" && forced.own === "none", forced);
+  await page.emulateMedia({ forcedColors: "none" });
+  say("elsewhere a bot asleep still has its z's", await $("#channel-faces .face.asleep .zzz").count() === 0 || await $("#channel-faces .face.asleep .zzz").first().evaluate((n) => n.checkVisibility()));
+}
+await Promise.all([part("side bar, rows, desktop", { locale: "en-US" }, (b) => sideRoom(b, "desktop")), part("side bar, rows, phone", PHONE, (b) => sideRoom(b, "phone"))]);
 
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {

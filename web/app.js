@@ -719,7 +719,40 @@ function renderChannels() {
   putRows(ul, rows); // the mark may be on its way
   if (back && !ul.contains(document.activeElement)) [...ul.querySelectorAll("button")].find((b) => b.closest("li").dataset.id === back[0] && b.className === back[1])?.focus({ preventScroll: true });
   keepChannelMenu();
+  fitRows();
 }
+// The two lists share the height of the side bar, each of them in whole rows: a short one takes what it needs, two long ones
+// about half each. What is left over goes to the rows (--grow in style.css). When all fits, nothing is set.
+function fitRows() {
+  const box = $("side-scroll"), was = parseFloat(box.style.getPropertyValue("--grow")) || 0;
+  if (!box.clientHeight) return; // the side bar is put away
+  const lists = ["channels", "bots"].map((id) => {
+    const rows = [...$(id).children], whole = rows.find((li) => !li.classList.contains("arriving"));
+    return { id, box: $(`${id}-rows`), count: rows.length, high: whole ? whole.offsetHeight - was : 44 };
+  });
+  const [c, b] = lists, all = (x) => x.count * x.high, room = [...box.children].reduce((left, n) => n.matches(".side-rows") ? left : left - n.offsetHeight, box.clientHeight);
+  const fit = (x, high) => Math.min(x.count, Math.max(1, Math.floor(high / x.high)));
+  const long = all(c) + all(b) > room;
+  let grow = 0, rest = 0;
+  if (long) {
+    c.shown = fit(c, Math.max(room / 2, room - all(b)));
+    b.shown = fit(b, room - c.shown * c.high);
+    c.shown = fit(c, room - b.shown * b.high);
+    rest = Math.max(0, room - c.shown * c.high - b.shown * b.high);
+    grow = Math.floor(rest / (c.shown + b.shown));
+    rest -= grow * (c.shown + b.shown);
+  }
+  const tops = lists.map((x) => x.box.scrollTop);
+  box.style.setProperty("--grow", `${grow}px`);
+  box.style.paddingTop = `${rest}px`; // the last few pixels are above, where nothing ends
+  lists.forEach((x, i) => {
+    x.box.style.maxHeight = long ? `${x.shown * (x.high + grow)}px` : "";
+    if (grow === was || !tops[i]) return;
+    x.box.scrollTop = tops[i] / (x.high + was) * (x.high + grow); // at the same row
+    if (x === c && showRow.top === tops[i]) showRow.top = x.box.scrollTop;
+  });
+}
+if (window.ResizeObserver) new ResizeObserver(() => { if (S.session) fitRows(); }).observe($("side-scroll"));
 // A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
 // scroll. After all of the side bar is drawn, as the bots take from the height of the channels.
 function showRow() {
@@ -728,7 +761,7 @@ function showRow() {
   if (made) created.shown = true;
   if (!li || !view.height) return; // the side bar is put away: when it is back
   showRow.at = S.channelId;
-  const row = li.getBoundingClientRect(), above = row.top - view.top, below = row.top + 48 - view.bottom;
+  const row = li.getBoundingClientRect(), above = row.top - view.top, below = row.top + Math.max(row.height, 36) - view.bottom;
   if (above < 0 || below > 0) box.scrollTop += made ? above - view.height / 2 : above < 0 ? above : below;
   showRow.top = box.scrollTop;
 }
@@ -979,17 +1012,19 @@ function needsHandle(a) {
 // as much of the end as tells them apart. -> what to write, and whether another can still look like it.
 const signs = globalThis.Intl?.Segmenter && new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const signsOf = (text) => signs ? [...signs.segment(text)].map((x) => x.segment) : [...text]; // an emoji of several characters is one
-let side = null; // the room for a name in the list, in pixels, and a pen with its font; null until a row is laid out
+// The room for a bot's text in the list, in pixels, and the fonts of what stands there (style.css, .bot); null until a row is laid out.
+let side = null;
 function sideRoom() {
   const b = $("bots").querySelector(".bot-head b"), wide = b?.closest(".bot-text").clientWidth;
   if (!wide) return null;
-  const pen = side?.pen ?? document.createElement("canvas").getContext("2d"), font = getComputedStyle(b);
-  pen.font = `650 ${font.fontSize} ${font.fontFamily}`; // asleep it is lighter; the cut stays where it is
-  return { wide, pen };
+  const { fontSize, fontFamily } = getComputedStyle(b);
+  return { wide, name: `650 ${fontSize} ${fontFamily}`, small: `400 13px ${fontFamily}`, pill: `550 12px ${fontFamily}` }; // asleep a name is lighter; the cut stays where it is
 }
-function cutName(name, others) {
+let pen = null;
+const widthOf = (text, font) => { pen ??= document.createElement("canvas").getContext("2d"); pen.font = font; return pen.measureText(text).width; };
+function cutName(name, others, font = side?.name, wide = side?.wide) {
   const text = name.normalize(), rest = others.map((x) => x.normalize());
-  const fits = (s) => side.pen.measureText(s).width <= side.wide - 1;
+  const fits = (s) => widthOf(s, font) <= wide - 1;
   if (!side || fits(text)) return { text, alike: rest.includes(text) };
   const all = signsOf(text), letter = (x) => /[\p{L}\p{N}]/u.test(x);
   // As much of the start as there is room for beside this end.
@@ -1005,8 +1040,37 @@ function cutName(name, others) {
   for (const at of [...words, ...ends]) { const c = cut(at); if (c && !c.alike) return c; }
   return plain;
 }
+// An @handle too long is cut like a name. Where all that tells it apart is in the middle, that is what stays ("…taipei-build…").
+function cutHandle(handle, others, wide) {
+  const c = cutName(handle, others, side.small, wide);
+  if (!c.alike) return c.text;
+  for (let n = handle.length; n; n--) for (let i = 0; i + n <= handle.length; i++) {
+    const some = handle.slice(i, i + n);
+    if (widthOf(`…${some}…`, side.small) <= wide - 1 && !others.some((x) => x.includes(some))) return `…${some}…`;
+  }
+  return c.text;
+}
+// The first line of a bot's row: its name, and where that is not enough its @handle, which has the first claim to the room.
+function headOf(a) {
+  const others = S.agents.filter((b) => b !== a), names = others.map((b) => b.display_name), name = cutName(a.display_name, names), handle = `@${a.handle}`;
+  if (!name.alike && !needsHandle(a)) return [name.text];
+  if (!side) return [a.display_name, handle];
+  const wide = side.wide - 8, at = cutHandle(handle, others.map((b) => `@${b.handle}`), Math.max(wide - widthOf(a.display_name, side.name), wide * .6));
+  return [cutName(a.display_name, names.filter((x) => x !== a.display_name), side.name, wide - widthOf(at, side.small)).text, at];
+}
+// The second line: what there is room for, whole, from the start, and how many more there are. The first one is always there.
+// pieces: words, or a label.
+function fitLine(pieces) {
+  const write = (n) => pieces.slice(0, n).map((x, i) => typeof x === "string" && typeof pieces[i + 1] === "string" && i < n - 1 ? `${x} ·` : x);
+  const wide = (n) => [...write(n), ...n < pieces.length ? [`+${pieces.length - n}`] : []].reduce((sum, x) => sum + 4 + (typeof x === "string" ? widthOf(x, side.small) : widthOf(x.textContent, side.pill) + 16), -4);
+  let n = pieces.length;
+  if (side) while (n > 1 && wide(n) > side.wide - 1) n--;
+  const more = pieces.slice(n).map((x) => x.textContent ?? x);
+  return [...write(n).map((x) => typeof x === "string" ? el("span", {}, x) : x),
+    more.length ? el("span", { class: "more" }, el("span", { "aria-hidden": "true" }, `+${more.length}`), el("span", { class: "sr" }, more.join(" "))) : null].filter(Boolean);
+}
 function renderBots() {
-  const ul = $("bots"), rows = [], at = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.id;
+  const ul = $("bots"), rows = [], had = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.id;
   // A bot that stopped working is still noticed, also one that hasn't come by for
   // long. A revoked one was stopped on purpose.
   const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.offline || h.overdue); };
@@ -1018,21 +1082,22 @@ function renderBots() {
     const pending = main ? waitingFor(main) : 0;
     // A second line only when there is something to know: here and up to date needs none.
     const fine = h.cls === "ok", says = [fine ? null : h.label, pending ? t("bot.waiting", { n: pending }) : null, update ? t("bot.new") : null].filter(Boolean);
-    const handle = `@${a.handle}`, name = cutName(a.display_name, S.agents.filter((b) => b !== a).map((b) => b.display_name));
-    // What is wrong comes first. Each piece stays whole when there is more than one line of them.
+    const handle = `@${a.handle}`, [name, at] = headOf(a);
+    // What is wrong comes first.
     const pause = planPill(a), only = a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null;
-    const under = [pause, ...says.map((x, i) => el("span", {}, i < says.length - 1 ? `${x} ·` : x)), only].filter(Boolean);
+    const under = fitLine([pause, ...says, only].filter(Boolean));
     const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, title: [`${a.display_name} ${handle}`, pause?.textContent, fine ? h.label : null, ...says, only?.textContent].filter(Boolean).join(" · "), onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
           el("span", { class: "sr" }, `${a.display_name} ${handle} ${fine ? h.label : ""}`),
-          el("span", { class: "bot-head", "aria-hidden": "true" }, el("b", {}, name.text), needsHandle(a) || name.alike ? el("span", { class: "bot-at" }, handle) : null),
+          el("span", { class: "bot-head", "aria-hidden": "true" }, el("b", {}, name), at ? el("span", { class: "bot-at" }, at) : null),
           under.length ? el("span", { class: `bot-sub ${h.cls}` }, under.flatMap((x, i) => i ? [" ", x] : [x])) : null)));
     rows.push(sameRow(ul, li));
   }
   putRows(ul, rows);
-  if (at && !ul.contains(document.activeElement)) [...ul.children].find((li) => li.dataset.id === at)?.querySelector("button").focus({ preventScroll: true });
+  if (had && !ul.contains(document.activeElement)) [...ul.children].find((li) => li.dataset.id === had)?.querySelector("button").focus({ preventScroll: true });
   if (!side && (side = sideRoom())) return renderBots(); // the first rows there are: now the names can be cut
+  fitRows();
   renderBotSheet();
 }
 if (window.ResizeObserver) new ResizeObserver(() => { const now = S.session && sideRoom(); if (now && now.wide !== side?.wide) { side = now; renderBots(); } }).observe($("bots"));
@@ -6437,8 +6502,8 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
 $("bot-sheet").addEventListener("close", () => {
   // The channel's settings may have been drawn anew under it.
   if (botFrom.settings && $("channel-sheet").open) $("channel-bots").querySelector(`[data-duty="${S.botId}"]`)?.focus();
-  // So may its row in the list, which the browser then no longer finds to go back to.
-  else if ($("bot-sheet").contains(document.activeElement)) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
+  // So may its row in the list, which the browser then no longer finds to go back to: the keyboard is still in here, or already nowhere.
+  else if ($("bot-sheet").contains(document.activeElement) || document.activeElement === document.body) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
   S.botId = null;
 });
 for (const x of BOT_TABS) $(`bot-tab-${x}`).addEventListener("click", () => showBotTab(x));
