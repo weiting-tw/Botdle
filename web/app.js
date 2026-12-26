@@ -195,6 +195,13 @@ const ERRORS = [
   [/^bot_taken/, "err.bottaken"],
   [/^bot_audience/, "why.bot_audience"],
   [/^too many open invite links/i, "err.links"],
+  [/^task_e2e/, "err.task.e2e"],
+  [/^task_not_yours/, "err.task.notyours"],
+  [/^task_state: this bot has/, "err.task.has"],
+  [/^task_state: only/, "err.task.return"],
+  [/^task_state/, "err.task.done"],
+  [/^a notice or an approval request/, "err.task.notice"],
+  [/ takes \d+ characters/, "err.toolong"],
   [NO_ACCOUNT, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
@@ -204,7 +211,7 @@ const ERRORS = [
   [/^size .* is required/i, "err.emptyfile"],
   [/at most 10 attachments/i, "err.toomany"],
   [/was not uploaded|upload did not finish|^attachment /i, "err.upload"],
-  [/cannot post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
+  [/cannot post in this channel|may not post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/^no answer in time$/, "err.timeout"],
   [/failed to fetch|networkerror|load failed|network request failed|network connection|internet connection|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
@@ -219,7 +226,7 @@ const ERRORS = [
   [/default duty/i, "err.duty"],
   [/only the owner of the bot/i, "err.botowner"],
   [/^(bot|connector) not found/i, "err.botgone"],
-  [/^(approval request|invite link|member) not found|violates foreign key/i, "err.gone"],
+  [/^(approval request|invite link|member|message|task|goal) not found|violates foreign key/i, "err.gone"],
   [/(not a member of|not in|no longer in) this workspace/i, "err.left"],
   [/workspace owner required|only an owner can/i, "err.owner"],
   [/at least one owner/i, "err.lastowner"],
@@ -253,6 +260,10 @@ function friendly(err) {
   const raw = String(err?.message || err || "");
   const limit = raw.match(/over the (\d+) MB limit/i);
   if (limit) return t("err.toobig", { n: limit[1] });
+  const taken = raw.match(/^task_taken: (@\S+)/);
+  if (taken) return t("err.task.taken", { who: taken[1] });
+  const cant = raw.match(/^(\w+): this bot can't be given the task/); // why it can't, as under a message
+  if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
   const known = ERRORS.find(([re]) => re.test(raw));
   if (known) return t(known[1]);
   // Never shown as it came, in any language: what it says is for whoever helps.
@@ -435,6 +446,8 @@ function chainFor(msg) {
         const sure = !S.at && agent;
         seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) && sure ? "later" : "done";
         if (how.reaction && seen === "done" && !isEyes(how.reaction)) hint = t("chain.reacted", { emoji: how.reaction });
+        // A person ended the task before the bot began: nothing is left to do, and it may not have seen it.
+        if (how.task_done && !asks) { seen = null; cls = "ok"; icon = "✓"; summary = t("chain.over"); }
       } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
     } else if (TAKEN.includes(current)) seen = "work";
     else {
@@ -456,7 +469,7 @@ function chainFor(msg) {
     else if (seen) { cls = "seen"; icon = EYES; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
@@ -469,7 +482,7 @@ function chainFor(msg) {
     if (S.openSteps.has(key)) more.open = true;
     const stuck = cls === "fail" || cls === "now stuck";
     const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
-      : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
+      : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? "step.over" : "step.read") : stepLabel(current ?? "dispatched");
     bots.push({ key, who, stuck, seen: left ? null : seen, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
   // Several that have the message are one line, and so are several others that are fine; either opens

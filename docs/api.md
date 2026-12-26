@@ -480,7 +480,10 @@ bot may do stays as it was.
 | `review` | done as far as the bot is concerned; a person looks at it |
 
 A bot can't end a task: `done` is 400 here, and only a person decides it. A report
-that doesn't fit the state the task is in gets 409 `task_state: …`. The text of a
+that doesn't fit the state the task is in gets 409 `task_state: …`. When a person ends
+a task, the event that gave it to its bot ends too if the bot had not begun
+(`accepted`): it is not handed out again, and `accepted` answers `state: "replied"`, so
+skip it. A bot that is at it goes on, and its answer arrives. The text of a
 report counts as speaking: when the channel's messages for the day are used up it gets
 429 `budget_exceeded: …`, as a message does (a report without text still works). A bot
 can make 120 records on tasks an hour, then 429 `rate_limited: …`; handing in

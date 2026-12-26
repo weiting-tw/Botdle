@@ -743,6 +743,32 @@ begin
 end;
 $$;
 
+-- A person ended the task: what its bot has not begun ends too, or it would still come for
+-- the message and do the work. Its program asks before it begins (hub_report_status), so
+-- also what it has received. What it is at stays: the bot goes on, and its answer arrives.
+-- No failure: read, with no reply, and why.
+create function private.task_skip_delivery(t public.tasks)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  d public.delivery_events;
+begin
+  for d in
+    update public.delivery_events e
+       set state = 'replied', leased_until = null, next_attempt_at = null, last_error_code = null, last_error = null
+     where (e.message_id, e.agent_id) = (select a.message_id, a.agent_id from public.task_assignments a where a.id = t.assignment_id)
+       and e.state in ('dispatched', 'delivered')
+    returning e.*
+  loop
+    perform private.hub_log(d.workspace_id, d.channel_id, d.message_id, d.id, d.connector_id,
+      'replied', 'owner', d.attempt, null, jsonb_build_object('agent_id', d.agent_id, 'no_reply', true, 'task_done', true));
+  end loop;
+end;
+$$;
+
 -- Gives a locked task to a bot: a task_request of the person that mentions only this
 -- bot. Every rule of private.wake_block is asked by the message itself. When one
 -- stops it, 55000 with its code, and the caller's transaction or block takes
@@ -1135,6 +1161,7 @@ begin
          set state = 'done', state_at = now(), claimed_until = null, reason_code = null,
              reason = null, reason_enc = null, waiting_user_id = null, waiting_agent_id = null
        where x.id = t.id returning * into t;
+      perform private.task_skip_delivery(t);
       -- Nothing runs out any more.
       update public.task_assignments a set state = 'done', closed_at = now()
        where a.id = t.assignment_id and a.state in ('open', 'timeout', 'plan_paused');
@@ -1993,8 +2020,10 @@ $$;
 -- The people behind the tasks a bot works on: who added each, who wrote its title, who
 -- gave it to this bot. A null among them: someone nobody knows. Also a task it was at within
 -- a day and never handed in, when it ran out, was taken away or a person ended it: it may
--- still be doing it, and who ended it must not get to approve what it does. A claimed task
--- is in no delivery event, which is all that approvals and private.messages_start went by.
+-- still be doing it, and who ended it must not get to approve what it does. The same for one
+-- a person ended before the bot answered the message that gave it: a webhook or read_channel
+-- may have shown it already. A claimed task is in no delivery event, which is all that
+-- approvals and private.messages_start went by.
 create function private.task_work_people(p_agent_id uuid)
 returns setof uuid
 language plpgsql
@@ -2013,6 +2042,13 @@ begin
      where e.by_agent_id = p_agent_id and e.at > now() - interval '1 day' and e.kind in ('claimed', 'progress', 'blocked', 'handed_in')
      group by e.task_id
     having (array_agg(e.kind order by e.id desc))[1] <> 'handed_in'
+    union
+    select t.id from public.agents a
+      join public.tasks t on t.workspace_id = a.workspace_id and t.state = 'done' and t.state_at > now() - interval '1 day'
+      join public.task_assignments x on x.id = t.assignment_id and x.agent_id = a.id
+     where a.id = p_agent_id and t.handed_in is null
+       and not exists (select 1 from public.messages r
+                        where r.channel_id = x.channel_id and r.reply_to_id = x.message_id and r.sender_agent_id = a.id)
   )
   select distinct p.who
     from mine join public.tasks t on t.id = mine.id
@@ -2023,7 +2059,8 @@ begin
      union all
      select t.title_by_user_id where t.title_edited
      union all
-     select private.handed_by(t.message_id, p_agent_id) where t.message_id is not null and t.agent_id = p_agent_id) p;
+     select private.handed_by(t.message_id, p_agent_id) where t.message_id is not null
+        and p_agent_id in (t.agent_id, (select x.agent_id from public.task_assignments x where x.id = t.assignment_id))) p;
 end;
 $$;
 
@@ -2336,7 +2373,7 @@ revoke all on function
   private.task_log(public.tasks, text, text, uuid, uuid, uuid, public.reason_code, text), private.task_title(public.messages),
   private.task_line(text, integer, text), private.task_note(text), private.task_confirmer(uuid, uuid), private.task_bot_gone(uuid, uuid),
   private.task_lock(uuid, boolean), private.task_for_person(uuid, uuid), private.task_require_manager(uuid, public.tasks),
-  private.task_end_delivery(public.tasks, uuid, public.lifecycle_component),
+  private.task_end_delivery(public.tasks, uuid, public.lifecycle_component), private.task_skip_delivery(public.tasks),
   private.task_give(public.tasks, uuid, uuid, text, timestamptz, text),
   private.task_release(public.tasks, text, public.reason_code, uuid, text), private.task_extend(uuid),
   private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid),
@@ -2353,7 +2390,7 @@ grant execute on function
   private.tasks_json(uuid[]), private.tasks_json_for_bot(uuid[]), private.task_log(public.tasks, text, text, uuid, uuid, uuid, public.reason_code, text),
   private.task_title(public.messages), private.task_line(text, integer, text), private.task_note(text),
   private.task_bot_gone(uuid, uuid), private.task_for_person(uuid, uuid),
-  private.task_require_manager(uuid, public.tasks), private.task_end_delivery(public.tasks, uuid, public.lifecycle_component),
+  private.task_require_manager(uuid, public.tasks), private.task_end_delivery(public.tasks, uuid, public.lifecycle_component), private.task_skip_delivery(public.tasks),
   private.task_give(public.tasks, uuid, uuid, text, timestamptz, text),
   private.task_release(public.tasks, text, public.reason_code, uuid, text), private.task_extend(uuid),
   private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid),
