@@ -19,7 +19,7 @@ process.env.PUBLISH_POLICY_VALUES = path.join(tmp, "values.json");
 
 const SITES = JSON.parse(fs.readFileSync(path.join(root, "scripts/sites.json"), "utf8"));
 const OLD = "https://weiting-tw.github.io/Botdle/", APP = "https://app.botdle.com/", WWW = "https://botdle.com/";
-check("sites.json has the three addresses, and the move has not been made", !SITES.moved && SITES.old.url === OLD && SITES.old.branch === "gh-pages" && SITES.app.url === APP && SITES.www.url === WWW, JSON.stringify(SITES));
+check("sites.json has the three addresses, and the move has been made", SITES.moved && SITES.old.url === OLD && SITES.old.branch === "gh-pages" && SITES.app.url === APP && SITES.www.url === WWW, JSON.stringify(SITES));
 
 const files = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort();
 const bytes = (dir, f) => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "latin1") : null;
@@ -100,11 +100,11 @@ check("the page has every text in both languages", Object.keys(text.default["zh-
 
 // --- what that page does: who is sent on, and who is stopped first
 const program = fs.readFileSync(path.join(root, "scripts/moved/moved.js"), "utf8").replace(/^import .*$/gm, "");
-async function visit({ keys = 0, app = false, main = true, blocked = false } = {}) {
+async function visit({ keys = 0, app = false, main = true, blocked = false, search = "?a=1", hash = "#invite=x" } = {}) {
   const nodes = {}, node = (id) => nodes[id] ??= { hidden: true, href: APP, getAttribute: () => (main ? "old.html" : "") };
   let gone = null;
   const names = { lang: "en", onLang: () => {}, identityOwners: async () => { if (blocked) throw new Error("blocked"); return Array(keys).fill("x"); }, document: { getElementById: node, querySelector: () => node("lang") },
-    location: { search: "?a=1", hash: "#invite=x", replace: (to) => { gone = to; } }, navigator: { standalone: app }, matchMedia: () => ({ matches: false }), addEventListener: () => {} };
+    location: { search, hash, replace: (to) => { gone = to; } }, navigator: { standalone: app }, matchMedia: () => ({ matches: false }), addEventListener: () => {} };
   await new (async () => {}).constructor(...Object.keys(names), program)(...Object.values(names));
   return { gone, old: !nodes.old.hidden, why: !nodes.why?.hidden && nodes.why?.textContent, go: nodes.go.href };
 }
@@ -116,6 +116,13 @@ check("with keys it stays, says why, and offers the old page", seen.gone === nul
 seen = await visit({ app: true });
 check("in the installed app it stays and says to add the new one", seen.gone === null && !seen.old && /Home Screen/.test(seen.why) && seen.go === there, JSON.stringify(seen));
 check("a page that needs no keys goes on also with them, and so does a browser that blocks storage", (await visit({ keys: 1, main: false })).gone === there && (await visit({ blocked: true })).gone === there);
+
+const bad = [];
+for (const asks of ["?to=https://evil.example/", "?next=//evil.example/", "?redirect_to=https%3A%2F%2Fevil.example", "?@evil.example/"]) for (const at of [{ search: asks }, { search: "", hash: asks.replace("?", "#") }]) {
+  const { gone, go } = await visit(at);
+  if (![gone, go].every((x) => x === `${APP}${at.search}${at.hash ?? "#invite=x"}`)) bad.push(gone, go);
+}
+check("nothing in the address can lead to another site", !bad.length, bad.join(" "));
 
 // --- publishing: what main says counts, and each site has a branch of its own
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.com" };
