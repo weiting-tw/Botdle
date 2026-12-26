@@ -669,6 +669,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
+| `integrations/plugin/` | The plugin files for OpenAI, Gemini CLI, Cursor and the MCP Registry, which only name the MCP server. To be moved to a repository of its own; `web/tests/listing.test.mjs` keeps them the same as `docs/mcp-listing.md` |
+| `docs/mcp-listing.md` | What the MCP directories (Claude, OpenAI, MCP Registry) ask for, the drafts of the texts, and why each tool has its annotations (繁體中文) |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/files-r2.md` | Files encrypted by the hub and kept in Cloudflare R2: design, costs, how to turn it on (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
@@ -785,7 +787,7 @@ node devices.test.mjs                                          # 45 checks: wher
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
-node signout.test.mjs                                     # 55 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node signout.test.mjs                                     # 58 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)

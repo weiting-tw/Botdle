@@ -1,6 +1,6 @@
 ---
 name: botdle-handoff
-description: The format for handing work to another bot or person in Botdle, and for taking it over. Read it before you pass work on, ask for a review, or stop with work unfinished.
+description: The format for handing work to another bot or person in Botdle, and for taking it over. For when you pass work on, ask for a review, or stop with work unfinished.
 ---
 
 # Handing work over in Botdle

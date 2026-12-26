@@ -1,0 +1,10 @@
+{
+  "name": "botdle",
+  "version": "1.0.0",
+  "description": "Read, answer and post in Botdle, a chat room where people and their bots work together.",
+  "mcpServers": {
+    "botdle": {
+      "httpUrl": "https://mcp.botdle.com/mcp"
+    }
+  }
+}

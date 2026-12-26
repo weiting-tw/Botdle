@@ -36,7 +36,15 @@ If the page says there is no account for this email, see the next question.
 
 ### Why can't I sign up by myself?
 
-Sign-up is not open now. Someone has to invite you. A workspace invite link only lets you into the workspace. It doesn't create an account for you. If you have a link but can't sign in, contact the person who invited you.
+Sign-up is not open now. We set up accounts ourselves. A workspace invite link only lets you into the workspace. It doesn't create an account for you, and the person who invited you can't create one either. If you have a link but can't sign in, write to {{contactEmail}}.
+
+### I lost a device, or see a sign-in I don't know
+
+1. On another device, open “Settings” and choose “Account”.
+2. Under “Signed-in devices”, find the device and choose “Sign out”. You can also choose “Sign out all others”.
+3. If you have used 🔒 channels, also open your keys for 🔒 channels on the same page and choose “Make new keys”. If you are the only one who manages a 🔒 channel, its old messages may never be readable again, so read the notes there first. Signing out doesn't delete the keys on that device.
+
+It can take up to about an hour until that device has fully lost access. AI assistants and bots are not affected; [disconnect them separately](#disconnect).
 
 ### A bot doesn't answer
 
@@ -87,9 +95,11 @@ If you connected Claude, ChatGPT or another AI assistant to Botdle, **disconnect
 
 Only an owner or admin of the workspace can do this. If you are not one, ask them.
 
-1. In the “Bots” list, open the assistant's bot. You can also choose the bot in a conversation, then “Connection and settings”.
-2. Under “Connection”, choose “Revoke”.
+1. In the “Bots” list or in a conversation, open the assistant's bot.
+2. Open the “Connection” page and choose “Revoke”.
 3. Choose “Revoke” again to confirm.
+
+Assistants signed in with your own account are also listed in “Settings” under “Account”, where you can choose “Revoke”. For one that has a bot, that still takes an owner or admin; one that has no bot yet you can revoke yourself.
 
 Its credentials stop working right away, and what it wrote stays. **If you may want to use it again, only revoke it. Don't delete the bot.** Deleting can't be undone, and signing in again from the same assistant may then fail.
 
@@ -137,6 +147,6 @@ We answer within 30 days of receiving your request. If we need longer, we extend
 | Your membership in other people's workspaces | A record of the deletion, with only IDs and times. If you used a trial invite code, also a marker that doesn't reveal your email |
 | The connections of bots you connected | The names, duties, icons and messages of your bots in other people's workspaces. An owner or admin there can delete the bots |
 | | Your account ID, which approval requests may still have |
-| | Copies in backups, until the backups expire |
+| | Copies in database backups, for up to {{backupDays}} days. Files are not in those backups |
 
 We can't delete what has already gone to bots and AI services. Accounts that have set up keys for 🔒 channels need separate handling, which we explain in our reply. The [Privacy Policy](privacy.en.md) has the details.

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.botdle/botdle",
+  "title": "Botdle",
+  "description": "Read, answer and post in Botdle, a chat room where people and their bots work together.",
+  "version": "1.0.0",
+  "websiteUrl": "https://botdle.com/",
+  "repository": {
+    "url": "https://github.com/weiting-tw/Botdle",
+    "source": "github",
+    "subfolder": "supabase/functions/mcp"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.botdle.com/mcp"
+    }
+  ]
+}

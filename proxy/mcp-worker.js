@@ -23,7 +23,7 @@ const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 export default {
-  async fetch(req) {
+  async fetch(req, env) {
     const url = new URL(req.url);
     const origin = url.origin;
     const resource = `${origin}/mcp`;
@@ -46,6 +46,14 @@ export default {
         url.pathname === "/.well-known/openid-configuration") {
       const r = await fetch(`${SUPABASE}/.well-known/oauth-authorization-server/auth/v1`);
       return new Response(r.body, { status: r.status, headers: { ...cors, "Content-Type": "application/json" } });
+    }
+    // OpenAI's plugin directory checks here that the address is ours. The text it gives is a variable of the
+    // Worker (docs/domain-move.md); without one there is nothing at this path.
+    if (url.pathname === "/.well-known/openai-apps-challenge" && (req.method === "GET" || req.method === "HEAD")) {
+      const challenge = env?.OPENAI_APPS_CHALLENGE;
+      if (challenge?.trim()) {
+        return new Response(req.method === "HEAD" ? null : challenge, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+      }
     }
     if (url.pathname !== "/mcp") return json({ error: "not_found", mcp: resource }, 404);
 
