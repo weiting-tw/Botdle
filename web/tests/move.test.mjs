@@ -19,6 +19,7 @@ fs.writeFileSync(path.join(tmp, "values.json"), '{ "values": { "x": { "value": n
 process.env.PUBLISH_POLICY_VALUES = path.join(tmp, "values.json");
 
 const SITES = JSON.parse(fs.readFileSync(path.join(root, "scripts/sites.json"), "utf8"));
+SITES.mcp.shown = false; // the other switch, which changes files too: mcp-address.test.mjs
 const OLD = "https://weiting-tw.github.io/Botdle/", APP = "https://app.botdle.com/", WWW = "https://botdle.com/";
 check("sites.json has the three addresses, and the move has been made", SITES.moved && SITES.old.url === OLD && SITES.old.branch === "gh-pages" && SITES.app.url === APP && SITES.www.url === WWW, JSON.stringify(SITES));
 
