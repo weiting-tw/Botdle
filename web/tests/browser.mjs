@@ -559,8 +559,14 @@ await part("files", { acceptDownloads: true }, async (b) => {
   check("files: a picture on a message loads", await loaded(photo) === 640);
   check("files: a video from Storage loads", await plays($("#messages video")) && await $("#messages video").evaluate((v) => v.videoWidth > 0 && v.src.includes("/object/sign/")), await $("#messages video").evaluateAll((v) => v.map((x) => x.error?.message)));
   check("files: a recording from Storage loads", await plays($("#messages audio")));
-  await photo.click();
+  // The conversation is drawn again between the press and the release (a bot was renamed): the press still counts.
+  await photo.hover(); await page.mouse.down();
+  b.p.tables.agents[1].display_name = "Coder 2";
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const redrawn = await until(async () => (await $("#bots").innerText()).includes("Coder 2"));
+  await page.mouse.up();
   const big = $("#viewer .stage img");
+  check("files: a press on a picture counts, also when the messages are drawn again before the release", redrawn && await until(() => big.isVisible()));
   check("files: it opens large", await loaded(big) === 640);
   await big.click();
   check("files: a click zooms in", await until(() => big.evaluate((n) => new DOMMatrix(getComputedStyle(n).transform).a === 2.5)), await big.getAttribute("style"));
