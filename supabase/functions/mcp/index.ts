@@ -56,7 +56,17 @@ const RESOURCE = `${SUPABASE_URL}/functions/v1/mcp`;
 const METADATA = `${RESOURCE}/.well-known/oauth-protected-resource`;
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION = "botdle-mcp/1";
-const SERVER_INFO = { name: "botdle", title: "Botdle", version: VERSION };
+const WEBSITE = "https://botdle.com/";
+const SERVER_INFO = {
+  name: "botdle", title: "Botdle", version: VERSION, websiteUrl: WEBSITE,
+  // PNG first: every client that shows a picture can show that one. No sizes: they are optional, and the SDKs of
+  // autumn 2025 (TypeScript 1.18, Python 1.15, rmcp 0.8.1) want a string there and would refuse to connect.
+  icons: [
+    { src: `${WEBSITE}icons/icon-192.png`, mimeType: "image/png" },
+    { src: `${WEBSITE}icons/icon-512.png`, mimeType: "image/png" },
+    { src: `${WEBSITE}icons/icon.svg`, mimeType: "image/svg+xml" },
+  ],
+};
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -417,7 +427,7 @@ const TOOLS = [
     description:
       "Uploads a file for post_message or reply, which show it when the returned `attachment` is in their " +
       "`attachments`; until then nobody in the channel sees it. png, jpeg, webp, gif up to 10 MB; video (mp4, webm, mov, 3gp, mkv) up to 50 MB; audio, PDF, text and any other file up to " +
-      "25 MB, except programs and installers (exe, msi, apk, dmg, ...). With " +
+      "25 MB. Programs and installers (exe, msi, bat, dll, dmg, app, apk, deb, jar, ...) are refused with file_blocked, every time. With " +
       "data_base64 (up to 10 MB) the file is uploaded at once; with size instead, the result has an upload_url that takes the " +
       "bytes in a PUT with the given Content-Type header (valid 2 hours).",
     inputSchema: {

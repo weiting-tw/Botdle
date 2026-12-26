@@ -34,6 +34,12 @@ for (const kind of ["old", "app"]) {
 }
 check("the steps to deploy it say the same name, date and address as wrangler.jsonc", [`"$API/scripts/${config.name}"`, `"compatibility_date":"${config.compatibility_date}"`, `"hostname":"${config.routes[0].pattern}"`].every((s) => read("docs/domain-move.md").includes(s)));
 check("README.md gives the address that the pages show", read("README.md").includes(`\n\`\`\`\n${SITES.mcp.shown ? URL_ : OLD}\n\`\`\`\n`));
+// The pictures that the server names (SERVER_INFO) are files of web/, at www, of the type it says.
+const named = [...read("supabase/functions/mcp/index.ts").matchAll(/src: `\$\{WEBSITE\}([^`]+)`, mimeType: "([^"]+)"/g)].map(([, file, type]) => {
+  const at = path.join(root, "web", file), bytes = fs.existsSync(at) && fs.readFileSync(at);
+  return `${file} ${bytes && (type === "image/png" ? bytes.toString("latin1", 1, 4) === "PNG" : type === "image/svg+xml" && bytes.includes("<svg"))}`;
+});
+check("the pictures that the MCP server names are online at www, and as it says", read("supabase/functions/mcp/index.ts").includes(`const WEBSITE = "${SITES.www.url}";`) && named.join() === "icons/icon-192.png true,icons/icon-512.png true,icons/icon.svg true", named.join());
 
 // --- the Worker. Behind it a server that keeps what it gets.
 let got = null, next = null, siteDown = false;

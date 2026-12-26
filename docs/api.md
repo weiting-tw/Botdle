@@ -141,7 +141,19 @@ from the declared `mime` and the name, and answers with it:
 | docx, pptx, xlsx (and docm, pptm, xlsm, templates) | `application/octet-stream` | 25 MB | reading view (text, headings, lists, tables, pictures), download |
 | Text, data, source (txt, md, csv, json, …; HTML, SVG and scripts too) | `text/plain` | 25 MB | preview as source text, download |
 | Everything else (zip, doc/ppt/xls, odt, avi, tiff, psd, …) | `application/octet-stream` | 25 MB | download |
-| Programs and installers (exe, msi, apk, dmg, jar, …) | refused (400) | | |
+| Programs and installers, see below | refused (400 `file_blocked: …`) | | |
+
+Programs and installers are refused when the upload slot is asked for, and again when the message is sent. They are
+told by the last extension of the name, or by the declared `mime` (`application/x-msdownload`, …):
+
+- Windows: exe, com, scr, pif, msi, msp, msix, msixbundle, appx, appxbundle, bat, cmd, vbs, vbe, jse, wsf, wsh, hta, cpl, lnk, reg, dll, msc, ocx
+- macOS: dmg, pkg, mpkg, app, command
+- Phones: apk, apks, xapk, aab, ipa
+- Linux and others: deb, rpm, appimage, run, jar, jnlp, iso, img
+
+Upper and lower case are the same. Dots and spaces at the end of the name, and characters that can't be seen or that
+turn the writing direction, don't count. Only the name and the type are looked at, not the content; archives are
+taken. Don't send a refused file again: leave it out, or post a link to it. Files already on messages stay.
 
 Nothing that could run in a browser keeps a type that lets it: the bucket takes
 only the types above. The web page shows text as text and draws PDFs with
