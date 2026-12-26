@@ -297,7 +297,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .face .zzz span:nth-child(2) { left: 30%; bottom: 30%; font-size: max(9px, calc(var(--s) * .27)); animation-delay: calc(var(--zz, 0ms) - 2000ms); }
 .face .zzz span:nth-child(3) { left: 63%; bottom: 62%; font-size: max(11px, calc(var(--s) * .36)); animation-delay: calc(var(--zz, 0ms) - 1000ms); }
 .face .zzz span:nth-child(3)::before { content: "Z"; }
-#sidebar .face .zzz { color: var(--on-sidebar-muted); } #mention-chips .zzz { display: none; } /* too small there */
+#mention-chips .zzz { display: none; } /* too small there */
+/* The rows of the side bar are too close for z's: they would lie on the dot of the row above. There the dot says it, by its
+   shape too: a moon asleep, a ring for one that is not connected, full for one that is there. */
+#sidebar .face .zzz { display: none; }
+#sidebar .face.asleep .dot { display: block; background-image: radial-gradient(closest-side, var(--ring) 50%, transparent 60%); }
+#sidebar .face.asleep .dot.off { width: 15px; height: 15px; background-image: radial-gradient(circle at 78% 22%, var(--ring) 42%, transparent 50%); }
+@media (forced-colors: active) { #sidebar .dot { forced-color-adjust: none; --ring: Canvas; --on-busy: Canvas; --ok: CanvasText; --busy: CanvasText; --bad: CanvasText; --idle: CanvasText; } }
 @keyframes zzz { 0% { translate: -2px 3px; opacity: 0; } 25%, 70% { opacity: 1; } 100% { translate: 3px -4px; opacity: 0; } }
 /* Busy: the dot grows into a capsule with three small dots that hop. */
 .face.busy .dot { z-index: 1; right: -6px; width: calc(var(--s) * .5 + 8px); display: flex; align-items: center; justify-content: center; gap: max(1.5px, calc(var(--s) * .04)); }
@@ -352,21 +358,25 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* The left side, the conversation, and a file on the right (#viewer.beside).
    app.js, layout, decides what is a column and what lies over the page. */
 #app { flex: 1 1 auto; min-height: 0; display: flex; }
-#sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scroll-padding-bottom: calc(61px + max(8px, env(safe-area-inset-bottom))); scrollbar-color: var(--on-sidebar-muted) transparent; background: var(--bg-sidebar); color: var(--on-sidebar); }
+#sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scroll-padding-bottom: calc(53px + max(8px, env(safe-area-inset-bottom))); scrollbar-color: var(--on-sidebar-muted) transparent; background: var(--bg-sidebar); color: var(--on-sidebar); }
 #side-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px 10px; }
 /* The workspace's name, pressed for its settings. The arrow says that it can be. */
 #sidebar #ws-name { display: block; position: relative; min-width: 0; min-height: 44px; padding: 0 28px 0 10px; font-size: 17px; font-weight: 650; text-align: left; color: var(--on-sidebar); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 10px; }
 #ws-name::after { content: ""; position: absolute; right: 8px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; background: var(--on-sidebar-muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 #menu-close { color: var(--on-sidebar-muted); }
 /* Channels and bots scroll each on their own. The grid shares the height between the two: a short list takes only
-   its own, the other gets the rest. Both keep a row in sight (217px with their headings): on a screen too low for that the
+   its own, the other gets the rest. fitRows in app.js makes that whole rows, --grow higher than the least they are.
+   Both keep a row in sight (177px with their headings): on a screen too low for that the
    whole side bar scrolls, wherever the wheel or the finger is, and only the account stays at its foot. */
-#side-scroll { flex: 1; min-height: 217px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px 8px; scrollbar-color: var(--on-sidebar-muted) transparent; }
-.side-rows { min-height: 48px; overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; }
-#bots-rows { min-height: 56px; }
+#side-scroll { --grow: 0px; --channel-row: 44px; --bot-row: 44px; flex: 1; min-height: 177px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px; scrollbar-color: var(--on-sidebar-muted) transparent; }
+@media (pointer: fine) and (min-width: 761px) { #side-scroll { --channel-row: 36px; } }
+/* At an edge with more behind it lies a shade, under the rows. The first two move with the rows and cover it at the end.
+   position: what only a screen reader has, in a row, would otherwise make the side bar itself scroll where it is a drawer. */
+.side-rows { --shade: color-mix(in srgb, var(--on-sidebar) 20%, var(--bg-sidebar)); position: relative; min-height: var(--channel-row); overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; background: linear-gradient(var(--bg-sidebar) 70%, transparent) top / 100% 24px no-repeat local, linear-gradient(transparent, var(--bg-sidebar) 30%) bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, var(--shade), transparent) top / 100% 16px no-repeat, radial-gradient(farthest-side at 50% 100%, var(--shade), transparent) bottom / 100% 16px no-repeat; }
+#bots-rows { min-height: var(--bot-row); }
 #bots-rows:has(#bots:empty) { min-height: 0; } /* folded: no blank left */
 .side-rows + .side-list { border-top: 1px solid var(--sidebar-hover); } /* where the channels are cut off */
-.side-list { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.side-list { display: flex; align-items: center; gap: 8px; }
 .side-list h2 { flex: 1; min-width: 0; margin: 0; }
 .fold { display: flex; align-items: center; gap: 8px; width: 100%; white-space: nowrap; min-height: 44px; padding: 0 10px 0 12px; font-size: 13px; font-weight: 550; text-align: left; border-radius: 10px; }
 #side-scroll .fold { color: var(--on-sidebar-muted); }
@@ -377,7 +387,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #sidebar button { border: 0; background: none; color: inherit; }
 #sidebar button:hover, #sidebar li button:hover { background: var(--sidebar-hover); }
 #sidebar :focus-visible { outline-color: var(--on-sidebar); outline-offset: -2px; }
-#channels button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; font-weight: 450; color: var(--on-sidebar); text-align: left; border-radius: 10px; }
+#channels button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: calc(var(--channel-row) + var(--grow)); padding: 0 12px; font-weight: 450; color: var(--on-sidebar); text-align: left; border-radius: 10px; }
 #channels button span:first-child { color: var(--on-sidebar-muted); flex: none; width: 14px; text-align: center; }
 #channels .active button:first-child, #channels .active button:first-child:hover { position: relative; isolation: isolate; background: none; color: var(--on-sidebar-active); font-weight: 650; }
 #channels .active button:first-child::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--sidebar-active); }
@@ -386,7 +396,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channels .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The menu of a row lies over its right end; the name keeps out of its way. */
 #channels li { position: relative; } #channels li > :first-child { padding-right: 46px; }
-#channels .channel-more { position: absolute; right: 2px; top: 50%; translate: 0 -50%; display: grid; place-items: center; gap: 0; width: 40px; min-height: 40px; padding: 0; }
+#channels .channel-more { position: absolute; right: 2px; top: 50%; translate: 0 -50%; display: grid; place-items: center; gap: 0; width: 40px; min-height: 36px; padding: 0; }
 #channels .channel-more .i, #channels .active .channel-more .i { width: 20px; color: var(--on-sidebar-muted); }
 #channels .active .channel-more, #channels .active .channel-more:hover { background: none; } #channels .active .channel-more .i { color: var(--muted); }
 #channels .channel-more:hover .i, #channels .channel-more[aria-expanded="true"] .i { color: var(--on-sidebar); } #channels .active .channel-more:is(:hover, [aria-expanded="true"]) .i { color: var(--on-sidebar-active); }
@@ -407,26 +417,27 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* A channel just made: its row slides in, then lights up once. --in is how long ago, below zero. */
 #channels li.arriving { overflow: hidden; animation: row-in .42s ease-out var(--in) backwards; }
 #channels li.arriving button:first-child { animation: row-lit .6s ease-out calc(var(--in) + .42s); }
-@keyframes row-in { from { max-height: 0; translate: -24px 0; opacity: 0; } to { max-height: 48px; } }
+@keyframes row-in { from { max-height: 0; translate: -24px 0; opacity: 0; } to { max-height: 60px; } }
 @keyframes row-lit { from { background: var(--on-sidebar); color: var(--bg-sidebar); } }
-.bot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 4px 12px 4px 10px; text-align: left; border-radius: 10px; }
+/* Every row is as high: a name, and one line under it at most. What stands in either is fitted to its room, with these
+   fonts, by headOf and fitLine in app.js. */
+.bot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: calc(var(--bot-row) + var(--grow)); padding: 0 12px 0 10px; text-align: left; border-radius: 10px; }
 .bot .bot-text { flex: 1; min-width: 0; line-height: 1.35; }
-/* A name comes cut to its room (cutName in app.js). The @handle is never cut: without room beside the name it goes below it. */
-.bot .bot-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
-.bot .bot-head b { white-space: pre; }
-.bot .bot-head .bot-at { overflow-wrap: anywhere; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); }
-.bot .bot-sub { display: block; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); } .bot .bot-sub > * { display: inline-block; }
+.bot .bot-head { display: flex; align-items: baseline; gap: 8px; white-space: pre; }
+.bot .bot-at { font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); }
+.bot .bot-sub { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); }
+.bot .bot-sub .pill { padding: 0 8px; line-height: 17px; } .bot .bot-sub .more { color: var(--on-sidebar-muted); }
 .bot .bot-sub.bad { color: var(--bad); } .bot .bot-sub.warn { color: var(--warn); }
 #bots .off .bot-head b { color: var(--on-sidebar-muted); font-weight: 450; }
 #channels .cname + .pill { margin-left: auto; } #sidebar .pill.paused { color: var(--warn); }
 #sidebar .pill { background: var(--sidebar-hover); color: var(--on-sidebar-muted); font-size: 12px; flex: none; }
-#side-scroll .side-note { padding: 6px 12px; color: var(--on-sidebar-muted); font-size: 14px; }
+#side-scroll .side-note { min-height: calc(var(--bot-row) + var(--grow)); padding: 10px 12px; color: var(--on-sidebar-muted); font-size: 14px; }
 #side-scroll .side-add { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; margin: 0 9px 0 1px; padding: 0; color: var(--on-sidebar); border-radius: 8px; }
 .side-add::after { content: ""; position: absolute; inset: -9px; } /* 44 by 44 to press */
 #sidebar .side-add:focus-visible { outline: 2px solid var(--on-sidebar); outline-offset: 2px; }
 .side-add .i { width: 18px; height: 18px; }
 #side-foot { flex: none; position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)) 20px; border-top: 1px solid var(--sidebar-hover); font-size: 13px; color: var(--on-sidebar-muted); background: var(--bg-sidebar); }
-#me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
+#me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; margin-left: -10px; padding: 4px 10px; font-weight: 400; line-height: 1.35; text-align: left; border-radius: 10px; }
 #me .person { font-size: 15px; }
 #me .me-who { flex: 1; min-width: 0; }
 .me-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1136,7 +1147,6 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .help, .small, .notice-line, .chain, .day { font-size: 14px; }
   #login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { display: none; }
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: 0 1 44%; }
-  #channels button { min-height: 48px; }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
   #messages { padding: 16px 16px calc(20px + var(--fit, 0px)); }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
