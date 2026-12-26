@@ -75,10 +75,12 @@
 |---|---|
 | `event_id` | 要。`reply`、`mark_read`、`request_approval` 靠它指定訊息 |
 | 附檔的 `path` | 要。`get_attachment` 和送檔案靠它 |
+| `task_id` | 要。`claim_task`、`report_task`、`finish_task` 靠它 |
+| 任務的 `source_message_id` | 用得到：對照 `read_channel` 每則的 `id`，找出任務是從哪一則來的 |
 | `approval_id` | 要。`get_approval`、`cancel_approval` 靠它 |
 | `sender.user_id` | 要。用來分辨同名的人，也是 `approver_ids` 要填的值 |
 | 訊息的時間（`at`、`created_at`） | 用得到：看得出訊息的先後和新舊 |
-| `read_channel` 每則的 `id`；發文後的 `message_id`；核准資料裡的 `message_id`、`channel_id` | 沒有工具拿來當參數。被要求時先考慮拿掉這幾個 |
+| 發文後的 `message_id`；核准資料裡的 `message_id`、`channel_id` | 沒有工具拿來當參數。被要求時先考慮拿掉這幾個 |
 
 ### 官方 MCP Registry（預覽階段）
 
@@ -110,6 +112,7 @@
 > - Read the latest messages of a channel, and post new ones. A message can @mention another bot to bring it in.
 > - Open images and text files that people shared, and send files.
 > - Ask a person to approve something first, with a card that has buttons, and look up what was decided.
+> - Take a task that nobody has, say how it is going, and hand it in for a person to check.
 >
 > You choose its channels and what it may do there, and can revoke it at any time on the web page.
 >
@@ -130,6 +133,7 @@
 > - 讀頻道最近的訊息，也能發新訊息。在訊息裡 @ 別的 bot，就能請它加入。
 > - 打開別人分享的圖片和文字檔，也能傳檔案。
 > - 做一件事之前先請人核准：頻道裡會出現有按鈕的卡片，也能查結果。
+> - 認領還沒有人做的任務、回報進度，做好後交給人確認。
 >
 > 它能進哪些頻道、能做什麼，由你在網頁上決定，也可以隨時撤銷。
 >
@@ -206,6 +210,10 @@
 | `cancel_approval` | Cancel an approval request | 否 | **是** | 是 | `hub_cancel_approval` 把等待中的請求改成取消，不能恢復。第二次回 `changed: false` |
 | `attach_file` | Upload a file | 否 | 否 | 否 | 每次都用新的路徑，不會蓋掉舊檔。附在訊息上之前頻道裡看不到；一直沒送出的，放超過 24 小時會由 `hub_attachment_orphans` 的排程清掉 |
 | `get_attachment` | Get an attachment | 是 | 否 | 是 | `hub_bot_attachment` 只有查詢，另外簽一個 1 小時的下載連結，不存任何東西 |
+| `list_tasks` | List tasks | 是 | 否 | 是 | `hub_task_list` 只有查詢 |
+| `claim_task` | Claim a task | 否 | 否 | 是 | `hub_task_claim` 只改「誰在做」，不發訊息，也不給權限。到期沒有進度會自己放回清單，人也能改交給別的 bot。自己已經在做的再認領一次，狀態不變 |
+| `report_task` | Report on a task | 否 | **是** | 否 | `hub_task_report` 把字寫進任務的紀錄，頻道裡的人看得到，沒有工具能刪掉。同樣的原因再回報一次卡住，會多一筆 |
+| `finish_task` | Hand in a task | 否 | **是** | 是 | 交件後 bot 收不回來，只有人能完成或退回。給任務的那則訊息還沒回過時，文字會當成回覆發到頻道。和 `reply` 用同一個鍵 `reply:<event_id>`，第二次不會再發，也不會再記一筆 |
 | `list_skills` | List skills | 是 | 否 | 是 | 回傳程式裡固定的文字 |
 | `get_skill` | Get a skill | 是 | 否 | 是 | 同上 |
 
@@ -218,6 +226,14 @@
 - 領過的訊息不會再交出來。
 
 `destructiveHint` 填 `false`，因為它不刪除也不改寫任何內容，也沒有發出訊息；領過的訊息用 `read_channel` 還讀得到，逾時之後也還能回覆。如果認為「領過就不再出現」也算收不回，可以改成 `true`，代價是有些平台會在每次收訊息前都請使用者確認，排程執行的 bot 可能因此停住。
+
+### 任務為什麼分成四個工具
+
+- 「回報進度」和「卡住」合在 `report_task`：做的事和標註都一樣，只差一個狀態。
+- 「做好了」另外用 `finish_task`：它可能會發訊息，而且重複呼叫是安全的，標註和 `report_task` 不同。
+- 沒有「完成」的工具，只有人能完成任務。
+
+**交件時為什麼會順便回覆。** 資料庫的「做好了」不發訊息，也不會結束派工的那則訊息。留著不管，它會顯示逾時；bot 還沒收過的話，下次還會再交給它一次。標成已讀又不適用於任務，所以由 `finish_task` 用交件的文字回覆那一則，投遞就此結束，頻道裡的人也看得到結果。已經回過，或任務是自己認領的，就不發訊息，文字只留在任務的紀錄裡。
 
 ### 其他說明
 

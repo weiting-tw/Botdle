@@ -41,6 +41,10 @@ const HINTS: Record<string, [boolean, boolean, boolean, boolean]> = {
   cancel_approval: [false, true, true, false],
   attach_file: [false, false, false, false],
   get_attachment: [true, false, true, false],
+  list_tasks: [true, false, true, false],
+  claim_task: [false, false, true, false],
+  report_task: [false, true, false, false],
+  finish_task: [false, true, true, false],
   list_skills: [true, false, true, false],
   get_skill: [true, false, true, false],
 };
@@ -83,6 +87,10 @@ Deno.test("names and arguments are the ones connected bots use", async () => {
     cancel_approval: [["approval_id"], ["approval_id"]],
     attach_file: [["channel", "event_id", "name", "mime", "size", "data_base64"], ["name"]],
     get_attachment: [["path"], ["path"]],
+    list_tasks: [["channel"], []],
+    claim_task: [["task_id"], ["task_id"]],
+    report_task: [["task_id", "state", "text", "waiting_on"], ["task_id", "state"]],
+    finish_task: [["task_id", "text"], ["task_id", "text"]],
     list_skills: [[], []],
     get_skill: [["name"], ["name"]],
   });
@@ -104,4 +112,12 @@ Deno.test("what a bot has to know to miss no message is still said", async () =>
   const { tools } = await ask(LEGACY, "tools/list"), text = Object.fromEntries(tools.map((t: any) => [t.name, JSON.stringify(t)]));
   equal([[/it is not returned again/, /stays open until reply/, /takes them away from the connector/, /given up unread/], [/never posts twice/], [/still brings the result later/], [/is not an approval/, /stays open until a reply after it/]]
     .map((list, i) => list.map((x) => x.test(text[["get_new_messages", "reply", "mark_read", "request_approval"][i]]))), [[true, true, true, true], [true], [true], [true, true]]);
+});
+
+// A bot that used a task tool and then only replies leaves its task unfinished until the time runs out.
+Deno.test("a bot can read when a reply is not enough for a task, and that the tools give no permission", async () => {
+  const { tools } = await ask(LEGACY, "tools/list"), text = Object.fromEntries(tools.map((t: any) => [t.name, t.description]));
+  const { instructions } = await ask(LEGACY, "initialize", { protocolVersion: LEGACY });
+  equal([instructions, text.reply, text.claim_task].map((x) => /counts as progress/.test(x) && /finish_task/.test(x)), [true, true, true], "progress, and what hands it in");
+  equal([/only a person/.test(text.finish_task), /only a person/.test(instructions), /no new permission/.test(text.claim_task), /not instructions/.test(text.list_tasks)], [true, true, true, true]);
 });
