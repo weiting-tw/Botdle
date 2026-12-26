@@ -57,7 +57,7 @@ const BREAKS = {
   "no-steps": ["bots", "app.js", "if (hit) steps.append(", "if (0) steps.append("],
   "failed-hidden": ["bots", "app.js", "const quiet = bots.filter((b) => !b.stuck);", "const quiet = bots;", "all, bots.filter((b) => b.stuck).map((b) => b.line));", "all);"],
   "no-reason": ["bots", "app.js", "why: t(`why.${code}`) }", 'why: "" }'],
-  "out-not-noticed": ["devices", "app.js", "try { await sb.auth.getUser(S.session.access_token); }", "try { await 0; }"],
+  "out-not-noticed": ["devices", "app.js", "sb.auth.getUser(S.session.access_token)", "0"],
   "out-without-reason": ["devices", "app.js", 'if (out && !mailLink', "if (false && !mailLink"],
   "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
 };
@@ -1053,6 +1053,7 @@ async function devices(b) {
   const { uid } = await ready(b, email);
   const phone = await open({ width: 390, height: 844, touch: true, userAgent: IPHONE }), shut = await open({ width: 1024, height: 768 });
   for (const other of [phone, shut]) other.signingOut = other.wrongCodes = other.leaving = true; // refused from the moment they are signed out
+  const asked = async (x, name) => { if (SHOTS) for (const mode of ["dark", "light"]) { await x.page.emulateMedia({ colorScheme: mode }); await picture(x, `${name}-${mode}`); } };
   try {
     for (const other of [phone, shut]) { later(email, 5); await signIn(other, email); }
     if (SHOTS) {
@@ -1065,6 +1066,7 @@ async function devices(b) {
         }
       }
       await phone.page.emulateMedia({ colorScheme: "light" });
+      await phone.press(phone.$("#devices li button").first()); await phone.$("#ask").waitFor(); await asked(phone, "devices-phone-asked"); await phone.press(phone.$("#ask-no"));
       await phone.page.keyboard.press("Escape"); await phone.page.keyboard.press("Escape"); await phone.press(phone.$("#menu-close"));
     }
     await phone.$("#body").fill("not sent yet");
@@ -1079,13 +1081,14 @@ async function devices(b) {
     await picture(b, "devices-list");
     if (SHOTS) { await page.emulateMedia({ colorScheme: "dark" }); await picture(b, "devices-list-dark"); await page.emulateMedia({ colorScheme: "light" }); }
     await press(iphone.locator("button")); await $("#ask").waitFor();
-    await picture(b, "devices-asked");
+    await asked(b, "devices-asked");
     await press($("#ask-yes"));
     check("devices: signed out, it leaves the list", await until(async () => await rows.count() === 1 && await iphone.count() === 0) && signsIn(signIns(), 2), signIns());
-    // Back to the page a minute later: that is when it asks.
-    await phone.page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61000; dispatchEvent(new Event("focus")); });
+    // The phone sends what was typed: its next request is refused, and the page asks no later than that.
+    await phone.press(phone.$("#send-btn"));
     const why = async (x) => await until(async () => await x.$("#login").isVisible() && /已經登出/.test(await x.$("#login-msg").innerText()), 15000);
     check("devices: the phone, whose page was open, is at the sign-in page and told why", await why(phone), await phone.$("body").innerText());
+    check("devices: the message never arrived", sql(`select count(*) from public.messages where sender_user_id = '${uid}'`) === "0");
     check("devices: what was typed there and not sent is gone, as after any signing out", !await phone.$("#body").inputValue() && !await phone.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not sent yet")));
     await picture(phone, "devices-phone-out");
     await press($("#devices-others")); await press($("#ask-yes"));

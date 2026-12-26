@@ -23,7 +23,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "devices.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 const kept = globalThis.__kept = { keys: new Map(), left: new Map(), fails: false };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept;
 export const loadIdentity = async (u) => k.keys.get(u) ?? null;
@@ -47,6 +47,8 @@ function from(t) {
 }
 async function rpc(name, a) {
   if (name === "e2e_enabled") { const data = db.allowed; await db.asking; return { data, error: null }; }
+  if (name === "my_sign_ins") return { data: { devices: [{ id: "s2", user_agent: null, signed_in_at: new Date().toISOString(), last_used_at: new Date().toISOString(), current: false }], assistants: [] }, error: null };
+  if (name === "sign_out_device") db.ended = true;
   if (name !== "e2e_set_identity") return { data: [], error: null };
   db.sent.push(a);
   const now = db.identities.find((i) => !i.retired_at);
@@ -75,6 +77,13 @@ const said = () => $("e2e-body").querySelector(".error")?.textContent ?? "";
 const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
   await until(() => !$("app").hidden); await wait(150); };
 
+// The question before a device is signed out has a line about new keys, where the account has some.
+const asksKeys = async () => {
+  $("me").click(); const b = await until(() => $("devices").querySelector("li button")); b?.click(); await wait();
+  const line = $("ask-text").querySelector("button"); if (!line) $("ask-no").click();
+  await wait(); return !b ? "no list" : line;
+};
+
 // --- nobody else sees any of it
 db.allowed = false;
 authCb("INITIAL_SESSION", null); await signIn();
@@ -89,6 +98,7 @@ const retry = await until(() => $("loading").querySelector("button")); db.failin
 await until(() => !$("app").hidden && $("loading").hidden); await wait(300);
 check("loading again after an error leaves one place for the keys, not two", early && retry && d.querySelectorAll("#me-e2e").length === 1 && d.querySelectorAll("#e2e-sheet").length === 1, `${early} ${!!retry} ${d.querySelectorAll("#me-e2e").length} ${d.querySelectorAll("#e2e-sheet").length}`);
 check("one that is finds it in the account window, before signing out", $("me-e2e")?.previousElementSibling?.id === "me-account" && $("me-e2e").textContent.includes("還沒有鑰匙"), $("me-e2e")?.textContent);
+check("signing out a device: nothing about keys for who has made none", await asksKeys() === null);
 
 // --- setting up
 press("開始設定", $("me-e2e"));
@@ -118,6 +128,10 @@ check("trying a wrong code", said().includes("打不開"), said());
 await enter(code);
 check("and the right one: nothing changes", $("toast").textContent.includes("可以用") && db.sent.length === 1 && db.backups.length === 1, $("toast").textContent);
 
+const line = await asksKeys(); line?.click?.(); await wait();
+check("signing out a device: with keys a line that opens the page for new ones, and signs nothing out", line?.textContent === "裝置弄丟了？也換一組 🔒 鑰匙" && !$("ask").open && $("e2e-sheet").open && $("e2e-body").textContent.includes("永遠讀不到") && !db.ended && db.sent.length === 1, $("e2e-body").textContent);
+$("e2e-sheet").querySelector(".sheet-close").click();
+
 // --- signing out takes the keys away first
 $("signout").click(); await wait();
 check("signing out asks, with what is needed next time", $("ask").open && $("ask-text").textContent.includes("救援碼"));
@@ -131,6 +145,9 @@ check("yes: the keys go, the record of the channels stays, then signed out", sig
 // --- another device: only the code opens them
 await signIn(); await until(() => $("me-e2e"));
 check("signed in without the keys", $("me-e2e").textContent.includes("還沒有你的鑰匙"), $("me-e2e").textContent);
+(await asksKeys())?.click?.(); await wait();
+check("signing out a device: the line is there too, the account has keys", $("e2e-body").textContent.includes("永遠讀不到"));
+$("e2e-sheet").querySelector(".sheet-close").click();
 press("輸入救援碼", $("me-e2e")); await enter("C".repeat(32));
 check("a wrong code opens nothing", said().includes("打不開") && !kept.keys.size, said());
 const real = db.backups[0].backup; db.backups.push({ identity_id: "i1", backup: { ...real, ct: `${real.ct.slice(0, -4)}AAAA` } });
@@ -155,6 +172,9 @@ db.identities[1].retired_at = "now"; db.identities.push({ id: "i3", enc: "x", si
 authCb("SIGNED_OUT", null); await wait(150);
 check("signed out by the server: the keys stay, and the login page offers to delete them", kept.keys.size === 1 && !!$("left-keys"), $("login-card").textContent.slice(-80));
 await signIn(); await until(() => $("me-e2e"));
+(await asksKeys())?.click?.(); await wait();
+check("signing out a device: and when they were changed elsewhere", $("e2e-body").textContent.includes("永遠讀不到"));
+$("e2e-sheet").querySelector(".sheet-close").click();
 press("查看怎麼處理", $("me-e2e"));
 check("keys that were changed elsewhere: it warns, and keeps the old ones", $("e2e-body").textContent.includes("有人登入過你的帳號") && kept.keys.size === 1, $("me-e2e").textContent);
 authCb("SIGNED_OUT", null); await until(() => $("left-keys"));

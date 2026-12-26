@@ -63,7 +63,10 @@ class Secret {
         el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${state}`))),
       el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${state}`)));
   }
-  open() { this.openSheet("e2e-sheet"); this.show(this.vault.state); }
+  open(page = this.vault.state) { this.openSheet("e2e-sheet"); this.show(page); }
+  // For the question about signing out a device (devices.js): the account has keys, here or elsewhere.
+  get hasKeys() { return !this.failed && this.vault.state !== "new"; }
+  renew() { this.open("renew"); }
 
   // ---- the pages of the window ----
   show(page, ...more) {
