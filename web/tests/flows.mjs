@@ -1136,16 +1136,17 @@ async function update(b) {
   const of = (s) => s && JSON.parse(Buffer.from(s.access_token.split(".")[1], "base64url")).session_id;
   const newer = () => page.evaluate(() => typeof globalThis.supabase.createClient(location.origin, "k", { auth: { storageKey: "none", persistSession: false } }).auth.signInWithPasskey === "function");
   const mine = async (uid) => (await $("#login").isHidden()) && (await $("#channel-title").innerText()).startsWith("#") && sql(`select count(*) from auth.sessions where user_id = '${uid}'`) === "1";
-  // Ways of the new file that this one lacks don't matter here: the page is only signed in with it.
-  site.change = (path, body) => /^vendor\/supabase-js-[^/]+\/supabase\.js$/.test(path) ? old : change(path, body);
+  // Ways of the new file that this one lacks don't matter here: the page is only signed in with it. As in Botdle, each
+  // version has its own address: under one address, a browser that keeps files would go on with the old one.
+  const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
+  site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address) : change(path, body);
+  site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
   let was, uid;
   try {
     await signIn(b, email); ({ uid } = await fixtures(page));
     was = await kept();
     check(`update: signed in with supabase-js ${BEFORE.version}`, was?.refresh_token && !await newer(), Object.keys(was ?? {}));
-  } finally { site.change = change; }
-  const cache = await page.context().newCDPSession?.(page).catch(() => null); // the file has the same address here, and in Botdle another one
-  await cache?.send("Network.setCacheDisabled", { cacheDisabled: true });
+  } finally { Object.assign(site, { change, answer }); }
   await loadAgain(b);
   check("update: the new version opens signed in, with the same sign-in", await newer() && of(await kept()) === of(was) && await mine(uid), [await newer(), of(await kept()) === of(was)]);
   // Closed for longer than a token lasts, as over a night: the old one kept is over when the new version opens.
