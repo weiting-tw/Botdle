@@ -2205,6 +2205,82 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   log.length = 0;
 });
 
+// ---- the page of third-party licenses ----
+// It is in every copy that is published (scripts/licenses.mjs), so also in this one.
+{
+  const go = async ({ page }, more = "") => { await page.goto(`${home}licenses/${more}`); await page.waitForFunction(() => document.documentElement.lang && document.querySelector("[data-lang] option")); };
+  const openAll = (page) => page.evaluate(() => { for (const d of document.querySelectorAll("main details")) d.open = true; });
+  const words = ({ $ }) => $("[data-i18n]").evaluateAll((all) => all.map((n) => n.textContent));
+  await part("licenses", { signedIn: false, locale: "zh-TW", reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b;
+    for (const lang of ["zh-Hant", "en"]) {
+      const wide = [];
+      for (const width of [360, 390, 701, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        await go(b, `?lang=${lang}`);
+        if (width === 390 || width === 1440) await shot(b, `licenses-${lang}-${width}`);
+        await openAll(page);
+        wide.push(...await page.evaluate(() => { const w = innerWidth; return [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && (n.getBoundingClientRect().right > w + .5 || n.localName === "pre" && n.scrollWidth > n.clientWidth)).map((n) => `${w}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > w ? [`${w}: the page`] : []); }));
+      }
+      check(`licenses: ${lang}: from 360 to 1440 wide nothing is wider than the page, with every text open`, !wide.length, wide.slice(0, 5));
+      const said = await words(b), { text } = lang === "en" ? en : zhHant;
+      check(`licenses: ${lang}: its words are in that language, also in the title`, said.includes(text["licenses.intro"]) && !mixed(lang, said).length && await page.title() === `${text["licenses.title"]} · Botdle`, [said, await page.title()]);
+      const links = await page.$$eval("a[data-keep]", (all) => all.map((a) => a.href));
+      check(`licenses: ${lang}: its links to other pages keep the language`, links.length === 2 && links.every((u) => new URL(u).searchParams.get("lang") === lang), links);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await go(b);
+    check("licenses: the language of the device, and every text closed", await $("h1").textContent() === zhHant.text["licenses.title"] && await $("main details").count() > 8 && await $("main pre >> visible=true").count() === 0);
+    await $("main summary").first().click();
+    check("licenses: pressing one opens its text", await $("main pre >> visible=true").count() === 1 && (await $("main pre").first().innerText()).length > 500);
+    await $("main summary").nth(1).focus(); await page.keyboard.press("Enter");
+    check("licenses: and so does the keyboard", await $("main pre >> visible=true").count() === 2);
+    await shot(b, "licenses-open-1440");
+    await $("[data-lang]").selectOption("en");
+    check("licenses: another language can be picked, and what is open stays so", await $("h1").textContent() === en.text["licenses.title"] && await page.title() === `${en.text["licenses.title"]} · Botdle` && await $("main pre >> visible=true").count() === 2);
+    const [file] = await Promise.all([page.waitForEvent("download"), $("main a[download]").click()]);
+    check("licenses: the list is saved under a name that says what it is", file.suggestedFilename() === "botdle-sbom.json" && JSON.parse(readFileSync(await file.path(), "utf8")), file.suggestedFilename());
+    check("licenses: without the policy pages there is no empty foot", await $("footer").isHidden());
+    await $(".ab-brand").click(); await page.waitForURL("**/about/");
+    await $('footer a[href="../licenses/"]').scrollIntoViewIfNeeded(); await shot(b, "licenses-about-1440");
+    await $('footer a[href="../licenses/"]').click(); await page.waitForURL("**/licenses/");
+    check("licenses: the foot of the page about Botdle leads there, still in English", await until(async () => await $("h1").textContent() === en.text["licenses.title"]));
+    await $(".ab-signin").click(); await page.waitForURL(home); await $("#login").waitFor();
+    check("licenses: the sign-in has no link to it", await $('#login a[href*="licenses"]').count() === 0);
+  });
+  await part("licenses without scripts", { signedIn: false, javaScriptEnabled: false }, async ({ page, $ }) => {
+    await page.goto(`${home}licenses/`);
+    check("licenses: without scripts its words are there in both languages, and no picker", await $("h1").innerText() === `${zhHant.text["licenses.title"]} · ${en.text["licenses.title"]}` && (await $("main > p, main li > p").allInnerTexts()).every((s) => s.includes(" · ")) && await $(".lang").isHidden());
+    await $("main summary").first().click();
+    check("licenses: and the texts open", await $("main pre >> visible=true").count() === 1);
+  });
+  for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`licenses from the settings, ${size}`, options, async (b) => {
+    const { page, $, context } = b, its = $('#set-help a[href="licenses/"]');
+    await enter(b); if (size === "phone") await $("#menu").click();
+    await $("#me").click(); await $("#help-open").click(); await its.waitFor();
+    await shot(b, `licenses-settings-${size}`);
+    const [beside] = await Promise.all([context.waitForEvent("page"), its.click()]);
+    await beside.waitForURL("**/licenses/");
+    check(`licenses: from the settings it opens beside the app, ${size}`, await until(() => beside.locator("main details").first().isVisible()) && await $("#settings-sheet").isVisible());
+    await beside.close();
+  });
+  await part("touch, licenses", { ...PHONE, signedIn: false }, async (b) => {
+    await go(b); await openAll(b.page);
+    await fits(b, "the page of licenses", "body", ".ab-brand", ".ab-signin", "[data-lang]", "main summary", "main a[download]");
+    await b.page.goto(`${home}about/`); await b.$('footer a[href="../licenses/"]').scrollIntoViewIfNeeded();
+    await fits(b, "the foot of the page about Botdle, with the one to the licenses", "footer", 'a[href="../licenses/"]');
+    await shot(b, "licenses-about-phone");
+  });
+  await part("contrast, licenses", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+    for (const width of [1440, 390]) {
+      await b.page.setViewportSize({ width, height: 900 });
+      await go(b); await openAll(b.page);
+      await sweeper(b, `${width} wide`, ["light", "dark"])("the page of licenses", "body", ["h1", "main summary", ".kind", "main pre", "main a[download]"], undefined, "a, summary");
+      await go(b); await shot(b, `licenses-dark-${width}`);
+    }
+  });
+}
+
 // ---- the policy pages ----
 // Made from docs/policies/ with everything filled in, as they go online then (scripts/policies.mjs), with the links to them.
 {
@@ -2262,6 +2338,7 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
     const [beside] = await Promise.all([context.waitForEvent("page"), $("#set-help .policies a").first().click()]);
     await beside.waitForURL("**/privacy/");
     check("policy pages: from the settings they open beside the app", await until(async () => !!await shown(beside)) && await $("#settings-sheet").isVisible());
+    check("policy pages: there the one to the licenses is on a line of its own below them", await $("#set-help").evaluate((n) => { const all = [...n.querySelectorAll(".policies a")].map((a) => a.getBoundingClientRect()); return all.length === 5 && all.slice(0, 4).every((r) => r.bottom <= all[4].top + 1); }));
     await beside.close();
   });
   await part("touch, policy pages", { ...PHONE, signedIn: false }, async (b) => {

@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install --no-save --no-package-lock jsdom@25
+      - run: npm install --no-save --no-package-lock jsdom@25 ajv@8
         working-directory: web/tests
       - run: .github/run-tests.sh node web/tests/*.test.mjs
         env:

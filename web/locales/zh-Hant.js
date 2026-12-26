@@ -295,6 +295,12 @@ export default {
     "policy.terms": "服務條款",
     "policy.use": "使用規範",
     "policy.support": "支援",
+    // The page of licenses (scripts/licenses.mjs)
+    "licenses.title": "第三方授權",
+    "licenses.intro": "Botdle 的網頁用了這些別人寫的軟體和檔案。點開可以看授權全文，內容是原文。",
+    "licenses.inside": "其中包含",
+    "licenses.sbom.text": "軟體元件清單（SBOM）也包含伺服器用到的套件。",
+    "licenses.sbom": "下載軟體元件清單",
     "signout.failed": "登出失敗：{why}",
     "side.nobots": "還沒有 bot，接一個進來吧。",
     "menu.open": "打開選單",

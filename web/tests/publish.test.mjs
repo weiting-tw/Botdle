@@ -25,10 +25,13 @@ const isPage = (f) => path.basename(f) === "index.html";
 const numbered = files(web).filter((f) => ours(f) && /\.(m?js|css)\?v=/.test(fs.readFileSync(path.join(web, f), "utf8")));
 check("no source in web/ has a ?v= on a script or style (publishing adds it)", !numbered.length, numbered.join(" "));
 
-// --- the copy of the real web/
+// --- the copy of the real web/, without the page of licenses: licenses.test.mjs has what that adds
 const node = (prog, ...args) => spawnSync(process.execPath, [prog, ...args], { encoding: "utf8" });
+const real = path.join(tmp, "real/scripts/publish-web.mjs");
+fs.cpSync(web, path.join(tmp, "real/web"), { recursive: true, filter: (f) => f !== path.join(web, "tests") });
+fs.mkdirSync(path.dirname(real)); fs.copyFileSync(script, real);
 const out = path.join(tmp, "out");
-const built = node(script, "build", out, "81");
+const built = node(real, "build", out, "81");
 check("build of web/ succeeds", built.status === 0, built.stderr);
 if (built.status === 0) {
   // sw.js is code, and still only at the top: a browser asks for it at that one address.
@@ -69,7 +72,7 @@ check("and what it shows is at a fixed address too", [...worker.matchAll(/"(icon
 const withNews = (name, news) => {
   const dir = path.join(tmp, name);
   process.env.PUBLISH_NEWS = news;
-  const r = node(script, "build", dir, "81");
+  const r = node(real, "build", dir, "81");
   delete process.env.PUBLISH_NEWS;
   check(`build with ${name} succeeds`, r.status === 0, r.stderr);
   return dir;

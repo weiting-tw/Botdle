@@ -5,7 +5,8 @@
 //   node scripts/publish-web.mjs publish <site-url> [remote]   main of the remote -> its gh-pages
 //   node scripts/publish-web.mjs build <dir> <version> [site]  only the copy, of this checkout
 // The addresses are in sites.json; <site-url> is one of them, and [site] is old, app or www.
-// Once docs/policies/ is filled in, policies.mjs adds the policy pages and the links to them.
+// licenses.mjs adds the page of third-party licenses, licenses/sbom.json and the links to it, and policies.mjs the
+// policy pages and theirs, once docs/policies/ is filled in.
 // At the top of the copy are the index.html pages, the files that are no
 // code and keep their address (icons, install.sh, llms.txt, pictures), and sw.js.
 import { execFileSync } from "child_process";
@@ -17,6 +18,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Version folders left on gh-pages, for pages opened before that still load more. About 6 MB each, and
 // Pages puts up the whole site each time. A page older than that says to reload (gone() in app.js).
 const KEEP = 30;
+const LICENSES = "licenses"; // the folder of the page of licenses.mjs, which is loaded only where it is needed
 
 // Shows notifications. A browser that has it asks for a newer one at the address it got it from, and it works only for
 // pages beside it or below. So it is at the top, never in a version folder. Only the app has it (sites.mjs).
@@ -83,11 +85,11 @@ function build(src, out, version) {
 }
 
 // The copy for one of the addresses in sites.json, from `web`, which is changed. sites.mjs has what differs.
-async function buildFor(web, out, version, sites, kind, templates, policies) {
+async function buildFor(web, out, version, sites, kind, templates, added) {
   const { prepare, finish } = await import("./sites.mjs");
-  prepare(web, sites, kind, policies);
+  prepare(web, sites, kind, added);
   build(web, out, version);
-  finish(out, sites, kind, version, templates, policies);
+  finish(out, sites, kind, version, templates, added);
 }
 
 // No line-ending setting of this computer may change what is published.
@@ -186,25 +188,32 @@ async function publish(siteUrl, remote) {
     // Larger than any before, also after a publish that stopped half way. Numbers from 80 on were written by hand.
     const { folders, live } = published(pages);
     const version = 1 + Math.max(80, live, ...folders), folder = `v${version}`;
-    git(["read-tree", `${main}:web`], { env: index("main") });
-    git(["checkout-index", "-a", `--prefix=${tmp}/web/`], { env: index("main") });
-    // The policy pages too are as main has them, never with other values.
-    let names = [], policies = []; // that there can be, and that there are
-    if (git(["ls-tree", "--name-only", main, "docs/policies/values.json"])) {
+    const isOnMain = (what) => !!git(["ls-tree", "--name-only", main, what]);
+    const take = (dir) => { // a folder of main, into tmp
+      const env = index(`${dir.replaceAll("/", "-")}.index`);
+      git(["read-tree", `${main}:${dir}`], { env });
+      git(["checkout-index", "-a", `--prefix=${tmp}/${dir}/`], { env });
+    };
+    take("web");
+    // The page of licenses and the policy pages too are as main has them, never as this checkout does.
+    const names = [LICENSES], added = []; // the pages that there can be, and that there are
+    if (isOnMain("scripts/components")) {
+      const { addLicenses } = await import("./licenses.mjs");
+      for (const dir of ["scripts/components", "scripts/licenses", "supabase/functions", "connector", "proxy"]) if (isOnMain(dir)) take(dir);
+      addLicenses(path.join(tmp, "web"), tmp, { version: String(version), at: new Date(git(["show", "-s", "--format=%ct", main]) * 1000).toISOString() });
+      added.push(LICENSES);
+    }
+    if (isOnMain("docs/policies/values.json")) {
       const { addPolicies, NAMES } = await import("./policies.mjs");
-      for (const [from, to] of [["docs/policies", "policies"], ["scripts/policies", "policy-templates"]]) {
-        git(["read-tree", `${main}:${from}`], { env: index(`${to}.index`) });
-        git(["checkout-index", "-a", `--prefix=${tmp}/${to}/`], { env: index(`${to}.index`) });
-      }
-      const left = addPolicies(path.join(tmp, "web"), path.join(tmp, "policies"), path.join(tmp, "policy-templates"));
-      names = NAMES;
-      if (!left.length) policies = NAMES;
+      for (const dir of ["docs/policies", "scripts/policies"]) take(dir);
+      const left = addPolicies(path.join(tmp, "web"), path.join(tmp, "docs/policies"), path.join(tmp, "scripts/policies"));
+      names.push(...NAMES);
+      if (!left.length) added.push(...NAMES);
       else console.log(`Without the policy pages: ${left.length} things are still to be filled in or done (node scripts/policies.mjs lists them).`);
     }
     if (sites) {
-      git(["read-tree", `${main}:scripts/moved`], { env: index("moved") });
-      git(["checkout-index", "-a", `--prefix=${tmp}/templates/`], { env: index("moved") });
-      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, path.join(tmp, "templates"), policies);
+      take("scripts/moved");
+      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, path.join(tmp, "scripts/moved"), added);
     } else build(path.join(tmp, "web"), built, String(version));
     const files = list(built).filter((f) => !["_headers", "_redirects", "wrangler.jsonc", ".assetsignore", ".nojekyll"].includes(f));
 
@@ -237,7 +246,7 @@ async function publish(siteUrl, remote) {
     now = `No page points to ${folder}/ unless ${remote} took this push after all; what is online works either way. Run publish again.`;
     // The oldest folders go. The one the pages used until now stays.
     const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
-    const gone = names.filter((name) => !files.includes(`${name}/index.html`)); // policy pages that are not online any more, or on another site now
+    const gone = names.filter((name) => !files.includes(`${name}/index.html`)); // pages that are not online any more, or on another site now
     push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : []),
       ...(files.includes("old.html") ? [] : [["rm", "-f", "-q", "--cached", "--ignore-unmatch", "old.html"]]), // of a move that was taken back: the folder it needs goes one day
       ...(gone.length ? [["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", ...gone]] : [])));
@@ -262,16 +271,21 @@ try {
     const [out, version, kind] = args, tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-build-")), web = path.join(tmp, "web"), docs = path.join(root, "docs/policies");
     try {
       fs.cpSync(path.join(root, "web"), web, { recursive: true, filter: (from) => path.relative(path.join(root, "web"), from) !== "tests" });
-      let policies = [];
+      const added = [];
+      if (fs.existsSync(path.join(root, "scripts/components"))) {
+        const { addLicenses } = await import("./licenses.mjs");
+        addLicenses(web, root, { version }); // without a time: this checkout may be like no commit
+        added.push(LICENSES);
+      }
       if (fs.existsSync(path.join(docs, "values.json"))) {
         const { addPolicies, NAMES } = await import("./policies.mjs"), other = process.env.PUBLISH_POLICY_VALUES; // another values.json, for the tests and to look at the pages
-        if (!addPolicies(web, docs, path.join(root, "scripts/policies"), other ? fs.readFileSync(other, "utf8") : undefined).length) policies = NAMES;
+        if (!addPolicies(web, docs, path.join(root, "scripts/policies"), other ? fs.readFileSync(other, "utf8") : undefined).length) added.push(...NAMES);
       }
       if (!kind) build(web, path.resolve(out), version);
       else {
         const { readSites } = await import("./sites.mjs"), sites = readSites(fs.readFileSync(process.env.PUBLISH_SITES || path.join(root, "scripts/sites.json"), "utf8")); // PUBLISH_SITES: other addresses, for the tests
         if (!sites[kind]?.url) throw new Error(`"${kind}" is no site in sites.json`);
-        await buildFor(web, path.resolve(out), version, sites, kind, path.join(root, "scripts/moved"), policies);
+        await buildFor(web, path.resolve(out), version, sites, kind, path.join(root, "scripts/moved"), added);
       }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }

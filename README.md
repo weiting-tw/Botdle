@@ -644,6 +644,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   `docs/policies/values.json` is still to be filled in, publishing leaves all of it out, and says so.
   `node scripts/policies.mjs` lists what is missing; the top of that file says how to look at the pages before.
 
+  The page of third-party licenses (`/licenses/`) and the software list to download from it (`/licenses/sbom.json`) are
+  made in the same step from what `main` has in `web/vendor/`, `supabase/functions/`, `connector/`, `proxy/` and
+  `scripts/components/`, and do not wait for the policies. They get a link in the settings' help and at the foot of the
+  about page. When a package is missing in that data, publishing stops before it pushes anything, and names it.
+
   `node scripts/publish-web.mjs build <dir> <version>` only makes the copy, of your checkout, to
   look at or test. `web/` itself also runs as it is on any static file server. Another host has to
   send `Access-Control-Allow-Origin: *` for the folders' `vendor/`, as GitHub Pages does: the PDF
@@ -695,6 +700,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
 | `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |
+| `scripts/components.mjs`, `scripts/components/` | Lists every third-party package in the web page, the edge functions and the connector, and makes the software list (CycloneDX) from it. One that is not in the data is an error |
+| `scripts/licenses.mjs`, `scripts/licenses/` | Makes the page of third-party licenses (繁體中文 and English), and puts it and the software list from `scripts/components.mjs` into the copy that is published |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/reviewer-workspace.py` | Fills the reviewers' workspace with sample data; can be run again |
@@ -757,8 +764,10 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
-node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
-node policies.test.mjs                                          # 130 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
+node move.test.mjs                                              # 45 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
+node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
+node sbom.test.mjs                                              # 47 checks: the software list against the official schema, and that no third-party package is missing (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
