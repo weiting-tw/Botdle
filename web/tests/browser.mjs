@@ -3120,7 +3120,7 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
       line.style.cssText = "position: absolute; width: max-content; max-width: none; overflow: visible; white-space: nowrap";
       const span = (cls, ...in_) => { const x = document.createElement("span"); x.className = cls; x.append(...in_); return x; };
       line.append(...pieces.map(([x, pill], i) => span(pill ? "pill" : "", !pill && pieces[i + 1]?.[1] === false ? `${x} ·` : x)), ...(left ? [span(`more${marked ? " wrong" : ""}`, ...(marked ? [span("i i-alert")] : []), `+${left}`)] : [])); n.after(line);
-      const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 2;
+      const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 6;
     }, [want.slice(0, there + 1).map((x) => [x, x === plan || x === only]), more - 1, want.slice(there + 1).some((x) => wrong.includes(x))]);
     say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, from the first on, whole, and how many more`, !cut && !wide && (want.length ? there >= 1 && full && at.slice(0, there).every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && (more ? sub.endsWith(` +${more}`) : !sub.includes("+")) && want.every((x) => title.includes(x)), rows[id]);
     // Something wrong among those that are only counted: a mark says so, not only a colour.
