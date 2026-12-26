@@ -1469,7 +1469,7 @@ export default {
     // --- keys for 🔒 channels (secret.js), only for accounts in the trial
     "e2e.title": "Keys for 🔒 channels",
     "e2e.trial": "Trial",
-    "e2e.trial.note": "This is a trial: **use it for test content only**. No outside expert has reviewed the encryption yet, and the site has no domain of its own yet.",
+    "e2e.trial.note": "This is a trial: **use it for test content only**. No outside expert has reviewed the encryption yet.",
     "e2e.state.new": "No keys yet. You need keys and a recovery code to join a 🔒 channel.",
     "e2e.state.locked": "Your keys are not on this device yet. Your recovery code opens them.",
     "e2e.state.replaced": "Your keys were changed somewhere else. The ones on this device are old.",

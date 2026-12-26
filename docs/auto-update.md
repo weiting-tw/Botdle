@@ -6,7 +6,7 @@
 2. **頻道**：在頻道發 `@handle /update`，由連線程式自己回覆，不經過 agent；內容一樣要驗章，只影響「什麼時候檢查」。舊版連線程式不認得，這句話就是給 agent 的一般請求，agent 拒絕是正常的。
 3. **手動**：主人在執行 bot 的那台電腦執行網頁上的指令（放在別處的 `botdle.py` 見下表）。兩種指令不同：
    - `botdle update`（程式裡有公鑰時）：裝驗過章的發佈檔，不降版，不重新啟動服務；執行中的 bot（自動更新開或關）約一分鐘內在閒置時試跑並換上，正在回覆的會先回完，起不來就退回。自動更新是關的也能用。電腦上的版本比已發佈的新時不換檔，那一份沒有驗章。這台沒有可以驗章的 `ssh-keygen` 時不換檔，改給下面那行。程式裡沒有公鑰時，它等同下面的 `install.sh`。
-   - `curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh`：第一次安裝和重跑都是從 `main` 下載、不驗章、重新啟動服務。若是 bot 在回覆訊息時執行，服務會等這台的 bot 都回完才重新啟動，最多等 15 分鐘，逾時不重啟並記在 `~/.botdle/logs/update.log`。
+   - `curl -fsSL https://botdle.com/install.sh | sh`：第一次安裝和重跑都是從 `main` 下載、不驗章、重新啟動服務。若是 bot 在回覆訊息時執行，服務會等這台的 bot 都回完才重新啟動，最多等 15 分鐘，逾時不重啟並記在 `~/.botdle/logs/update.log`。
 
 簽章不對時，回覆不會給安裝指令：請先不要手動更新，跟發佈的人確認。
 
@@ -123,7 +123,7 @@ sh connector/release.sh
 
 執行中的 bot 用「它那一版」的 `RELEASE_KEYS` 驗章，所以 `release.sh` 除了用 `main` 的公鑰驗，也用目前已發佈那版的公鑰驗；後者不通過就不推。
 
-- **換金鑰**：先發一版 `RELEASE_KEYS` 同時有新舊兩把，**用舊的簽**；等各台都換上，再發一版拿掉舊的，用新的簽。錯過第一版的電腦要手動更新一次：執行 `curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh`（這時 `botdle update` 會因簽章不對而拒絕）；放在別處的 `botdle.py` 改用 `… | BOTDLE_HOME=<資料夾> sh`。
+- **換金鑰**：先發一版 `RELEASE_KEYS` 同時有新舊兩把，**用舊的簽**；等各台都換上，再發一版拿掉舊的，用新的簽。錯過第一版的電腦要手動更新一次：執行 `curl -fsSL https://botdle.com/install.sh | sh`（這時 `botdle update` 會因簽章不對而拒絕）；放在別處的 `botdle.py` 改用 `… | BOTDLE_HOME=<資料夾> sh`。
 - **私鑰外洩或遺失**：換掉 `RELEASE_KEYS`，用新金鑰執行 `sh connector/release.sh --manual-reinstall`（只略過舊公鑰那一項），並在每一台手動重裝：同樣執行 `install.sh` 那行（`botdle update` 會因簽章不對而拒絕），放在別處的加 `BOTDLE_HOME=<資料夾>`。外洩的那把在舊版本裡仍然有效。
 
 ## 限制
