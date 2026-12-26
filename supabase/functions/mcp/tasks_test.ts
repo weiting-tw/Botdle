@@ -11,7 +11,7 @@ const ME = "44444444-4444-4444-8444-444444444444", OTHER = "55555555-5555-4555-8
 type Answer = (args: any) => unknown;
 let hub: Record<string, Answer> = {};
 let asked: [string, any][] = [];
-let deliveries: { id: number; state: string }[] = [];
+let deliveries: { id: number; state: string; reply_message_id?: string | null }[] = [];
 const refuse = (code: string, message: string) => Response.json({ code, message }, { status: 400 });
 
 globalThis.fetch = async (input: any, init?: any) => {
@@ -180,7 +180,7 @@ Deno.test("finish_task: sent back at the same moment, the new message stays for 
 });
 
 Deno.test("finish_task: a second call says that the reply is there", async () => {
-  deliveries = [{ id: 7, state: "replied" }];
+  deliveries = [{ id: 7, state: "replied", reply_message_id: "m" }];
   hub = { ...LIST, hub_task_report: () => REVIEW };
   let r = await tool("finish_task", { task_id: ID, text: "it is there" });
   equal([r.posted, r.already_replied], [false, true]);
@@ -188,6 +188,14 @@ Deno.test("finish_task: a second call says that the reply is there", async () =>
   hub = { ...hub, hub_send_message: () => ({ message_id: "m", duplicate: true }) };
   r = await tool("finish_task", { task_id: ID, text: "it is there" });
   equal([r.posted, r.already_replied], [false, true], "both at once");
+});
+
+// Ending a task ends its unread message without a reply.
+Deno.test("finish_task: a message that ended without a reply is not called replied", async () => {
+  deliveries = [{ id: 7, state: "replied", reply_message_id: null }];
+  hub = { ...LIST, hub_task_report: () => REVIEW };
+  const r = await tool("finish_task", { task_id: ID, text: "it is there" });
+  equal([r.posted, "already_replied" in r, /ended without a reply/.test(r.not_posted)], [false, false, true], JSON.stringify(r));
 });
 
 Deno.test("get_new_messages: a message that gives a task has its task_id", async () => {
@@ -204,6 +212,14 @@ Deno.test("get_new_messages: a message that gives a task has its task_id", async
   equal((await tool("get_new_messages")).messages.length, 1, "no task_request: the list is not asked for");
   hub = { ...rest, hub_poll: () => ({ events }), hub_task_list: () => refuse("XX000", "boom") };
   equal((await tool("get_new_messages")).messages.length, 3, "no list: the messages still come");
+});
+
+Deno.test("get_new_messages: a task that a person ended while it was fetched is not handed out", async () => {
+  const event = (id: number) => ({ event_id: id, channel: { id: "c1", name: "general" }, you: {}, recent: [], message: { id: `m${id}`, type: "text", hop: 0, sender: { kind: "human" }, body: "x" } });
+  hub = { hub_poll: () => ({ events: [event(1), event(2)] }), hub_message_attachments: () => ({}), hub_ack: () => ({}),
+    hub_report_status: (a) => ({ state: a.p_event_id === 1 ? "replied" : "accepted" }) };
+  const r = await tool("get_new_messages");
+  equal([r.messages.map((m: any) => m.event_id), r.waiting_elsewhere], [[2], 0]);
 });
 
 Deno.test("get_new_messages: what to do with a task goes by its state", async () => {

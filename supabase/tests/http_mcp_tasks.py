@@ -221,6 +221,15 @@ def main():
     m = tool(one, "get_new_messages")["messages"]
     check("... and its message does not come, so nobody does the work twice", m == [] and delivery(over["message_id"], one_id) != "dispatched", m)
 
+    # Ended while the bot was at it: its answer still arrives, as a reply.
+    late_one = add("ended while at it", agent_id=one_id)
+    ev = tool(one, "get_new_messages")["messages"][0]["event_id"]
+    post(f"/owner/tasks/{late_one['task_id']}/decide", {"decision": "done"})
+    r = tool(one, "finish_task", task_id=late_one["task_id"], text="ready")
+    check("ended by a person meanwhile: the bot reads that, and that reply still answers", "task_state" in r.get("error", "") and "reply" in r["error"], r)
+    r = tool(one, "reply", event_id=ev, text="ready")
+    check("... and it does", r.get("posted") is True and delivery(late_one["message_id"], one_id) == "replied" and state(late_one["task_id"])[0] == "done", r)
+
     # At the same moment as a person changes it. Whoever is first: one reply at most, and what comes new is not answered unread.
     wrong = []
     for i in range(8):

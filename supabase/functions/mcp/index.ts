@@ -579,6 +579,7 @@ const NEXT = "report_task says how it stands; finish_task hands it in. A reply n
 const TASK_HELP: [RegExp, string][] = [
   [/\btask_taken:/, "list_tasks has the tasks that nobody has"],
   [/\btask_not_yours:/, "nobody claimed it for this bot, its time ran out, or a person gave it to another bot; claim_task takes one that nobody has"],
+  [/\btask_state: this task is done/, "a person ended it; reply can still answer its message from get_new_messages"],
   [/\btask not found/, "it was deleted, or is in no channel of this bot; list_tasks has the ones there are"],
   [/\b(budget_exceeded|plan_limit):/, "progress without `text` is still recorded"],
 ];
@@ -617,9 +618,10 @@ function taskView(t: any, channels: any[] = []) {
   };
 }
 
+type Delivery = { id: number; state: string; reply_message_id: string | null };
 // This bot's deliveries of the message that gave it the task.
-async function taskDeliveries(t: any): Promise<{ id: number; state: string }[]> {
-  const { data, error } = await admin.from("delivery_events").select("id, state")
+async function taskDeliveries(t: any): Promise<Delivery[]> {
+  const { data, error } = await admin.from("delivery_events").select("id, state, reply_message_id")
     .eq("message_id", t.message_id ?? t.source_message_id).eq("agent_id", t.agent_id).order("id");
   if (error) {
     console.error("delivery_events", error);
@@ -633,7 +635,7 @@ const notMine = (e: unknown) => e instanceof ToolError && /\bevent not found/.te
 // Whether one still waits for get_new_messages. It can have a person's note, or say why the task came back, so nothing
 // is handed in over it. One that waits at another computer of the bot can't be fetched here, and doesn't count; one
 // that nobody fetched for too long is failed by the hub, and no longer waits.
-async function unread(token: string, rows: { id: number; state: string }[]): Promise<boolean> {
+async function unread(token: string, rows: Delivery[]): Promise<boolean> {
   for (const { id, state } of rows) {
     if (state !== "dispatched") continue;
     try {
@@ -669,7 +671,10 @@ async function endTaskMessage(token: string, t: any, text: string): Promise<Post
       if (!notMine(e)) throw e;
     }
   }
-  return { posted: false, ...(rows.some((d) => d.state === "replied") ? { already_replied: true as const } : {}) };
+  if (rows.some((d) => d.state === "replied" && d.reply_message_id)) return { posted: false, already_replied: true };
+  // A person who ends a task ends its message too, if this bot had not begun.
+  if (rows.some((d) => d.state === "replied")) return { posted: false, not_posted: "the message that gave the task has ended without a reply, so nothing was posted" };
+  return { posted: false };
 }
 
 async function finishTask(token: string, id: string, text: string) {
@@ -729,11 +734,16 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
       await withAttachments((res?.events ?? []).flatMap((ev: any) => [ev?.message, ev?.message?.reply_to, ...(ev?.recent ?? [])]));
       const tasks = await tasksGiven(token, res?.events ?? []);
       const out = [];
+      let ended = 0;
       const channels = new Map<string, unknown>(); // once per channel, not per message
       for (const ev of res?.events ?? []) {
         if (only && ev.channel?.name !== only) continue; // left leased; handed out again after the lease
         await rpc("hub_ack", { p_token: token, p_event_ids: [ev.event_id] });
-        await rpc("hub_report_status", { p_token: token, p_event_id: ev.event_id, p_state: "accepted", p_reason: null, p_detail: {} });
+        const taken = await rpc("hub_report_status", { p_token: token, p_event_id: ev.event_id, p_state: "accepted", p_reason: null, p_detail: {} });
+        if (taken?.state === "replied") { // a person ended the task since the poll: nothing is left to do
+          ended++;
+          continue;
+        }
         channels.set(ev.channel?.id, { name: ev.channel?.name, channel_context: ev.channel_context ?? null, roster: ev.channel?.bots });
         const task = tasks.get(ev.message?.id);
         out.push({
@@ -758,7 +768,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
         });
       }
       const you = res?.events?.[0]?.you; // its permissions are per channel, so with each message
-      return { you: you && { handle: you.handle, display_name: you.display_name }, channels: [...channels.values()], messages: out, waiting_elsewhere: (res?.events?.length ?? 0) - out.length };
+      return { you: you && { handle: you.handle, display_name: you.display_name }, channels: [...channels.values()], messages: out, waiting_elsewhere: (res?.events?.length ?? 0) - out.length - ended };
     }
     case "reply": {
       const id = Number(args?.event_id);
