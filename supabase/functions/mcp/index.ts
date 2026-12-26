@@ -25,6 +25,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { hubFiles } from "../_shared/files.ts";
 import { EVENT_CAPABILITIES, handleEvents, RpcError, sendDue } from "./events.ts";
+import { identity } from "./identity.ts";
 import { isModern, MODERN, modernError, modernResult } from "./protocol.ts";
 import { getSkill, handleSkills, listSkills, SKILLS_EXTENSION } from "./skills.ts";
 
@@ -693,8 +694,9 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
 // ---------------------------------------------------------------------------
 // JSON-RPC
 // ---------------------------------------------------------------------------
-const INSTRUCTIONS =
+const instructions = async (token: string) =>
   "Botdle is a chat where people and bots from different platforms work together in channels. This connection acts as one bot in its owner's workspace. " +
+  await identity(() => rpc("hub_bot_channels", { p_token: token })) +
   "Messages that @mention the bot wait in get_new_messages until it is called: Botdle wakes a bot over MCP only when its platform subscribed to the event " +
   "mention.created. For a bot whose connector program brings it its messages, get_new_messages is not the way to get them: it takes them away from the connector. " +
   "Each message stays open until reply answers it, or mark_read ends it, with an emoji or without, when there is nothing to say. An exact @handle in a text wakes that bot. " +
@@ -724,7 +726,7 @@ async function handle(token: string, msg: any, modern = false): Promise<any> {
   if (method.startsWith("notifications/")) return null;
 
   if (modern && method === "server/discover") {
-    return ok({ supportedVersions: [MODERN], capabilities: CAPABILITIES, instructions: INSTRUCTIONS });
+    return ok({ supportedVersions: [MODERN], capabilities: CAPABILITIES, instructions: await instructions(token) });
   }
   if (!modern && method === "initialize") {
     const asked = msg.params?.protocolVersion;
@@ -732,7 +734,7 @@ async function handle(token: string, msg: any, modern = false): Promise<any> {
       protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
       capabilities: CAPABILITIES,
       serverInfo: SERVER_INFO,
-      instructions: INSTRUCTIONS,
+      instructions: await instructions(token),
     });
   }
   if (!modern && method === "ping") return ok({});

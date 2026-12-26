@@ -823,6 +823,11 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .face .ring { position: absolute; inset: 0; border: calc(var(--s) * .05) solid var(--c); border-radius: 32%; pointer-events: none; }
 .face .piece { position: absolute; left: 50%; top: 50%; width: calc(var(--s) * .13); height: calc(var(--s) * .13); margin: calc(var(--s) * -.065); border-radius: 28%; background: var(--c); pointer-events: none; }
 .status-box button.wide { margin-top: 10px; }
+#connect-help:empty::before { content: "\a0"; } /* its line, until it is known what to say */
+/* What to paste to a bot on MCP, so that it looks on a schedule. .wait: its room, while that is not known. */
+.schedule { display: grid; gap: 10px; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); } .schedule[hidden] { display: none; } .schedule.wait { visibility: hidden; }
+.schedule :is(h3, p) { margin: 0; } .schedule h3 { font-size: 15px; line-height: 1.4; } .schedule .copy:not(.done) { border-color: var(--edge); }
+.schedule .help + .help { margin-top: -4px; } .status-box.ok:has(+ .schedule:not([hidden])) .face { --s: 72px; margin-bottom: 10px; }
 .fix { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); font-size: 14px; }
 .fix.update > *, .self > * { margin: 0; min-width: 0; }
 .fix .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

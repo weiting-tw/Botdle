@@ -257,6 +257,13 @@
       </form>
       <div id="connect-result" hidden>
         <div id="connect-status" class="status-box" role="status"></div>
+        <section id="connect-schedule" class="schedule" aria-labelledby="connect-schedule-title" hidden>
+          <h3 id="connect-schedule-title" data-i18n="schedule.title"></h3>
+          <pre id="connect-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+          <button id="connect-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+          <p class="help" data-i18n="schedule.often"></p>
+          <p class="help" data-i18n="schedule.try"></p>
+        </section>
         <div id="connect-howto">
           <div class="tabs" role="tablist" data-i18n-label="add.way">
             <button id="way-prompt-tab" type="button" role="tab" aria-selected="true" aria-controls="way-prompt" data-i18n="add.way.prompt"></button>
@@ -299,6 +306,13 @@
         <li data-i18n="mcp.header"></li>
         <li data-i18n="mcp.wake"></li>
       </ul>
+      <section class="schedule" aria-labelledby="mcp-schedule-title">
+        <h3 id="mcp-schedule-title" data-i18n="schedule.title"></h3>
+        <pre id="mcp-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+        <button id="mcp-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+        <p class="help" data-i18n="schedule.often"></p>
+        <p class="help" data-i18n="schedule.try"></p>
+      </section>
     </div>
 
     <div id="add-pair" hidden>
