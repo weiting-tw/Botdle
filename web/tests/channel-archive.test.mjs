@@ -237,8 +237,8 @@ check("a file dropped on it is not taken", drop.defaultPrevented && !$("attach-l
 await settings();
 check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-bots").querySelector("button, input") && !$("channel-settings").children.length && !$("channel-guard").children.length && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 2, offered());
 $("channel-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100);
-check("the card of a bot there can't mention it or change its duty", $("bot-card").open && !$("bot-card-body").querySelector(".primary, .small-btn"), $("bot-card-body").textContent);
-$("bot-card").close(); $("body").value = "";
+check("the card of a bot there can't mention it or change its duty", $("bot-sheet").open && !$("bot-page-state").querySelector(".primary, .small-btn"), $("bot-page-state").textContent);
+$("bot-sheet").close(); $("body").value = "";
 $("archived-note").querySelector("button").click(); await wait(300);
 check("restoring from there brings the message box back", JSON.stringify(calls) === '[["/owner/channels/c-trip/archive",{"archived":false}]]' && title() === "# trip" && !$("composer").hidden && $("archived-note").hidden && $("messages").querySelector(".reply-btn") && $("messages").querySelector(".card-decide"), calls);
 await again("member", "c-home", old("c-trip"));

@@ -323,10 +323,22 @@
   </div>
 </dialog>
 
-<!-- 一個 bot 的狀態和管理 -->
+<!-- 一個 bot：狀態、設定、權限、連線 -->
 <dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
-  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="bot-body" class="sheet-body"></div>
+  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button>
+    <div id="bot-tabs" class="tabs" role="tablist" data-i18n-label="bot.tabs">
+      <button id="bot-tab-state" type="button" role="tab" aria-selected="true" aria-controls="bot-page-state" data-i18n="bot.tab.state"></button>
+      <button id="bot-tab-set" type="button" role="tab" aria-selected="false" aria-controls="bot-page-set" tabindex="-1" data-i18n="bot.tab.set"></button>
+      <button id="bot-tab-rights" type="button" role="tab" aria-selected="false" aria-controls="bot-page-rights" tabindex="-1"><span data-i18n="bot.tab.rights"></span><span id="bot-rights-dot" hidden> <span class="sr" data-i18n="bot.tab.rights.off"></span></span></button>
+      <button id="bot-tab-link" type="button" role="tab" aria-selected="false" aria-controls="bot-page-link" tabindex="-1" data-i18n="bot.connection"></button>
+    </div>
+  </div>
+  <div id="bot-body" class="sheet-body">
+    <div id="bot-page-state" role="tabpanel" aria-labelledby="bot-tab-state"></div>
+    <div id="bot-page-set" role="tabpanel" aria-labelledby="bot-tab-set" hidden></div>
+    <div id="bot-page-rights" role="tabpanel" aria-labelledby="bot-tab-rights" hidden></div>
+    <div id="bot-page-link" role="tabpanel" aria-labelledby="bot-tab-link" hidden></div>
+  </div>
 </dialog>
 
 <!-- 換 bot 的圖示：選圖、裁切，或換回內建的 -->
@@ -365,12 +377,6 @@
       <p id="me-account"><span class="help" data-i18n="me.mail"></span><span id="me-mail"></span></p>
       <button id="signout" type="button" class="danger wide" data-i18n="side.signout" aria-describedby="signout-help" hidden></button><p id="signout-help" class="help" data-i18n="signout.help"></p></div>
   </div>
-</dialog>
-
-<!-- 在對話裡點一個 bot：它在這個頻道負責什麼 -->
-<dialog id="bot-card" class="sheet" aria-labelledby="bot-card-title">
-  <div class="sheet-head"><h2 id="bot-card-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="bot-card-body" class="sheet-body"></div>
 </dialog>
 
 <!-- 頻道設定 -->

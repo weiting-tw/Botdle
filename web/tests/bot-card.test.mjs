@@ -76,7 +76,7 @@ await import(path.join(tmp, "app.mjs"));
 const d = w.document, $ = (id) => d.getElementById(id);
 const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
-const card = () => $("bot-card") ?? d.createElement("dialog"), says = (...x) => x.every((s) => card().textContent.includes(s));
+const card = () => $("bot-sheet") ?? d.createElement("dialog"), first = () => $("bot-page-state"), says = (...x) => x.every((s) => first().textContent.includes(s));
 const li = (id) => [...d.querySelectorAll("#messages li")].find((x) => x.dataset.id === id);
 const shut = () => { card().open = false; card().dispatchEvent(new w.Event("close")); };
 const press = async (n) => { shut(); n?.click(); await wait(); return !!n && card().open; };
@@ -88,11 +88,11 @@ await wait(); sub.status("SUBSCRIBED"); await wait();
 
 // --- where a bot can be pressed
 check("nothing about the channel is read before a bot is pressed", !rpcs.length);
-check("a bot's face opens it", await press(li("b1").querySelector(".avatar button")) && $("bot-card-title").textContent === "SCOUT" && says("@scout"), card().textContent);
-check("so does its name", await press(li("b1").querySelector(".msg-head button")) && $("bot-card-title").textContent === "SCOUT");
-check("and an @ of it in a message, a person's or a bot's", await press(li("h1").querySelector(".at-bot")) && says("@scout") && await press(li("b1").querySelector(".at-bot")) && says("@coder"));
+check("a bot's face opens it", await press(li("b1").querySelector(".avatar button")) && $("bot-title").textContent === "SCOUT" && $("bot-state").textContent.includes("@scout"), card().textContent);
+check("so does its name", await press(li("b1").querySelector(".msg-head button")) && $("bot-title").textContent === "SCOUT");
+check("and an @ of it in a message, a person's or a bot's", await press(li("h1").querySelector(".at-bot")) && $("bot-state").textContent.includes("@scout") && await press(li("b1").querySelector(".at-bot")) && $("bot-state").textContent.includes("@coder"));
 check("which also answers to Enter and Space", ["Enter", " "].every((key) => { shut(); const n = li("b1").querySelector(".at-bot"); const e = new w.Event("keydown", { bubbles: true, cancelable: true }); e.key = key; n.dispatchEvent(e); return n.getAttribute("tabindex") === "0" && n.getAttribute("role") === "button" && card().open && e.defaultPrevented; }));
-check("and the line that says it joined", await press(li("n1").querySelector("button")) && says("@coder"));
+check("and the line that says it joined", await press(li("n1").querySelector("button")) && $("bot-state").textContent.includes("@coder"));
 check("@all, people and a deleted bot can't be pressed", ![...li("h1").querySelectorAll(".at-bot")].find((n) => n.textContent === "@all").hasAttribute("role")
   && !li("h2").querySelector(".avatar button, .msg-head button") && !li("b3").querySelector(".avatar button, .msg-head button"));
 check("one stop for the keyboard in each message: the face is left out", li("b1").querySelector(".avatar button").getAttribute("tabindex") === "-1" && !!li("b1").querySelector(".avatar button").getAttribute("aria-label"));
@@ -102,62 +102,76 @@ await press(li("b1").querySelector(".avatar button"));
 check("what it does here, under the channel's name", says("在 #general 負責什麼", "查<b>資料</b>"), card().textContent);
 check("as text, never as HTML", card().open && !card().querySelector(".duty b") && !card().querySelector("i:not(.face i)"));
 check("the owner's default is told apart from what was written for this channel", says("主人寫的"), card().textContent);
-check("then what Botdle knows: owner, how fast, last seen, tasks", says("主人：成員", "被 @ 就會處理", "2 分鐘前", "1 件未完成任務", "找<i>景點</i>"), card().textContent);
-check("a member gets nothing to write with", !button("改這一句") && !button("寫一句介紹"));
+check("then what Botdle knows: owner, how fast, last seen (once), tasks", says("主人：成員", "被 @ 就會處理", "1 件未完成任務", "找<i>景點</i>") && first().textContent.split("最後回應").length === 2, card().textContent);
+check("a member gets nothing to write with", !button("改這一句") && !button("寫一句") && $("bot-tab-set").hidden && !$("bot-page-set").children.length);
 await press(li("n1").querySelector("button"));
 check("one that is not connected is not said to answer when mentioned", says("2 分鐘前") && !says("被 @ 就會處理"), card().textContent);
-check("nobody wrote anything: it says so, and who can", says("還沒有人寫", "擁有者或管理員"), card().textContent);
+check("nobody wrote anything: it says so in grey, underlined with dashes, and who can", says("還沒寫負責什麼", "擁有者或管理員") && first().querySelector(".duty-here .unset")?.textContent === "還沒寫負責什麼" && /\.unset \{[^}]*var\(--muted\)[^}]*dashed/.test(fs.readFileSync(dir + "style.css", "utf8")), card().textContent);
 await press(li("b4").querySelector(".avatar button"));
 check("a bot that left the channel: says so, and offers no @", says("不在 #general") && !button("在訊息裡叫它"), card().textContent);
+T.agents[0].audience = "owner"; T.workspace_members.push({ workspace_id: WS, user_id: "u9", role: "owner" }); await settle(); await press(li("b1").querySelector(".avatar button"));
+check("one that listens to its owner only: a member reads so on the first page, and not that it answers", says("只聽", "其他人 @ 它不會叫醒它", "主人：") && !says("被 @ 就會處理"), first().textContent);
+delete T.agents[0].audience; T.workspace_members.pop(); await settle();
 rpcError = "boom";
 await press(li("b1").querySelector(".avatar button"));
 check("what Botdle knows can't be read: the description still shows, with the reason", says("查<b>資料</b>") && says("讀不到"), card().textContent);
 rpcError = null;
 
-// --- an admin writes it on the spot
+// --- an admin writes it on the spot, in the one place there is for it
 T.workspace_members[0].role = "admin";
-await press(li("n1").querySelector("button"));
-button("寫一句介紹")?.click();
-const box = () => card().querySelector("textarea");
-check("an admin can write it right there, up to the hub's limit", box()?.maxLength === 120 && says("只用在 #general"), card().textContent);
-const submit = async () => { card().querySelector("form")?.dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(400); };
-if (box()) box().value = "寫程式、改網頁";
+T.channels.push({ id: "ch2", name: "trip", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "food", workspace_id: WS, hop_limit: 10 });
+T.channel_members.push({ id: "m5", kind: "agent", agent_id: "a2", channel_id: "ch2", duty: "訂房" });
+await settle(); await press(li("n1").querySelector("button"));
+button("寫一句")?.click();
+const page = () => $("bot-page-set"), form = () => page().querySelector("form.duties"), box = () => form()?.querySelector("textarea"), wrote = (...x) => x.every((s) => page().textContent.includes(s));
+check("an admin can write it right there, up to the hub's limit", box()?.maxLength === 120 && wrote("在 #general") && !page().hidden && d.activeElement === box(), card().textContent);
+check("the box is empty: no example in it that looks like a duty", box().value === "" && ![...card().querySelectorAll("textarea, input")].some((x) => x.getAttribute("placeholder")) && wrote("跟平常一樣"));
+const others = () => form().querySelector("details");
+check("the channels it is in besides are there too, folded, each with its own", others()?.querySelector("summary").textContent === "其他頻道（1）" && !others().open && others().querySelector("textarea").value === "訂房" && others().textContent.includes("在 #trip"), form().textContent);
+const submit = async () => { form()?.dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(400); };
+if (box()) { box().value = "寫程式、改網頁"; box().dispatchEvent(new w.Event("input")); }
+check("once something is written it is no longer said to be as usual", box().closest("label").querySelector(".unset").hidden);
 T.agents[0].display_name = "SCOUT2"; await settle();
-check("news from the hub leaves what is being typed alone", box()?.value === "寫程式、改網頁");
+check("news from the hub leaves what is being typed alone, and the keyboard in it", box()?.value === "寫程式、改網頁" && d.activeElement === box());
 hubError = "workspace owner or admin required";
 await submit();
-check("a refusal is told and keeps the text", box()?.value === "寫程式、改網頁" && says("擁有者和管理員"), card().textContent);
+check("a refusal is told and keeps the text", box()?.value === "寫程式、改網頁" && wrote("擁有者和管理員"), card().textContent);
 hubError = null;
 await submit();
-check("it is saved for this channel, in the one place the roster reads", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/channels/ch1/bots/a2/duty", { duty: "寫程式、改網頁" }]), JSON.stringify(hubCalls));
-check("and shows at once, with a button to change it", !box() && says("寫程式、改網頁", "替這個頻道寫的") && !!button("改這一句"), card().textContent);
+const duties = () => hubCalls.filter(([p]) => p.endsWith("/duty"));
+check("it is saved for this channel, in the one place the roster reads", JSON.stringify(duties().at(-1)) === JSON.stringify(["/owner/channels/ch1/bots/a2/duty", { duty: "寫程式、改網頁" }]) && duties().length === 2, JSON.stringify(hubCalls));
+check("and shows at once, on the page it was opened from, with a button to change it", !box() && !first().hidden && says("寫程式、改網頁", "替這個頻道寫的") && d.activeElement === button("改這一句"), card().textContent);
 button("改這一句")?.click();
 check("changing starts from what is there", box()?.value === "寫程式、改網頁");
 button("取消")?.click();
 check("cancel puts the description back", !box() && says("寫程式、改網頁"));
+button("改這一句")?.click(); $("bot-tab-state").click();
+box().value = "寫到一半"; button("改這一句")?.click();
+check("left half-written for another page, it is still there", box()?.value === "寫到一半" && !page().hidden && d.activeElement === box());
+others().querySelector("textarea").value = ""; box().value = "寫程式、改網頁"; await submit();
+check("emptying another channel's gives it the usual one again", JSON.stringify(duties().at(-1)) === JSON.stringify(["/owner/channels/ch2/bots/a2/duty", { duty: "" }]), JSON.stringify(duties().at(-1)));
 button("改這一句")?.click(); await press(li("b1").querySelector(".avatar button"));
-check("a half-written text does not follow to the next bot", !box() && $("bot-card-title").textContent === "SCOUT2");
+check("a half-written text does not follow to the next bot", !box() && $("bot-title").textContent === "SCOUT2");
 button("改這一句")?.click();
-check("over the owner's default the box is empty and shows the default", box()?.value === "" && box().placeholder.includes("查<b>資料</b>"));
+check("over the owner's default the box is empty, and the default is there to read", box()?.value === "" && wrote("查<b>資料</b>") && form().querySelectorAll("textarea").length === 1, form()?.textContent);
 
 // --- and on from there
 await press(li("b1").querySelector(".avatar button"));
 button("在訊息裡叫它")?.click();
 check("mention it: the card closes and its @ is in the box", !card().open && $("body").value === "@scout ", $("body").value);
-await press(li("b1").querySelector(".avatar button"));
-button("連線和管理")?.click();
-check("the bot's own page is one press further", !card().open && $("bot-sheet").open && $("bot-title").textContent === "SCOUT2");
+await press(li("b1").querySelector(".avatar button")); const fromChat = first().textContent;
+shut(); [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes("@scout")).click(); await wait();
+check("from the list of bots it is the same window, the same first page", card().open && !first().hidden && first().textContent === fromChat && !$("bot-card"), first().textContent);
+$("bot-tab-link").click();
+check("its connection is one press further", !$("bot-page-link").hidden && $("bot-page-link").textContent.includes("撤銷"));
 
-// --- both windows open at the top (a browser keeps the scroll of a closed one; jsdom only the number)
+// --- it opens at the top (a browser keeps the scroll of a closed one; jsdom only the number)
 $("bot-body").scrollTop = 99; await settle();
 check("news while it is open does not move it", $("bot-body").scrollTop === 99);
-$("bot-sheet").open = false; await press(li("b1").querySelector(".avatar button"));
-$("bot-card-body").scrollTop = 99; await settle();
-check("nor the card", $("bot-card-body").scrollTop === 99);
-card().open = false; await press(li("b1").querySelector(".avatar button"));
-check("the card opens at the top", $("bot-card-body").scrollTop === 0, $("bot-card-body").scrollTop);
-button("連線和管理")?.click();
-check("and so does the bot's page", $("bot-sheet").open && $("bot-body").scrollTop === 0, $("bot-body").scrollTop);
+$("bot-tab-set").click();
+check("another page begins at its top", $("bot-body").scrollTop === 0);
+$("bot-body").scrollTop = 99; await press(li("b1").querySelector(".avatar button"));
+check("and so does the window", $("bot-body").scrollTop === 0, $("bot-body").scrollTop);
 
 // --- its face hops when the card opens (jsdom has no layout: this only holds the rules to the numbers in faces.js)
 d.head.append(Object.assign(d.createElement("style"), { textContent: fs.readFileSync(dir + "style.css", "utf8") }));
@@ -168,10 +182,10 @@ Object.defineProperty(jumper, "offsetWidth", { value: 64 }); jumper.animate = (f
 hop(jumper);
 const [, up, tall] = /translateY\(-([\d.]+)px\) scale\([\d.]+, ([\d.]+)\)/.exec(frames.map((f) => f.transform).join());
 const reach = +up + 64 * 1.14 * tall - 64; // the tallest top ends 14 of 100 above the face
-const above = frames.map((f) => f.zIndex), sheetBody = $("bot-card-body");
+const above = frames.map((f) => f.zIndex), sheetBody = $("bot-body");
 sheetBody.append(jumper); sheetBody.scrollTop = 30; hop(jumper);
 check("scrolled, it stays under the title like the rest", frames.every((f) => f.zIndex === 0)); jumper.remove();
-for (const id of ["bot-card", "bot-sheet", "icon-sheet"]) {
+for (const id of ["bot-sheet", "icon-sheet"]) {
   const head = w.getComputedStyle($(id).querySelector(".sheet-head")), body = w.getComputedStyle($(id).querySelector(".sheet-body"));
   const room = parseFloat(body.paddingTop), under = -parseFloat(body.marginTop);
   check(`${id}: a hopping face has room before the scrolling part cuts it off`, room >= reach, `${room} < ${reach}`);

@@ -577,10 +577,10 @@ await part("sound and faces", {}, async (b) => {
   check("sound: it plays to its end", await until(() => page.evaluate(() => window.sounds.length === 1 && window.sounds[0].ended && window.sounds[0].loud > .05)), await page.evaluate(() => window.sounds));
   const bot = (name) => $("#bots li.bot").filter({ hasText: name }), own = (name) => bot(name).locator(".face.own img");
   check("faces: a bot's own picture comes from Storage", await until(() => own("Scout").count()) && await loaded(own("Scout")) === 256 && (await own("Scout").getAttribute("src")).startsWith("blob:"));
-  await bot("Coder").click();
+  await bot("Coder").click(); await $("#bot-tab-set").click();
   // Only a browser lays it out: the buttons once had no height at all here.
-  const acts = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = [...document.querySelectorAll("#bot-body .hero-acts button")].map((x) => x.getBoundingClientRect()), g = r("#bot-body .hero-acts"), f = r("#bot-face .face"), t = r("#bot-title"); return { high: Math.min(g.height, ...b.map((x) => x.height)), row: new Set(b.map((x) => x.top)).size, n: b.length, beside: t.left > f.right && t.top >= f.top - 4 && t.bottom < f.bottom }; });
-  check("faces: a bot's window has its buttons in one row, 44px high, and its name beside its face", acts.high >= 44 && acts.row === 1 && acts.n === 3 && acts.beside, acts);
+  const acts = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = [...document.querySelectorAll("#bot-body .set-rows button")].map((x) => x.getBoundingClientRect()), g = r("#bot-body .set-rows"), f = r("#bot-face .face"), t = r("#bot-title"); return { high: Math.min(g.height, ...b.map((x) => x.height)), apart: b.every((x, i) => !i || x.top >= b[i - 1].bottom - 1), n: b.length, beside: t.left > f.right && t.top >= f.top - 4 && t.bottom < f.bottom }; });
+  check("faces: a bot's window has its settings in rows, 44px high, and its name beside its face", acts.high >= 44 && acts.apart && acts.n === 4 && acts.beside, acts);
   await $("#bot-body .dress-open").click();
   const face = () => $(".dress-stage svg").innerHTML(), was = await face();
   await $(".dress-any").click();
@@ -1043,16 +1043,19 @@ part("touch, bots and channels", PHONE, async (b) => {
   await fits(b, "the channel's settings", "#channel-sheet", ".remove-bot", ".add-bot", "#channel-guard summary", "#channel-guard input", ".stepper button", "#brief-edit", "#channel-budget");
   await $("#brief-edit").click(); await fits(b, "the channel's brief", "#channel-brief", "textarea", ".row button");
   await shut("channel-sheet");
-  await $("#messages .name-btn").first().click(); await $("#bot-card .duty-here button").waitFor();
-  await fits(b, "a bot's card", "#bot-card", ".duty-here button", ".row button");
-  await $("#bot-card .duty-here button").click(); await fits(b, "a bot's card, writing", "#bot-card", "textarea");
-  await shut("bot-card");
-  await bot("Scout"); await $("#bot-body .fix.update").waitFor(); await $("#bot-body .guard").waitFor();
+  await $("#messages .name-btn").first().click(); await $("#bot-body .duty-here button").waitFor();
+  await fits(b, "a bot, pressed in the conversation", "#bot-sheet", "[role=tab]", ".duty-here button", ".mention-bot");
+  await $("#bot-body .duty-here button").click(); await fits(b, "what a bot does, writing", "#bot-sheet", ".duties textarea", ".duties .row button");
+  await shut("bot-sheet");
+  await bot("Scout"); await $("#bot-body .fix.update").waitFor();
   await until(async () => { await $("#bot-body details.self").evaluate((n) => { n.open = true; }); return $("#bot-body .cmd button").first().isVisible(); }); // it may be drawn anew just then
-  await fits(b, "a bot", "#bot-sheet", ".rename", ".change-icon", ".fix summary", ".cmd button", ".human-only", ".guards input", ".duty", ".conn button");
+  await fits(b, "a bot", "#bot-sheet", "[role=tab]", ".fix summary", ".cmd button");
+  await $("#bot-tab-rights").click(); await $("#bot-body .guard").waitFor(); await fits(b, "what a bot may do", "#bot-sheet", ".guard input");
+  await $("#bot-tab-link").click(); await fits(b, "a bot's connection", "#bot-sheet", ".danger-zone button");
+  await $("#bot-tab-set").click(); await fits(b, "a bot's settings", "#bot-sheet", ".rename", ".change-icon", ".write-duty", ".human-only");
   await $("#bot-body .rename").click(); await fits(b, "a bot's name", "#bot-sheet", ".rename-form input");
   await shut("bot-sheet");
-  await bot("Coder"); await $("#bot-body .dress-open").click();
+  await bot("Coder"); await $("#bot-tab-set").click(); await $("#bot-body .dress-open").click();
   await fits(b, "a bot's face", "#bot-sheet", ".dress-any", ".dress-tabs button", ".dress-options button");
   await $("form.dress .row button").first().click();
   await $("#bot-body .change-icon").click(); await $("#icon-body .primary").waitFor();
@@ -1060,7 +1063,7 @@ part("touch, bots and channels", PHONE, async (b) => {
   await $("#icon-body input[type=file]").setInputFiles(pick("photo.png")); await $("canvas.crop").waitFor();
   await fits(b, "a bot's picture, cropping", "#icon-sheet", "input[type=range]");
   await shut("icon-sheet"); await shut("bot-sheet");
-  await bot("Newcomer"); await $("#bot-body .danger").first().click(); await $("#ask").waitFor();
+  await bot("Newcomer"); await $("#bot-tab-link").click(); await $("#bot-body .danger").first().click(); await $("#ask").waitFor();
   await fits(b, "a question", "#ask", "#ask-no", "#ask-yes");
   await $("#ask-no").click(); await shut("bot-sheet");
   await menu(); await $("#new-open").click();
@@ -1482,9 +1485,12 @@ async function tour({ page, $, p }, sweep) {
   await $("#pick-code").click(); await sweep("adding a bot, its name", "#add-sheet", ["#add-steps li", "#connect-name", "#connect-submit"]);
   await $("#connect-name").fill("Newcomer"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
   await sweep("adding a bot, what to tell it", "#add-sheet", [".status-box", "[role=tab]", "#connect-prompt"]); await shut("add-sheet");
-  for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", ".duty"], ["Ada", "#bot-state", ".fix"]]) {
-    await bot(name); await $("#bot-body .guard").waitFor(); await unfold("#bot-sheet");
-    await sweep(`a bot, ${name}`, "#bot-sheet", must); await shut("bot-sheet");
+  for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", ".duty-here"], ["Ada", "#bot-state", ".fix"]]) {
+    await bot(name); for (const x of must) await $(`#bot-sheet ${x}`).first().waitFor({ state: "attached" }); // the new version is read meanwhile
+    await unfold("#bot-sheet");
+    await sweep(`a bot, ${name}`, "#bot-sheet", must);
+    for (const [page, what] of [["set", ".set-rows .now"], ["rights", ".guard th"], ["link", ".danger-zone button"]]) { await $(`#bot-tab-${page}`).click(); await $(`#bot-page-${page} ${what}`).first().waitFor(); await sweep(`a bot, ${name}, ${page}`, "#bot-sheet", [what]); }
+    await shut("bot-sheet");
   }
   if (await $("body.menu-open").count()) await $("#menu-close").click();
   await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor(); await $("#channel-pause").waitFor(); await unfold("#channel-sheet");
@@ -1613,7 +1619,7 @@ await part("pressed while drawn", {}, async (b) => {
   await drawn.waitFor();
   check("pressed: a row that says the same is the same element", await bot.evaluate((n) => n.stayed === true));
   await bot.locator("button").click();
-  check("pressed: and opens the bot as it is now", await until(async () => (await $("#bot-body").innerText()).includes("0.12.7"), 3000));
+  check("pressed: and opens the bot as it is now", await until(async () => (await $("#bot-page-link").textContent()).includes("0.12.7"), 3000));
   await shut("bot-sheet");
   conn.last_heartbeat_at = conn.last_poll_at = iso(86400);
   const gone = rename();
@@ -1660,6 +1666,7 @@ await part("pressed while drawn, a bot's new name", {}, async (b) => {
   const [scout, coder] = p.tables.agents;
   const rename = (a, name) => { a.display_name = name; return $("#bots li").filter({ hasText: name }); };
   await $("#bots li").filter({ hasText: coder.display_name }).locator("button").click();
+  await $("#bot-tab-set").click();
   const button = $("#bot-body .rename"), field = $("#bot-body .rename-form input");
   check("pressed: the page is drawn anew under the button to rename", await pressThroughRead(b, button, () => rename(scout, "Scout 1")));
   check("pressed: and it still asks for the name", await until(() => field.isVisible(), 3000));
@@ -2007,6 +2014,7 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     check(`${what}: the window from before still previews a PDF`, await $("#viewer-body iframe").contentFrame().locator("canvas").waitFor().then(() => true, () => false));
     await $("#viewer-close").click();
     await $("#bots li.bot").filter({ hasText: "Coder" }).click();
+    if (await $("#bot-tab-set").count()) await $("#bot-tab-set").click(); // not on an old page
     await $("#bot-body .change-icon").click();
     await $("#icon-body input[type=file]").setInputFiles(pick("photo.png"));
     check(`${what}: and still crops a bot's picture`, await $("canvas.crop").waitFor().then(() => true, () => false));

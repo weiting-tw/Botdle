@@ -84,6 +84,9 @@ check("a mention that was not allowed says so", $("messages").textContent.includ
 check("nothing is read before a sheet is open", !reads.includes("bot_permission_blocks"));
 
 await bot("mine");
+const state = () => $("bot-page-state").textContent, dot = () => !$("bot-rights-dot").hidden;
+check("nothing is taken away: the first page says nothing of it, and its tab has no dot", $("bot-sheet").open && !$("bot-page-state").querySelector(".limits") && !dot(), state());
+check("a column for the bot's owner and one for the workspace, and each box is named after both", [...d.querySelectorAll("#bot-page-rights thead th")].map((x) => x.textContent).join("|") === "所有頻道|bot 的主人|工作區管理者" && box("a1", "workspace", "attach_files").getAttribute("aria-label") === "傳檔案，工作區管理者的設定");
 const text = () => $("bot-body").textContent;
 check("by default all six boxes are ticked", d.querySelectorAll("#bot-body [data-guard]").length === 6 && [...d.querySelectorAll("#bot-body [data-guard]")].every((b) => b.checked), text());
 check("my own bot: I change the owner's side, not the workspace's", box("a1", "bot_owner", "wake_bots")?.disabled === false && box("a1", "workspace", "wake_bots")?.disabled === true);
@@ -93,8 +96,12 @@ check("and that what was sent before still arrives, with what does stop it", ["�
 await set(box("a1", "bot_owner", "wake_bots"), false);
 check("unticking sends that side, that action", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/permissions", { layer: "bot_owner", action: "wake_bots", allowed: false, channel_id: null }]), JSON.stringify(hubCalls));
 check("and shows it, with the reason on the other side", box("a1", "bot_owner", "wake_bots")?.checked === false && box("a1", "workspace", "wake_bots")?.checked === true
-  && box("a1", "workspace", "wake_bots").closest("label").textContent.includes("bot 擁有者已關掉"), text());
-check("tasks need waking: the page says they are stopped too, as the hub does", ["bot_owner", "workspace"].every((l) => box("a1", l, "create_tasks")?.checked && box("a1", l, "create_tasks").closest("label").textContent.includes("不能叫醒其他 bot，所以現在不行")), text());
+  && box("a1", "workspace", "wake_bots").closest("tr").textContent.includes("bot 擁有者已關掉"), text());
+check("tasks need waking: the page says they are stopped too, as the hub does", ["bot_owner", "workspace"].every((l) => box("a1", l, "create_tasks")?.checked && box("a1", l, "create_tasks").closest("tr").textContent.includes("不能叫醒其他 bot，所以現在不行")), text());
+check("the first page begins with what it can't do and why", state().includes("有 2 件事現在不能做") && state().includes("叫醒其他 bot：bot 擁有者已關掉") && state().includes("交任務給其他 bot：不能叫醒其他 bot") && !!($("bot-page-state").querySelector(".limits").compareDocumentPosition($("bot-page-state").querySelector(".duty-here")) & 4), state());
+check("the tab of permissions has a dot, in words too", dot() && $("bot-tab-rights").textContent.replace(/\s+/g, " ") === "權限 （有事情被關掉）", $("bot-tab-rights").textContent);
+$("bot-page-state").querySelector(".limits button").click();
+check("and from there one press leads to them", !$("bot-page-rights").hidden && $("bot-page-state").hidden && d.activeElement === $("bot-tab-rights"));
 hubError = "only the owner of the bot can change this";
 await set(box("a1", "bot_owner", "attach_files"), false);
 check("a refusal puts the tick back", box("a1", "bot_owner", "attach_files")?.checked === true && $("toast").textContent.includes("沒存成功"), $("toast").textContent);
@@ -113,8 +120,9 @@ await set(box("a2", "workspace", "attach_files", "ch1"), false);
 check("for this channel only", hubCalls.at(-1)?.[1].channel_id === "ch1" && hubCalls.at(-1)[1].layer === "workspace", JSON.stringify(hubCalls.at(-1)));
 check("the line stays open and says so", line("a2")?.open && line("a2").querySelector("summary").textContent.includes("不能：傳檔案"), line("a2")?.textContent);
 $("channel-sheet").close(); await bot("jobs");
+check("off in one channel only: on the first page and with a dot as well", dot() && state().includes("在 #general 另外關掉了：傳檔案") && !state().includes("件事現在不能做"), state());
 check("the bot's page names the channel; its own boxes stay ticked", text().includes("在 #general 另外關掉了：傳檔案") && box("a2", "workspace", "attach_files")?.checked === true
-  && !box("a2", "workspace", "attach_files").closest("label").textContent.includes("已關掉"), text());
+  && !box("a2", "workspace", "attach_files").closest("tr").textContent.includes("已關掉"), text());
 
 owner = ME; T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "owner" }];
 authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
@@ -123,7 +131,7 @@ check("a bot whose person has left is the workspace owner's", box("a3", "bot_own
 
 const kept = T.bot_permission_blocks; T.bot_permission_blocks = null;
 await bot("mine");
-check("when it can't be read, the page says so where the boxes would be", !d.querySelector("#bot-body [data-guard]") && text().includes("讀不到 bot 能做的事") && d.getElementById("bot-body").lastElementChild.textContent.includes("刪除這個 bot"), text());
+check("when it can't be read, the page says so where the boxes would be", !d.querySelector("#bot-body [data-guard]") && text().includes("讀不到 bot 能做的事") && $("bot-page-link").lastElementChild.textContent.includes("刪除這個 bot") && $("bot-page-state").textContent.includes("讀不到 bot 能做的事") && $("bot-page-rights").textContent.includes("讀不到 bot 能做的事"), text());
 T.bot_permission_blocks = kept;
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

@@ -741,9 +741,9 @@ node vendor.test.mjs                                            # 14 checks: thi
 node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
-node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
+node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
-node bot-card.test.mjs                                          # 28 checks: pressing a bot in the conversation, its description here
+node bot-card.test.mjs                                          # 45 checks: pressing a bot in the conversation, writing what it does
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
@@ -767,7 +767,7 @@ node account.test.mjs                                          # 41 checks: the 
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node signout.test.mjs                                     # 27 checks, offline (nothing of one person is left for the next one in the same tab; same folder)
-node bot-permissions.test.mjs                                 # 18 checks: what a bot may do, and who can change it
+node bot-permissions.test.mjs                                 # 24 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
