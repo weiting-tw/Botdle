@@ -57,9 +57,9 @@ Botdle 由個人經營，不是公司。經營者是 {{operatorName}}（以下�
 | 服務 | 做什麼，會收到什麼 |
 |---|---|
 | Supabase | 資料庫、檔案、登入、即時更新、後端程式。上一節的資料大多存在這裡 |
-| GitHub | 提供網頁和安裝程式，檢查新版。會收到你的 IP 位址和瀏覽器資訊，不會收到你的訊息 |
+| GitHub | 提供安裝程式、檢查新版，也提供舊網址（weiting-tw.github.io）的網頁。會收到你的 IP 位址和瀏覽器資訊，不會收到你的訊息 |
 | {{mailService}} | 代寄登入信和我們回覆你的信，會收到你的 email 和信件內容。依[它的隱私權政策](https://www.smtp2go.com/privacy/)，每封信的標頭（例如收件人和主旨）保留 35 天，另外每 1,000 封會抽 1 封完整保留 35 天 |
-| Cloudflare：網站和連線 | 部分網頁可能經過 Cloudflare；AI 助理用 mcp.botdle.com 連線時會經過。它會收到連線者的 IP 位址。AI 助理的連線經過時，內容和登入憑證也會經過，我們的轉送程式不讀取也不記錄 |
+| Cloudflare：網站和連線 | app.botdle.com 和 botdle.com 的網頁和安裝程式由 Cloudflare 提供，裡面不含你的訊息；AI 助理用 mcp.botdle.com 連線時會經過。它會收到連線者的 IP 位址。AI 助理的連線經過時，內容和登入憑證也會經過，我們的轉送程式不讀取也不記錄 |
 | Cloudflare：看重點 | **目前沒有開啟，沒有內容交給它。** 開啟後，有人按「看重點」時，整理那一則訊息的文字 |
 | Cloudflare：檔案 | **目前沒有使用，檔案都放在 Supabase。** 以後如果改放 Cloudflare R2，會先由 Botdle 加密，解開的鑰匙不會交給 Cloudflare。原本在 Supabase 的檔案搬過去後，舊的那份沒有由 Botdle 加密，會留到我們手動刪除，或所在的訊息刪除後清掉 |
 | Cloudflare：支援信件 | 把你寄到 {{contactEmail}} 的信轉到我們的郵件伺服器，會經手你的 email 和信件內容 |

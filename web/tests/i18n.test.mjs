@@ -52,14 +52,14 @@ const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
 check("the English texts have no Chinese in them", !keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).length, keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).join(" "));
 
 // --- the page uses them
-const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "home.js", "devices.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies.mjs", "policies/page.html", "policies/page.js"].map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last three: the policy pages
+const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "home.js", "devices.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies", "licenses"].flatMap((f) => [`${f}.mjs`, `${f}/page.html`, `${f}/page.js`]).map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last ones: the policy pages and the page of licenses
 const used = new Set([...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g), ...code.matchAll(/"([a-z][\w]*(?:\.[\w]+)*)"/g)].map((m) => m[1]));
 const inHtml = [...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g)].map((m) => m[1]);
 const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.matchAll(/"(home\.\w+\.\w+)"/g)].map((m) => m[1]);
 const unknown = [...inHtml, ...called].filter((k) => !(k in en));
 check("every text the page asks for exists", inHtml.length > 80 && called.length > 100 && !unknown.length, unknown.join(" "));
 // Keys put together in code, by what they start with.
-const built = ["hours", "lang.auto", "step.", "now.", "why.", "card.", "task.", "approval.", "notice.", "kind.", "file.cannot.", "viewer.pdf.", "viewer.office.", "pdf.", "office.", "what.", "pair.", "every.", "guard.", "brief.", "face.", "roster.", "guide.", "link.status.", "audit.role.", "audit.group.", "audit.kind.", "option.", "upd.why.", "upd.request.", "upd.os.", "e2e.state.", "e2e.go.", "e2e.bar.", "e2e.outdated.", "e2e.mark."];
+const built = ["hours", "lang.auto", "step.", "now.", "seen.", "why.", "card.", "task.", "approval.", "notice.", "kind.", "file.cannot.", "viewer.pdf.", "viewer.office.", "pdf.", "office.", "what.", "pair.", "every.", "guard.", "brief.", "face.", "roster.", "guide.", "link.status.", "audit.role.", "audit.group.", "audit.kind.", "option.", "upd.why.", "upd.request.", "upd.os.", "e2e.state.", "e2e.go.", "e2e.bar.", "e2e.outdated.", "e2e.mark."];
 const idle = keys.filter((k) => !used.has(k) && !built.some((b) => k.startsWith(b)));
 check("no text is left over that nothing uses", !idle.length, idle.join(" "));
 const frames = ["pdf", "office"].flatMap((f) => { const s = read(`${f}-view.html`); return [...s.matchAll(/\b(?:t|missing)\("([\w.]+)"|why: "([\w.]+)"/g)].map((m) => `${f}.${m[1] ?? m[2]}`); });

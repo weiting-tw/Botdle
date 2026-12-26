@@ -41,8 +41,7 @@ const { effectiveDate } = JSON.parse(FULL).values;
 const OPEN = without("effectiveDate", (v) => { v.value = null; });
 // A repo without docs/policies/, as it was before there were any.
 const bare0 = path.join(tmp, "before");
-fs.cpSync(path.join(root, "scripts"), path.join(bare0, "scripts"), { recursive: true });
-fs.cpSync(path.join(root, "web"), path.join(bare0, "web"), { recursive: true, filter: (f) => path.relative(path.join(root, "web"), f) !== "tests" });
+for (const dir of ["scripts", "web", "supabase/functions", "connector", "proxy"]) fs.cpSync(path.join(root, dir), path.join(bare0, dir), { recursive: true, filter: (f) => f !== path.join(root, "web/tests") }); // the page of licenses is made from all of these
 const moved = { ...SITES, moved: true }, { www: _, ...single } = { ...SITES, app: { ...SITES.app, url: WWW } };
 for (const [name, kind, sites] of [["plain"], ["old", "old", { ...SITES, moved: false }], ["app", "app"], ["www", "www"], ["moved", "old", moved], ["one address", "app", single]]) {
   const off = build(OPEN, kind, sites), never = build(OPEN, kind, sites, bare0);
@@ -62,7 +61,7 @@ const lost = (dir, f, home) => {
 const nav = (dir, f) => [...doc(text(dir, f)).querySelectorAll("nav.policies")].map((x) => [...x.children].map((a) => a.getAttribute("href")).join());
 const HREFS = (up) => NAMES.map((p) => `${up}${p}/`).join();
 const plain = build(FULL), was = build(OPEN);
-check("filled in: the four pages, what they need, and links on the two pages are all that is new", unlike(plain, was).join() === [...NAMES.map((p) => `${p}/index.html`), "about/index.html", "index.html", "v81/policies.css", "v81/policies.js"].sort().join(), unlike(plain, was).join(" "));
+check("filled in: the four pages, what they need, and links on the two pages and the page of licenses are all that is new", unlike(plain, was).join() === [...NAMES.map((p) => `${p}/index.html`), "about/index.html", "index.html", "licenses/index.html", "v81/policies.css", "v81/policies.js"].sort().join(), unlike(plain, was).join(" "));
 check("the links are at the sign-in, in the settings and at the foot of the page about Botdle", nav(plain, "index.html").join("|") === `${HREFS("")}|${HREFS("")}` && nav(plain, "about/index.html").join() === HREFS("../")
   && !!doc(text(plain, "index.html")).querySelector("#login-card nav.policies") && !!doc(text(plain, "index.html")).querySelector("#set-help nav.policies") && !!doc(text(plain, "about/index.html")).querySelector("footer nav.policies"), nav(plain, "index.html"));
 check("in the settings they open beside the app", [...doc(text(plain, "index.html")).querySelectorAll("#set-help .policies a")].every((a) => a.target === "_blank" && a.rel === "noopener"));
@@ -79,7 +78,7 @@ const top = (dir, p, home) => { const d = doc(text(dir, `${p}/index.html`), `${h
 check("signing in is at the app, and the name leads to the page about Botdle", NAMES.every((p) => top(plain, p, OLD) === `${OLD}about/ ${OLD}` && top(www, p, WWW) === `${WWW} ${APP}` && top(one, p, WWW) === `${WWW}about/ ${WWW}`), top(www, "privacy", WWW));
 check("www: they are no app to install", NAMES.every((p) => !/manifest"/.test(text(www, `${p}/index.html`))));
 const redirects = text(app, "_redirects").trim().split("\n");
-check("app: has none of the pages and sends each to www, and no file is where it sends people away", !NAMES.some((p) => fs.existsSync(path.join(app, p))) && redirects.length === 10 && NAMES.every((p) => redirects.includes(`/${p} ${WWW}${p}/ 302`) && redirects.includes(`/${p}/* ${WWW}${p}/ 302`)) && nav(app, "index.html").length === 2, redirects.join(" | "));
+check("app: has none of the pages and sends each to www, and no file is where it sends people away", !NAMES.some((p) => fs.existsSync(path.join(app, p))) && redirects.length === 13 && NAMES.every((p) => redirects.includes(`/${p} ${WWW}${p}/ 302`) && redirects.includes(`/${p}/* ${WWW}${p}/ 302`)) && nav(app, "index.html").length === 2, redirects.join(" | "));
 check("with one address nothing is sent away", text(one, "_redirects") === null);
 check("the old address after the move: each page sends people to the same one at www, the others as before", NAMES.every((p) => text(gone, `${p}/index.html`).includes(`<a id="go" href="${WWW}${p}/">`)) && text(gone, "oauth/consent/index.html").includes(`href="${APP}oauth/consent/"`) && !NAMES.some((p) => lost(gone, `${p}/index.html`, OLD).length));
 check("nothing at the new addresses names the old one", [app, www].every((dir) => !files(dir).some((f) => /\.(html|css|js|txt)$/.test(f) && text(dir, f).includes("weiting-tw.github.io"))));
@@ -178,7 +177,7 @@ const server = http.createServer((req, res) => { const body = show(decodeURIComp
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const site = `http://127.0.0.1:${server.address().port}/`;
 git(tmp, "init", "-q", "--bare", bare); git(tmp, "init", "-q", clone); git(clone, "remote", "add", "origin", bare);
-fs.cpSync(path.join(root, "scripts"), path.join(clone, "scripts"), { recursive: true });
+fs.cpSync(path.join(root, "scripts"), path.join(clone, "scripts"), { recursive: true, filter: (f) => f !== path.join(root, "scripts/components") }); // without the page of licenses: licenses.test.mjs
 const start = small({}, OPEN);
 fs.cpSync(path.join(start.dir, "docs"), path.join(clone, "docs/policies"), { recursive: true });
 put(clone, { "scripts/sites.json": JSON.stringify({ ...SITES, moved: false, old: { url: site, branch: "gh-pages" } }), "web/index.html": '<!-- policies --><!-- policies --><script src="app.js"></script>', "web/app.js": "", "web/about/index.html": "<!-- policies -->", "web/about/about.css": "", "web/theme.js": "", "web/i18n.js": "", "web/style.css": "", "web/icons/site.webmanifest": "{}" });
