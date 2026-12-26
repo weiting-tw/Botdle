@@ -64,8 +64,8 @@ html:has(.ab) { height: auto; scroll-padding-top: 76px; }
   .ab-demo:is([data-step="0"], [data-step="1"]) .msg:nth-child(1) .ok, .ab-demo[data-step]:not([data-step="4"], [data-step="5"]) .msg:nth-child(2) .ok { opacity: 0; -webkit-user-select: none; user-select: none; }
   .ab-demo[data-step="1"] .msg:nth-child(1) .seen, .ab-demo[data-step="3"] .msg:nth-child(2) .seen { opacity: 1; }
 }
-/* The plan in the last message. How it looks is up to what is in it, .msg .text .table of ../style.css. */
-.ab-plan { margin-top: 8px; }
+/* The plan in the last message looks as .itinerary of ../style.css says. Printers leave grounds out, and the times are light on theirs. */
+.ab-plan { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 /* In the dark, --ink and --paper are nearly alike: a line says where the header, the first screen and the foot end. */
 :root[data-mode="dark"] :is(.ab-top, .ab-hero) { box-shadow: 0 1px 0 var(--line); }
