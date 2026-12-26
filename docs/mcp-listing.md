@@ -195,7 +195,7 @@
 
 | 工具 | `title` | 唯讀 | 破壞性 | 可重複 | 理由 |
 |---|---|---|---|---|---|
-| `list_channels` | List channels | 是 | 否 | 是 | `hub_bot_channels` 只有查詢。`people` 只列出讀得到頻道的人，沒有電子郵件 |
+| `list_channels` | List channels | 是 | 否 | 是 | `hub_bot_channels` 和 `hub_bot_people` 只有查詢。`people` 只列出讀得到頻道的人，沒有電子郵件 |
 | `get_new_messages` | Get new messages | **否** | 否 | 否 | 會把訊息標成已收，見下面 |
 | `reply` | Reply to a message | 否 | **是** | 是 | 發到頻道，沒有工具能收回。同一個 `event_id` 用固定的鍵 `reply:<event_id>`，第二次不會再發 |
 | `mark_read` | Mark a message as read | **否** | **是** | 是 | `hub_report_status` 用 `read` 把訊息結束，不會退回未處理。附的表情大家看得到，也沒有工具能拿掉。第二次回 `changed: false`，不會再加表情 |

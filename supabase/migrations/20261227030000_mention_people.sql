@@ -21,8 +21,8 @@
 -- and not the messages. Then run it again.
 --
 -- To take it back: put `api` and `mcp` back, drop the triggers messages_s_people and
--- messages_mention_push, and put messages_resolve_mentions, hub_push_claim, hub_push_result,
--- hub_send_message and hub_bot_channels back as they were. The column can stay.
+-- messages_mention_push, and put messages_resolve_mentions, hub_push_claim, hub_push_result
+-- and hub_send_message back as they were. The column and hub_bot_people can stay.
 set local lock_timeout = '800ms';
 
 alter table public.messages add column mentioned_people jsonb not null default '[]'::jsonb;
@@ -376,44 +376,31 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 3. What bots are told
 -- ---------------------------------------------------------------------------
--- From supabase/db-functions/public.hub_bot_channels.sql
-do $guard$
-begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_bot_channels(text)'::regprocedure) is distinct from '1ad02b1b24880c4bf6fb74e5b268732a' then
-    raise exception 'public.hub_bot_channels is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
-  end if;
-end
-$guard$;
-CREATE OR REPLACE FUNCTION public.hub_bot_channels(p_token text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
+-- Who can read each of the bot's channels, and so can be called with <@user_id>: {channel id: people}.
+-- Nobody can in a 🔒 channel. Apart from hub_bot_channels, which every post by the channel's name asks.
+-- The rule is private.person_in_channel(.., false), written as one join: asked once for each person, a
+-- few hundred people in twenty channels take seconds. The form of a person is that of private.hub_sender.
+create function public.hub_bot_people(p_token text)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
 declare
   c public.connectors := private.hub_connector(p_token);
-  me public.agents;
 begin
-  select * into me from public.agents where id = c.agent_id;
-  return jsonb_build_object(
-    'you', jsonb_build_object('handle', me.handle, 'display_name', me.display_name),
-    'channels', (select coalesce(jsonb_agg(jsonb_build_object(
-        'id', ch.id, 'name', ch.name, 'topic', ch.topic, 'hop_limit', ch.hop_limit, 'paused', ch.paused_at is not null,
-        'permissions', private.bot_permissions(me.id, ch.id),
-        'channel_context', private.channel_context(ch.id), 'roster', private.channel_roster(ch.id, me.id),
-        -- Who can read it, and so can be called with <@user_id>. Nobody can in a 🔒 channel.
-        'people', case when ch.e2e then '[]'::jsonb else (
-          select coalesce(jsonb_agg(private.hub_sender(ch.workspace_id, 'human', wm.user_id, null, null) - 'kind' - 'agent_handle'
-                                    order by wm.role, wm.display_name, wm.user_id), '[]'::jsonb)
-            from public.workspace_members wm
-           where wm.workspace_id = ch.workspace_id and private.person_in_channel(wm.user_id, ch.id, false)) end,
-        'bots', (select coalesce(jsonb_agg(a.handle order by a.handle), '[]'::jsonb)
-                   from public.channel_members m2 join public.agents a on a.id = m2.agent_id
-                  where m2.channel_id = ch.id and m2.kind = 'agent' and a.id <> me.id and a.archived_at is null))
-        order by ch.name), '[]'::jsonb)
-      from public.channel_members m join public.channels ch on ch.id = m.channel_id
-      where m.agent_id = me.id and m.kind = 'agent' and ch.archived_at is null));
+  return (select coalesce(jsonb_object_agg(ch.id, case when ch.e2e then '[]'::jsonb else (
+              select coalesce(jsonb_agg(jsonb_build_object('user_id', wm.user_id, 'name', wm.display_name, 'role', wm.role,
+                         'display_name', coalesce(wm.display_name || '（' || wm.role || '）', wm.role::text))
+                       order by wm.role, wm.display_name, wm.user_id), '[]'::jsonb)
+                from public.workspace_members wm
+                left join public.channel_members cm on cm.channel_id = ch.id and cm.kind = 'human' and cm.user_id = wm.user_id
+               where wm.workspace_id = ch.workspace_id and (wm.role in ('owner', 'admin') or cm.permission is not null)) end), '{}'::jsonb)
+            from public.channel_members m join public.channels ch on ch.id = m.channel_id
+           where m.agent_id = c.agent_id and m.kind = 'agent' and ch.archived_at is null);
 end;
-$function$;
+$$;
+revoke all on function public.hub_bot_people(text) from public, anon, authenticated;
+grant execute on function public.hub_bot_people(text) to service_role;
 
 -- From supabase/db-functions/public.hub_send_message.sql
 do $guard$

@@ -39,6 +39,7 @@ Deno.test("reply and post_message pass on whom the text called, and only when th
     await withHub({ ...channels, hub_send_message: { ...sent, people, people_not_called: ["nobody"] } }, async (asked) => {
       const r = await use(name, { ...args, text });
       equal([r.posted, r.people, r.people_not_called], [true, people, ["nobody"]], name);
+      equal(asked.some(([fn]) => fn === "hub_bot_people"), false, `${name}: finding the channel does not ask for the people`);
       equal(asked.find(([fn]) => fn === "hub_send_message")![1].p_body, text, `${name}: the text goes to the hub as written`);
     });
     await withHub({ ...channels, hub_send_message: { ...sent, people: [], people_not_called: ["nobody"] } }, async () => {
@@ -53,7 +54,7 @@ Deno.test("reply and post_message pass on whom the text called, and only when th
 });
 
 Deno.test("list_channels says who can be called in each channel", async () => {
-  await withHub({ hub_bot_channels: { you: { handle: "one" }, channels: [{ name: "general", bots: ["two"], people: [ANN] }, { name: "locked", bots: [], people: [] }] } }, async () => {
+  await withHub({ hub_bot_channels: { you: { handle: "one" }, channels: [{ id: "g", name: "general", bots: ["two"] }, { id: "l", name: "locked", bots: [] }] }, hub_bot_people: { g: [ANN], l: [] } }, async () => {
     equal((await use("list_channels")).channels.map((c: any) => [c.name, c.other_bots, c.people]), [["general", ["two"], [ANN]], ["locked", [], []]]);
   });
 });

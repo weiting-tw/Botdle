@@ -14,12 +14,6 @@ begin
         'id', ch.id, 'name', ch.name, 'topic', ch.topic, 'hop_limit', ch.hop_limit, 'paused', ch.paused_at is not null,
         'permissions', private.bot_permissions(me.id, ch.id),
         'channel_context', private.channel_context(ch.id), 'roster', private.channel_roster(ch.id, me.id),
-        -- Who can read it, and so can be called with <@user_id>. Nobody can in a 🔒 channel.
-        'people', case when ch.e2e then '[]'::jsonb else (
-          select coalesce(jsonb_agg(private.hub_sender(ch.workspace_id, 'human', wm.user_id, null, null) - 'kind' - 'agent_handle'
-                                    order by wm.role, wm.display_name, wm.user_id), '[]'::jsonb)
-            from public.workspace_members wm
-           where wm.workspace_id = ch.workspace_id and private.person_in_channel(wm.user_id, ch.id, false)) end,
         'bots', (select coalesce(jsonb_agg(a.handle order by a.handle), '[]'::jsonb)
                    from public.channel_members m2 join public.agents a on a.id = m2.agent_id
                   where m2.channel_id = ch.id and m2.kind = 'agent' and a.id <> me.id and a.archived_at is null))

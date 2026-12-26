@@ -520,11 +520,11 @@ const CONTENT = Symbol("content");
 async function callTool(token: string, name: string, args: any): Promise<any> {
   switch (name) {
     case "list_channels": {
-      const r = await rpc("hub_bot_channels", { p_token: token });
+      const [r, people] = await Promise.all([rpc("hub_bot_channels", { p_token: token }), rpc("hub_bot_people", { p_token: token })]);
       return {
         you: r.you,
         channels: (r.channels ?? []).map((c: any) => ({
-          name: c.name, topic: c.topic, channel_context: c.channel_context ?? null, other_bots: c.bots, roster: c.roster, hop_limit: c.hop_limit, permissions: c.permissions, paused: c.paused, people: c.people,
+          name: c.name, topic: c.topic, channel_context: c.channel_context ?? null, other_bots: c.bots, roster: c.roster, hop_limit: c.hop_limit, permissions: c.permissions, paused: c.paused, people: people?.[c.id] ?? [],
         })),
         note: "Messages wait in get_new_messages until it is called; Botdle wakes a bot over MCP only when its platform subscribed to mention.created.",
       };

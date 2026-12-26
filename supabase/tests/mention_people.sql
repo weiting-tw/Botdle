@@ -252,12 +252,19 @@ begin
   perform pg_temp.want('given to another bot: no new message', ((select count(*) from public.messages) - n)::text || '/' || pg_temp.called(pg_temp.id(r)), '0/ben=@member');
 
   -- Whom a bot can call.
-  select x into r from jsonb_array_elements(public.hub_bot_channels(pg_temp.tok('codex'))->'channels') x where x->>'name' = 'general';
+  r := public.hub_bot_people(pg_temp.tok('codex'));
   perform pg_temp.want('the people of a channel, by role and name', (select string_agg(w.name || ':' || (p->>'role') || ':' || coalesce(p->>'name', '-') || ':' || (p->>'display_name'), ' ' order by o)
-    from jsonb_array_elements(r->'people') with ordinality x (p, o) join who w on w.id = (p->>'user_id')::uuid), 'olga:owner:-:owner adam:admin:-:admin ann:member:Anna:Anna（member） ben:member:-:member');
-  perform pg_temp.want('four things of each', (select string_agg(k, ' ' order by k) from jsonb_object_keys(r->'people'->0) k), 'display_name name role user_id');
-  select x into r from jsonb_array_elements(public.hub_bot_channels(pg_temp.tok('codex'))->'channels') x where x->>'name' = 'side';
-  perform pg_temp.want('only who can read it', jsonb_array_length(r->'people')::text, '2');
+    from jsonb_array_elements(r->((select gen from c)::text)) with ordinality x (p, o) join who w on w.id = (p->>'user_id')::uuid), 'olga:owner:-:owner adam:admin:-:admin ann:member:Anna:Anna（member） ben:member:-:member');
+  perform pg_temp.want('four things of each', (select string_agg(k, ' ' order by k) from jsonb_object_keys(r->((select gen from c)::text)->0) k), 'display_name name role user_id');
+  perform pg_temp.want('only who can read it', jsonb_array_length(r->(select id::text from public.channels where name = 'side' and workspace_id = (select ws from c)))::text, '2');
+  -- It is written as one join. Here is the rule itself, and the form of a sender: they must agree.
+  perform pg_temp.want('the same people as the rule says, as senders look', r::text, (select jsonb_object_agg(ch.id, (
+      select coalesce(jsonb_agg(private.hub_sender(ch.workspace_id, 'human', wm.user_id, null, null) - 'kind' - 'agent_handle' order by wm.role, wm.display_name, wm.user_id), '[]')
+        from public.workspace_members wm where wm.workspace_id = ch.workspace_id and private.person_in_channel(wm.user_id, ch.id, false)))::text
+    from public.channel_members m join public.channels ch on ch.id = m.channel_id
+   where m.agent_id = (select id from bots where handle = 'codex') and ch.archived_at is null));
+  perform pg_temp.want('the list of channels, which every post asks for, has no people',
+    (select bool_or(x ? 'people')::text from jsonb_array_elements(public.hub_bot_channels(pg_temp.tok('codex'))->'channels') x), 'false');
 end;
 $$;
 
@@ -365,8 +372,7 @@ begin
   insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body, e2e, mentioned_people)
   values (w, l, 'human', pg_temp.u('olga'), pg_temp.at('ann'), '{"ct": "x"}', jsonb_build_array(jsonb_build_object('id', pg_temp.u('ann'), 'at', 0, 'len', 1))) returning id into m;
   perform pg_temp.want('🔒 nobody is called', (select body || '/' || mentioned_people from public.messages where id = m), pg_temp.at('ann') || '/[]');
-  select x into r from jsonb_array_elements(public.hub_bot_channels(pg_temp.tok('codex'))->'channels') x where x->>'name' = 'locked';
-  perform pg_temp.want('🔒 and bots are told of nobody', r->>'people', '[]');
+  perform pg_temp.want('🔒 and bots are told of nobody', public.hub_bot_people(pg_temp.tok('codex'))->>(select id::text from public.channels where name = 'locked' and workspace_id = (select ws from c)), '[]');
 end;
 $$;
 

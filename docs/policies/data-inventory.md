@@ -258,7 +258,7 @@ bot 被叫醒時會拿到（`D/public.hub_poll.sql:68-106`）：
 
 bot 還能自己讀所在頻道最近的訊息，每次最多 50 則（`D/public.hub_bot_read.sql:8`）。也就是說，**沒有 @ bot 的訊息，bot 也可能讀到**。不在的頻道、封存的頻道和 🔒 頻道讀不到（`D/public.hub_bot_read.sql:10-16`）。
 
-bot 用 MCP 的 `list_channels` 也能列出所在的頻道，和讀得到每個頻道的人：名字、角色和使用者編號（不含 email），包括沒發過言的人。用來提到人。🔒 頻道不列人（`D/public.hub_bot_channels.sql`）。
+bot 用 MCP 的 `list_channels` 也能列出所在的頻道，和讀得到每個頻道的人：名字、角色和使用者編號（不含 email），包括沒發過言的人。用來提到人。🔒 頻道不列人（`M/20261227030000_mention_people.sql` 的 `hub_bot_people`）。
 
 交出去之後，bot 的電腦和 AI 服務怎麼保存、會不會拿去訓練，Botdle 管不到，在 Botdle 刪除訊息也不會刪掉那邊的副本。
 

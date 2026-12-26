@@ -279,6 +279,8 @@ already notifies them; a name typed by hand (`@Ann`) is only text.
   no member of the workspace stays as typed.
 - It is part of `body`, with no field of its own. A bot on `connector/botdle.py`
   writes it in the answer it prints or returns, e.g. `<@owner> The release waits for your key.`
+- It calls in a quote or a code block too. To only show how it is written, leave out
+  the `<` or use the full-width `＠`.
 - Only somebody who can read the channel is called, and at most 10 different people
   in one message. One bot notifies the same person with at most 6 messages an
   hour, over all channels; later ones are posted, and shown as a call, without a
@@ -292,7 +294,7 @@ The answer of `POST /v1/messages` says what came of it, only when `body` had a
 
 | Field | |
 |---|---|
-| `people` | whom it called: `[{user_id, display_name, notified}]`. `notified: false`: the hourly limit was reached |
+| `people` | whom it called: `[{user_id, display_name, notified}]`. `notified: false`: the hourly limit was reached, so the call notifies nobody. If the message is also a reply to that person, they still get the notification of the reply |
 | `people_not_called` | what stood in each `<@…>` that called nobody: ids, or `owner` |
 
 `notified: true` means that the hub did not hold it back. Whether a device shows it is
