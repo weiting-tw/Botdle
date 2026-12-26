@@ -219,6 +219,10 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     const real = window.fetch.bind(window);
     let leaving = false;
     addEventListener("beforeunload", () => { leaving = true; });
+    // What the page still waits for when it is let go fails in Firefox and WebKit, and the page says so. Only that is left out.
+    const error = console.error.bind(console), cut = /Load failed|NetworkError|Failed to fetch/;
+    console.error = (...said) => { if (!leaving || !said.some((x) => cut.test(x?.message ?? x))) error(...said.map((x) => !(x instanceof Error) && x?.message || x)); }; // Firefox has no words for an object
+    addEventListener("error", (e) => { if (/ResizeObserver/.test(e.message)) error(e.message); }); // only WebKit tells Playwright
     window.fetch = (to, ...more) => leaving && versions.includes(String(to)) ? new Promise(() => {}) : real(to, ...more);
   }, Object.keys(VERSIONS));
   await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
@@ -534,7 +538,7 @@ await part("password, signing in", { signedIn: false, answers: passwords, fine: 
   check("password: it is kept nowhere", !kept.includes(SECRET));
 });
 for (const [what, got, words] of [["too many tries", [429, { code: "over_request_rate_limit", msg: "Request rate limit reached" }], "試太多次了"], ["the server is down", [503, { msg: "down" }], "沒有登入成功"], ["no network", null, "沒有登入成功"]]) {
-  await part(`password, ${what}`, { signedIn: false, fine: /status of (429|503)|ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/token" ? got : answer(p, req) }, async (b) => {
+  await part(`password, ${what}`, { signedIn: false, fine: /status of (429|503)|ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0|CORS request did not succeed/, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/token" ? got : answer(p, req) }, async (b) => {
     await b.page.goto(`${home}?${BY_PASSWORD}`); await b.$("#login-password").waitFor();
     await byPassword(b, RIGHT, SECRET);
     check(`password, ${what}: says that, and not that the password is wrong`, await until(async () => (await b.$("#password-msg").innerText()).includes(words)), await b.$("#password-msg").innerText());
@@ -625,7 +629,9 @@ await part("channel address", {}, async (b) => {
   await page.reload();
   check("channel address: the page loaded again", await shows("in plans", Y), page.url());
 });
-await part("files", { acceptDownloads: true }, async (b) => {
+// The button to the newest message shares a line with the bots to mention, so the list gets lower while the browser tells its
+// size: it says so once, and draws it in the next frame. Not when that button takes no room of its own.
+await part("files", { acceptDownloads: true, fine: /ResizeObserver loop|^pageerror: $/ }, async (b) => {
   const { page, $, context } = b;
   await enter(b);
   const row = (text) => $("#messages .msg").filter({ hasText: text }), photo = $("#messages .photo img").first();
@@ -1022,7 +1028,7 @@ for (const [name, options, to, words, frame, end] of [
   ["back from the mail, English, dark", { signedIn: false, ...PHONE, locale: "en-US", picked: "dark" }, LINK, "Signing you in…", true, "app"],
   ["an expired link", { signedIn: false, ...PHONE }, `${home}#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`, "這個登入連結已經失效", false, "login"],
   ["opened with the button in the mail", { signedIn: false, ...PHONE }, `${home}#token_hash=abc123`, "正在打開登入…", false, "login"],
-  ["the server can't be reached", { signedIn: false, ...PHONE, answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/ }, LINK, "正在登入…", true, "login"],
+  ["the server can't be reached", { signedIn: false, ...PHONE, answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0|CORS request did not succeed/ }, LINK, "正在登入…", true, "login"],
   ["signed out", { signedIn: false }, home, "載入中…", false, "login"],
   ["signed out, English", { signedIn: false, ...PHONE, locale: "en-US" }, home, "Loading…", false, "login"],
   ["signed out, French", { signedIn: false, locale: "fr-FR" }, home, "Loading…", false, "login"],
@@ -1165,10 +1171,11 @@ const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => 
   });
 }, [PRESSED, SMALLER, within]);
 const deletable = (channels) => channels.map((c) => ({ archived_at: null, is_default: false, ...c })); // none is the default one, so that all of a channel's settings are there
+const SMALL = engine === "firefox" ? 43 : 43.5; // measured in steps of .25 from the middle, and Firefox finds nothing in the last half pixel of an edge
 const touched = [];
 // must: what has to be among them, or the check would pass on a page that shows too little.
 async function fits({ page }, where, within, ...must) {
-  const all = await reaches(page, within), small = all.filter((x) => !x.why && Math.min(x.wide, x.high) < 43.5);
+  const all = await reaches(page, within), small = all.filter((x) => !x.why && Math.min(x.wide, x.high) < SMALL);
   const none = await page.evaluate(([within, must]) => must.filter((s) => ![...document.querySelector(within).querySelectorAll(s)].some((n) => n.checkVisibility({ visibilityProperty: true }))), [within, must]);
   touched.push(...all.map((x) => ({ where, ...x })));
   check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
@@ -1299,7 +1306,7 @@ for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], [
   const rows = await $("#messages .msg:has(.reply-btn)").evaluateAll((all) => all.map((n) => ({ id: n.dataset.id, buttons: n.querySelectorAll(".reply-btn, .react-btn").length }))), moved = [], unseen = [];
   for (const { id } of rows) {
     const row = $(`#messages [data-id="${id}"]`);
-    await row.evaluate((n) => n.scrollIntoView({ block: "end" })); await page.mouse.move(200, 5); await until(async () => !(await inSight(page)).split(",").includes(id));
+    await row.evaluate((n) => { n.scrollIntoView({ block: "end" }); n.closest("#messages").scrollTop += 90; }); /* clear of what floats at the bottom */ await page.mouse.move(200, 5); await until(async () => !(await inSight(page)).split(",").includes(id));
     const was = await places(), same = async (what) => {
       if (!await until(async () => (await inSight(page)).split(",").includes(id), 2000)) unseen.push(`${id}, ${what}`);
       const now = await places(), off = now.findIndex((x, i) => x !== was[i]); if (off >= 0 || now.length !== was.length) moved.push(`${id}, ${what}: ${was[off]} -> ${now[off]}`);
@@ -1371,7 +1378,7 @@ async function holdBack(page, what) {
   return it;
 }
 const MESSAGES = /\/rest\/v1\/messages\?/;
-for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`waiting for messages, ${size}`, { ...options, fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/ }, async (b) => {
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`waiting for messages, ${size}`, { ...options, fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0|CORS request did not succeed/ }, async (b) => {
   const { page, $, p } = b, say = (what, ok, detail) => check(`waiting for messages, ${size}: ${what}`, ok, detail);
   talkative(p); await watchTalk(page);
   const read = await holdBack(page, MESSAGES); read.hold();
@@ -1414,13 +1421,13 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`wait
   const failed = await page.evaluate(() => ({ wait: !!document.querySelector("#messages > .wait"), says: document.getElementById("messages").innerText }));
   await shot(b, `waiting-failed-${size}`);
   say("one that can't be read says so instead", !failed.wait && failed.says.includes("讀不到") && !failed.says.includes("載入中"), failed);
-  read.down = false; await $("#messages button").click();
+  read.hold(); read.down = false; await $("#messages .empty button").click(); read.go(); // held: the page also tries by itself
   await until(() => $("#messages .empty b").filter({ hasNotText: "讀不到" }).isVisible());
   say("and is read when it is tried again", await until(() => $("#messages .empty b").filter({ hasNotText: "讀不到" }).isVisible()), await $("#messages").innerText());
   // The same when the page opens: in its place, not in a strip above the page.
   read.down = true; await page.reload(); await $("#messages .empty button").waitFor();
   say("a page that opens and can't read the messages says so in their place", !await $("#loading").isVisible() && (await $("#messages").innerText()).includes("讀不到"), await $("body").innerText());
-  read.down = false; await $("#messages button").click();
+  read.hold(); read.down = false; await $("#messages .empty button").click(); read.go();
   say("and shows them when it is tried again", await $("#messages .msg").first().waitFor().then(() => true, () => false));
 });
 
@@ -2505,7 +2512,7 @@ for (const table of ["channels", "messages", "message_state_log"]) {
   });
 }
 // Such a read can also fail, cut off or refused. The page must not draw itself to say so.
-await part("sign-out during a read that fails", { fine: /Failed to load resource|Failed to fetch|Load failed|NetworkError/, answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
+await part("sign-out during a read that fails", { fine: /Failed to load resource|Failed to fetch|Load failed|NetworkError|CORS request did not succeed/, answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
   const { page, $ } = b;
   await enter(b);
   let open, held = 0;
@@ -2973,7 +2980,14 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
   for (const [id, want] of Object.entries(says)) {
     const { sub, cut, wide, title } = rows[id], at = want.map((x) => sub.indexOf(x));
     const there = at.filter((x) => x >= 0).length, more = want.length - there;
-    say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, from the first on, whole, and how many more`, !cut && !wide && (want.length ? there >= Math.min(2, want.length) && at.slice(0, there).every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && (more ? sub.endsWith(` +${more}`) : !sub.includes("+")) && want.every((x) => title.includes(x)), rows[id]);
+    // The next one had no room: how wide the line would be with it, in the letters of this computer.
+    const full = !more || !there || await $(`#bots [data-id="${id}"] .bot-sub`).evaluate((n, [pieces, left]) => {
+      const line = n.cloneNode(false), room = n.closest(".bot-text").getBoundingClientRect().width;
+      line.style.cssText = "position: absolute; width: max-content; max-width: none; overflow: visible; white-space: nowrap";
+      line.textContent = pieces.join(" · ") + (left ? ` +${left}` : ""); n.after(line);
+      const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 6;
+    }, [want.slice(0, there + 1), more - 1]);
+    say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, from the first on, whole, and how many more`, !cut && !wide && (want.length ? there >= 1 && full && at.slice(0, there).every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && (more ? sub.endsWith(` +${more}`) : !sub.includes("+")) && want.every((x) => title.includes(x)), rows[id]);
   }
   await shot(b, `side-states-${where.replace(" ", "-")}`);
 
@@ -3075,7 +3089,7 @@ async function sideRoom(b, where) {
     const of = (id) => getComputedStyle(document.querySelector(`#bots [data-id="${id}"] .dot`));
     return { page: getComputedStyle(document.body).backgroundColor, full: of("ready").backgroundColor, moon: of("asleep").backgroundImage, ring: of("none").backgroundImage, own: of("asleep").forcedColorAdjust };
   });
-  say("with the system's own few colours the dots keep their shapes", !forced || ![forced.page, "rgba(0, 0, 0, 0)"].includes(forced.full) && forced.moon !== "none" && forced.ring !== "none" && forced.own === "none", forced);
+  say("with the system's own few colours the dots keep their shapes", !forced || ![forced.page, "rgba(0, 0, 0, 0)"].includes(forced.full) && forced.moon !== "none" && forced.ring !== "none" && [undefined /* Safari has neither */, "none"].includes(forced.own), forced);
   await page.emulateMedia({ forcedColors: "none" });
   say("elsewhere a bot asleep still has its z's", await $("#channel-faces .face.asleep .zzz").count() === 0 || await $("#channel-faces .face.asleep .zzz").first().evaluate((n) => n.checkVisibility()));
 }

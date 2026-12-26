@@ -755,7 +755,8 @@ function fitRows() {
     if (x === c && showRow.top === tops[i]) showRow.top = x.box.scrollTop;
   });
 }
-if (window.ResizeObserver) new ResizeObserver(() => { if (S.session) fitRows(); }).observe($("side-scroll"));
+// Its own box, not the room in it, which fitRows() changes; and the width first, as the browser then still tells the lists in it.
+if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && !newWidth()) fitRows(); }).observe($("side-scroll"), { box: "border-box" });
 // A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
 // scroll. After all of the side bar is drawn, as the bots take from the height of the channels.
 function showRow() {
@@ -1103,7 +1104,13 @@ function renderBots() {
   fitRows();
   renderBotSheet();
 }
-if (window.ResizeObserver) new ResizeObserver(() => { const now = S.session && sideRoom(); if (now && now.wide !== side?.wide) { side = now; renderBots(); } }).observe($("bots"));
+// Drawn anew when a name has more or less room: the side bar got wider or narrower, or a scroll bar came.
+function newWidth() {
+  const now = sideRoom();
+  if (!now || now.wide === side?.wide) return false;
+  side = now; renderBots(); return true;
+}
+if (window.ResizeObserver) new ResizeObserver(() => { if (S.session) newWidth(); }).observe($("bots"));
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
