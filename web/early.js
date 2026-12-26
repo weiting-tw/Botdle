@@ -22,7 +22,7 @@
     try { if (JSON.parse(kept("botdle.invite"))?.until > Date.now()) return; } catch { /* not ours: app.js drops it */ }
     // As pickWorkspace() asks, for the one lastWorkspace() gives.
     const me = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub, here = `botdle.workspace.${me}`, last = inTab(here) || kept(here);
-    const whole = "*,channels(*),agents(*,icon,connectors(id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at)),people:workspace_members(user_id,role,display_name)";
+    const whole = "*,channels(*),agents(*,icon,connectors(id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at)),people:workspace_members(user_id,role,display_name,created_at)";
     read("channel_members", { select: "channel_id", kind: "eq.human", user_id: `eq.${me}`, permission: "eq.admin" });
     if (last) { read("workspaces", { select: whole, id: `eq.${last}`, "channels.order": "name.asc", "agents.order": "handle.asc" }); return; }
     read("workspace_members", { select: `role,workspace:workspaces(${whole})`, user_id: `eq.${me}`, "workspace.channels.order": "name.asc", "workspace.agents.order": "handle.asc" });

@@ -92,9 +92,12 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   tasks still get words. An emoji wakes no bot and uses up no round; a bot sees
   what you put on its messages the next time it is woken. An emoji approves
   nothing: a request for approval is decided with the buttons on its card.
-- 👀 under your message says which of the bots you mentioned have it: at work, on it
-  and answering later, waiting for an approval, or seen with nothing to add. It goes once
-  the bot has answered, and gives way to the reason when the bot can't answer anymore.
+- 👀 under a message names the bots you mentioned that have it, and everyone who put 👀
+  there. Press it to add yours or take it back, as with any emoji. Three small dots on
+  it: one is at work. A small clock: one answers later. Neither: they have seen it and
+  have nothing to add. The arrow beside the names shows each bot's steps and times. A
+  bot's name goes once it has answered. A bot that waits for an approval, or can't
+  answer anymore, has a line in words instead.
 - Typing `@` in the message box lists this channel's bots and `@all`, with how each
   one is and how many `@all` wakes; type on to narrow it down, then tap a name or pick
   it with the arrows and Enter. A phone has an `@` button that opens the same list.
@@ -117,7 +120,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   everyone in it sees the new name at once, and the change is in the audit log.
   Old messages show the new name; a bot's `@handle` never changes, so mentions and
   connections keep working. Bots are told a person's name with the role,
-  `Ann（owner）`. A name that is taken in the workspace, or reads like a role, is refused.
+  `Ann（owner）`. Typing `@` lists the bots of the channel, then the people who can read it;
+  who is picked there gets a notification, and a name that is only typed is text.
+  A name that is taken in the workspace, or reads like a role, is refused.
 - Faces: every bot has a face drawn from its handle. The same people as for its name
   can roll the dice for a random one, choose its parts, or give it its original face back (`web/faces.js`).
 - Channel brief: a workspace owner or admin writes what a channel is for (goal,
@@ -801,6 +806,7 @@ node sign-in-speed.mjs                                          # no test: measu
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 176 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 91 checks: the list that opens when you type @, and the @ button of a phone
+node mention-people.test.mjs                                    # 131 checks: calling a person with @, sent by id, and how the message shows it
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one

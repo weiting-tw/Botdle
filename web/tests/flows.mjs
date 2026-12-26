@@ -20,16 +20,16 @@ const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
-  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
+  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", ";"],
   "tab-forgets": ["tabs", "app.js", "const KEEPERS = [() => sessionStorage, () => localStorage];", "const KEEPERS = [() => localStorage];"],
   "new-key-after-reload": ["tabs", "app.js", "      S.outbox.push(o);", "      o.key = crypto.randomUUID(); S.outbox.push(o);"],
   "sent-to-open-workspace": ["tabs", "app.js", "insert({ workspace_id: out.workspace_id,", "insert({ workspace_id: S.workspace.id,"],
-  "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
-  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", '{ S.drafts.set(S.channelId, { body, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
+  "draft-follows": ["drafts", "app.js", 'fillBox(""); S.replyTo = null; S.files = [];', ""],
+  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
   "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
   // ... and without that reload, what was not cleared.
-  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); $("body").value = "";', "renderFiles();", "location.reload();\n    return true;", "return false;"],
+  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); forgetRemoved(); fillBox("");', "renderFiles(); forgetRemoved();", "location.reload();\n    return true;", "return false;"],
   "tap-does-not-open": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { closeMenu(); Promise.resolve()"],
   "drawer-stays": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { openChannel(c.id)"],
   "file-not-attached": ["phone", "app.js", "? { attachments", "&& 0 ? { attachments"],
@@ -158,7 +158,7 @@ async function fixtures(page) {
   const [general] = await api(token, "GET", `/rest/v1/channels?workspace_id=eq.${ws}&name=eq.general&select=id`);
   const [lab] = await api(token, "POST", "/rest/v1/channels", { workspace_id: ws, name: "lab", created_by: uid });
   return { token, uid, ws, general: general.id, lab: lab.id,
-    messages: () => api(token, "GET", `/rest/v1/messages?workspace_id=eq.${ws}&select=channel_id,body:body_text,attachments`) };
+    messages: () => api(token, "GET", `/rest/v1/messages?workspace_id=eq.${ws}&select=channel_id,body:body_text,attachments,mentioned_people`) };
 }
 
 // ---- the browser ----
@@ -1048,12 +1048,12 @@ async function several(b) {
   const line = async () => (await summary.allInnerTexts()).join("|").trim();
 
   check(`${say}: the replies of those that are done arrive without a reload`, await until(async () => (await counts("one")).join() === "1,1,0", 30000), [await counts("one"), said()]);
-  const words = async () => (await alone.locator("summary").allInnerTexts()).join("|").replace(/\s+/g, " ").trim();
-  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && /^👀 ?@cyd 處理中$/.test(await words()), 15000), [await line(), await words()]);
-  check(`${say}: and no other bot has a line of its own`, await alone.count() === 1 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
+  const eyes = mine.locator(".acts > .eyes > .eyes-open"), words = async () => (await eyes.evaluateAll((all) => all.map((n) => n.getAttribute("aria-label")))).join("|");
+  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && await words() === "看細節：@cyd 處理中", 15000), [await line(), await words()]);
+  check(`${say}: and no other bot has a line of its own`, await alone.count() === 0 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
   writeFileSync(join(started.cyd.dir, "go"), "");
   check(`${say}: the last reply arrives without a reload`, await until(() => reply("cyd-one").count(), 30000), said());
-  check(`${say}: and the line's count follows`, await until(async () => await line() === "查看 3 個 bot 狀態：3 已回覆" && !await alone.count(), 15000), [await line(), await words()]);
+  check(`${say}: and the line's count follows`, await until(async () => await line() === "查看 3 個 bot 狀態：3 已回覆" && !await alone.count() && !await eyes.count(), 15000), [await line(), await words()]);
   check(`${say}: each bot's reply is there once`, (await counts("one")).join() === "1,1,1", await counts("one"));
 
   const own1 = mine.locator(":scope > .text");
@@ -1157,6 +1157,22 @@ async function rename(b) {
     check("rename: the member's side bar changes by itself", seen && before !== name && await member.page.evaluate(() => window.stayed === true), [before, await member.$("#ws-name").innerText(), [...member.live]]);
     check("rename: and the owner's", await until(async () => await $("#ws-name").innerText() === name));
     await picture(member, "rename-member");
+    // The other person is picked after an @. The hub notes who by the id, and their open page marks it, live.
+    const theirs = word("Ann "), said = word("called ");
+    await api(m.token, "POST", "/functions/v1/api/owner/me/name", { workspace_id: f.ws, name: theirs });
+    await loadAgain(b);
+    await until(() => member.live.has(f.general), 15000);
+    await $("#body").click(); await page.keyboard.type("@");
+    const row = $("#mention-list [role=option]").filter({ hasText: theirs });
+    check("mention: @ lists the other person, and nobody else", await until(() => row.count(), 10000) && await $("#mention-list .person").count() === 1, await $("#mention-list").innerText());
+    await press(row); await page.keyboard.type(said);
+    await picture(b, "mention-owner");
+    await page.keyboard.press("Enter");
+    const marked = member.$("#messages .msg").filter({ hasText: said }).locator(".at-me");
+    check("mention: their open page marks it, without a reload", await until(() => marked.count(), 15000) && /^@(你|you)$/i.test(await marked.innerText()), await member.$("#messages").innerText());
+    const [noted] = (await f.messages()).filter((x) => x.body?.includes(said));
+    check("mention: the hub keeps who it is by the id, and the name as text", noted?.body === `@${theirs} ${said}` && noted.mentioned_people?.length === 1 && noted.mentioned_people[0].id === m.uid, noted);
+    await picture(member, "mention-member");
     const got = await until(async () => (await heard(member.page)).find((w) => w.id === f.ws && w.name === name), 10000);
     check("rename: a member who listens to the whole table hears of it", got, await heard(member.page));
     await new Promise((ok) => setTimeout(ok, 2000));
