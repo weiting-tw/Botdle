@@ -1178,7 +1178,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 
 /* ---- account and settings ---- */
 #e2e-body h3 { margin: 0; font-size: 14px; font-weight: 550; } #e2e-body p { margin: 0; }
-#e2e-body { display: grid; gap: 16px; align-content: start; } #e2e-body > button.link-btn { justify-self: start; min-height: 44px; }
+#e2e-body { display: grid; gap: 16px; align-content: start; grid-auto-rows: max-content; } #e2e-body > button.link-btn { justify-self: start; min-height: 44px; }
 .e2e-facts { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); }
 .e2e-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; } .e2e-facts .e2e-list + h3 { margin-top: 8px; }
 .e2e-code { display: grid; gap: 12px; justify-items: center; padding: 18px 12px; border-radius: 14px; background: var(--mist); }
@@ -1287,3 +1287,10 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .e2e-code.long code { display: block; font-size: 15px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
 .e2e-pick { display: grid; gap: 12px; } #channel-people .e2e-more button { width: auto; }
 #e2e-body .check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 14px; }
+.share-list { display: grid; gap: 2px; max-height: 34vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; }
+.share-pick { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 9px; font-size: 14px; cursor: pointer; } .share-pick:hover { background: var(--mist); }
+.share-pick input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; } .share-pick > span { min-width: 0; } .share-pick b { font-weight: 600; } .share-pick .muted { font-size: 12px; }
+.share-gist { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.share-text { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--mist); font: inherit; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.share-record { display: grid; gap: 8px; justify-items: start; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; max-width: 100%; } .share-record .share-text { margin-top: 8px; } .share-record p { margin: 0; }
+.share-record .i { width: 1em; height: 1em; vertical-align: -.12em; }

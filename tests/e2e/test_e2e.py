@@ -1771,6 +1771,38 @@ class Messages(Receiver):
             with self.subTest(content=name):
                 pair.reads(self.alice.message(self.g[1], content), text)
 
+    def test_share_record(self):
+        """What a person sent to an ordinary channel: only a person's, and it wakes no bot."""
+        pair = self.room(self.bob)
+        share = {"channel": uid("general"), "name": "general", "messages": [uid("m1"), uid("m2")], "key": uid("key")}
+        record = {"text": "@google 請看", "task": None, "files": [], "share": share}
+        for ok in (share, {**share, "name": ""}, {**share, "name": "😀" * 100}, {**share, "messages": [uid("m%d" % i) for i in range(20)]}):
+            for content in pair.ok("open", **self.alice.message(self.g[1], {**record, "share": ok})):
+                self.assertEqual(content["content"], {**record, "share": ok})
+            for sealed in pair.ok("seal", fields={"type": "text"}, content={"text": record["text"], "share": ok}):
+                self.assertEqual(json.loads(self.content(sealed)), {**record, "share": ok})
+        self.assertNotIn("share", pair.ok("open", **self.alice.message(self.g[1]))[0]["content"])
+        bad = {"null": None, "list": [], "extra": {**share, "extra": 1}, "none shared": {**share, "messages": []},
+               "one twice": {**share, "messages": [uid("m1"), uid("m1")]}, "messages null": {**share, "messages": None},
+               "name null": {**share, "name": None}, **{"without " + k: {f: v for f, v in share.items() if f != k} for k in share},
+               **{"%s %r" % (k, x): {**share, k: x} for k in ("channel", "key") for x in NOT_IDS},
+               **{"message %r" % (x,): {**share, "messages": [uid("m1"), x]} for x in NOT_IDS}}
+        for name, x in bad.items():
+            with self.subTest(share=name):
+                pair.no("malformed", "open", **self.alice.message(self.g[1], {**record, "share": x}))
+                pair.no("malformed", "seal", fields={"type": "text"}, content={"text": "", "share": x})
+        for name, x in {"21": {**share, "messages": [uid("m%d" % i) for i in range(21)]}, "name 101": {**share, "name": "x" * 101}}.items():
+            with self.subTest(too_large=name):
+                pair.no("too_large", "open", **self.alice.message(self.g[1], {**record, "share": x}))
+                pair.no("too_large", "seal", fields={"type": "text"}, content={"text": "", "share": x})
+        pair.no("malformed", "open", **self.bot.message(self.g[1], record))
+        pair.no("malformed", "open", **self.alice.message(self.g[1], record, mentions=[self.bot.id]))
+        pair.no("malformed", "open", **self.alice.message(self.g[1], record, type="task_result"))
+        pair.no("malformed", "open", **self.task(self.g[1], content={**record, "task": {"goal": "", "done_when": ""}}))
+        pair.no("malformed", "seal", fields={"type": "text", "mentions": [self.bot.id]}, content={"text": "", "share": share})
+        robot = self.room(self.bot)
+        robot.no("malformed", "seal", fields={"type": "text"}, content={"text": "", "share": share})
+
     def test_files_are_reserved(self):
         pair = self.room(self.bob)
         for files in ([{}], [1], [None], [{"id": uid("f"), "key": "x"}], [[]]):

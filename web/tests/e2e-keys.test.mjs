@@ -24,7 +24,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "devices.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "secret-share.js", "devices.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 const kept = globalThis.__kept = { keys: new Map(), left: new Map(), fails: false };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept;
 export const loadIdentity = async (u) => k.keys.get(u) ?? null;

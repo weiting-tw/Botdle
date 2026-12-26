@@ -52,7 +52,7 @@ const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
 check("the English texts have no Chinese in them", !keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).length, keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).join(" "));
 
 // --- the page uses them
-const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "home.js", "devices.js", "passkeys.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies", "licenses"].flatMap((f) => [`${f}.mjs`, `${f}/page.html`, `${f}/page.js`]).map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last ones: the policy pages and the page of licenses
+const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "secret-share.js", "home.js", "devices.js", "passkeys.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies", "licenses"].flatMap((f) => [`${f}.mjs`, `${f}/page.html`, `${f}/page.js`]).map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last ones: the policy pages and the page of licenses
 const used = new Set([...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g), ...code.matchAll(/"([a-z][\w]*(?:\.[\w]+)*)"/g)].map((m) => m[1]));
 const inHtml = [...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g)].map((m) => m[1]);
 const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.matchAll(/"(home\.\w+\.\w+)"/g)].map((m) => m[1]);
@@ -67,7 +67,7 @@ check("every text the preview frames ask for exists", frames.length > 20 && !fra
 // Text written straight into the page would show in one language only.
 // (Link previews read <meta> without running the page, so there it has to be.)
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
-const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("devices.js"), read("passkeys.js"), read("phone.js"), read("push.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
+const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("secret-share.js"), read("home.js"), read("devices.js"), read("passkeys.js"), read("phone.js"), read("push.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
 
 // --- which language

@@ -236,7 +236,7 @@ function readConnector(root) {
   const e2e = pinned.map((p) => {
     const where = `${id(p)} in ${PINS}`, said = packages.find((x) => id(x) === id(p)) ?? no(where, `${file} doesn't have it; ${UPDATE}`);
     return { name: p.name, version: p.version, license: license(root, said.license, where), url: `https://pypi.org/project/${p.name}/${p.version}/`, purl: `pkg:pypi/${p.name}@${p.version}`, hashes: [...p.hashes].sort(compare).map((hex) => ({ alg: "SHA-256", hex })), inside: null,
-      note: `Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. ${p.when.length ? `Pinned for: ${p.when.join(", or ")}. ` : ""}One hash for each file that may be installed.`, scope: "optional", needs: said.needs.filter((n) => pinned.some((x) => x.name === n)) };
+      note: `Only for 🔒 channels (connector/botdle_e2e.py, which is packed into botdle.py). Not shipped with it: "botdle key" installs it on the computer of the bot, after asking. ${p.when.length ? `Pinned for: ${p.when.join(", or ")}. ` : ""}One hash for each file that may be installed.`, scope: "optional", needs: said.needs.filter((n) => pinned.some((x) => x.name === n)) };
   });
   // Without a version: it is whatever the person has.
   const own = IF_THERE.map((name) => {

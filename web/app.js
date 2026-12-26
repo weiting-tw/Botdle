@@ -2677,6 +2677,9 @@ function renderReplyTo() {
     el("div", {}, el("b", {}, t("reply.to", { who: senderName(m) })), el("span", {}, gist(m))),
     el("button", { type: "button", class: "icon-btn", "aria-label": t("reply.cancel"), title: t("reply.cancel"), onclick: endReply }, icon("x"))] : []));
 }
+// Out of a 🔒 channel, to a bot that can't be in it: secret-share.js.
+const shareButton = (m) => isLocked(S.channelId) && !isArchived() && maySay(S.channelId) && m.body && !m.closed && !m.share
+  ? el("button", { type: "button", class: "reply-btn", "aria-label": t("share.label", { who: senderName(m) }), title: t("share"), onclick: () => S.secret.startShare(m) }, icon("share"), el("span", { class: "word" }, t("share"))) : null;
 const replyButton = (m) => !isArchived() && el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), title: t("reply"), onclick: () => startReply(m) }, icon("reply"), el("span", { class: "word" }, t("reply")));
 // ---- emoji on messages ----
 // They wake nobody and use up no round. A bot that has nothing to add puts one in place of a reply;
@@ -3592,15 +3595,15 @@ function renderMessages() {
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
-        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), replyButton(m)) : null),
+        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), shareButton(m), replyButton(m)) : null),
       quote, point,
-      CARDS.includes(m.type) ? cardView(m) : talk ? textView(m) : null,
+      CARDS.includes(m.type) ? cardView(m) : m.share && S.secret ? S.secret.shareView(m) : talk ? textView(m) : null,
       m.closed ? el("div", { class: "closed" }, icon("lock"), closedText(m)) : null,
       m.marks?.length ? m.marks.map((k) => el("div", { class: "closed warn" }, t(`e2e.mark.${k}`))) : null,
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out) :
-      me ? el("div", { class: "acts" }, reactionChips(m, eyes)) : el("div", { class: "acts" }, reactionChips(m, eyes), replyButton(m), reactButton(m)),
+      me ? el("div", { class: "acts" }, reactionChips(m, eyes)) : el("div", { class: "acts" }, reactionChips(m, eyes), replyButton(m), shareButton(m), reactButton(m)),
       eyes?.all, chain);
     above = m;
     rows.push(li);
@@ -6486,7 +6489,10 @@ async function loadSecret(session) {
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
+      byMcp: (a) => { const c = liveConnector(a.id); return !!c && isMcp(c); },
+      writer: (m, handle = false) => m.sender_kind === "agent" ? (handle ? `@${S.agents.find((a) => a.id === m.sender_agent_id)?.handle ?? "bot"}` : senderName(m)) : handle ? person(m.sender_user_id)?.display_name ?? t("member") : senderName(m),
+      when: (m) => fmtTime(m.created_at), isLocked, within, goTo, goChannel: (id) => openChannel(id).catch((e) => toast(t("load.failed", { why: friendly(e) }))),
+      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, channels: S.channels, channel: S.channelId, messages: S.messages, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }

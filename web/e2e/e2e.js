@@ -16,7 +16,7 @@ const WRAP = POINT + KEY + TAG; // a channel key locked to one member
 const DAY = 24 * 60 * 60 * 1000;
 const MAX = {
   roster: 256, grantHeader: 131072, messageHeader: 8192, content: 262144, text: 32000,
-  goal: 500, doneWhen: 1000, mentions: 100, state: 1048576, epoch: 2147483647, depth: 16,
+  goal: 500, doneWhen: 1000, mentions: 100, shared: 20, shareName: 100, state: 1048576, epoch: 2147483647, depth: 16,
 };
 
 const LABEL = {
@@ -45,6 +45,7 @@ const MESSAGE = ["v", "channel", "epoch", "grant", "id", "sender", "device", "ty
   "mentions", "due_at", "reassigns", "sent_at"];
 const SEAL = ["id", "type", "reply_to", "mentions", "due_at", "reassigns", "sent_at"];
 const CONTENT = ["text", "task", "files"];
+const SHARE = ["channel", "name", "messages", "key"];
 const ANCHOR = ["channel", "epoch", "grant"];
 const SAVED = ["v", "ref", "anchor", "pins", "epochs", "pending", "fork", "removed", "seen"];
 
@@ -658,14 +659,31 @@ function checkMessageHeader(header) {
   need(header.type === "task_request" || (header.due_at === null && header.reassigns === null));
 }
 
-function checkContent(content, type) {
-  checkFields(content, CONTENT);
+function checkContent(content, header) {
+  const share = isObject(content) && Object.hasOwn(content, "share");
+  checkFields(content, share ? [...CONTENT, "share"] : CONTENT);
   if (!Array.isArray(content.files) || content.files.length) fail("unsupported_files");
   checkText(content.text, MAX.text);
-  if (type !== "task_request") return need(content.task === null);
+  if (header.type !== "task_request") {
+    need(content.task === null);
+    if (share) checkShare(content.share, header);
+    return;
+  }
   checkFields(content.task, ["goal", "done_when"]);
   checkText(content.task.goal, MAX.goal);
   checkText(content.task.done_when, MAX.doneWhen);
+  need(!share);
+}
+
+// The record of what a person sent to an ordinary channel. A bot has none, and is woken by none.
+function checkShare(share, header) {
+  need(header.type === "text" && header.device === null && !header.mentions.length);
+  checkFields(share, SHARE);
+  need(isId(share.channel) && isId(share.key));
+  checkText(share.name, MAX.shareName);
+  need(Array.isArray(share.messages) && share.messages.length > 0);
+  if (share.messages.length > MAX.shared) fail("too_large");
+  need(share.messages.every(isId) && new Set(share.messages).size === share.messages.length);
 }
 
 function parseEnvelope(envelope) {
@@ -991,7 +1009,7 @@ export class Channel {
     this.#assertActive();
     const current = this.#current();
     checkKnown(fields, SEAL);
-    checkKnown(content, CONTENT);
+    checkKnown(content, [...CONTENT, "share"]);
     const { id, type, reply_to = null, mentions = [], due_at = null, reassigns = null, sent_at } = fields;
     const { text, task = null, files = [] } = content;
     const header = {
@@ -1000,10 +1018,12 @@ export class Channel {
       type, reply_to, mentions, due_at, reassigns, sent_at: sent_at ?? new Date().toISOString(),
     };
     checkMessageHeader(header);
-    checkContent({ text, task, files }, type);
+    // Left out, not null: a message without a share is written as it always was.
+    const inside = { text, task, files, ...(Object.hasOwn(content, "share") ? { share: content.share } : {}) };
+    checkContent(inside, header);
     const bots = new Set(current.header.roster.filter((m) => m.kind === "bot").map((m) => m.id));
     if (!mentions.every((bot) => bots.has(bot))) fail("mention_not_in_roster");
-    const bytes = toJson(header), plain = pad(toJson({ text, task, files })), n = random(NONCE);
+    const bytes = toJson(header), plain = pad(toJson(inside)), n = random(NONCE);
     if (bytes.length > MAX.messageHeader) fail("too_large");
     const ct = await encrypt(current.key, n, plain, messageAad(bytes));
     const s = await sign(this.#me, LABEL.messageSig, bytes, n, ct);
@@ -1026,7 +1046,7 @@ export class Channel {
     if (!matchesRow(header, senderKind, row)) fail("row_mismatch");
     const plain = await decrypt(epoch.key, n, ct, "decrypt_failed", messageAad(bytes));
     const { value: content } = parseJson(unpad(plain));
-    checkContent(content, header.type);
+    checkContent(content, header);
     const pinned = this.#pins.get(refOf(sender.entry));
     const verified = pinned === undefined ? null : pinned === await printOf(sender.entry);
     return { header, content, senderKind, stale: header.epoch !== this.#latest, verified };

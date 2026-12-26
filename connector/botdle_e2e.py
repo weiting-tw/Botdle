@@ -50,6 +50,8 @@ MAX_TEXT = 32_000
 MAX_GOAL = 500
 MAX_DONE_WHEN = 1_000
 MAX_MENTIONS = 100
+MAX_SHARED = 20                     # messages in one share record
+MAX_SHARE_NAME = 100
 MAX_STATE = 1_048_576
 MAX_EPOCH = 2_147_483_647
 MAX_DEPTH = 16                      # lists and objects inside one another
@@ -70,6 +72,8 @@ MESSAGE_FIELDS = ("v", "channel", "epoch", "grant", "id", "sender", "device", "t
                   "reply_to", "mentions", "due_at", "reassigns", "sent_at")
 ROW_FIELDS = ("channel", "id", "sender", "type", "reply_to", "mentions", "due_at", "reassigns")
 SAVED_FIELDS = ("v", "ref", "code", "epochs", "latest", "pending", "fork", "removed", "seen", "pins")
+CONTENT_FIELDS = ("text", "task", "files")
+SHARE_FIELDS = ("channel", "name", "messages", "key")
 MESSAGE_TYPES = ("text", "task_request", "task_result")
 
 _SUITE = Suite(KEM.P256, KDF.HKDF_SHA256, AEAD.AES_256_GCM)
@@ -779,18 +783,37 @@ def _unpad(padded: bytes) -> bytes:
     return data
 
 
-def _check_content(value: Any, message_type: str) -> dict:
-    content = _fields(value, ("text", "task", "files"))
+def _check_content(value: Any, header: dict) -> dict:
+    share = isinstance(value, dict) and "share" in value
+    content = _fields(value, CONTENT_FIELDS + ("share",) if share else CONTENT_FIELDS)
     if content["files"] != []:
         _fail("unsupported_files")
     _check_text(content["text"], MAX_TEXT)
-    if message_type == "task_request":
+    if header["type"] == "task_request":
         content["task"] = _fields(content["task"], ("goal", "done_when"))
         _check_text(content["task"]["goal"], MAX_GOAL)
         _check_text(content["task"]["done_when"], MAX_DONE_WHEN)
     else:
         _need(content["task"] is None)
+    if share:
+        content["share"] = _check_share(content["share"], header)
     return content
+
+
+def _check_share(value: Any, header: dict) -> dict:
+    """The record of what a person sent to an ordinary channel (section 4.3). A bot has none, and is woken by none."""
+    _need(header["type"] == "text" and header["device"] is None and not header["mentions"])
+    share = _fields(value, SHARE_FIELDS)
+    _check_id(share["channel"])
+    _check_id(share["key"])
+    _check_text(share["name"], MAX_SHARE_NAME)
+    _need(isinstance(share["messages"], list) and bool(share["messages"]))
+    if len(share["messages"]) > MAX_SHARED:
+        _fail("too_large")
+    for message in share["messages"]:
+        _check_id(message)
+    _need(len(set(share["messages"])) == len(share["messages"]))
+    return share
 
 
 def _with_defaults(value: Any, defaults: dict) -> dict:
@@ -1130,7 +1153,9 @@ class Channel:
             fields["sent_at"] = _now_text()
         header = _check_message_header({"v": VERSION, "channel": self.channel, "epoch": self.latest,
                                         "grant": current.hash, "sender": me["id"], "device": me["device"], **fields})
-        content = _check_content(_with_defaults(content, {"text": None, "task": None, "files": []}), header["type"])
+        # Left out, not null: a message without a share is written as it always was
+        more = {"share": None} if isinstance(content, dict) and "share" in content else {}
+        content = _check_content(_with_defaults(content, {"text": None, "task": None, "files": [], **more}), header)
         bots = {m["id"] for m in self._current_roster() if m["kind"] == "bot"}
         if not bots.issuperset(header["mentions"]):
             _fail("mention_not_in_roster")
@@ -1165,7 +1190,7 @@ class Channel:
         if not isinstance(row, dict) or any(f not in row or row[f] != value for f, value in expected.items()):
             _fail("row_mismatch")
         plaintext = _gcm_open(epoch.key, nonce, ct, _framed("message-aad", data), "decrypt_failed")
-        content = _check_content(_parse_json(_unpad(plaintext)), header["type"])
+        content = _check_content(_parse_json(_unpad(plaintext)), header)
         pinned = self._pins.get(sender)
         return {"header": header, "content": content, "sender_kind": member["kind"],
                 "stale": header["epoch"] != self.latest,

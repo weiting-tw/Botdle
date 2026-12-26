@@ -1,13 +1,15 @@
 // "🔒 頻道" in the account window: making keys, the recovery code, and opening them on another
-// device; secret-rooms.js adds the channels. app.js loads this only for an account the server lets use it.
+// device; secret-rooms.js adds the channels, secret-share.js sharing from them. app.js loads this only for an account the server lets use it.
 import { t, parts, say } from "./i18n.js";
 import { Vault } from "./e2e/vault.js";
 import { roomPages, WHY } from "./secret-rooms.js";
+import { sharePages } from "./secret-share.js";
 
 const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.code.wrong" };
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast,
-// changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
+// changed (draw and read again), who is who: personName, botName, channelName, faceOf, byConnector, byMcp, around,
+// and for sharing: writer, when, isLocked, within, goTo (a message), goChannel.
 export const openSecret = (app) => new Secret(app).start();
 
 // On the login page: keys that are still here, and a way to take them off this device.
@@ -30,6 +32,7 @@ class Secret {
     Object.assign(this, app);
     this.friendly = (e) => this.why(e) ?? app.friendly(e);
     this.vault = new Vault(app.sb, app.user, (id) => this.lookAgain(id));
+    this.sent = new Map(); // by key of a share record: { row, at } of the message it went out as
     this.over = false; // signed out: nothing that was still on its way may draw
   }
   async start() {
@@ -46,7 +49,7 @@ class Secret {
     // When the finger that is down went down, for buttons that must not be pressed by accident (slow()).
     this.sheet.addEventListener("pointerdown", () => { this.down = performance.now(); }, true);
     this.sheet.addEventListener("click", () => { this.down = null; });
-    this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = null; if (!this.busy) this.then = null; });
+    this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = this.sharing = null; if (!this.busy) this.then = null; });
     document.getElementById("me-account").after(this.row);
     document.body.append(this.sheet);
     await this.reload();
@@ -60,7 +63,7 @@ class Secret {
   // What a refusal of the encryption says to a person, or null for any other error.
   why(e) { return e?.name === "E2EError" ? t(WHY[e.code] ?? "e2e.why.other") : e?.name === "StaleError" ? t("e2e.why.tab") : null; }
   stop() { this.over = true; this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
-  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "room_compare"].includes(this.page)) this.show(this.page); } // a code that is shown stays: nothing else has it
+  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "room_compare", "room_share", "room_share_preview", "room_share_done"].includes(this.page)) this.show(this.page); } // a code that is shown stays: nothing else has it
 
   drawRow() {
     const { el } = this, state = this.failed ? "failed" : this.vault.state, had = this.row.contains(document.activeElement);
@@ -220,4 +223,4 @@ class Secret {
     return true;
   }
 }
-Object.defineProperties(Secret.prototype, Object.getOwnPropertyDescriptors(roomPages));
+for (const pages of [roomPages, sharePages]) Object.defineProperties(Secret.prototype, Object.getOwnPropertyDescriptors(pages));

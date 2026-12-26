@@ -186,4 +186,5 @@ def main():
     print(f"all {checks} checks passed")
 
 
-main()
+if __name__ == "__main__":
+    main()
