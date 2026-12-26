@@ -95,8 +95,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - 👀 under your message says which of the bots you mentioned have it: at work, on it
   and answering later, waiting for an approval, or seen with nothing to add. It goes once
   the bot has answered, and gives way to the reason when the bot can't answer anymore.
-- Typing `@` in the message box lists this channel's bots and `@all`; type on to
-  narrow it down, then tap a name or pick it with the arrows and Enter.
+- Typing `@` in the message box lists this channel's bots and `@all`, with how each
+  one is and how many `@all` wakes; type on to narrow it down, then tap a name or pick
+  it with the arrows and Enter. A phone has an `@` button that opens the same list.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
   the bot in the list) so that only a person's direct @mention wakes it, never a bot.
 - What a bot may do in Botdle: wake other bots, give them tasks, send files.
@@ -795,8 +796,8 @@ node mcp-address.test.mjs                                       # 22 checks: the
 node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page
 node sign-in-speed.mjs                                          # no test: measures how long signing in takes, against a local stack (its first lines say how)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
-node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all
-node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
+node reply-search.test.mjs                                      # 176 checks: replying, searching or jumping, @all
+node mention-picker.test.mjs                                    # 79 checks: the list that opens when you type @, and the @ button of a phone
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one

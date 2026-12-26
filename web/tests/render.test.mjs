@@ -130,7 +130,9 @@ check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySel
 check("agent reply attributed", t[1].startsWith("Echo Bot @echo"), t[1]);
 check("message from a deleted bot says so", t[4].includes("Old Bot（已刪除的 bot）") && !t[4].includes("deleted-0123"), t[4]);
 check("deleted bot is not in the Bots list", !d.getElementById("bots").textContent.includes("Old Bot"));
-check("mention chip for channel bot", d.getElementById("mention-chips").textContent.includes("@echo"));
+const writing = d.getElementById("body"); writing.focus(); writing.value = "@"; writing.dispatchEvent(new w.Event("input", { bubbles: true }));
+check("typing @ offers the channel's bot", d.getElementById("mention-list").textContent.includes("@echo"));
+writing.value = ""; writing.dispatchEvent(new w.Event("input", { bubbles: true }));
 check("pair code from URL looked up", hubCalls.some(([u, b]) => u.endsWith("/owner/pair/lookup") && b.user_code === "BCDF-GHJK"));
 check("pair review shown with handle", !d.getElementById("pair-review").hidden && d.getElementById("pair-handle").value === "echo-bot", d.getElementById("pair-handle").value);
 d.getElementById("pair-approve").click();

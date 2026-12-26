@@ -147,6 +147,7 @@ b, strong { font-weight: 650; }
 .i-tune { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 8h9M18 8h2M4 16h2M11 16h9M15.5 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8.5 13.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z%22/%3E%3C/svg%3E"); }
 .i-clip { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M20 11.5l-8.200 8.200a5 5 0 0 1-7.100-7.100l8.5-8.5a3.400 3.400 0 0 1 4.800 4.800l-8.5 8.5a1.700 1.700 0 0 1-2.400-2.400l7.800-7.800%22/%3E%3C/svg%3E"); }
 .i-paste { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9z%22/%3E%3C/svg%3E"); }
+.i-at { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.900 7.900M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z%22/%3E%3C/svg%3E"); }
 .i-up { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 19V5M6 11l6-6 6 6%22/%3E%3C/svg%3E"); }
 .i-down { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 5v14M6 13l6 6 6-6%22/%3E%3C/svg%3E"); }
 .i-back { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M15 5l-7 7 7 7%22/%3E%3C/svg%3E"); }
@@ -268,7 +269,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .fa-shut, .fa-peek, .fa-glad, .asleep .fa-eyes, .shut .fa-eyes, .doze .fa-eyes, .face.glad:not(.asleep) .fa-eyes { display: none; }
 .asleep .fa-shut, .shut .fa-shut, .doze .fa-shut, .face.glad:not(.asleep) .fa-glad { display: inline; }
 .asleep.peek .fa-peek { display: inline; } .asleep.peek .fa-shut { display: none; }
-#channel-faces .fa-nub, #mention-chips .fa-nub, #mention-list .fa-nub { display: none; } /* the first faces have none where they are small */
+#channel-faces .fa-nub, #mention-list .fa-nub { display: none; } /* the first faces have none where they are small */
 #channel-faces .face.first + .first { margin-left: -6px; box-shadow: 0 0 0 2px var(--paper); } .typing-faces .first + .first { margin-left: -9px; box-shadow: 0 0 0 2px var(--paper); } /* and overlap */
 .face.think { --ex: 5px; --ey: -5px; }
 /* Large, and alone: there is room to see it breathe in its sleep. */
@@ -288,7 +289,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .face .zzz span:nth-child(2) { left: 30%; bottom: 30%; font-size: max(9px, calc(var(--s) * .27)); animation-delay: calc(var(--zz, 0ms) - 2000ms); }
 .face .zzz span:nth-child(3) { left: 63%; bottom: 62%; font-size: max(11px, calc(var(--s) * .36)); animation-delay: calc(var(--zz, 0ms) - 1000ms); }
 .face .zzz span:nth-child(3)::before { content: "Z"; }
-#sidebar .face .zzz { color: var(--on-sidebar-muted); } #mention-chips .zzz { display: none; } /* too small there */
+#sidebar .face .zzz { color: var(--on-sidebar-muted); }
 @keyframes zzz { 0% { translate: -2px 3px; opacity: 0; } 25%, 70% { opacity: 1; } 100% { translate: 3px -4px; opacity: 0; } }
 /* Busy: the dot grows into a capsule with three small dots that hop. */
 .face.busy .dot { z-index: 1; right: -6px; width: calc(var(--s) * .5 + 8px); display: flex; align-items: center; justify-content: center; gap: max(1.5px, calc(var(--s) * .04)); }
@@ -644,8 +645,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-height: 520px) and (min-width: 761px) { #channel:not(.welcome) .guide-now { display: none; } #channel:not(.welcome) #guide { padding-bottom: 6px; } }
 @media (max-height: 520px) { #channel.welcome :is(.guide-page > .face, .guide-page > .muted) { display: none; } }
 
-/* Beside the bots, not over the messages. */
-#to-latest { flex: none; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; padding: 0 14px 0 10px; border-radius: 99px; color: var(--accent-text); font-size: 14px; white-space: nowrap; }
+/* Over the end of the messages: it takes no room, so nothing moves when it comes and goes. */
+#way-down { flex: none; position: relative; z-index: 2; height: 0; }
+#to-latest { position: absolute; inset: auto 0 8px; display: flex; align-items: center; gap: 6px; width: max-content; margin: 0 auto; padding: 0 14px 0 10px; border-radius: 99px; background: var(--paper); box-shadow: var(--shadow-md); color: var(--accent-text); font-size: 14px; white-space: nowrap; }
+#old-note:not([hidden]) ~ #messages { padding-bottom: 64px; } /* there it stays: the last message ends above it */
 
 /* Where a message is with each bot. */
 .chain { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.5; }
@@ -726,16 +729,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 /* ---- composer ---- */
 #composer { flex: none; padding: 8px max(28px, calc((100% - 800px) / 2)) max(16px, env(safe-area-inset-bottom)); }
-#composer-top { display: flex; align-items: center; gap: 8px; }
-/* Paler at an edge that hides more; the name under it can still be read. */
-#mention-chips { --l: 0px; --r: 0px; --fade: linear-gradient(90deg, rgba(0, 0, 0, .35), #000 var(--l), #000 calc(100% - var(--r)), rgba(0, 0, 0, .35)); -webkit-mask: var(--fade); mask: var(--fade); }
-#mention-chips.more { --r: 24px; } #mention-chips.before { --l: 24px; }
-#mention-chips { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px; margin: 0 -5px; scroll-padding-inline: 28px; } /* 5px: the focus ring */
-#mention-chips:empty { display: none; }
-#mention-chips button { position: relative; flex: none; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 8px; font-size: 14px; white-space: nowrap; border-radius: 99px; }
-#mention-chips .face { --s: 20px; }
-#mention-chips .all-chip { padding: 0 12px; }
-@media (pointer: coarse) { #mention-chips button { min-height: 40px; } #mention-chips .face { --s: 24px; } }
 #all-note { padding: 0 8px 8px; } #all-note.warn { color: var(--warn); }
 #reply-to { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding-left: 14px; border-radius: var(--r); background: var(--mist); color: var(--muted); font-size: 14px; line-height: 1.4; }
 #reply-to > div { flex: 1; min-width: 0; padding: 6px 0; }
@@ -743,7 +736,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #reply-to b { color: var(--text); font-weight: 600; } #reply-to > .i { width: 18px; height: 18px; }
 #attach-list { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 8px; }
 #composer-row { position: relative; display: flex; align-items: flex-end; gap: 2px; padding: 5px; border: 1px solid var(--edge); border-radius: 26px; background: var(--paper); }
-#mention-list { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 6px); max-height: min(254px, 40dvh); overflow-y: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); box-shadow: var(--shadow-md); scrollbar-width: thin; }
+/* With more than fit, the last one in sight is cut in half, at every height, and an edge that hides some is darker: the
+   two lighter layers move with the rows and cover it at the ends. */
+#mention-list { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 6px); max-height: 254px; overflow-y: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-md); scrollbar-width: thin; }
+#mention-list { --shade: color-mix(in srgb, var(--scrim) 60%, transparent); background: linear-gradient(var(--paper) 40%, transparent) top / 100% 28px no-repeat local, linear-gradient(transparent, var(--paper) 60%) bottom / 100% 28px no-repeat local,
+  linear-gradient(var(--shade), transparent) top / 100% 10px no-repeat, linear-gradient(transparent, var(--shade)) bottom / 100% 10px no-repeat, var(--paper); }
+@media (max-height: 634px) { #mention-list { max-height: 166px; } } @media (max-height: 414px) { #mention-list { max-height: 122px; } } /* a phone's keyboard is open */
 #mention-list > div { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border-radius: 12px; font-size: 14px; line-height: 1.35; cursor: pointer; -webkit-user-select: none; user-select: none; }
 #mention-list > [aria-selected="true"] { background: var(--accent-soft); }
 #mention-list .face, #mention-list .everyone { --s: 28px; flex: none; }
@@ -755,7 +753,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #attach-btn:hover { background: var(--mist); }
 #attach-btn:focus-within { outline: 2px solid var(--accent); }
 #attach-btn input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
-#paste-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: none; color: var(--muted); }
+#paste-btn, #at-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: none; color: var(--muted); }
 /* Files dragged over the conversation. Frames would keep the drag to themselves. */
 body.file-drag iframe { pointer-events: none; }
 #drop-note { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; padding: 28px; pointer-events: none; background: color-mix(in srgb, var(--paper) 80%, transparent); }
@@ -1173,8 +1171,6 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   #search-close, #search-open { min-height: 44px; } #search-scope button { min-height: 44px; margin-block: -2px; }
   .hit { min-height: 48px; } .hit-view { min-height: 44px; }
 }
-/* The row above the text box stays as low as it is: this goes to its edges. */
-@media (pointer: coarse) { #mention-chips button::before { content: ""; position: absolute; inset: -3px 0; } }
 /* Eight of them have no room side by side: two rows. */
 @media (max-width: 369px) { #emoji-pick { flex-wrap: wrap; width: 200px; border-radius: 28px; } }
 @media (min-width: 761px) {

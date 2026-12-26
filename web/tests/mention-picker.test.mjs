@@ -12,6 +12,10 @@ const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><
 const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
 for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
 globalThis.window = w;
+// A phone 390 wide: it has the @ button.
+globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("hover: none") || across >= Number(/min-width: (\d+)px/.exec(q)?.[1]), addEventListener() {} });
+let across = 390;
+const wide = (px) => { across = px; w.dispatchEvent(new w.Event("resize")); };
 w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
 w.HTMLElement.prototype.scrollIntoView = () => {};
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
@@ -73,43 +77,23 @@ const type = (text, init = {}) => {
 };
 const now = () => `${box.value.slice(0, box.selectionStart)}|${box.value.slice(box.selectionStart)}`;
 const options = () => (list.hidden ? [] : [...list.querySelectorAll("[role=option]")]);
-const shown = () => options().map((o) => o.dataset.handle).join();
-const picked = () => options().filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.dataset.handle).join();
+const shown = () => options().map((o) => o.dataset.id).join();
+const picked = () => options().filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.dataset.id).join();
 const key = (k, init = {}) => {
   const e = Object.assign(new w.Event("keydown", { bubbles: true, cancelable: true }), { key: k, ...init });
   box.dispatchEvent(e);
   box.dispatchEvent(Object.assign(new w.Event("keyup", { bubbles: true }), { key: k }));
   return e.defaultPrevented;
 };
-const click = (handle) => options().find((o) => o.dataset.handle === handle).click();
-const chip = (handle) => [...$("mention-chips").querySelectorAll("button")].find((b) => b.textContent.includes(`@${handle}`)).click();
+const click = (handle) => options().find((o) => o.dataset.id === handle).click();
 const go = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };
-
-// ---- the row of chips (jsdom has no layout: the row's width is given here) ----
-const row = $("mention-chips"), first = row.querySelector("button");
-let at = 0;
-Object.defineProperty(row, "scrollLeft", { configurable: true, get: () => at, set: (v) => (at = Math.max(0, Math.min(100, v))) });
-const wheel = (init) => { const e = new w.WheelEvent("wheel", { cancelable: true, ...init }); row.dispatchEvent(e); return e.defaultPrevented; };
-check("a wheel that goes down moves the row", wheel({ deltaY: 60 }) && at === 60, at);
-check("one that counts lines too", wheel({ deltaY: -1, deltaMode: 1 }) && at === 20, at);
-check("sideways and zooming are the browser's", !wheel({ deltaX: 30, deltaY: 5 }) && !wheel({ deltaY: 30, ctrlKey: true }) && at === 20, at);
-check("at the end it is left alone", wheel({ deltaY: 500 }) && !wheel({ deltaY: 60 }) && at === 100, at);
-const edge = (v) => { at = v; row.dispatchEvent(new w.Event("scroll")); return row.classList.contains("before"); };
-check("the left edge says there is more there, but not at the start", edge(100) && !edge(0));
-let seen = 0, keyboard = false;
-first.scrollIntoView = () => seen++; first.matches = () => keyboard;
-const focusIn = () => first.dispatchEvent(new w.Event("focusin", { bubbles: true }));
-focusIn();
-check("a press does not move the chip", seen === 0);
-keyboard = true; focusIn();
-check("the keyboard brings it into view", seen === 1);
 
 // ---- opening ----
 check("closed at first", list.hidden);
 type("@");
 check("@ lists all, then this channel's bots, the ones that answer now first", shown() === "all,orca,boss,or-2,muse", shown());
 check("the first one is chosen", picked() === "all" && box.getAttribute("aria-activedescendant") === options()[0].id && options()[0].id, picked());
-const text = (handle) => options().find((o) => o.dataset.handle === handle).textContent;
+const text = (handle) => options().find((o) => o.dataset.id === handle).textContent;
 check("all says how many it wakes", text("all").includes("@all") && text("all").includes("3"), text("all"));
 check("a bot shows its name, its handle and how it is", text("orca").includes("小虎鯨") && text("orca").includes("@orca") && text("muse").includes("還沒連上"), text("orca") + " / " + text("muse"));
 check("a bot that only listens to people says so", text("boss").includes("只聽真人"), text("boss"));
@@ -130,6 +114,15 @@ narrowed("@mu", "muse");
 narrowed("@away", "");
 narrowed("@zzz", "");
 check("with nothing left it is closed", list.hidden && !box.hasAttribute("aria-activedescendant"));
+
+// ---- drawn again while it is open ----
+type("@"); key("ArrowDown");
+const row = options()[1], stood = options().map((o) => o); let moved = 0;
+for (const o of stood) o.scrollIntoView = () => moved++;
+T.agents[0].display_name = "Muse 2"; w.dispatchEvent(new w.Event("online")); await wait(600);
+check("a bot renamed meanwhile is drawn anew, the others stay the rows they were", text("muse").includes("Muse 2") && options()[1] === row && options()[0] === stood[0] && picked() === "orca", shown() + picked());
+check("and a list someone scrolled stays where it is", moved === 0, moved);
+T.agents[0].display_name = "Muse";
 
 // ---- choosing by tap ----
 type("@or|"); click("orca");
@@ -188,27 +181,48 @@ check("leaving the box closes it", list.hidden);
 type("@"); $("composer").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(50);
 check("sending closes it", list.hidden && box.value === "");
 
-// ---- the buttons above the box ----
-type("早安|，看一下"); chip("orca");
-check("a button puts the name where the caret is", now() === "早安 @orca |，看一下", now());
-chip("orca");
-check("once is enough", box.value === "早安 @orca ，看一下", now());
-type("@or"); chip("orca");
-check("a half-typed name is finished, not doubled", now() === "@orca |", now());
-type(""); chip("all"); chip("muse");
-check("several in a row", now() === "@all @muse |", now());
+// ---- the @ button of a phone ----
+const at = $("at-btn"), open = () => !list.hidden && at.getAttribute("aria-expanded") === "true", shut = () => list.hidden && at.getAttribute("aria-expanded") === "false";
+type("");
+check("nothing stands over the box until an @ is typed", list.hidden && [...$("composer").children].filter((n) => !n.hidden).map((n) => n.id).join() === "composer-row", [...$("composer").children].filter((n) => !n.hidden).map((n) => n.id).join());
+check("the button is there, named, and says that it opens a list", at && !at.hidden && at.type === "button" && at.title === "選要 @ 的 bot" && at.getAttribute("aria-label") === at.title && at.getAttribute("aria-controls") === list.id && shut(), at?.outerHTML);
+check("beside it the box has a short hint", box.placeholder === "輸入訊息", box.placeholder);
+const held = new w.Event("mousedown", { bubbles: true, cancelable: true }); at.dispatchEvent(held);
+check("a tap on it leaves the box in focus too", held.defaultPrevented);
+box.blur(); at.click();
+check("it types an @ and lists all, the box in focus", now() === "@|" && open() && shown() === "all,orca,boss,or-2,muse" && w.document.activeElement === box, now() + shown());
+at.click();
+check("pressed again it closes the list and takes the @ back", now() === "|" && shut(), now());
+type("早安|，看一下"); at.click();
+check("the @ goes where the caret is, with a space before it", now() === "早安 @|，看一下" && open(), now());
+click("orca");
+check("and a name is picked as ever", now() === "早安 @orca |，看一下", now());
+at.click();
+check("after a space there is no second one", now() === "早安 @orca @|，看一下", now());
+type("看這段"); box.setSelectionRange(1, 3); at.click();
+check("selected words are not lost", now() === "看這段 @|", now());
+type("@or"); at.click();
+check("a half-typed name stays when it closes the list", now() === "@or|" && shut(), now());
+at.click();
+check("and pressed once more it opens again, without another @", now() === "@or|" && open() && shown() === "orca,or-2", now());
+key("Escape"); check("Esc says so on the button", shut());
+wide(320); check("on the narrowest phones the box needs the room: no button, and the hint about @", at.hidden && box.placeholder.includes("@"), box.placeholder);
+wide(390); check("turned on its side it is there again", !at.hidden && box.placeholder === "輸入訊息");
 
 // ---- sending what was typed by hand ----
 type("＠orca 你好 ＠nobody"); inserts.length = 0; $("composer").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(50);
 check("a full-width ＠ before a bot's name wakes it, others stay", inserts[0]?.body === "@orca 你好 ＠nobody", inserts[0]?.body);
 type("＠all 早 ");
 check("the note about all sees it too", !$("all-note").hidden);
+let told = 0; new w.MutationObserver(() => told++).observe($("all-note"), { childList: true });
+type("＠all 早安"); await wait(20);
+check("typing on does not have it read out again", !$("all-note").hidden && !told, told);
 
 // ---- other channels ----
 type(""); await go("solo"); type("@");
 check("one bot: no need for all", shown() === "orca", shown());
 type(""); await go("empty"); type("@");
-check("no bot: no list", list.hidden);
+check("no bot: no list, and no button", list.hidden && at.hidden);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
