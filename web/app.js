@@ -223,6 +223,15 @@ const ERRORS = [
   [/^bot_taken/, "err.bottaken"],
   [/^bot_audience/, "why.bot_audience"],
   [/^too many open invite links/i, "err.links"],
+  [/^task_e2e/, "err.task.e2e"],
+  [/^task_not_yours/, "err.task.notyours"],
+  [/^task_state: this bot has/, "err.task.has"],
+  [/^task_state: only/, "err.task.return"],
+  [/^task_state/, "err.task.done"],
+  [/^a notice or an approval request/, "err.task.notice"],
+  [/^the name must have 1 to/, "err.goal.name"],
+  [/must have 1 to \d+ characters/, "err.task.title"],
+  [/ takes \d+ characters/, "err.toolong"],
   [NO_ACCOUNT, "err.signup"],
   [/name is taken/i, "err.nametaken"],
   [/name is kept/i, "err.namekept"],
@@ -232,7 +241,7 @@ const ERRORS = [
   [/^size .* is required/i, "err.emptyfile"],
   [/at most 10 attachments/i, "err.toomany"],
   [/was not uploaded|upload did not finish|^attachment /i, "err.upload"],
-  [/cannot post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
+  [/cannot post in this channel|may not post in this channel|policy for table "message(s|_reactions)"/i, "err.nopost"],
   [/still connected/i, "err.connected"],
   [/^no answer in time$/, "err.timeout"],
   [/failed to fetch|networkerror|load failed|network request failed|network connection|internet connection|(signal|operation) timed out|fetch is aborted|aborted a request|operation was aborted|^\{\}$/i, "err.network"],
@@ -247,7 +256,7 @@ const ERRORS = [
   [/default duty/i, "err.duty"],
   [/only the owner of the bot/i, "err.botowner"],
   [/^(bot|connector) not found/i, "err.botgone"],
-  [/^(approval request|invite link|member) not found|violates foreign key/i, "err.gone"],
+  [/^(approval request|invite link|member|message|task|goal) not found|violates foreign key/i, "err.gone"],
   [/(not a member of|not in|no longer in) this workspace/i, "err.left"],
   [/workspace owner required|only an owner can/i, "err.owner"],
   [/at least one owner/i, "err.lastowner"],
@@ -281,6 +290,10 @@ function friendly(err) {
   const raw = String(err?.message || err || "");
   const limit = raw.match(/over the (\d+) MB limit/i);
   if (limit) return t("err.toobig", { n: limit[1] });
+  const taken = raw.match(/^task_taken: (@\S+)/);
+  if (taken) return t("err.task.taken", { who: taken[1] });
+  const cant = raw.match(/^(\w+): this bot can't be given the task/); // why it can't, as under a message
+  if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
   const known = ERRORS.find(([re]) => re.test(raw));
   if (known) return t(known[1]);
   if (err?.name === "AuthRetryableFetchError" && err.status >= 500) return t("err.server"); // of Auth, in whatever words
@@ -446,8 +459,11 @@ function chainFor(msg) {
     const ended = reached.get("replied"), after = ended?.detail?.no_reply ? cameBack(msg, g.agentId, ended.at) : null;
     const asks = after?.asked === "pending";
     if (after?.answer && !asks) reached.set("replied", { state: "replied", at: after.answer.created_at });
+    // A person sent the task back, or gave it to the same bot once more: a new message has it now, and nothing failed.
+    const again = terminal?.reason_code === "reassigned" && !!terminal.detail?.agent_id && terminal.detail.agent_id === terminal.detail.to_agent_id;
     let cls, icon, summary, hint = "", seen = null; // seen: one of SEEN, for a bot that has the message and has not answered it in words
-    if (terminal) {
+    if (again) { cls = "ok"; icon = "↻"; summary = t("chain.again"); }
+    else if (terminal) {
       const sealed = terminal.detail?.e2e;
       const code = sealed && terminal.reason_code === "other" ? (Object.hasOwn(SEALED, sealed) ? SEALED[sealed] : "e2e_check")
         : REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
@@ -464,6 +480,8 @@ function chainFor(msg) {
         const sure = !S.at && agent;
         seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) && sure ? "later" : "done";
         if (how.reaction && seen === "done" && !isEyes(how.reaction)) hint = t("chain.reacted", { emoji: how.reaction });
+        // A person ended the task before the bot got it.
+        if (how.task_done && !asks) { seen = null; cls = "ok"; icon = "✓"; summary = t("chain.over"); }
       } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
     } else if (TAKEN.includes(current)) seen = "work";
     else {
@@ -485,8 +503,9 @@ function chainFor(msg) {
     else if (seen) { cls = "seen"; icon = EYES; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
-    if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
+    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
       const alone = `${key}|alone`; // open and in sight
@@ -497,8 +516,8 @@ function chainFor(msg) {
       el("div", { class: "body" }, hint ? el("div", { class: "hint" }, hint) : null, steps));
     if (S.openSteps.has(key)) more.open = true;
     const stuck = cls === "fail" || cls === "now stuck";
-    const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
-      : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
+    const state = cls === "now stuck" ? t("chain.held") : again ? t("step.again") : terminal ? stepLabel(terminal.state)
+      : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? "step.over" : "step.read") : stepLabel(current ?? "dispatched");
     bots.push({ key, who, stuck, seen: left ? null : seen, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
   // Several that have the message are one line, and so are several others that are fine; either opens
@@ -2458,7 +2477,7 @@ async function saveBudget(ch, inp) {
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
 // stalled: the bot stopped answering, but the task's deadline has not passed.
-const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
+const TASK_CLASS = { result: "ok", over: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 // Nothing marks an approval expired when its time passes, so check the time too.
 const approvalStatus = (a) => a?.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a?.status;
@@ -2596,11 +2615,15 @@ const notUsedPill = () => [t("task.unused"), "bad"];
 // the delivery log. Tasks from before assignments have only the log and results.
 function taskStatus(m, agentId) {
   const a = assignment(m.id, agentId);
-  if (a?.state === "done") return taskPill("result");
+  if (a?.state === "done") {
+    // A person may end a task without a result: then the log says so. Handed in with the tools there is no message either, and no such note.
+    const over = S.log.some((l) => l.message_id === m.id && l.detail?.task_done && l.detail.agent_id === agentId);
+    return taskPill(over && !a.result_message_id ? "over" : "result");
+  }
   if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
     const to = S.assignments.find((x) => x.id === a.reassigned_to);
-    return [to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
+    return [to?.agent_id === agentId ? t("task.again") : to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
   }
   if (S.messages.some((r) => r.type === "task_result" && r.reply_to_id === m.id && r.sender_agent_id === agentId)) return taskPill("result");
   const perConnector = new Map();
@@ -4176,7 +4199,7 @@ async function readChannel() {
     sb.from("message_state_log").select(LOG)
       .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
     sb.from("delivery_events").select(DELIVERY).eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
-    sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
+    sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to,result_message_id")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
     readReactions(ch, messages),
     asks.length ? sb.from("approvals")
