@@ -23,7 +23,9 @@ export default {
     "what.link": "Invite link",
     "what.prompt": "Message",
     "what.url": "Address",
+    "what.channel": "Channel name",
     "list.comma": ", ",
+    "list.semi": "; ",
     "retry": "Try again",
 
     // ---- sign in ----
@@ -400,7 +402,7 @@ export default {
     "option.delete.more": "Everyone's messages and attachments are deleted and can't be brought back in Botdle. Files are usually cleared within about a day, and database backups may hold messages until they expire.",
     "option.delete.audit": "The audit log keeps who deleted which channel and when, but not what was said.",
     "option.delete.ask": "Delete #{channel} permanently?",
-    "option.delete.type": "Type the channel name **{channel}** to confirm",
+    "option.delete.type": "Type the channel name to confirm",
     "option.delete.busy": "Deleting…",
     "option.delete.instead": "Just want it out of the way? Archive it instead",
     "option.delete.done": "#{channel} is permanently deleted",
@@ -992,7 +994,7 @@ export default {
     "seen.expired": "asked for approval, time ran out",
     "seen.later": "on it, replying later",
     "seen.done": "read it",
-    "seen.more": "and {n} more",
+    "seen.show": "Show details: {who}",
     "arrived.one": "{who}: {text}",
     "arrived.many": "{n} new messages",
     "typing.one": "{who} is working on it",
