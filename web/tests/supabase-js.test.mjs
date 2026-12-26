@@ -45,12 +45,13 @@ globalThis.fetch = w.fetch = async (url, init = {}) => {
 };
 const offline = () => { throw new TypeError("Failed to fetch"); };
 const reads = () => asked.filter((a) => a.what.includes("/rest/v1/"));
-const sockets = [];
+const sockets = [], joins = []; // joins: with which token each channel was joined
 globalThis.WebSocket = class {
   readyState = 0;
   constructor() { sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 5); }
   send(text) {
     const [join, ref, topic, event, payload] = JSON.parse(text); // version 2.0.0 of the protocol
+    if (event === "phx_join") joins.push(payload.access_token);
     if (event === "phx_join") setTimeout(() => this.onmessage?.({ data: JSON.stringify([join, ref, topic, "phx_reply", { status: "ok", response: { postgres_changes: payload.config.postgres_changes.map((p, id) => ({ id, ...p })) } }]) }), 5);
   }
   close() { this.readyState = 3; }
@@ -85,21 +86,33 @@ answers = {};
 // ---- the live connection while the page is hidden ----
 hidden = true; w.document.dispatchEvent(new w.Event("visibilitychange", { bubbles: true }));
 const had = sockets.length;
+// Meanwhile the token ran out, and renewing it failed ten seconds ago.
+localStorage.setItem(STORE, JSON.stringify({ ...kept(), expires_at: now() - 10 }));
+sb.auth.lastRefreshFailure = { refreshToken: "r1", result: { data: null, error: Object.assign(new Error("Failed to fetch"), { name: "AuthRetryableFetchError", __isAuthError: true, status: 0 }) }, expiresAt: Date.now() + 50000 };
+joins.length = 0;
 sockets.at(-1).drop();
 await until(() => S.downSince);
 const clock = setInterval(tick, 200); // the page's own, only faster
 check("hidden, a live connection that broke is made again", await until(() => sockets.length > had && !S.downSince), [had, sockets.length, S.downSince]);
+check("and joined as the person, not with the key of the page", await until(() => joins.length) && joins.every((x) => x === kept().access_token), joins.map((x) => x === KEY ? "the key of the page" : "a token"));
 clearInterval(clock);
 hidden = false; w.document.dispatchEvent(new w.Event("visibilitychange", { bubbles: true }));
 await wait(500);
 
 // ---- no network when the token has to be renewed ----
-localStorage.setItem(STORE, JSON.stringify({ ...kept(), expires_at: now() - 10 }));
+localStorage.setItem(STORE, JSON.stringify({ ...session(1), expires_at: now() - 10 }));
 // Not `offline`: that is tried for up to 30 s before it counts as failed. A minute without trying follows either.
-sb.auth.lastRefreshFailure = { refreshToken: "r1", result: { data: null, error: Object.assign(new Error("Failed to fetch"), { name: "AuthRetryableFetchError", __isAuthError: true, status: 0 }) }, expiresAt: Date.now() + 60000 };
+sb.auth.lastRefreshFailure = { refreshToken: "r1", result: { data: null, error: Object.assign(new Error("Failed to fetch"), { name: "AuthRetryableFetchError", __isAuthError: true, status: 0 }) }, expiresAt: Date.now() + 50000 }; // ten seconds ago
 asked.length = 0;
 await sb.from("agents").select("id");
 check("the first read after that goes out as the person, with a new token", reads().length > 0 && reads().every((a) => a.bearer === kept().access_token) && kept().refresh_token === "r2", reads().map((a) => a.bearer === KEY ? "the key of the page" : "a token"));
+const failed = sb.auth.lastRefreshFailure;
+localStorage.setItem(STORE, JSON.stringify({ ...kept(), expires_at: now() - 10 }));
+sb.auth.lastRefreshFailure = { refreshToken: "r2", result: { data: null, error: Object.assign(new Error("Failed to fetch"), { name: "AuthRetryableFetchError", __isAuthError: true, status: 0 }) }, expiresAt: Date.now() + 60000 };
+asked.length = 0;
+await sb.from("agents").select("id");
+check("a renewal that failed just now is not tried a second time for the same read", reads().length === 1 && !asked.some((a) => a.what.endsWith("/token")), asked.map((a) => a.what));
+sb.auth.lastRefreshFailure = failed; localStorage.setItem(STORE, JSON.stringify({ ...kept(), expires_at: now() + 3600 }));
 check("and they are signed in all the while", !!S.session && !events.includes("SIGNED_OUT"), events);
 
 // ---- signing out ----
@@ -111,11 +124,18 @@ let saved; // an update of the person's own data is on its way
 answers = { "PUT /auth/v1/user": () => new Promise((ok) => { saved = () => ok(json(user)); }), "/auth/v1/logout": async () => { await wait(150); asked.push({ what: "answered" }); return new Response(null, { status: 204 }); } };
 asked.length = 0;
 const marked = markGuide("off"); await until(() => saved);
-const out = signOut(); await wait(100); saved();
+const out = signOut(); await wait(500); saved(); // later than the server's answer would come if signing out didn't wait for it
 await Promise.all([marked, out]); await wait(300);
 const order = asked.map((a) => a.what.replace(/^.*\//, "")).filter((x) => ["logout", "answered", "SIGNED_OUT"].includes(x)).join();
 check("the server has ended the sign-in before the page forgets it, and is asked once", order === "logout,answered,SIGNED_OUT", order);
 check("nothing puts the login back", !kept() && !S.session, kept());
+
+// Ended from another device a moment ago: the server knows no such session, and that is as good as signed out.
+$("toast").hidden = true; events.length = 0;
+localStorage.setItem(STORE, JSON.stringify(session(3))); S.session = session(3);
+answers = { "/auth/v1/logout": () => json({ code: 403, error_code: "session_not_found", msg: "Session from session_id claim in JWT does not exist" }, 403) };
+await signOut(); await wait(100);
+check("already ended on the server: signed out here too, with no word of a failure", !kept() && events.includes("SIGNED_OUT") && !/登出失敗/.test(toast()), [!!kept(), events, toast()]);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

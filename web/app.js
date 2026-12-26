@@ -41,6 +41,8 @@ const renewNow = () => { sb.auth.lastRefreshFailure = null; };
 async function asThem(url, { headers } = {}) {
   // The address first: back from the mail, supabase-js asks Auth before there is an S.
   if (!String(url).includes("/rest/v1/") || !S.session || headers?.get?.("authorization") !== `Bearer ${SUPABASE_PUBLISHABLE_KEY}`) return;
+  // It failed just now, for this very read: half a minute of trying is over, so it says so instead of starting again.
+  if (sb.auth.lastRefreshFailure?.expiresAt > Date.now() + 59_000) return;
   renewNow();
   const { data } = await sb.auth.getSession();
   if (data.session) headers.set("Authorization", `Bearer ${data.session.access_token}`);
@@ -4334,7 +4336,7 @@ function subscribe() {
 // when it stays down. Hidden, only the live connection is kept: a sound has to tell of a message then, and
 // supabase-js doesn't connect again by itself while the page is hidden.
 function tick() {
-  if (document.hidden && S.session && S.downSince) sb.realtime.connect();
+  if (document.hidden && S.session && S.downSince) { renewNow(); sb.realtime.connect(); } // as the person, not with the key of the page
   if (!S.session || !S.workspace || document.hidden) return;
   stillSignedIn(300000);
   if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
@@ -6299,7 +6301,8 @@ async function signOut() {
     if (error) throw error;
     if (data.session) {
       const { error: kept } = await sb.auth.admin.signOut(data.session.access_token, "local");
-      if (kept && ![401, 403, 404].includes(kept.status)) throw kept; // those: it is over there already
+      // Over there already: these, and what supabase-js makes of "session_not_found" (its status is 400 then).
+      if (kept && kept.name !== "AuthSessionMissingError" && ![401, 403, 404].includes(kept.status)) throw kept;
     }
     signOut.told = true;
     // Only here: without a scope every device of this person is signed out.
