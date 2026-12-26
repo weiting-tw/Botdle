@@ -13,6 +13,7 @@ import { page } from "../../scripts/licenses.mjs";
 import { NAMES, sample } from "../../scripts/policies.mjs";
 import zh from "../locales/zh-Hant.js";
 import en from "../locales/en.js";
+import { readRedirects } from "./redirects.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."), VENDOR = path.join(root, "web/vendor");
 const results = [];
@@ -97,10 +98,8 @@ for (const [state, values] of [["policies open", OPEN], ["with the policies", FU
     const from = name === "www" ? "index.html" : "about/index.html";
     check(`${name}, ${state}: the page about Botdle leads to it`, link(dir, from).length === 1 && !lost(dir, from, home).length, lost(dir, from, home).join(" "));
   }
-  const app = build("app", SITES, values), to = text(app, "_redirects").trim().split("\n").map((l) => l.split(" "));
-  // As Cloudflare does: the first line that fits.
-  const sent = (where) => to.find(([from]) => from.endsWith("/*") ? where.startsWith(from.slice(0, -1)) : from === where)?.[1];
-  check(`app, ${state}: has a link and no page, and sends each address to the same one at www`, link(app, "index.html").length === 1 && !fs.existsSync(path.join(app, "licenses")) && ["/licenses", "/licenses/", "/licenses/x"].every((x) => sent(x) === `${WWW}licenses/`) && sent("/licenses/sbom.json") === `${WWW}licenses/sbom.json` && !files(app).some((f) => sent(`/${f}`)), to.join(" | "));
+  const app = build("app", SITES, values), { late, sent } = readRedirects(text(app, "_redirects"));
+  check(`app, ${state}: has a link and no page, and sends each address to the same one at www`, link(app, "index.html").length === 1 && !fs.existsSync(path.join(app, "licenses")) && ["/licenses", "/licenses/", "/licenses/x"].every((x) => sent(x) === `${WWW}licenses/`) && sent("/licenses/sbom.json") === `${WWW}licenses/sbom.json` && !late.length && !files(app).some((f) => sent(`/${f}`)), `/licenses/sbom.json -> ${sent("/licenses/sbom.json")}; plain after a *: ${late.join(" ")}`);
   const gone = build("old", moved, values);
   check(`the old address after the move, ${state}: sends people to the same page at www, and keeps the file`, text(gone, "licenses/index.html").includes(`<a id="go" href="${WWW}licenses/">`) && !lost(gone, "licenses/index.html", OLD).length && text(gone, "licenses/sbom.json"));
 }

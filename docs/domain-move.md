@@ -152,7 +152,7 @@ Cloudflare 有幾個預設功能會改寫網頁，或擋掉安裝指令和 agent
 | [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)、[擋 AI 爬蟲](https://developers.cloudflare.com/bots/additional-configurations/block-ai-bots/)（agent 要讀 `llms.txt`） | 關 | `PUT /zones/{zone}/bot_management` |
 | [Web Analytics 自動插入](https://developers.cloudflare.com/speed/observatory/rum-beacon/)（**做完步驟 3 再關**，見下面） | 關 | `PATCH /zones/{zone}/settings/rum` `{"value":"off"}`，再 `POST /accounts/{account}/rum/site_info` `{"zone_tag":"{zone}","auto_install":false}` |
 
-Web Analytics 要等網域有第一筆 DNS 紀錄才會開始插入程式，之前在清單上查不到這個網域。用 `curl` 也看不到，因為它只改瀏覽器收到的網頁。現在每次發佈的最後，指令會用瀏覽器的 User-Agent 再抓一次首頁，和發佈的不一樣就失敗。
+Web Analytics 要等網域有第一筆 DNS 紀錄才會開始插入程式，之前在清單上查不到這個網域。用 `curl` 也看不到，因為它只改瀏覽器收到的網頁。現在每次發佈的最後，指令會用瀏覽器的 User-Agent 再抓一次首頁，和發佈的不一樣就失敗。拿到的如果就是上一版的首頁，會等一下再看，最多 5 分鐘。
 
 - 主人自己按：Cloudflare → botdle.com → **Security → Settings**、**SSL/TLS → Edge Certificates**、**Web Analytics**。
 - API 權限：Zone Settings Write、Bot Management Write、Account Settings Write。
