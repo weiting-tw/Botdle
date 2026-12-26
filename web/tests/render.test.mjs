@@ -338,7 +338,7 @@ check("the same <video> element survives a re-render (playback keeps going)",
 const pick = (...files) => { const inp = d.getElementById("attach-input"); Object.defineProperty(inp, "files", { value: files, configurable: true }); inp.dispatchEvent(new w.Event("change")); };
 const say = () => d.getElementById("toast").textContent;
 pick(new File([new Uint8Array(4)], "setup.EXE", { type: "application/x-msdownload" }));
-check("a program is turned away with a reason", say().includes("不能傳程式或安裝檔") && d.getElementById("attach-list").hidden, say());
+check("a program is turned away with a reason", say().includes("不能傳執行檔（setup.EXE）") && d.getElementById("attach-list").hidden, say());
 pick(new File([], "empty.txt", { type: "text/plain" }));
 check("an empty file is turned away", say().includes("空的檔案") && d.getElementById("attach-list").hidden, say());
 pick(new File([new Uint8Array((25 << 20) + 1)], "big.zip", { type: "application/zip" }));
