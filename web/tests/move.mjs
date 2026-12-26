@@ -153,6 +153,7 @@ async function mailLink({ page, $, email }) {
 }
 // The link only opens the page: signing in is the button there.
 const enter = ({ $ }) => $("#login-link-go").click();
+const inChannel = (url, page = home) => url.startsWith(`${page}#c=`) && /^[0-9a-f-]{36}$/.test(url.slice(page.length + 3)); // signed in, the address is that of the open channel
 const inside = async ({ $ }) => { await $("#app").waitFor(); return until(async () => (await $("#channel-title").innerText()).startsWith("#"), 15000); };
 const token = ({ page }) => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)))).access_token);
 async function api(who, method, path, body) {
@@ -212,7 +213,7 @@ await step("before the move", async () => {
   await ann.page.goto(home);
   await ann.page.goto(await mailLink(ann));
   await enter(ann);
-  check("before: signing in at the old address works", await inside(ann) && ann.page.url() === home, ann.page.url());
+  check("before: signing in at the old address works", await inside(ann) && inChannel(ann.page.url()), ann.page.url());
   const who = await token(ann), ws = (await api(who, "POST", "/functions/v1/api/owner/bootstrap", {})).workspace.id, uid = (await api(who, "GET", "/auth/v1/user")).id;
   // Ann may try 🔒 channels, and makes her keys at the old address.
   execFileSync("docker", ["exec", "supabase_db_botdle-flows", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `insert into private.e2e_people (user_id) values ('${uid}')`]);
@@ -282,7 +283,7 @@ await step("a browser with keys", async () => {
   // Back again: the old site as it was, with the same people signed in.
   site.root = back;
   await ann.page.goto(home);
-  check("moved back: the old address is the app again, and Ann is still signed in", await inside(ann) && ann.page.url() === home, ann.page.url());
+  check("moved back: the old address is the app again, and Ann is still signed in", await inside(ann) && inChannel(ann.page.url()), ann.page.url());
   site.root = moved;
   await ann.page.goto(home);
   await ann.$("#go").click();
@@ -303,7 +304,7 @@ await step("a browser with keys", async () => {
   old.$ = (...s) => old.page.locator(...s);
   await old.page.goto(home);
   await old.$("#old").click();
-  check("the old page is still there for keys that are only in this browser", await inside(old) && old.page.url() === `${home}old.html`, old.page.url());
+  check("the old page is still there for keys that are only in this browser", await inside(old) && inChannel(old.page.url(), `${home}old.html`), old.page.url());
   await old.$("#me").click(); if (await old.$("#set-main").isHidden()) await old.$("#me-open").click();
   await old.$("#me-e2e button").click();
   await old.$(".e2e-number").waitFor();
