@@ -1444,6 +1444,14 @@ export default {
     "err.denied": "你沒有權限做這件事",
     "err.server": "伺服器現在有問題，等一下再試",
     "err.files": "現在不能傳檔案，請通知管理這個 Botdle 的人",
+    "err.task.taken": "已經有人認領了：{who}",
+    "err.task.e2e": "🔒 頻道還不能加任務，因為標題會存成沒有加密的文字",
+    "err.task.notyours": "只有加入任務的人、確認的人、工作區的擁有者和管理員能做這件事",
+    "err.task.has": "這個 bot 已經在做這個任務了",
+    "err.task.return": "只有待確認、卡住或完成的任務能退回",
+    "err.task.done": "這個任務已經完成，先退回才能再改",
+    "err.task.notice": "系統通知和核准請求不能加入任務",
+    "err.task.cant": "現在不能把任務交給這個 bot，換一個試試",
     "err.unknown": "發生錯誤，請再試一次",
 
     // ---- letting an MCP agent in (oauth/consent/) ----

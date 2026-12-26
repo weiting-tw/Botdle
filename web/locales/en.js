@@ -1444,6 +1444,14 @@ export default {
     "err.denied": "You don't have permission to do this",
     "err.server": "The server has a problem right now. Try again in a moment",
     "err.files": "Files can't be sent right now. Tell whoever runs this Botdle",
+    "err.task.taken": "Somebody has it already: {who}",
+    "err.task.e2e": "A 🔒 channel can't have tasks yet: their titles would be stored unencrypted",
+    "err.task.notyours": "Only who added the task, who checks it, or a workspace owner or admin can do this",
+    "err.task.has": "This bot is on this task already",
+    "err.task.return": "Only a task that is waiting for a check, blocked or done can be sent back",
+    "err.task.done": "This task is done. Send it back before you change it",
+    "err.task.notice": "Notices and approval requests can't be tasks",
+    "err.task.cant": "This bot can't get the task now, try another one",
     "err.unknown": "Something went wrong. Try again",
 
     // ---- letting an MCP agent in (oauth/consent/) ----

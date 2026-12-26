@@ -27,7 +27,7 @@ for (const s of sql) for (const m of s.matchAll(/create (?:or replace )?function
 const quoted = (s) => filled(s.replaceAll("''", "'"));
 const raisedIn = (body) => [...body.matchAll(/raise exception\s+'((?:[^']|'')+)'|hub_pair_error\(\d+, '\w+', '((?:[^']|'')+)'\)/gi)].map((m) => quoted(m[1] ?? m[2])).filter((s) => s !== "7");
 // The functions only connectors, MCP agents and jobs of the database call.
-const NOT_THE_PAGE = /^(hub_(register|heartbeat|poll|ack|report_status|send_message|send_task|upsert_session|disconnect|event_\w+|bot_\w+|e2e_\w+|mcp_\w+|icon_orphans|attachment_orphans|attachment_slot|pair_start|pair_token|request_approval|cancel_approval|approval|invite_(create|list|mine|revoke)|reassign_task)|connector_\w+|private\.(mcp_\w+|hub_connector|test_\w+|message_key_\w+|messages_channel_open|messages_unseal|message_seal|message_open_strict|attachment_sweep|bot_require|forbid_log_mutation|invite_admin|task_due_at|messages_seal_task))$/;
+const NOT_THE_PAGE = /^(hub_(register|heartbeat|poll|ack|report_status|send_message|send_task|upsert_session|disconnect|event_\w+|bot_\w+|e2e_\w+|mcp_\w+|icon_orphans|attachment_orphans|attachment_slot|pair_start|pair_token|request_approval|cancel_approval|approval|invite_(create|list|mine|revoke)|reassign_task|task_(list|claim|report))|connector_\w+|private\.(mcp_\w+|hub_connector|test_\w+|message_key_\w+|messages_channel_open|messages_unseal|message_seal|message_open_strict|attachment_sweep|bot_require|forbid_log_mutation|invite_admin|task_due_at|messages_seal_task))$/;
 const fromSql = [...functions].filter(([name]) => !NOT_THE_PAGE.test(name)).flatMap(([, body]) => raisedIn(body));
 // The edge function: from the owner routes on, and what they use.
 const api = fs.readFileSync(hubDir + "functions/api/index.ts", "utf8");
@@ -46,7 +46,7 @@ const SUPABASE = [...LOGIN, "JWT expired", "Invalid Refresh Token: Refresh Token
   "mime type application/x-foo is not supported", "TypeError: Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", "The network connection was lost.", "The Internet connection appears to be offline.", "no answer in time", "HTTP 500", "HTTP 502", "Internal Server Error", "Service Unavailable"];
 // Only a broken page gets these: it sends what is asked for, or doesn't offer the action.
 // A brief that was changed meanwhile has words of its own, see brief.changed. So has a main point that didn't come, see askPoint.
-const NO_PERSON = /\bmust (be|have|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret/;
+const NO_PERSON = /\bmust (be|have|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret|^again$|^task_events is append-only|^a deadline needs|^a goal or none/;
 const known = [...new Set([...fromApi, ...fromSql, ...SUPABASE])];
 check("the words of the servers are found", fromSql.length > 80 && fromApi.length > 30 && ["bot not found", "code not found or expired", "too many open invite links; take some back first"].every((x) => known.includes(x)), `${fromSql.length} ${fromApi.length}`);
 const UNKNOWN = ["boom", "something nobody has seen: \"x\" {why} $&", "HTTP 418", ""];
@@ -136,6 +136,20 @@ for (const raw of [...known, ...UNKNOWN]) {
 }
 for (const lang of LANGS) list(`${lang}: ${known.length} errors of the servers and ${UNKNOWN.length} nobody knows, all in the language of the page`, bad[lang]);
 list("those a person can meet say more than that something went wrong", vague);
+
+// --- a task that can't be taken or given says who has it, and why
+for (const lang of LANGS) {
+  const text = LOCALES[lang].text, said = async (raw) => {
+    hubError = raw; $("me-input").value = "x"; submit("me-form"); await until(() => $("me-msg").textContent && !$("me-save").disabled);
+    setLang(lang); return why(lang, "save.failed", $("me-msg").textContent);
+  };
+  let x = await said("task_taken: @orca has this task already");
+  check(`${lang}: a task somebody has: who`, x === text["err.task.taken"].replace("{who}", "@orca"), x);
+  for (const [raw, key] of [["channel_paused", "why.channel_paused"], ["bot_audience", "why.bot_audience"], ["not_in_channel", "why.not_in_channel"], ["nobody_knows", "err.task.cant"]]) {
+    x = await said(`${raw}: this bot can't be given the task now`);
+    check(`${lang}: a bot that can't be given a task, ${raw}: why`, !!text[key] && x === text[key], x);
+  }
+}
 
 // --- one that nobody knows
 hubError = "boom"; log.length = 0;
