@@ -67,7 +67,7 @@ check("the links are at the sign-in, in the settings and at the foot of the page
   && !!doc(text(plain, "index.html")).querySelector("#login-card nav.policies") && !!doc(text(plain, "index.html")).querySelector("#set-help nav.policies") && !!doc(text(plain, "about/index.html")).querySelector("footer nav.policies"), nav(plain, "index.html"));
 check("in the settings they open beside the app", [...doc(text(plain, "index.html")).querySelectorAll("#set-help .policies a")].every((a) => a.target === "_blank" && a.rel === "noopener"));
 const old = build(FULL, "old", { ...SITES, moved: false });
-check("until the move, GitHub Pages gets the same", !unlike(plain, old).length, unlike(plain, old).join(" "));
+check("until the move, GitHub Pages gets the same, but not what shows notifications", unlike(plain, old).join() === "sw.js", unlike(plain, old).join(" "));
 const one = build(FULL, "app", single), app = build(FULL, "app"), www = build(FULL, "www"), gone = build(FULL, "old", moved);
 for (const [name, dir, home, at] of [["GitHub Pages", plain, OLD, OLD], ["www", www, WWW, WWW], ["one address", one, WWW, WWW]]) for (const p of NAMES) {
   const html = text(dir, `${p}/index.html`), d = doc(html, `${at}${p}/`), missing = lost(dir, `${p}/index.html`, home);

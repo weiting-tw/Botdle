@@ -191,10 +191,16 @@ const VERSIONS = {
   "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed": 'VERSION = "botdle-py/0.13.0"\n',
 };
 // A person's browser of its own. log: every error and refusal in its pages, frames and workers, but what `fine` matches.
-async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", picked, ...options } = {}) {
+async function open({ signedIn = true, app = false, realSocket = false, fine = /^$/, answers = answer, guide = "off", picked, profile, ...options } = {}) {
   const p = project(), log = [], strays = [];
-  const context = await browser.newContext({ locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options, storageState: { cookies: [], origins: [{ origin, localStorage: [
-    ...(guide ? [{ name: `botdle.guide.${U}`, value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])] }] } });
+  const localStorage = [
+    ...(guide ? [{ name: `botdle.guide.${U}`, value: guide }] : []), ...(picked ? [{ name: "botdle.mode", value: picked }] : []), ...(signedIn ? [{ name: `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, value: JSON.stringify(session) }] : [])];
+  const usual = { locale: "zh-TW", serviceWorkers: "allow", viewport: { width: 1440, height: 900 }, ...options };
+  // profile: a folder of its own, as an ordinary window has. Chromium shows no notifications in a private one, which newContext() is.
+  // That browser also calls Google for itself, so its proxy is a port where nobody answers. What the page asks for is still seen by context.route.
+  const context = profile ? await playwright.chromium.launchPersistentContext(profile, { ...usual, channel: "chromium", proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1" } })
+    : await browser.newContext({ ...usual, storageState: { cookies: [], origins: [{ origin, localStorage }] } });
+  if (profile) await context.addInitScript((kept) => { if (location.protocol === "http:") for (const { name, value } of kept) localStorage.setItem(name, value); }, localStorage);
   context.setDefaultTimeout(15000);
   const note = (text) => { if (!fine.test(text) && !NOISE.test(text)) log.push(text); };
   context.on("console", (m) => { if (/fake worker/.test(m.text())) fakeWorker.push(m.text()); if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
@@ -944,6 +950,55 @@ await part("looks", {}, async (b) => {
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
+
+// Notifications. The browser's push service is not asked (it is on the internet), so what it would give is made up
+// here; what arrives is handed to sw.js by the browser itself, as if it came from there.
+const PUSH = { offered: true, site: origin, public_key: Buffer.alloc(65, 4).toString("base64url"), hide_names: false, muted: [], devices: 0 };
+const subscribes = (context) => context.addInitScript(() => {
+  let sub = null;
+  const endpoint = "https://fcm.googleapis.com/fcm/send/sample";
+  PushManager.prototype.getSubscription = async () => sub;
+  PushManager.prototype.subscribe = async () => sub = { endpoint, options: {}, toJSON: () => ({ endpoint, keys: { p256dh: "p", auth: "a" } }), unsubscribe: async () => { sub = null; return true; } };
+});
+if (engine === "chromium") {
+  const profile = mkdtempSync(join(tmpdir(), "botdle-profile-"));
+  await part("notifications", { profile }, async (b) => {
+    const { page, $, p, context } = b;
+    const ROOM = "22222222-2222-4222-8222-222222222222"; // sw.js opens only what looks like the id of a channel
+    p.tables.channels.push({ ...p.tables.channels[0], id: ROOM, name: "trip" });
+    p.rpc.push_state = PUSH;
+    await context.grantPermissions(["notifications"], { origin });
+    await subscribes(context);
+    await enter(b);
+    await $("#me").click(); await $("#push-open").click(); await $("#push-on").click();
+    check("notifications: switched on, and the server is told", await $("#push-test").waitFor().then(() => true, () => false) && b.call("POST", "/functions/v1/api/owner/push/subscribe").length === 1);
+    const cdp = await context.newCDPSession(page); let registrationId;
+    cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => { registrationId = e.registrations.at(-1)?.registrationId ?? registrationId; });
+    await cdp.send("ServiceWorker.enable"); await until(() => registrationId);
+    const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.tag, n.body, n.data.url]));
+    const deliver = (data) => cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data }), reply = `botdle:reply:${ROOM}`, SECRET = "11111111-1111-4111-8111-111111111111";
+    const REPLY = JSON.stringify({ web_push: 8030, notification: { title: "Botdle", body: "@coder 在 #trip 回覆了你", navigate: `${home}#c=${ROOM}`, lang: "zh-Hant", tag: reply } });
+    for (const [what, data, want] of [
+      ["a reply", REPLY, [reply, "@coder 在 #trip 回覆了你", `${home}#c=${ROOM}`]],
+      ["a 🔒 channel", JSON.stringify({ botdle: { v: 1, kind: "new", channel: SECRET, lang: "zh-Hant" } }), [`botdle:new:${SECRET}`, "有新訊息", `${home}#c=${SECRET}`]],
+      ["what can't be read", "garbage", ["botdle:new", "有新訊息", home]],
+    ]) { await deliver(data); check(`notifications: ${what} is shown`, await until(async () => (await shown()).some((n) => n.join() === want.join())), await shown()); }
+    const worker = context.serviceWorkers().find((w) => w.url() === `${home}sw.js`);
+    check("notifications: sw.js is at its fixed address", !!worker, context.serviceWorkers().map((w) => w.url()));
+    await page.evaluate(() => { window.same = true; });
+    await worker.evaluate(async (tag) => { const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
+    check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible() && (await $("#channel-title").innerText()).includes("trip")) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
+  });
+  rmSync(profile, { recursive: true, force: true });
+}
+await part("notifications, a phone", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1" }, async (b) => {
+  const { page, $, p } = b;
+  p.rpc.push_state = PUSH;
+  await enter(b);
+  await $("#menu").click(); await $("#me").click(); await $("#push-open").click();
+  check("notifications, a phone: an iPhone is told to add Botdle to the Home Screen, and has no switch yet", await $("#push-state").innerText().then((s) => s.includes("主畫面")) && !await $("#push-on").isVisible());
+  check("notifications, a phone: nothing is wider than the screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById("set-push").scrollWidth <= innerWidth));
+});
 
 // While the scripts are on their way, which on a phone takes a second or more: something to see at once, and never a
 // sign-in page on the way in. The modules are held back here until the page was looked at.
@@ -2481,7 +2536,7 @@ site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
 // All of one version, and one address for each, so that no module is loaded twice. app.js?v=9001 to 9004 are the newer pages of "app window".
 const code = asked.filter((u) => /\.(m?js|css)$/.test(new URL(u, origin).pathname));
-const off = code.filter((u) => !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-4])$/.test(u)));
-check("every script and style was asked for from v81/, only app.js with a ?v=", code.length > 50 && !off.length, off.length ? off : `only ${code.length} requests`);
+const off = code.filter((u) => u !== "/Botdle/sw.js" && !u.startsWith("/Botdle/v81/") || (u.includes("?") && !/\/v81\/app\.js\?v=(81|900[0-4])$/.test(u)));
+check("every script and style was asked for from v81/, only app.js with a ?v=, and sw.js at its fixed address", code.length > 50 && !off.length, off.length ? off : `only ${code.length} requests`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);
