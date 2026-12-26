@@ -2888,7 +2888,8 @@ async function sideNames(b, where) {
   p.tables.agents.find((a) => a.id === "fresh").display_name = "workstation taipei 02";
   p.tables.agents.push({ ...bot, id: "more", handle: "more", display_name: "more" }); change("INSERT", "more");
   const anew = await until(async () => await $("#bots li.bot").count() === 5 && (await sideRows(page)).n0.head[0] !== cut);
-  await page.keyboard.press("Escape"); await $("#bot-sheet").waitFor({ state: "hidden" });
+  // Closed right before the page is drawn: the browser lets go of the keyboard before the window says that it is closed.
+  await $("#bot-sheet").evaluate((n) => requestAnimationFrame(() => n.close())); await $("#bot-sheet").waitFor({ state: "hidden" });
   say("drawn anew under the open window of the bot: closed, the keyboard is on its row again", anew && await until(() => row("n0").evaluate((n) => document.activeElement === n), 2000), { anew, at: await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)) });
 }
 await Promise.all([["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", PHONE]].flatMap(([where, options]) =>
