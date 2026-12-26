@@ -86,10 +86,19 @@ def main():
     check("duty: no text is 400", st == 400, (st, r))
     st, r = call("POST", duty, {"duty": "looks things up"}, owner)
     check("duty: the bot's owner sets the default", st == 200, (st, r))
+
+    def hello(token):
+        return call("POST", MCP, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, token)[1]["result"]["instructions"]
+    said = hello(one)
+    check("MCP: a new connection is told which bot it is, and its owner's duty for it", '"@one"' in said and '"looks things up"' in said, said)
+    said = hello(two)
+    check("MCP: a bot without a duty is told so, and not another's", '"@two"' in said and "No duty is written" in said and "looks things up" not in said, said)
     st, r = call("POST", f"{API}/owner/channels/{gen}/bots/{one_id}/duty", {"duty": "writes the page"}, member)
     check("duty: a member cannot set one for the channel", st == 403, (st, r))
     st, r = call("POST", f"{API}/owner/channels/{gen}/bots/{one_id}/duty", {"duty": "writes the page"}, owner)
     check("duty: the workspace owner sets one for the channel", st == 200, (st, r))
+    said = hello(one)
+    check("MCP: the duty for one channel is not given as the bot's own", '"@one"' in said and "writes the page" not in said, said)
 
     # --- what a bot gets ---------------------------------------------------------
     call("POST", API + "/v1/register", {}, one)
