@@ -29,6 +29,7 @@
 | 登入時間、最近使用時間、登入階段、IP、瀏覽器資訊 | 登入和安全，列出登入中的裝置 | Supabase Auth（`auth.sessions` 和 Auth 紀錄） | 本人看得到裝置和瀏覽器名稱、登入和最近使用的時間，看不到 IP | `auth.sessions` 在登入期間保留，登入結束就刪掉那一列，那台裝置下一次讀寫就被拒絕；資料庫裡的 Auth 稽核紀錄是空的（2026-12-26 查）。Supabase 自己的紀錄留多久：**未確認**。刪除帳號時，資料庫裡的 Auth 紀錄一起清，見第 6 節 | 依 [Supabase 文件](https://supabase.com/docs/guides/auth/audit-logs)；裝置清單和登出別台 `M/20261226130000_devices.sql:89-173`、`web/devices.js`；拒絕已登出的裝置 `M/20261226150000_sign_out_now.sql`；清除 `M/20261226120000_files_r2.sql:876-887` |
 | passkey：名稱、公開金鑰、種類、加入時間、最近使用時間 | 不用等信就能登入 | Supabase Auth（`auth.webauthn_credentials`）。Face ID、指紋和電腦密碼只在本人的裝置上，不會傳出來 | 本人看得到名稱和時間 | 本人刪除，或刪除帳號時刪掉 | `web/passkeys.js` |
 | 新手引導是否略過 | 不重複顯示 | Supabase Auth 的使用者資料（`guide`、`guide_member`） | 本人 | 跟著帳號 | `web/app.js:4854-4860` |
+| 新增 passkey 的提示是否看過 | 不重複顯示 | Supabase Auth 的使用者資料（`passkey_tip`） | 本人 | 跟著帳號 | `web/app.js` 的 `endPasskeyTip` |
 | 在工作區的名字 | 讓別人知道是誰 | `workspace_members.display_name` | 同工作區的人；同頻道的 bot（連同角色） | 離開工作區時刪除；改名前後的名字留在稽核紀錄，刪除帳號時清掉 | `M/20261224051900_names.sql:77-78`、`:105-108`、`:157-180`；`M/20261226115000_account_deletion.sql:351-353` |
 | 工作區角色、加入時間 | 權限 | `workspace_members` | 同工作區的人 | 離開時刪除 | `M/20261220165629_p0_schema.sql:77-83` |
 | 工作區名稱 | 顯示 | `workspaces.name`。新工作區預設用建立者在別的工作區取的名字，沒有就叫「我的工作區」，不會用 email | 同工作區的人；拿到邀請連結的人 | 跟著工作區；改名前後的名稱留在稽核紀錄 | `M/20261225210000_workspace_default_name.sql:31-36`；`M/20261225205000_workspace_rename.sql:25-28` |

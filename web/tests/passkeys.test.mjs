@@ -114,7 +114,8 @@ const openSheet = (id) => { $(id).open = true; }, closeSheet = (id) => { $(id).o
 let mine = "ann@example.test";
 const box = $("passkeys"), sheet = $("confirm-sheet"), rows = () => [...box.querySelectorAll("li")], names = () => calls.map(([n]) => n).join(" ");
 $("settings-sheet").open = true; $("set-me").hidden = false;
-const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++,
+let added = 0;
+const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++, added: () => added++,
   ask: async (title, text, go) => { asked.push([title, [text].flat().join("|"), go]); return yes; } });
 onLang(() => part.draw());
 const go = async (f) => { calls = []; toasts = []; asked = []; fetched = []; f(); await wait(); };
@@ -201,6 +202,19 @@ check("signed out from elsewhere: the page looks", still === 1);
 setLang("en"); registered = [denied()]; await add();
 check("in English too", /cancelled or took too long/.test($("passkeys-msg").textContent) && /Add a passkey/.test(box.textContent), $("passkeys-msg").textContent);
 setLang("zh-Hant");
+
+// ---- the line above the messages, for an account that has none ----
+const tip = $("passkey-tip"), offer = async (may = true) => { tip.hidden = true; await part.offer(() => may); return !tip.hidden; }, before = list;
+list = []; must = false;
+check("no passkey yet, and one press would add it: offered", await offer());
+check("not where a code would be asked for first, nor where the database can't be asked, nor when something else came first", (must = true, !await offer()) && (must = new Error("ill"), !await offer()) && (must = false, !await offer(false)));
+list = before; check("not to someone who has one", !await offer());
+list = new Error("ill"); check("nor when it can't be told", !await offer());
+list = []; await offer(); registered = [denied()]; added = 0; await go(() => $("passkey-tip-go").click());
+check("cancelled: said there, and it can be pressed again", /再按一次/.test($("passkey-tip-msg").textContent) && !$("passkeys-msg").textContent && !tip.hidden && !$("passkey-tip-go").disabled && !added, $("passkey-tip-msg").textContent);
+await go(() => $("passkey-tip-go").click());
+check("added: the page is told, once, and the old reason is gone", added === 1 && !$("passkey-tip-msg").textContent && names().startsWith("must_confirm register"), [added, names()]);
+list = before; await part.load(); tip.hidden = true;
 
 // ---- renaming and deleting ----
 const row = (id) => box.querySelector(`[data-id="${id}"]`), type = async (id, name) => { row(id).querySelector(".rename").click(); const i = row(id).querySelector("input"); i.value = name; i.dispatchEvent(new w.Event("input")); return i; };
