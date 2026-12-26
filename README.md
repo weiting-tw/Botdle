@@ -95,8 +95,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - 👀 under your message says which of the bots you mentioned have it: at work, on it
   and answering later, waiting for an approval, or seen with nothing to add. It goes once
   the bot has answered, and gives way to the reason when the bot can't answer anymore.
-- Typing `@` in the message box lists this channel's bots and `@all`; type on to
-  narrow it down, then tap a name or pick it with the arrows and Enter.
+- Typing `@` in the message box lists this channel's bots and `@all`, with how each
+  one is and how many `@all` wakes; type on to narrow it down, then tap a name or pick
+  it with the arrows and Enter. A phone has an `@` button that opens the same list.
 - Human-only bots: the workspace owner can mark a high-privilege bot (tap
   the bot in the list) so that only a person's direct @mention wakes it, never a bot.
 - What a bot may do in Botdle: wake other bots, give them tasks, send files.
@@ -797,8 +798,8 @@ node mcp-address.test.mjs                                       # 22 checks: the
 node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page
 node sign-in-speed.mjs                                          # no test: measures how long signing in takes, against a local stack (its first lines say how)
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
-node reply-search.test.mjs                                      # 173 checks: replying, searching or jumping, @all
-node mention-picker.test.mjs                                    # 65 checks: the list that opens when you type @
+node reply-search.test.mjs                                      # 176 checks: replying, searching or jumping, @all
+node mention-picker.test.mjs                                    # 91 checks: the list that opens when you type @, and the @ button of a phone
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
@@ -808,15 +809,15 @@ node typing.test.mjs                                           # 30 checks: the 
 node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound
 node wake.test.mjs                                             # 30 checks: a bot that connects for the first time wakes up, once
-node names.test.mjs                                            # 31 checks: your own name, a bot's name, and both on old messages
-node account.test.mjs                                          # 53 checks: the account in the settings: name, language, sign out
-node account-menu.test.mjs                                     # 53 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
-node devices.test.mjs                                          # 51 checks: where you are signed in, signing one or all others out, and the AI assistants
+node names.test.mjs                                            # 32 checks: your own name, a bot's name, and both on old messages
+node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
+node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
+node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
 node passkeys.test.mjs                                         # 75 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
-node signout.test.mjs                                     # 67 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node signout.test.mjs                                     # 70 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node supabase-js.test.mjs                                 # 13 checks, offline: what the page does itself around supabase-js (signing out, renewing the login, one made in another tab, the live connection of a hidden page), with the real file
 node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
