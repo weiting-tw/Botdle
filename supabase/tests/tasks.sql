@@ -1323,6 +1323,27 @@ begin
   perform pg_temp.decide(u, t, 'done');
   perform pg_temp.earlier(t, '25 hours');
 
+  -- Whose words it has stays with it, whoever passed them on.
+  t := pg_temp.new(gen, u, 'work with a note');
+  perform pg_temp.give(p, t, one);
+  r := pg_temp.hub('select public.hub_reassign_task(%L, %s, %L, null)', u::text, (select max(id)::text from public.task_assignments where task_id = t), two::text);
+  perform pg_temp.ok('passed on by another: still of who wrote the message', r !~ 'ERROR' and (select array_agg(w order by w) from private.task_work_people(two) w) = (select array_agg(w order by w) from unnest(array[u, p]) w), r);
+  perform pg_temp.decide(u, t, 'done');
+  perform pg_temp.earlier(t, '25 hours');
+
+  -- Two bots in one message, and the second claims the task when the first one's time is over.
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) values (ws, gen, 'human', p, 'task_request', '@uno @dos go') returning id into m;
+  select id into t from public.tasks where source_message_id = m;
+  update public.tasks set claimed_until = now() where id = t;
+  update public.task_assignments set due_at = now() where task_id = t and state = 'open';
+  perform public.hub_task_sweep();
+  r := pg_temp.claim(k2, t);
+  perform pg_temp.ok('claimed from the same message: of who wrote it, and nobody unknown', r !~ 'ERROR' and (pg_temp.t(t)).agent_id = two and (select array_agg(w) from private.task_work_people(two) w) = array[p], r);
+  perform pg_temp.decide(u, t, 'done');
+  update public.delivery_events set state = 'replied' where state <> 'replied' and workspace_id = ws;
+  perform pg_temp.earlier(t, '25 hours');
+  update public.tasks set state_at = now() - interval '25 hours' where id = t;
+
   -- Two quiet days, and then it loses the task: for a day from then, whatever others do with it.
   bad := '{}';
   for x in select * from unnest(array['given', 'sent back', 'claimed', 'claimed again']) got, unnest(array['given', 'returned', 'done', 'expired', 'released']) lost loop
