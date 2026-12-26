@@ -1368,7 +1368,9 @@ part("touch, bots and channels", PHONE, async (b) => {
   await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
   await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
   await page.keyboard.press("Escape");
-  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor(); await $("#body").fill("@scout");
+  p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor();
+  await $("#mention-chips [data-id]").first().waitFor({ state: "attached" }); // who is in the channel is read after the channel itself
+  await $("#body").fill("@scout");
   await fits(b, "a paused channel", "#paused-note", "#paused-resume");
   check("phone: over the message box of a paused channel: that it is, and who won't get this", (await $("#paused-note").innerText()).includes("已暫停") && (await $("#all-note").innerText()).includes("@scout"), await $("#all-note").innerText());
   await menu(); check("phone: the list says that it is paused", (await $("#channels .active").innerText()).includes("已暫停"));
