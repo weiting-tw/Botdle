@@ -44,9 +44,9 @@ let sealed = null;
 async function load(user = ME, stale) {
   asked = [];
   const session = (meta) => ({ access_token: "jwt", user: { id: user, email: "me@example.com", user_metadata: structuredClone(meta) } });
-  // Like supabase-js: what goes wrong is in `error`, and an update is told to the page before it returns.
+  // Like supabase-js (getUser with a token only asks whether the sign-in is still there): what goes wrong is in `error`, and an update is told to the page before it returns.
   const auth = { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {},
-    getUser: () => request("getUser", () => ({ data: { user: session(account[user] ?? {}).user }, error: null })).catch((error) => ({ data: { user: null }, error })),
+    getUser: (token) => token ? Promise.resolve({ data: { user: session({}).user }, error: null }) : request("getUser", () => ({ data: { user: session(account[user] ?? {}).user }, error: null })).catch((error) => ({ data: { user: null }, error })),
     updateUser: ({ data }) => request("updateUser", () => { account[user] = { ...account[user], ...data }; authCb("USER_UPDATED", session(account[user])); return { data: {}, error: null }; }).catch((error) => ({ data: { user: null }, error })) };
   w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window; d = w.document;
   for (const k of ["document", "location", "history", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
