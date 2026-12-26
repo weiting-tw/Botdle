@@ -5568,7 +5568,7 @@ const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.v
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
   let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
-    || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits");
+    || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
   if (!asked) no ||= picking || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
     try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
@@ -5593,6 +5593,7 @@ async function signedIn(session) {
   resume();
   showHome(false);
   setMailed(null); clearTimeout(waiting);
+  dropByPassword();
   if (mailLink) alreadyIn();
   $("login").hidden = true; $("signout").hidden = false; $("left-keys")?.remove();
   $("me-mail").textContent = session.user.email ?? "";
@@ -5670,7 +5671,7 @@ function signedOut() {
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
-  if (mailed && !mailLink && !$("login-msg").textContent) saySent();
+  if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
   showLogin();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; $("me-face").textContent = $("me-mail").textContent = $("me-name").textContent = "";
   syncLayout(); showHome(true);
@@ -5706,10 +5707,20 @@ function startOver() {
 }
 
 const url = new URL(location.href);
+// Accounts with a password are only the ones the operator made for reviewers, so the form for
+// one shows only for ?signin=password: docs/reviewer-account.md. Until they are signed in.
+let byPassword = url.searchParams.get("signin") === "password";
+function dropByPassword() {
+  if (!byPassword) return;
+  byPassword = false;
+  const at = new URL(location.href);
+  at.searchParams.delete("signin");
+  history.replaceState(history.state, "", at.toString());
+}
 // OAuth sign-in for MCP agents: Supabase sends the user to Site URL +
 // Authorization Path; if that lands here, hand over to the consent page.
 if (url.searchParams.get("authorization_id")) {
-  location.replace(`oauth/consent/?authorization_id=${encodeURIComponent(url.searchParams.get("authorization_id"))}`);
+  location.replace(`oauth/consent/?authorization_id=${encodeURIComponent(url.searchParams.get("authorization_id"))}${byPassword ? "&signin=password" : ""}`);
 }
 if (url.searchParams.get("pair")) {
   sessionStorage.setItem("botdle.pair", url.searchParams.get("pair"));
@@ -5776,7 +5787,8 @@ function alreadyIn() { mailLink = ""; toast(t("login.already", { email: S.sessio
 function showLogin() {
   const age = Date.now() - mailed?.at;
   if (mailed && !(age >= 0 && age < WORKS)) setMailed(null);
-  $("login-link").hidden = !mailLink; $("login-code").hidden = !!mailLink || !mailed; $("login-form").hidden = !!mailLink || !!mailed;
+  $("login-link").hidden = !mailLink; $("login-password").hidden = !!mailLink || !byPassword;
+  $("login-code").hidden = !!mailLink || byPassword || !mailed; $("login-form").hidden = !!mailLink || byPassword || !!mailed;
   if (mailed) countAgain();
 }
 function saySent() {
@@ -5839,12 +5851,14 @@ function linkToken(text) {
   }
   return "";
 }
-// "email" fits new and known people, code and link. onAuthStateChange does the rest.
-async function verify(what) {
+// "email" fits new and known people, code and link.
+const verify = (what) => signIn(() => sb.auth.verifyOtp({ ...what, type: "email" }));
+// onAuthStateChange does the rest.
+async function signIn(ask) {
   signingIn = true; $("login").hidden = true;
   $("loading").classList.add("ahead"); showLoading(t("login.busy"));
   let error;
-  try { ({ error } = await sb.auth.verifyOtp({ ...what, type: "email" })); } catch (e) { error = e; }
+  try { ({ error } = await ask()); } catch (e) { error = e; }
   if (error && !S.session) { signingIn = false; showLoading(null); $("login").hidden = false; } // another tab may have signed in meanwhile
   return error;
 }
@@ -5860,6 +5874,20 @@ $("login-code").addEventListener("submit", async (e) => {
   const error = await verify(token_hash ? { token_hash } : { email: mailed.email, token });
   btn.disabled = false;
   if (error) { say(msg, () => verifyWhy(error, token_hash ? "login.expired" : "login.code.wrong")); $("login-digits").focus(); }
+});
+// Only signs in: this call never makes an account.
+$("login-password").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("password-go"), msg = $("password-msg"), email = $("password-email").value.trim(), password = $("password").value;
+  $("password").value = "";
+  say(msg, () => ""); btn.disabled = true;
+  const error = await signIn(() => sb.auth.signInWithPassword({ email, password }));
+  btn.disabled = false;
+  if (!error) return;
+  // One text for every refusal: which part was wrong would tell who has an account.
+  const refused = error.status >= 400 && error.status < 500 && error.status !== 429;
+  say(msg, () => refused ? t("login.password.wrong") : verifyWhy(error, "login.password.wrong"));
+  $("password").focus();
 });
 $("login-link").addEventListener("submit", async (e) => {
   e.preventDefault();
