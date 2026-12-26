@@ -24,7 +24,9 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "devices.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "devices.js", "passkeys.js", "config.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+fs.writeFileSync(path.join(tmp, "supabase.js"), "export const createClient = () => ({ auth: {} });");
+globalThis.PublicKeyCredential = w.PublicKeyCredential = { isConditionalMediationAvailable: async () => false };
 const kept = globalThis.__kept = { keys: new Map(), left: new Map(), fails: false };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept;
 export const loadIdentity = async (u) => k.keys.get(u) ?? null;
@@ -37,10 +39,10 @@ export const signOut = async (u, what) => { if (k.fails) throw new Error("the di
 
 // --- the server
 const ME = "11111111-1111-4111-8111-111111111111", session = { access_token: "jwt", user: { id: ME, email: "me@example.com" } };
-const db = { allowed: true, identities: [], backups: [], sent: [], lose: false };
+const db = { allowed: true, identities: [], backups: [], sent: [], lose: false, passkeys: [], copies: [] };
 const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10, e2e: null }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
 function from(t) {
-  let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : T[t] ?? [];
+  let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : t === "e2e_passkey_backups" ? db.copies : T[t] ?? [];
   const q = { then: (ok, no) => t === "e2e_states" && db.down ? Promise.resolve({ data: null, error: { message: "Failed to fetch" } }).then(ok, no) : t === "e2e_identities" && db.reading ? db.reading.then(() => ({ data: structuredClone(rows), error: null })).then(ok, no) : t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
   for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in", "is"]) q[m] = () => q;
   q.eq = (k, v) => { if (k === "identity_id") rows = rows.filter((r) => r.identity_id === v); return q; };
@@ -55,7 +57,7 @@ async function rpc(name, a) {
   if (db.full) return { data: null, error: { message: "Failed to fetch" } };
   const now = db.identities.find((i) => !i.retired_at);
   if ((now?.id ?? null) !== a.p_replaces) return { data: null, error: { message: "e2e_identity_changed: other keys" } };
-  if (now) now.retired_at = "now";
+  if (now) { now.retired_at = "now"; db.copies = []; }
   const id = `i${db.identities.length + 1}`;
   db.identities.push({ id, enc: a.p_enc, sig: a.p_sig, created_at: new Date().toISOString() });
   db.backups.push({ identity_id: id, backup: a.p_backup });
@@ -63,10 +65,11 @@ async function rpc(name, a) {
 }
 let authCb, signOuts = 0, leaving;
 globalThis.indexedDB = { databases: async () => [{ name: "botdle-e2e" }] };
+const passkey = { list: async () => db.passkeys ? { data: structuredClone(db.passkeys), error: null } : { data: null, error: { message: "Failed to fetch" } } };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; }) },
+  auth: { passkey, onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: "ws1", name: "W", owner_id: ME } }) });
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ passkeys_enabled: true, workspace: { id: "ws1", name: "W", owner_id: ME } }) });
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
@@ -74,6 +77,7 @@ fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf
 await import(path.join(tmp, "app.mjs"));
 const d = w.document, $ = (id) => d.getElementById(id);
 const press = (text, box = $("e2e-body")) => { const b = [...box.querySelectorAll("button")].find((x) => x.textContent.includes(text)); b?.click(); return !!b; };
+const ready = () => until(() => !$("e2e-body").querySelector(".wide:disabled")); // the last page's buttons can be pressed after a moment
 const enter = async (text) => { const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = text; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await until(() => !$("e2e-body").querySelector("form button[disabled]")); await wait(); };
 const said = () => $("e2e-body").querySelector(".error")?.textContent ?? "";
 const signIn = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); // as supabase-js does
@@ -299,6 +303,59 @@ check("opened, and the channels can't be read: it says that, not that nothing wa
 check("... and nothing says that all is well", $("me-e2e").textContent.includes("讀不到") && $("me-e2e").textContent.includes("再試一次") && !$("me-e2e").textContent.includes("可以讀"), $("me-e2e").textContent);
 db.down = false; press("再試一次", $("me-e2e")); await until(() => $("me-e2e").textContent.includes("可以讀"));
 check("... tried again, it is there, without the code", $("me-e2e").textContent.includes("這台裝置可以讀"), $("me-e2e").textContent);
+
+// --- new keys where passkeys opened the old ones: a last page says which to replace, and why
+const PK = [["k1", "Weiting 的 iPhone"], ["k2", "公司的電腦"], ["k3", undefined]].map(([id, friendly_name]) => ({ id, friendly_name, created_at: "2026-12-01T00:00:00Z" }));
+const opened = (...ids) => { const { id } = db.identities.find((i) => !i.retired_at); db.copies = ids.map((passkey_id, n) => ({ id: `c${n}`, identity_id: id, passkey_id, backup: { passkey: `credential-${passkey_id}` }, created_at: `2026-12-0${n + 1}T00:00:00Z` })); };
+const heading = () => $("e2e-title").textContent, body = () => $("e2e-body").textContent, offers = () => /passkey/i.test([...$("e2e-body").querySelectorAll("button, label.check")].map((n) => n.textContent).join());
+const reloaded = async () => { authCb("SIGNED_OUT", null); await wait(); await signIn(); await until(() => $("me-e2e")); };
+const toCode = async () => { press("查看鑰匙", $("me-e2e")); press("換一組新的鑰匙"); press("我知道"); await until(shown); await wait(); return shown(); };
+const shut = () => $("e2e-sheet").querySelector(".sheet-close").click();
+db.passkeys = PK; await someone(); press("開始設定", $("me-e2e")); let c = await makeCode();
+check("the first keys: a passkey is offered on the page of the code", await until(offers));
+await enter(c);
+check("... and there is no page about old passkeys", !$("e2e-sheet").open && $("toast").textContent === "鑰匙做好了", heading());
+c = await toCode();
+check("new keys, and no passkey opened the old ones: offered as for the first ones", await until(offers));
+await enter(c);
+check("... and there is no page about old passkeys either", !$("e2e-sheet").open && $("toast").textContent === "鑰匙做好了", heading());
+
+opened("k1", "k3", "k1"); await reloaded(); $("set-open").click(); press("查看鑰匙", $("me-e2e")); press("換一組新的鑰匙");
+check("before new keys: it says that the passkeys that open 🔒 are to be deleted and added anew", body().includes("還帶著舊的鑰匙，要刪掉再加新的"), body());
+press("我知道"); c = await until(shown); await wait(200);
+check("on the page of the code no passkey is offered: that one is to be replaced", !offers(), body());
+$("toast").textContent = ""; await enter(c);
+const which = () => [...$("e2e-body").querySelectorAll("ul li")].map((n) => n.textContent).join();
+check("done: the window stays, and says that the old passkeys still carry the old keys", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 還帶著舊的鑰匙") && d.activeElement === $("e2e-title"), `${heading()} ${body()}`);
+check("... it names those that opened them, and no other", which() === "Weiting 的 iPhone,Passkey", which());
+check("... and what to do, step by step, with one main button", $("e2e-body").querySelectorAll("ol li").length === 4 && $("e2e-body").querySelectorAll(".primary").length === 1 && body().includes("新的救援碼打開"));
+check("... the code is nowhere any more", !traces(c), traces(c));
+press("晚點再說"); check("... pressed at once, as by a second press of the button before it, it stays", $("e2e-sheet").open && heading() === "鑰匙換好了", heading());
+await ready(); press("晚點再說");
+check("later: closed, back in the settings, on the button of the keys", !$("e2e-sheet").open && !$("e2e-body").childElementCount && $("settings-sheet").open && $("me-e2e").contains(d.activeElement), d.activeElement?.outerHTML.slice(0, 80));
+$("settings-sheet").close(); press("查看鑰匙", $("me-e2e")); await wait();
+check("... and the window is that of the keys again", heading() === "🔒 頻道的鑰匙" && body().includes("這台裝置可以讀"), heading()); shut();
+
+opened("k2"); await reloaded(); db.passkeys = null; await enter(await toCode());
+check("the passkeys can't be read: the same page, without names", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 還帶著舊的鑰匙") && !which() && $("e2e-body").querySelector(".e2e-old").hidden, body());
+db.passkeys = PK; let into = 0; w.HTMLElement.prototype.scrollIntoView = function () { if (this.id === "passkeys") into++; };
+await ready(); press("去換 passkey"); await until(() => into);
+check("the button leads to the list of passkeys in the settings", !$("e2e-sheet").open && $("settings-sheet").open && !$("set-me").hidden && into === 1 && d.activeElement === $("passkeys") && $("passkeys").querySelectorAll("li").length === 3, `${into} ${d.activeElement?.id}`);
+$("settings-sheet").close();
+
+// Whoever waited for the keys goes on, whichever way the page is left.
+for (const [how, leave, settings] of [["closed", shut, false], ["Esc", () => $("e2e-sheet").close(), false], ["on to the passkeys", async () => { await ready(); press("去換 passkey"); }, true]]) {
+  await someone(true); opened("k1"); await reloaded(); newOne("after"); press("救援碼不見了"); press("我知道"); await enter(await until(shown));
+  const still = heading() === "鑰匙換好了" && !$("new-kind-locked").checked; await leave(); await wait(150);
+  check(`from a new channel, ${how}: it goes on there, 🔒 picked, with the name`, still && at() === PICKED("after") && $("settings-sheet").open === settings, `${still} ${at()}`);
+  $("settings-sheet").close(); closeAll();
+}
+opened("k1"); await reloaded(); c = await toCode();
+let on; db.saving = new Promise((ok) => { on = ok; }); const form = $("e2e-body").querySelector("form"); form.querySelector("input").value = c; form.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
+await wait(); shut(); $("toast").textContent = ""; db.saving = null; on(); await until(() => $("toast").textContent);
+check("closed while the keys were being saved: nothing opens, and it is said below", !$("e2e-sheet").open && $("toast").textContent.includes("舊的 passkey 還帶著舊的鑰匙"), $("toast").textContent);
+opened("k1"); await reloaded(); c = await toCode(); db.down = true; await enter(c); db.down = false;
+check("made, and then they can't be read: it says that, as always", !$("e2e-sheet").open && $("toast").textContent.includes("已經存在這台裝置了"), $("toast").textContent);
 
 // --- the words, in both languages: a code to enter, not keys and a code to keep
 for (const [lang, never] of [["zh-Hant", "鑰匙"], ["en", "key"]]) {
