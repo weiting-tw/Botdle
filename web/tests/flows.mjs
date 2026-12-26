@@ -1598,7 +1598,12 @@ async function locked(b) {
   check("locked: new keys: the copies of the old ones are gone", await until(() => !copies().length), copies());
 
   // --- signed in by mail: one more press, and the code is typed for the last time
-  await until(async () => !await sheet.evaluate((d) => d.open));
+  await until(async () => (await text("#e2e-title")) === "鑰匙換好了");
+  const renewed = await text("#e2e-body");
+  check("locked: ... and the last page says which passkeys to delete, and why", renewed.includes("舊的 passkey 還帶著舊的鑰匙") && await sheet.locator(".e2e-old li").count() >= 1, renewed);
+  await shots("renewed");
+  await press(button("去換 passkey"));
+  check("locked: ... and leads to the list of them", await until(async () => !await sheet.evaluate((d) => d.open) && await page.evaluate(() => document.activeElement?.id === "passkeys")));
   await swap(true); await addPasskey(); await signOut(); await newDevice(); later(email, 5); await signIn(b, email); await settings();
   await press(row.locator("button")); await sheet.locator(".e2e-code-box").fill(newer);
   await touching(async () => { await press(button("也讓 passkey 打開 🔒 頻道")); await sheet.locator("input[type=checkbox]").waitFor(); });

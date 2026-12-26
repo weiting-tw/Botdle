@@ -59,7 +59,7 @@ navigator.credentials = { get: (o) => new Promise((done, no) => {
     if (device.prf) { first = new Uint8Array(createHmac("sha256", device.prf).update(o.publicKey.extensions.prf.eval.first).digest()); results_.push(Buffer.from(first)); }
     done({ id: credential(device.passkey), type: "public-key", response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: null }, getClientExtensionResults: () => first ? { prf: { results: { first: first.buffer } } } : {} });
   });
-}) };
+}), create: async () => ({ id: credential("a"), rawId: bytes, type: "public-key", response: { clientDataJSON: bytes, attestationObject: bytes }, getClientExtensionResults: () => ({}) }) };
 globalThis.PublicKeyCredential = w.PublicKeyCredential = { isConditionalMediationAvailable: async () => false };
 
 // --- the server
@@ -101,6 +101,7 @@ async function rpc(name, a) {
   wire.push([name, structuredClone(a)]);
   if (name === "e2e_enabled") await server.hold.e2e_enabled;
   if (name === "e2e_enabled") return { data: server.allowed, error: null };
+  if (name === "must_confirm") return { data: false, error: null };
   if (name === "my_sign_ins") return { data: { devices: [], assistants: [] }, error: null };
   if (name === "e2e_set_identity") {
     const now = T.e2e_identities.find((i) => !i.retired_at), id = `i${T.e2e_identities.length + 1}`;
@@ -130,10 +131,12 @@ const passkey = {
   startAuthentication: async () => server.off ? { data: null, error: Object.assign(new Error("off"), { code: "passkey_disabled", status: 404 }) } : ({ data: { challenge_id: "ch", options: { challenge: "AAAA", rpId: "localhost" } }, error: null }),
   verifyAuthentication: async (x) => { wire.push(["verify", structuredClone(x)]); if (server.verify) return { data: null, error: server.verify }; authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); return { data: {}, error: null }; }, // as supabase-js does: first it tells
   list: async () => ({ data: Object.entries(mineToo).map(([n, id]) => ({ id, friendly_name: `the ${n} one`, created_at: at() })), error: null }),
+  startRegistration: async () => ({ data: { challenge_id: "ch", options: { challenge: "AAAA", rp: { id: "localhost", name: "Botdle" }, user: { id: "AAAA", name: "me", displayName: "me" }, pubKeyCredParams: [] } }, error: null }),
+  verifyRegistration: async () => { mineToo.a = "pk-a"; return { data: { id: "pk-a", friendly_name: "the a one", created_at: at() }, error: null }; },
   delete: async ({ passkeyId }) => { for (const [n, id] of Object.entries(mineToo)) if (id === passkeyId) delete mineToo[n]; T.e2e_passkey_backups = T.e2e_passkey_backups.filter((c) => c.passkey_id !== passkeyId); return { data: null, error: null }; },
 };
 const sb = { from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { passkey, onAuthStateChange: (cb) => { authCb = cb; }, getSession: async () => ({ data: { session }, error: null }), admin: { signOut: async () => { await server.hold.out; return { error: null }; } }, signOut: async () => { authCb("SIGNED_OUT", null); return { error: null }; } },
+  auth: { passkey, updateUser: async (x) => { wire.push(["updateUser", x]); return { data: {}, error: null }; }, onAuthStateChange: (cb) => { authCb = cb; }, getSession: async () => ({ data: { session }, error: null }), admin: { signOut: async () => { await server.hold.out; return { error: null }; } }, signOut: async () => { authCb("SIGNED_OUT", null); return { error: null }; } },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } };
 globalThis.indexedDB = { databases: async () => kept.keys.size || kept.left.size ? [{ name: "botdle-e2e" }] : [] };
 globalThis.__mock = { createClient: () => sb };
@@ -150,6 +153,7 @@ const press = async (text, box) => { const b = await until(() => { const x = but
 const enter = async (text, box = null) => { const f = body().querySelector("form"); if (box !== null) f.querySelector("input[type=checkbox]").checked = box; f.querySelector("input").value = text; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await until(() => !body().querySelector("form button[disabled]")); await wait(80); };
 const errors = () => [...body().querySelectorAll(".error")].map((n) => n.textContent).filter(Boolean).join(" ");
 const added = () => wire.filter(([n]) => n === "e2e_add_passkey_backup").map(([, a]) => a);
+const marks = () => wire.filter(([n, x]) => n === "updateUser" && "passkey_tip" in x.data).map(([, x]) => x.data.passkey_tip);
 const close = () => $("e2e-sheet").querySelector(".sheet-close").click();
 const settled = async () => { await until(() => !$("app").hidden && !!S.secretReady); await S.secretReady; await wait(120); };
 const byMail = async () => { authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); await settled(); };
@@ -228,6 +232,40 @@ for (const [what, bad] of Object.entries(lies)) if (what !== "a copy that is non
   await elsewhere(); T.e2e_passkey_backups = [copy, { ...bad, id: "c-bad", created_at: at() }]; await byPasskey();
   check(`${what} beside the right one: the right one opens`, S.secret.vault.state === "ready" && kept.keys.get(ME)?.contact.enc === whole.e2e_identities[0].enc);
 }
+
+// --- after new keys were made, the old passkey backups are no longer used
+const leaveHere = async () => { $("signout").click(); await until(() => $("ask").open); $("ask-yes").click(); await until(() => $("app").hidden); await wait(); $("toast").textContent = ""; };
+const encHere = () => kept.keys.get(ME)?.contact.enc, ENC = whole.e2e_identities[0].enc;
+back(whole); await elsewhere(); await byPasskey();
+check("signed in with the passkey: it opens them as always", S.secret.vault.state === "ready" && encHere() === ENC && !kept.left.size);
+await leaveHere(); const leftBefore = structuredClone(kept.left.get(ME));
+check("(signed out)", !kept.keys.size && !!leftBefore?.state);
+await byPasskey();
+check("never any new keys, signed out and in again: the passkey opens them as always", S.secret.vault.state === "ready" && encHere() === ENC && toast() === "打開了，這台裝置可以讀 🔒 頻道", toast());
+const codeAnew = await S.secret.vault.begin(); await S.secret.vault.finish(codeAnew, { passkey: credential("a"), prf: aPhone }); await S.secret.reload();
+const anew = snap(), ENC2 = anew.e2e_identities.at(-1).enc;
+check("(new keys, and a new copy of them)", S.secret.vault.state === "ready" && encHere() === ENC2 && ENC2 !== ENC && anew.e2e_passkey_backups.length === 1 && anew.e2e_passkey_backups[0].identity_id === "i2");
+await leaveHere(); const leftAnew = structuredClone(kept.left.get(ME));
+await byPasskey();
+check("new keys, and signed out and in again: the passkey opens the new ones", S.secret.vault.state === "ready" && encHere() === ENC2);
+back(whole); await elsewhere(leftAnew); await byPasskey();
+check("after new keys were made, an old passkey backup: signed in, and it is not used", !$("app").hidden && S.secret.vault.state === "locked" && !kept.keys.size, S.secret.vault.state);
+check("... it doesn't say that they are open", !toast().includes("打開了"), toast());
+check("... everything else stays as it is", JSON.stringify(kept.left.get(ME)) === JSON.stringify(leftAnew) && !added().length && JSON.stringify(T.e2e_passkey_backups) === JSON.stringify(whole.e2e_passkey_backups));
+await press("輸入救援碼", $("me-e2e"));
+check("... the recovery code is asked for", row().includes("輸入當時存下的救援碼") && body().textContent.includes("請輸入救援碼") && !!body().querySelector("form input"), body().textContent); close();
+back(whole); await elsewhere(); await byPasskey(); kept.full = true; const codeFull = await S.secret.vault.begin(); await S.secret.vault.finish(codeFull).catch(() => {}); kept.full = false;
+authCb("SIGNED_OUT", null); await wait(); back(whole); await byPasskey();
+check("... nor when the new ones couldn't be stored here", S.secret.vault.state === "locked" && !kept.keys.size, S.secret.vault.state);
+back(anew); await elsewhere(); await byPasskey(); authCb("SIGNED_OUT", null); await wait(); back(whole); await byPasskey(); const stood = S.secret.vault.state, passed = await S.secret.vault.openWith({ passkey: credential("a"), prf: aPhone });
+$("me-e2e").querySelector("button").click(); await wait(80);
+check("other keys are here: a passkey doesn't take their place, only the recovery code does", stood === "replaced" && !passed && encHere() === ENC2 && !button("用 passkey 打開") && !!body().querySelector("form input"), `${stood} ${passed}`); close();
+back(anew); await elsewhere(leftBefore); await byPasskey();
+check("new keys made on another device: the passkey alone doesn't open them here", S.secret.vault.state === "locked" && !kept.keys.size && !toast().includes("打開了"), toast());
+await press("輸入救援碼", $("me-e2e")); if (body().querySelector("form")) await enter(codeAnew, false);
+check("... the new recovery code does", S.secret.vault.state === "ready" && encHere() === ENC2, errors());
+await leaveHere(); await byPasskey();
+check("... and after the next signing out the passkey does again", S.secret.vault.state === "ready" && encHere() === ENC2 && toast() === "打開了，這台裝置可以讀 🔒 頻道", toast());
 
 // --- a passkey whose copy doesn't open, as on a second device: words, the code, and nothing overwritten
 back(whole); await elsewhere(); device = { passkey: "a", prf: "a on the laptop" }; await byPasskey();
@@ -362,7 +400,7 @@ check("deleted there: it is not counted any more here", S.secret.opens().size ==
 
 // --- new keys: the copies of the old ones are over
 back(whole); device = { passkey: "a", prf: "a on the phone" }; await S.secret.lookCopies(); await press("查看鑰匙", $("me-e2e")); await press("換一組新的鑰匙");
-check("new keys: it says that the passkeys have to be set up again", body().textContent.includes("passkey 要重新設定一次")); close();
+check("new keys: it says that the passkeys have to be set up again", body().textContent.includes("passkey 還帶著舊的鑰匙"), body().textContent); close();
 $("signout").click(); await wait();
 check("signing out: it says that such a passkey opens them again, and that the code is needed otherwise", $("ask-text").textContent.includes("用設定過的 passkey 登入") && $("ask-text").textContent.includes("救援碼"), $("ask-text").textContent);
 $("ask-yes").click(); await until(() => $("app").hidden);
@@ -440,6 +478,18 @@ check("not beside the button that opens them with a passkey", !!button("用 pass
 T.e2e_passkey_backups = []; for (const [what, list] of [["no passkey", async () => ({ data: [], error: null })], ["a list that can't be read", async () => { throw new Error("no"); }]]) {
   const was = passkey.list; passkey.list = list; await elsewhere(); await byMail(); await press("輸入救援碼", $("me-e2e")); await wait(150);
   check(`${what}: not offered, and nothing said`, !both() && !errors() && !/passkey/i.test(body().textContent.replace("設定過的 passkey", "")), body().textContent); passkey.list = was; close(); }
+
+// --- a passkey was added: the line that offers one is gone, and the account knows
+{ const plain = session.access_token, was = { ...mineToo }; session.user.user_metadata = { guide: "off" }; // the first steps come before that line
+  session.access_token = `h.${btoa(JSON.stringify({ amr: [{ method: "otp", timestamp: Math.floor(Date.now() / 1000) }] }))}.s`;
+  for (const [where, go] of [["in the settings", async () => { $("set-open").click(); (await until(() => $("passkeys-add"))).click(); }], ["by that line", () => $("passkey-tip-go").click()]]) {
+    delete mineToo.a; delete mineToo.b; await elsewhere(); await byMail(); await until(() => !$("passkey-tip").hidden);
+    check(`(no passkey, signed in by mail: the line is there, to add one ${where})`, !$("passkey-tip").hidden && !marks().length, marks());
+    await go(); await until(() => mineToo.a && toast().includes("加好了"));
+    check(`added ${where}: the line is gone`, !!mineToo.a && $("passkey-tip").hidden, toast());
+    check(`added ${where}: the account is marked, once`, marks().join() === "off", marks()); $("settings-sheet").close();
+  }
+  session.access_token = plain; delete session.user.user_metadata; Object.assign(mineToo, was); }
 
 // --- nowhere is there anything of what the passkeys gave
 const forms = results_.flatMap((r) => [r.toString("hex"), r.toString("base64"), r.toString("base64url"), [...r].join(","), [...r].join(", ")]);

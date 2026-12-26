@@ -1253,3 +1253,4 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .e2e-way { display: grid; gap: 12px; } .e2e-or { text-align: center; font-size: 14px; color: var(--muted); }
 .e2e-also { display: grid; gap: 4px; margin: 12px 0; } #e2e-body .e2e-also .help { padding-left: 28px; }
 .e2e-way .error:empty { display: none; }
+.e2e-old { display: grid; gap: 6px; } .e2e-old[hidden] { display: none; } .e2e-old li { overflow-wrap: anywhere; }

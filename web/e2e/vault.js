@@ -1,7 +1,7 @@
 // One person's keys for 🔒 channels on this device, and what the server keeps of them:
 // the public keys, and backups that only the recovery code or a passkey opens. Nothing here draws.
 // docs/e2e-encryption.md, section 5 says what happens when and why.
-import { E2EError, createIdentity, createBackup, restoreBackup, createPasskeyBackup, restorePasskeyBackup, fingerprint, safetyNumber } from "./e2e.js";
+import { E2EError, createIdentity, createBackup, restoreBackup, createPasskeyBackup, restorePasskeyBackup, fingerprint, openState, sealState, safetyNumber } from "./e2e.js";
 import * as device from "./store.js";
 import { Rooms } from "./rooms.js";
 export { refOf } from "./e2e.js";
@@ -81,7 +81,7 @@ export class Vault {
     return held && this.#add(id, secret, held, null).then(() => null, (e) => e);
   }
   async #keep(identity) {
-    await Vault.leave(this.#user);
+    await Vault.leave(this.#user, identity);
     await device.saveIdentity(identity);
     keepStorage();
   }
@@ -111,21 +111,26 @@ export class Vault {
   async tryCode(code) { await this.#open(code); }
 
   // ---- a passkey ----
-  // held: { passkey, prf } from prf.js. What it opens is checked like what the recovery code opens.
+  // held: { passkey, prf } from prf.js. What it opens is checked like what the recovery code opens. After new keys
+  // were made, the old copies are no longer used.
   async #openHeld(held) {
+    const left = this.#identity ? null : (await device.loadRemembered(this.#user))?.state;
     for (const { backup } of this.copiesOf(held).reverse()) {
       try {
         const { identity } = await restorePasskeyBackup(this.#user, held.passkey, held.prf, backup);
-        if (sameKeys(identity.contact, this.#current)) return identity;
+        if (!sameKeys(identity.contact, this.#current)) continue;
+        if (left) await openState(identity, left);
+        return identity;
       } catch (e) { if (!(e instanceof E2EError)) throw e; }
     }
     return null;
   }
   async opens(held) { return !!await this.#openHeld(held); }
   // Like restore(). False when no copy opens: then nothing has changed, and the recovery code is asked for.
+  // Keys that are here already are only ever changed for others with the recovery code.
   // `still`: whether the person is still there. Someone who has signed out meanwhile gets no keys here, or not for long.
   async openWith(held, still = () => true) {
-    const identity = await this.#openHeld(held);
+    const identity = this.#identity ? null : await this.#openHeld(held);
     if (!identity || !still()) return false;
     await this.#keep(identity);
     if (still()) return true;
@@ -148,9 +153,13 @@ export class Vault {
   // ---- signing out ----
   // Takes the keys off this device, also before other ones come in, and leaves what the
   // server could lie about, see store.js. Needs no network.
-  static async leave(user) {
+  // next: the keys that come in their place. What stays then belongs to those, and starts anew when they are others.
+  static async leave(user, next = null) {
     const identity = await device.loadIdentity(user);
-    if (identity) await device.signOut(user, await Rooms.leaving(user, identity));
+    if (!identity) return;
+    const left = await Rooms.leaving(user, identity);
+    if (next && !sameKeys(next.contact, identity.contact)) left.state = await sealState(next, { version: 1, pins: {}, channels: [] });
+    await device.signOut(user, left);
   }
   static owners() { return device.identityOwners(); }
   forgetHere() { this.#identity = this.#draft = this.rooms = null; }

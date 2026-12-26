@@ -1680,8 +1680,9 @@ function openSet(id = null) {
     renderSetNav();
     openSheet("settings-sheet");
   }
-  showSet(id ?? "me", !!id);
+  const read = showSet(id ?? "me", !!id);
   if (!id && narrow.matches) $("me-open").focus();
+  return read;
 }
 function showSet(id, into = true) {
   const other = openSet.at !== id || !into;
@@ -1694,11 +1695,11 @@ function showSet(id, into = true) {
   say($("set-heading"), () => t(SET_TITLE[id]));
   if (other) $("set-body").scrollTop = 0;
   if (into && narrow.matches) $("set-heading").focus(); // what was pressed is out of sight now
-  SET_READ[id]?.();
+  return SET_READ[id]?.();
 }
 const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
-  me: () => { readDevices(); readPasskeys(); },
+  me: () => Promise.all([readDevices(), readPasskeys()]),
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
   push: () => S.push?.open(),
@@ -1741,6 +1742,12 @@ async function openKeys() {
     opens: () => S.secret?.opens() ?? null, changed: () => S.secret?.lookCopies() });
 }
 const readPasskeys = async () => { await (await openKeys())?.load(); };
+// The devices stand above them, so both have to be there first.
+async function toPasskeys() {
+  await openSet("me");
+  if (!setOpen("me") || $("passkeys").hidden) return;
+  $("passkeys").scrollIntoView(); $("passkeys").focus({ preventScroll: true });
+}
 // Right after signing in by mail, an account without a passkey is asked whether to add one: once. The answer goes with
 // the account, like that of the guide, as a passkey does: who said no on the phone is not asked again on the computer.
 const PASSKEY_TIP = "botdle.passkey-tip."; // by person: "off" on this device, until the account has it
@@ -6284,7 +6291,7 @@ async function loadSecret(session) {
     if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js"), held = await withPasskey;
-    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },

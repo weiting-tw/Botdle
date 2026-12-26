@@ -2983,6 +2983,19 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
       check(`${what}: ... and both are done at once`, (await b.$("#toast").innerText()) === text["e2e.made.also"] && b.p.tables.e2e_passkey_backups.length === 1);
       gave.push([b, await b.page.evaluate(() => window.device.gave)]); await b.close(`${what}: signed in by mail`);
     }
+    // New keys on the first device: the last page names the passkeys to replace, and leads to them.
+    first.p.tables.e2e_passkey_backups.push({ ...first.p.tables.e2e_passkey_backups[0], id: "second", passkey_id: "k2" });
+    await first.page.reload(); await $("#me-e2e").waitFor({ state: "attached" }); await one.settings(); await $("#me-e2e button").click(); await one.go("e2e.renew.go"); await $("#e2e-body .warn-box").waitFor();
+    check(`${what}: before new keys: the passkeys that open them are to be deleted and added anew`, (await $("#e2e-body").innerText()).includes(text["e2e.renew.passkeys"]));
+    await one.go("e2e.renew.yes"); const newer = await $("#e2e-body .e2e-code code").textContent();
+    check(`${what}: with the new code no passkey is offered`, !await $("#e2e-body .e2e-also").count());
+    await typeCode(first, newer); await $("#e2e-body .e2e-old li").first().waitFor();
+    check(`${what}: new keys: it names the old passkeys, and says why they have to go`, (await $("#e2e-body .e2e-old li").allInnerTexts()).join() === PASSKEYS.slice(0, 2).map((x) => x.friendly_name).join() && (await $("#e2e-sheet").innerText()).includes(text["e2e.renewed.lead"]) && await $("#e2e-title").innerText() === text["e2e.renewed"], await $("#e2e-sheet").innerText());
+    await one.see("renewed", "#e2e-body", ".primary", "button.wide:not(.primary)");
+    await one.go("e2e.renewed.go"); await until(() => first.page.evaluate(() => document.activeElement?.id === "passkeys"));
+    const box_ = await $("#passkeys").evaluate((n) => { const r = n.querySelector("li").getBoundingClientRect(), s = document.getElementById("set-body").getBoundingClientRect(); return [document.activeElement === n, r.top >= s.top && r.top < s.bottom]; });
+    check(`${what}: its button leads to the list of passkeys, in sight`, box_.every(Boolean) && await $("#e2e-sheet").isHidden(), box_);
+    await shot(first, `lock-passkey-renewed-list-${size}-${locale}`);
     gave.push([first, await first.page.evaluate(() => window.device.gave)]);
     const sent = gave.flatMap(([b]) => b.p.calls.map((r) => `${r.url()} ${r.postData() ?? ""} ${JSON.stringify(r.headers())}`)).join("\n"), all = gave.flatMap(([, x]) => x);
     check(`${what}: what the passkeys gave is in no request`, all.length >= 3 && !all.some((x) => sent.includes(x) || sent.includes(x.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""))), all.length);
