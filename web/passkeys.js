@@ -5,6 +5,7 @@ import { createClient } from "./supabase.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { t, date, say, parts, lang } from "./i18n.js";
 import { deviceName } from "./devices.js";
+import { ask as askDevice, make } from "./e2e/prf.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -31,6 +32,24 @@ function whyKey(error, at) {
 }
 const why = (error, at, friendly) => { const key = whyKey(error, at); return key === null ? friendly(error) : key && t(key); };
 
+// What the passkey of the last sign-in gave for opening 🔒 channels, for whoever asks first: { passkey, prf } or null.
+let held = null;
+export function takeHeld() { const was = held; held = null; return was; }
+// supabase-js tells the page that somebody is signed in before it returns: it has to be there by then.
+async function signIn(sb, how) {
+  let mine = null;
+  try {
+    const got = await askDevice(sb, how);
+    held = mine = got.held;
+    const { error } = await sb.auth.passkey.verifyAuthentication({ challengeId: got.challengeId, credential: got.payload });
+    if (error) throw error;
+    return {};
+  } catch (error) {
+    if (held === mine) held = null;
+    return { error };
+  }
+}
+
 // ---- the sign-in page ----
 // Signed in, onAuthStateChange does the rest, as after the mail. what: { sb, friendly, tell(words, isError) }
 export function openLogin({ sb, friendly, tell }) {
@@ -47,7 +66,7 @@ export function openLogin({ sb, friendly, tell }) {
     const mine = offer = new AbortController();
     asked = Date.now(); lost = false;
     if (!await globalThis.PublicKeyCredential?.isConditionalMediationAvailable?.().catch(() => false) || mine.signal.aborted) return;
-    const { error } = await sb.auth.signInWithPasskey({ options: { mediation: "conditional", signal: mine.signal } }).catch((e) => ({ error: e }));
+    const { error } = await signIn(sb, { mediation: "conditional", signal: mine.signal });
     if (mine !== offer) return;
     offer = null;
     if (!error || $("login").hidden) return;
@@ -63,7 +82,7 @@ export function openLogin({ sb, friendly, tell }) {
   btn.addEventListener("click", async () => {
     offer?.abort(); offer = null; // a browser takes one at a time
     tell(() => ""); btn.disabled = true;
-    const { error } = await sb.auth.signInWithPasskey().catch((e) => ({ error: e }));
+    const { error } = await signIn(sb);
     btn.disabled = false;
     if (!error || !here()) return;
     failed(error); btn.focus();
@@ -172,11 +191,13 @@ async function needed(sb) {
 }
 
 // ---- the list in the account settings ----
-// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), me(), stillIn, added() }
+// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), me(), stillIn, added(), opens(), changed() }
+// opens: the ids of those that open 🔒 channels too, null for an account that has none. changed: one of these was deleted.
 export function openPasskeys(what) {
   const { sb, el, ask, ago, friendly, toast, stillIn } = what, box = $("passkeys");
   let got = null, bad = null, run = 0, renaming = null, busy = false;
   const by = (a, b) => new Date(b.created_at) - new Date(a.created_at);
+  const opens = (x) => !!what.opens?.()?.has(x.id);
   const nameOf = (x) => x.friendly_name || "Passkey";
 
   async function load() {
@@ -206,7 +227,7 @@ export function openPasskeys(what) {
     }
     return el("li", { class: "set-row", "data-id": x.id },
       el("span", {}, el("span", { class: "passkey-title" }, name, fresh(x) && el("span", { class: "pill ok" }, t("passkeys.new"))),
-        el("small", {}, t("passkeys.times", { day: added(x), used: x.last_used_at ? t("passkeys.used", { ago: ago(x.last_used_at) }) : t("passkeys.unused") }))),
+        el("small", {}, t("passkeys.times", { day: added(x), used: x.last_used_at ? t("passkeys.used", { ago: ago(x.last_used_at) }) : t("passkeys.unused") })), opens(x) && el("small", { class: "opens" }, t("passkeys.opens"))),
       el("span", { class: "passkey-do" }, button(t("passkeys.rename"), name, () => { renaming = { id: x.id, value: name }; draw(); const i = box.querySelector("form input"); i.focus(); i.select(); }, { class: "rename" }),
         button(t("passkeys.delete"), name, (e) => remove(x, e.currentTarget), { class: "danger" })));
   }
@@ -236,7 +257,13 @@ export function openPasskeys(what) {
     let error = null, made = null, closed = false;
     try {
       const first = async () => { closed = !await confirmMe({ ...what, email: what.email() }); return !closed; };
-      const register = async () => ({ data: made, error } = await sb.auth.registerPasskey());
+      // What it gives for 🔒 is not kept: some programs only set that up when it is asked for here.
+      const register = async () => {
+        try {
+          const { challengeId, payload } = await make(sb);
+          ({ data: made, error } = await sb.auth.passkey.verifyRegistration({ challengeId, credential: payload }));
+        } catch (e) { made = null; error = e; }
+      };
       if (!proof && await needed(sb)) await first();
       if (!closed) {
         await register();
@@ -274,13 +301,14 @@ export function openPasskeys(what) {
   }
   const gone = (error) => error.code === "webauthn_credential_not_found" || error.status === 404;
   async function remove(x, btn) {
-    const name = nameOf(x);
-    if (!await ask(t("passkeys.delete.ask", { name }), [t("passkeys.delete.text"), t("passkeys.delete.more")], t("passkeys.delete"))) { btn.focus(); return; }
+    const name = nameOf(x), too = opens(x);
+    if (!await ask(t("passkeys.delete.ask", { name }), [t("passkeys.delete.text"), ...(too ? [t("passkeys.delete.opens")] : []), t("passkeys.delete.more")], t("passkeys.delete"))) { btn.focus(); return; }
     btn.disabled = true;
     const { error } = await sb.auth.passkey.delete({ passkeyId: x.id }).catch((e) => ({ error: e }));
     btn.disabled = false;
     if (error && !gone(error)) { toast(t("passkeys.delete.failed", { why: friendly(error) }), 8000); btn.focus(); return; }
     toast(t(error ? "passkeys.gone" : "passkeys.deleted", { name }));
+    if (too) what.changed?.();
     await load();
     if (visible()) ($("passkeys-add") ?? $("set-heading")).focus();
   }

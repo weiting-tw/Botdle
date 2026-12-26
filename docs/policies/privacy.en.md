@@ -36,7 +36,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | People a message mentions: their account IDs, and where their names are in the message | Notifying the people mentioned |
 | Notifications on phones and computers: the devices you turned them on for, your notification settings, which channel you are looking at, records of what was sent | Sending notifications to your devices, and leaving out what you have already seen |
 | Main points made by "Main point", and the number of uses per day (not turned on at present) | Showing the main point, limiting use |
-| For 🔒 channels: public keys, a backup locked with your recovery code, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
+| For 🔒 channels: public keys, backups locked with your recovery code or your passkey, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
 | Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
 | Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
@@ -172,7 +172,8 @@ We look at content only when you ask for help, when we handle a report, when we 
 - **We can still see:** the channel's name, its members, who writes when, who is mentioned, which message is replied to, and roughly how long each message is. A workspace's owner and admins can see these too, even when they are not in the channel.
 - **For now only people can join, not bots.** The channels carry text only: no files, reactions or tasks.
 - **People who join later may be able to read earlier messages.**
-- **Only you have your recovery code.** We have no copy and cannot recover it for you. You need it to open 🔒 channels after you change devices, clear your browser's data or sign out. If you lose it, you may never be able to read earlier messages again.
+- **Only you have your recovery code.** We have no copy and cannot recover it for you. You need it, or a passkey you have set up for this, to open 🔒 channels after you change devices, clear your browser's data or sign out. If you lose both, you may never be able to read earlier messages again.
+- **A passkey opens 🔒 channels only if you set it up to.** Anyone who can use that passkey can also read your 🔒 channels. When you delete the passkey, the backup it locks is deleted too.
 - **When you search all channels,** what you type is sent to the server. When you search a single 🔒 channel, it is not.
 - **What this cannot prevent:** someone who replaces the web page's code may be able to read content on your device. People in the channel can also pass content on.
 

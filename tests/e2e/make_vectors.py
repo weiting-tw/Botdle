@@ -10,7 +10,7 @@ is SHA-256 of a labelled text: "botdle-e2e test only/<name>/enc" and "…/sig".
 import json
 import sys
 
-from kit import (DAY, HERE, SENT, SENT_MS, Actor, Worker, b64, canon, channel_code, framed, hkdf, key_id, pad,
+from kit import (DAY, HERE, PASSKEY, PRF, SENT, SENT_MS, Actor, Worker, b64, canon, channel_code, framed, hkdf, key_id, pad,
                  ref_of, safety_number, sha256, uid, unb64)
 
 CHANNEL, OTHER = uid("channel"), uid("other channel")
@@ -45,6 +45,8 @@ def known_answers():
         "message_header": canon(message_header(grant)).decode(),
         "recovery": {"code": CODE, "salt": b64(bytes(range(16))), "user": uid("bob"), "key": b64(
             hkdf(b"botdle-test-only-20b", framed("recovery", uid("bob")), bytes(range(16))))},
+        "passkey": {"prf_input": "botdle-e2e/v1/passkey-prf", "user": uid("bob"), "passkey": PASSKEY, "prf": b64(PRF), "salt": b64(bytes(range(16))),
+                    "key": b64(hkdf(PRF, framed("passkey", uid("bob"), sha256(unb64(PASSKEY))), bytes(range(16))))},
         "padding": [{"content": canon(text).hex(), "padded": pad(canon(text)).hex()}] + [
             {"content_length": n, "padded_length": len(pad(b"x" * n)), "padded_sha256": sha256(pad(b"x" * n)).hex()}
             for n in (0, 1, 255, 256, 511, 512, 1023, 1024, 131071, 131072, 262143)]}
@@ -172,6 +174,14 @@ def made_by(lang):
                  .no("rollback", "open_state", blob=blob, known_version=8)
                  .no("recovery_failed", "restore", id=alice.id, code=made["code"], backup=made["backup"])
                  .no("recovery_failed", "restore", id=bob.id, code=CODE, backup=made["backup"]))
+    who = {"id": bob.id, "passkey": PASSKEY, "prf": b64(PRF)}
+    copy = a.create_passkey_backup(**who, secret=bob.secret)
+    cases.append(Case("passkey copy, " + lang, lang).ok("restore_passkey", **who, backup=copy).ok("contact", bob.contact).ok("open_state", state, blob=blob)
+                 .no("recovery_failed", "restore_passkey", "another user", **{**who, "id": alice.id}, backup=copy)
+                 .no("recovery_failed", "restore_passkey", "another passkey", **{**who, "passkey": b64(b"another passkey")}, backup=copy)
+                 .no("recovery_failed", "restore_passkey", "another PRF result", **{**who, "prf": b64(sha256(PRF))}, backup=copy)
+                 .no("malformed", "restore_passkey", "a recovery backup", **who, backup=made["backup"])
+                 .no("malformed", "restore", "as a recovery backup", id=bob.id, code=made["code"], backup=copy))
     for worker in (a, b, w):
         worker.proc.stdin.close()
         worker.proc.wait()
@@ -204,12 +214,15 @@ def refused():
     backups = Case("refused backups and states", "tools", "bob").ok(
         "open_state", {"version": 3, "pins": {alice.ref: alice.fp}, "channels": []}, blob=bob.state_blob(state))
     backups.ok("fingerprint", bob.fp, contact=bob.contact)
+    who = {"id": bob.id, "passkey": PASSKEY, "prf": b64(PRF)}
+    backups.ok("restore_passkey", **who, backup=bob.passkey_copy())
     for code, changes in (("malformed", headers), ("unsupported_version", newer)):
         for name, change in changes.items():
             grants.no(code, "accept", name, delivery=alice.grant(people, one, raw=change).to(bob.ref))
             messages.no(code, "open", name, **alice.message(one, header_raw=change))
             backups.no(code, "open_state", "state: " + name, blob=bob.state_blob(state, raw=change))
             backups.no(code, "restore", "recovery: " + name, id=bob.id, code=CODE, backup=bob.recovery(raw=change)[1])
+            backups.no(code, "restore_passkey", "passkey copy: " + name, **who, backup=bob.passkey_copy(raw=change))
 
     deep = lambda depth: b"[" * (depth - 1) + b"]" * (depth - 1)
     for depth, code, files_code in ((16, "unsupported_version", "unsupported_files"), (17, "malformed", "malformed")):
@@ -226,6 +239,13 @@ def refused():
     backups.no("malformed", "fingerprint", "one field more", contact=people[0])
     backups.no("recovery_failed", "restore", "one key for both", id=bob.id, code=CODE, backup=bob.recovery(sig=bob.secret["enc"])[1])
 
+    longest = b64(b"\xff" * 1023)
+    backups.ok("restore_passkey", ..., "passkey of 1023 byte", **{**who, "passkey": longest}, backup=bob.passkey_copy(passkey=longest))
+    backups.no("recovery_failed", "restore_passkey", "key without the passkey", **who, backup=bob.passkey_copy(info=framed("passkey", bob.id)))
+    backups.no("unsupported_version", "restore_passkey", "version 2", **who, backup={**bob.passkey_copy(), "v": 2})
+    for code, name, passkey in (("malformed", "empty", ""), ("too_large", "1024 byte", b64(bytes(1024)))):
+        backups.no(code, "restore_passkey", "passkey of " + name, **{**who, "passkey": passkey}, backup=bob.passkey_copy(outer={"passkey": passkey}))
+
     for use in ("enc", "sig"):  # some browsers import such a pair without a word
         half = bob.secret[use]
         point = unb64(half["pub"])
@@ -233,7 +253,8 @@ def refused():
         for name, pub in (("of carol", carol.secret[use]["pub"]), ("mirrored", b64(mirrored))):
             backups.no("recovery_failed", "restore", "%s: public key %s" % (use, name), id=bob.id, code=CODE,
                        backup=bob.recovery(**{use: {**half, "pub": pub}})[1])
-
+            backups.no("recovery_failed", "restore_passkey", "passkey copy, %s: public key %s" % (use, name), **who,
+                       backup=bob.passkey_copy(**{use: {**half, "pub": pub}}))
             backups.no("bad_key", "create_backup", "%s: public key %s, to make" % (use, name), id=bob.id)
             backups.data["steps"][-1]["keys"] = {"person": "bob", use: pub}
 
