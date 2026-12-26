@@ -840,7 +840,7 @@ const typedName = () => $("delete-name").value.trim().replace(/^#/, "");
 function renderDelete() {
   const { c, busy } = deleting;
   $("delete-title").textContent = t("option.delete.ask", { channel: c.name });
-  $("delete-label").replaceChildren(...parts("option.delete.type", { channel: c.name }));
+  $("delete-channel").textContent = c.name;
   $("delete-instead").hidden = isArchived(c.id);
   $("delete-name").readOnly = busy;
   $("delete-yes").disabled = busy || typedName() !== c.name;
@@ -849,6 +849,12 @@ function renderDelete() {
 function openDelete(c) {
   deleting = { c, busy: false };
   $("delete-form").reset(); $("delete-msg").textContent = "";
+  // Copying fills nothing in: pasting it is the step that keeps this from happening by mistake. The focus moves within
+  // the press, as an iPhone opens its keyboard only then.
+  const copy = copyChip(c.name, "channel");
+  copy.setAttribute("aria-describedby", "delete-channel");
+  copy.addEventListener("click", () => $("delete-name").focus());
+  $("delete-copy").replaceChildren($("delete-channel"), copy);
   renderDelete(); openSheet("delete-sheet"); $("delete-name").focus();
 }
 async function deleteChannel(e) {
@@ -5307,20 +5313,23 @@ async function greet(channelId, handle) {
 // Copy that works on phones too: the Clipboard API where allowed, otherwise
 // a hidden textarea and execCommand("copy"). The button itself says so, and
 // after a moment its own words again (data-i18n). what: "command", "prompt" or "url".
-function legacyCopy(text) {
+// The textarea goes into the open sheet the button is in: outside of it nothing can take the focus, and nothing is copied.
+function legacyCopy(text, btn) {
   const ta = el("textarea", { readonly: true, style: "position:fixed;top:0;left:0;opacity:0;font-size:16px" });
+  const had = document.activeElement;
   ta.value = text;
-  document.body.append(ta);
-  ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+  (btn?.closest("dialog[open]") ?? document.body).append(ta);
+  ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, text.length);
   let ok = false;
   try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
   ta.remove();
+  had?.focus({ preventScroll: true });
   return ok;
 }
 async function copyText(text, what, btn) {
   let ok = false;
   try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch (_) { ok = false; }
-  if (!ok) ok = legacyCopy(text);
+  if (!ok) ok = legacyCopy(text, btn);
   if (btn) {
     btn.textContent = t(ok ? "copied" : "copy.hold");
     btn.classList.toggle("done", ok);

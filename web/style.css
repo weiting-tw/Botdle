@@ -973,8 +973,10 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #archived-list { list-style: none; margin: 8px 0 0; padding: 0; } #archived-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); } #archived-list .row { flex-wrap: wrap; align-items: center; justify-content: flex-end; } #archived-list .row > button { flex: none; min-height: 40px; } #archived-list details[open] { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; } /* ⋯ stays where it was pressed */ #archived-list summary { display: grid; place-items: center; width: 44px; height: 44px; list-style: none; border-radius: 10px; color: var(--muted); } #archived-list summary::-webkit-details-marker { display: none; }
 .archived-name { flex: 1 1 170px; min-width: 0; padding: 4px 8px; margin-left: -8px; border: 0; background: none; font-weight: 400; line-height: 1.4; text-align: left; } .archived-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .archived-name small { display: block; font-size: 13px; color: var(--muted); }
 #archived-none { padding: 24px 0; text-align: center; }
-#delete-title, #delete-what { color: var(--bad); } #delete-what { font-weight: 600; } #delete-label b { overflow-wrap: anywhere; } #delete-instead { justify-self: center; }
-.small-sheet > .sheet-body:first-child { padding-top: 24px; } .small-sheet h2 { font-size: 20px; line-height: 1.35; }
+#delete-title, #delete-what { color: var(--bad); } #delete-what { font-weight: 600; } #delete-copy { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; font-size: 16px; } #delete-channel { min-width: 0; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+#delete-copy .small-btn { flex: none; min-width: 92px; max-width: 50%; } /* as wide as when it says it is copied, so that a long name stays put */
+#delete-instead { justify-self: center; }
+.small-sheet > .sheet-body:first-child { padding-top: 24px; } .small-sheet h2 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
 
 /* Appearance: one of a few, each a tile with a picture and its name. */
 /* ---- settings: the kinds beside the one that is open; on a phone one after the other ---- */

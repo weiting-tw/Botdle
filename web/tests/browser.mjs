@@ -602,7 +602,7 @@ await part("messages", {}, async (b) => {
   // The copy button, with the Clipboard API and without it (a hidden text field with styles of its own).
   await $("#add-open").click(); await $("#pick-mcp").click();
   for (const way of ["the clipboard", "the old way"]) {
-    if (way === "the old way") await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.addEventListener("copy", () => { const n = document.querySelector("body > textarea"), s = getComputedStyle(n); window.copied = [n.value, s.position, s.opacity]; }); });
+    if (way === "the old way") await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.addEventListener("copy", () => { const n = document.activeElement, s = getComputedStyle(n); window.copied = [n.value, s.position, s.opacity]; }); });
     await $("#mcp-copy").click();
     if (way === "the clipboard") check("messages: the copy button copies", await until(() => $("#mcp-copy.done").count()));
   }
@@ -1243,6 +1243,50 @@ function busy(p) {
 }
 const onPhone = async (b) => { busy(b.p); await enter(b); await b.$("#channel-faces .face").first().waitFor(); };
 const CHAT = { ...PHONE, fine: /^error: (Failed to load resource: .* status of 50[02]|no words for this error: +down$)/, answers: (p, req) => p.down && req.method() === "POST" && req.url().includes("/rest/v1/messages") ? [500, { message: "down" }] : answer(p, req) };
+
+// ---- deleting a channel: its name is copied, and pasted ----
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`deleting a channel, ${size}`, options, async (b) => {
+  const { page, $, p, context } = b, yes = $("#delete-yes"), box = $("#delete-name"), copy = $("#delete-copy button"), say = (what, ...is) => check(`deleting a channel, ${size}: ${what}`, ...is);
+  if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]); // the others know no such permissions
+  p.tables.channel_briefs = []; p.tables.channels = deletable(p.tables.channels);
+  const ask = async () => { await enter(b); await $("#channel-gear").click(); await $("#channel-delete").click(); await copy.waitFor(); };
+  const focused = () => box.evaluate((n) => n === document.activeElement), press = () => size === "phone" ? copy.tap() : copy.click();
+  await ask();
+  say("the box has the focus, and is named by what to do and the channel", await focused() && await page.getByRole("textbox", { name: "輸入頻道名稱來確認 general", exact: true }).count() === 1);
+  await box.fill("gen"); await press();
+  say("the copy button says so, below too", await until(async () => await copy.innerText() === "已複製 ✓" && await $("#toast").innerText() === "已複製頻道名稱"), await copy.innerText());
+  say("then the box has the focus, with what was typed, and nothing can be deleted", await focused() && await box.inputValue() === "gen" && await yes.isDisabled());
+  if (engine === "chromium") {
+    const has = await page.evaluate(() => navigator.clipboard.readText());
+    say("exactly the name is copied", has === "general", JSON.stringify(has));
+    await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.press("ControlOrMeta+v");
+    say("pasted, it can be deleted", await box.inputValue() === "general" && await yes.isEnabled(), await box.inputValue());
+    await box.fill("#"); await page.keyboard.press("End"); await page.keyboard.press("ControlOrMeta+v");
+    say("after a # too", await box.inputValue() === "#general" && await yes.isEnabled(), await box.inputValue());
+    await page.evaluate(() => navigator.clipboard.writeText("something else"));
+  }
+  if (size === "phone") await fits(b, "deleting a channel", "#delete-sheet", "#delete-copy button", "#delete-name", "#delete-yes");
+  // Without the clipboard API: a text field in the sheet, as the page behind it can't have the focus.
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.addEventListener("copy", () => { window.copied = document.activeElement.value; }); });
+  await box.fill("gen"); await press();
+  say("the old way copies the name", await page.evaluate(() => window.copied) === "general");
+  say("and leaves the focus and what was typed", await focused() && await box.inputValue() === "gen" && await yes.isDisabled() && !await $("#delete-sheet textarea").count());
+  if (engine === "chromium") {
+    await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.press("ControlOrMeta+v");
+    say("pasted, it is the name", await box.inputValue() === "general" && await yes.isEnabled(), await box.inputValue());
+  }
+  for (const [what, name] of [["80 letters", `a${"bcdefghij".repeat(9)}`.slice(0, 80)], ["80 wide letters", "頻道名稱很長的時候".repeat(9).slice(0, 80)]]) {
+    p.tables.channels[0].name = name; await ask();
+    const at = () => page.evaluate(() => {
+      const r = (s) => { const { left, right, top, bottom } = document.querySelector(s).getBoundingClientRect(); return { left, right, top, bottom }; }, sheet = document.querySelector("#delete-sheet"), body = document.querySelector("#delete-form");
+      return { wide: [sheet, body].map((n) => n.scrollWidth - n.clientWidth), box: r("#delete-name"), name: r("#delete-channel"), copy: r("#delete-copy button") };
+    });
+    const was = await at();
+    say(`${what}: nothing sticks out, and the button is whole beside the name`, was.wide.every((n) => n <= 0) && was.name.left >= was.box.left - 1 && was.name.right <= was.copy.left && was.copy.right <= was.box.right + 1 && was.name.bottom <= was.box.top && was.copy.top >= was.name.top, was);
+    await press(); await until(async () => await copy.innerText() === "已複製 ✓");
+    const now = await at(); say(`${what}: nothing moves when it is pressed`, Math.abs(now.box.top - was.box.top) < 1 && Math.abs(now.name.right - was.name.right) < 1, [was, now]);
+  }
+});
 
 // ---- the main point of a long message ----
 for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`main point, ${size}`, { ...options, fine: CHAT.fine }, async (b) => {
