@@ -1,0 +1,2807 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:409765a6-705c-8a7b-8a20-319206a7fdd8",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-26T19:09:46.000Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "botdle",
+      "name": "Botdle",
+      "version": "96"
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "web",
+      "name": "Botdle web page",
+      "description": "Runs in the browser. Every file from others is in web/vendor/, as published.",
+      "components": [
+        {
+          "type": "library",
+          "bom-ref": "web:pkg:npm/hpke@1.1.10",
+          "name": "hpke",
+          "version": "1.1.10",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/hpke@1.1.10",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/hpke/-/hpke-1.1.10.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "ee39dc070f99ae03ed52df424deef4b20841320819435130708637da9c01baf446ec5326070985cd15047c31003879c254c69f2ca9d6d03dfcdd44a84e8e6e90"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:file",
+              "value": "vendor/hpke-1.1.10/index.js"
+            },
+            {
+              "name": "botdle:file",
+              "value": "vendor/hpke-1.1.10/LICENSE.md"
+            },
+            {
+              "name": "botdle:file",
+              "value": "vendor/hpke-1.1.10/README.md"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "web:pkg:npm/%40supabase/supabase-js@2.121.0",
+          "group": "@supabase",
+          "name": "supabase-js",
+          "version": "2.121.0",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/supabase-js@2.121.0",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.121.0.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "4afb0eb336701015a4dd4165b7cb9a45caca8cf5672f9eab8f7a9311593b169a01e277897d969ce1c73dc8a4a9bd27986a6b495002f6de791e75c7f38c065abd"
+                }
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/%40supabase/auth-js@2.121.0",
+              "group": "@supabase",
+              "name": "auth-js",
+              "version": "2.121.0",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/%40supabase/auth-js@2.121.0",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/@supabase/auth-js/-/auth-js-2.121.0.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "3453b03c3ac627ea23b53876300a61dd745a941a70802220dfda303b124bfcc246a7430dd5228efff27c3745d59b2035af373ec6728133f3705bc4577571bc0b"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/%40supabase/functions-js@2.121.0",
+              "group": "@supabase",
+              "name": "functions-js",
+              "version": "2.121.0",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/%40supabase/functions-js@2.121.0",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/@supabase/functions-js/-/functions-js-2.121.0.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "212f186951cb9b50a75a0921738a8a3cbe6ed7f3054f0a56a0bbe2c041dc8b7bc805cbb4938a530274ed1dca0c10df80ce205d57e4caa403f13ab914f41c99c4"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/%40supabase/phoenix@0.4.5",
+              "group": "@supabase",
+              "name": "phoenix",
+              "version": "0.4.5",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/%40supabase/phoenix@0.4.5",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/@supabase/phoenix/-/phoenix-0.4.5.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "6809fd1fda2f572780a4acb5d4e58eaeb386abc0d5ebcc96787e2e77694df5fce7e1a3bc65be462cbf66d69520f672ea21c4fe6437c072c65ed04fe7a9dbf697"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Supabase's fork of the JavaScript client of Phoenix. realtime-js uses it."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/%40supabase/postgrest-js@2.121.0",
+              "group": "@supabase",
+              "name": "postgrest-js",
+              "version": "2.121.0",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/%40supabase/postgrest-js@2.121.0",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/@supabase/postgrest-js/-/postgrest-js-2.121.0.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "83bd74556e5315aa218a45f85bff9901d209f0299456071f8165b03d449a3a31c8ca5538b2e438ee66989952b844455f55c7b826cfe3600ba56bf304ceaa97e2"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/%40supabase/realtime-js@2.121.0",
+              "group": "@supabase",
+              "name": "realtime-js",
+              "version": "2.121.0",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/%40supabase/realtime-js@2.121.0",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/@supabase/realtime-js/-/realtime-js-2.121.0.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "824d408a2975eb10b2b1befc124eff8e11d08291e68c416ed07723be8c79af80313f63a671e6089f8071c223ab7b43018e5a62bbe03ccb014f4a5e2d785839f0"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/%40supabase/storage-js@2.121.0",
+              "group": "@supabase",
+              "name": "storage-js",
+              "version": "2.121.0",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/%40supabase/storage-js@2.121.0",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/@supabase/storage-js/-/storage-js-2.121.0.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "b4c93076585acd5b0f96fbed154988f57a9ad27c4081a20219dd04bee7e9ca034f65d53d24854de132fd540e59980066ae9392ec6ecb6765def5bd1e813d269f"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/iceberg-js@0.8.1",
+              "name": "iceberg-js",
+              "version": "0.8.1",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/iceberg-js@0.8.1",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "d5d8554195e17078deefbf7c21533ec68a3fd597557f338c21cf3fae05528a344adfc103a8e2681ae95af4dffc648e510fc413c4d42d2bf1a8ce9afea94a9144"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "storage-js uses it."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/tslib@2.8.1",
+              "name": "tslib",
+              "version": "2.8.1",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "0BSD"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/tslib@2.8.1",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "a0916ef781d06fe29576e49440bef09e99aa9df98bb0e03f9c087a6fa107d30084a0ad3f98f79753a737c0a0d5f373243ae1cf447b525ca294f7d2016b34bfdb"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Only `__rest` and `__awaiter`. auth-js and functions-js import them."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/supabase-js-2.121.0/supabase.js"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:file",
+              "value": "vendor/supabase-js-2.121.0/supabase.js"
+            },
+            {
+              "name": "botdle:file",
+              "value": "vendor/supabase-js-2.121.0/LICENSE"
+            },
+            {
+              "name": "botdle:file",
+              "value": "vendor/supabase-js-2.121.0/LICENSES-bundled.txt"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "web:pkg:npm/pdfjs-dist@5.4.530",
+          "name": "pdfjs-dist",
+          "version": "5.4.530",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0"
+              }
+            }
+          ],
+          "purl": "pkg:npm/pdfjs-dist@5.4.530",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-5.4.530.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "af5856b122061a6c985001d1dbacd25e4c5858b5cb31de80c2a71a1581bd6146741817f91af7232527a8e75dad69b338198161c61979a4c0a63ebed0ef646ad9"
+                }
+              ]
+            }
+          ],
+          "components": [
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:npm/core-js@3.47.0",
+              "name": "core-js",
+              "version": "3.47.0",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:npm/core-js@3.47.0",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://registry.npmjs.org/core-js/-/core-js-3.47.0.tgz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-512",
+                      "content": "737436555906014caea6c8d19da357eaef03ab6bc07739bd8ae3e3e455b47d1c7397182af50dfd303ab5d08be6412a4b80740dc90cd098ea3a6e0187987dcd36"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Only the parts that PDF.js needs in older browsers."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/legacy/build/pdf.min.mjs"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/legacy/build/pdf.worker.min.mjs"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/standard_fonts",
+              "name": "Foxit fonts",
+              "version": "5.4.530",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "BSD-3-Clause"
+                  }
+                }
+              ],
+              "purl": "pkg:github/mozilla/pdf.js@v5.4.530#external/standard_fonts",
+              "externalReferences": [
+                {
+                  "type": "vcs",
+                  "url": "https://github.com/mozilla/pdf.js/tree/v5.4.530/external/standard_fonts"
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Taken from PDFium. All the font files say version 001.001, so this is the version of PDF.js."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitDingbats.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitFixed.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitFixedBold.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitFixedBoldItalic.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitFixedItalic.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitSerif.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitSerifBold.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitSerifBoldItalic.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitSerifItalic.pfb"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/FoxitSymbol.pfb"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:github/liberationfonts/liberation-fonts@2.1.5",
+              "name": "Liberation fonts",
+              "version": "2.1.5",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "OFL-1.1"
+                  }
+                }
+              ],
+              "purl": "pkg:github/liberationfonts/liberation-fonts@2.1.5",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+                  "hashes": [
+                    {
+                      "alg": "SHA-256",
+                      "content": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Not the files PDF.js ships: those are version 1.07.4, which has another license. These are from the release of the Liberation fonts."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Bold.ttf"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/LiberationSans-BoldItalic.ttf"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Italic.ttf"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/standard_fonts/LiberationSans-Regular.ttf"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:github/uclouvain/openjpeg@v2.5.4",
+              "name": "OpenJPEG",
+              "version": "2.5.4",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "BSD-2-Clause"
+                  }
+                }
+              ],
+              "purl": "pkg:github/uclouvain/openjpeg@v2.5.4",
+              "externalReferences": [
+                {
+                  "type": "vcs",
+                  "url": "https://github.com/uclouvain/openjpeg/tree/v2.5.4"
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "The version PDF.js names for this build."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/openjpeg.wasm"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/openjpeg_nowasm_fallback.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/openjpeg",
+              "name": "pdf.js.openjpeg",
+              "version": "5.4.530",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "BSD-2-Clause"
+                  }
+                }
+              ],
+              "purl": "pkg:github/mozilla/pdf.js@v5.4.530#external/openjpeg",
+              "externalReferences": [
+                {
+                  "type": "vcs",
+                  "url": "https://github.com/mozilla/pdf.js/tree/v5.4.530/external/openjpeg"
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Mozilla's build of OpenJPEG. It has no version of its own, so this is the version of PDF.js."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/openjpeg.wasm"
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/openjpeg_nowasm_fallback.js"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:cargo/qcms@0.3.0",
+              "name": "qcms",
+              "version": "0.3.0",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "MIT"
+                  }
+                }
+              ],
+              "purl": "pkg:cargo/qcms@0.3.0",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://static.crates.io/crates/qcms/qcms-0.3.0.crate",
+                  "hashes": [
+                    {
+                      "alg": "SHA-256",
+                      "content": "edecfcd5d755a5e5d98e24cf43113e7cdaec5a070edd0f6b250c03a573da30fa"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/qcms_bg.wasm"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/qcms",
+              "name": "pdf.js.qcms",
+              "version": "5.4.530",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "BSD-2-Clause"
+                  }
+                }
+              ],
+              "purl": "pkg:github/mozilla/pdf.js@v5.4.530#external/qcms",
+              "externalReferences": [
+                {
+                  "type": "vcs",
+                  "url": "https://github.com/mozilla/pdf.js/tree/v5.4.530/external/qcms"
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Mozilla's build of qcms. It has no version of its own, so this is the version of PDF.js. The license is the one of the file PDF.js ships with it; the README of PDF.js and the repository mozilla/pdf.js.qcms say MIT."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/qcms_bg.wasm"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:cargo/once_cell@1.21.3",
+              "name": "once_cell",
+              "version": "1.21.3",
+              "scope": "required",
+              "licenses": [
+                {
+                  "expression": "MIT OR Apache-2.0"
+                }
+              ],
+              "purl": "pkg:cargo/once_cell@1.21.3",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://static.crates.io/crates/once_cell/once_cell-1.21.3.crate",
+                  "hashes": [
+                    {
+                      "alg": "SHA-256",
+                      "content": "42f5e15c9953c5e4ccceeb2e7382a716482c34515315f7b03532b8b4e8393d2d"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/qcms_bg.wasm"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:cargo/wasm-bindgen@0.2.100",
+              "name": "wasm-bindgen",
+              "version": "0.2.100",
+              "scope": "required",
+              "licenses": [
+                {
+                  "expression": "MIT OR Apache-2.0"
+                }
+              ],
+              "purl": "pkg:cargo/wasm-bindgen@0.2.100",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://static.crates.io/crates/wasm-bindgen/wasm-bindgen-0.2.100.crate",
+                  "hashes": [
+                    {
+                      "alg": "SHA-256",
+                      "content": "1edc8929d7499fc4e8f0be2262a241556cfc54a0bea223790e71446f2aab1ef5"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/wasm/qcms_bg.wasm"
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/bcmaps",
+              "name": "Adobe CMaps",
+              "version": "5.4.530",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "BSD-3-Clause"
+                  }
+                }
+              ],
+              "purl": "pkg:github/mozilla/pdf.js@v5.4.530#external/bcmaps",
+              "externalReferences": [
+                {
+                  "type": "vcs",
+                  "url": "https://github.com/mozilla/pdf.js/tree/v5.4.530/external/bcmaps"
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "Adobe's tables in the compact form of PDF.js. They have no version of their own, so this is the version of PDF.js."
+                }
+              ]
+            },
+            {
+              "type": "library",
+              "bom-ref": "web:pkg:github/saucecontrol/compact-icc-profiles@bdd84663061bc4ae95ca70decff54f581e27f702#profiles/CGATS001Compat-v2-micro.icc",
+              "name": "CGATS001Compat-v2-micro",
+              "version": "bdd8466",
+              "scope": "required",
+              "licenses": [
+                {
+                  "license": {
+                    "id": "CC0-1.0"
+                  }
+                }
+              ],
+              "purl": "pkg:github/saucecontrol/compact-icc-profiles@bdd84663061bc4ae95ca70decff54f581e27f702#profiles/CGATS001Compat-v2-micro.icc",
+              "externalReferences": [
+                {
+                  "type": "distribution",
+                  "url": "https://github.com/saucecontrol/Compact-ICC-Profiles/blob/bdd84663061bc4ae95ca70decff54f581e27f702/profiles/CGATS001Compat-v2-micro.icc",
+                  "hashes": [
+                    {
+                      "alg": "SHA-256",
+                      "content": "73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0"
+                    }
+                  ]
+                }
+              ],
+              "properties": [
+                {
+                  "name": "botdle:note",
+                  "value": "A color profile. The version is the commit it was taken from."
+                },
+                {
+                  "name": "botdle:file",
+                  "value": "vendor/pdfjs-dist-5.4.530/iccs/CGATS001Compat-v2-micro.icc"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:file",
+              "value": "vendor/pdfjs-dist-5.4.530/LICENSE"
+            },
+            {
+              "name": "botdle:file",
+              "value": "vendor/pdfjs-dist-5.4.530/legacy/build/pdf.min.mjs"
+            },
+            {
+              "name": "botdle:file",
+              "value": "vendor/pdfjs-dist-5.4.530/legacy/build/pdf.worker.min.mjs"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "functions",
+      "name": "Botdle edge functions",
+      "description": "Run at Supabase. The npm packages they import, and what those need.",
+      "components": [
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40supabase/auth-js@2.69.1",
+          "group": "@supabase",
+          "name": "auth-js",
+          "version": "2.69.1",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/auth-js@2.69.1",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/auth-js/-/auth-js-2.69.1.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "1482edb795a308dce645e7912eae7046cde24a1c269d6801bf11dfa9aa42fd5a258c997e5bc8430321667f5355c37cc7f998d9d3900ac622b155e6f41cd59131"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40supabase/functions-js@2.4.4",
+          "group": "@supabase",
+          "name": "functions-js",
+          "version": "2.4.4",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/functions-js@2.4.4",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/functions-js/-/functions-js-2.4.4.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "58bda9eabe005cd1b0a29ee2c2fba5d81bceb6e275610cbc11b39dd1d846d68375abc7a5fc12114850859d600c33fbc92651d62e2e1a776dac29b2abf66be3a0"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40supabase/node-fetch@2.6.15",
+          "group": "@supabase",
+          "name": "node-fetch",
+          "version": "2.6.15",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/node-fetch@2.6.15",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/node-fetch/-/node-fetch-2.6.15.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "d626d579851a7315988bd8b471fe5e7e297a69d27d591c9904b8af823b3e014a5ec31d45df13e2ee02e0680488d929884313e80848c0b0b03328f80c25580e51"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40supabase/postgrest-js@1.19.4",
+          "group": "@supabase",
+          "name": "postgrest-js",
+          "version": "1.19.4",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/postgrest-js@1.19.4",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/postgrest-js/-/postgrest-js-1.19.4.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "3b8b282aa2ad6485b7a25aa66d75db2ae814b41c83da33daf242f69b6735a28cc03b5d6e09c1ab4619192f4915c6304bad71c4d26752905b0c8fb8c349fc8da7"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40supabase/realtime-js@2.11.2",
+          "group": "@supabase",
+          "name": "realtime-js",
+          "version": "2.11.2",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/realtime-js@2.11.2",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/realtime-js/-/realtime-js-2.11.2.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "bbf5deb8bd98d101215d2a083d967047ac0c5e007e4506c9cc6f5512b037560855b7bb917d256c8dea9dee6e46857dc947a74cfd64662db551f144690d61b8fb"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40supabase/storage-js@2.7.1",
+          "group": "@supabase",
+          "name": "storage-js",
+          "version": "2.7.1",
+          "scope": "required",
+          "licenses": [
+            {
+              "expression": "MIT AND Apache-2.0"
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/storage-js@2.7.1",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/storage-js/-/storage-js-2.7.1.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "6ac6077320d1d5f2aaacca72b404b5ce3c847efc6e388a750885d7ee38b89471dc24aab293eb0b97f571826e2c37abbccefb94b5a7bd7b8903c503f6aabc1604"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Its package.json says MIT, and the license file in the package is Apache-2.0."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40supabase/supabase-js@2.49.4",
+          "group": "@supabase",
+          "name": "supabase-js",
+          "version": "2.49.4",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40supabase/supabase-js@2.49.4",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.49.4.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "8d4174b915264bc04ab77eedd35a9a67cf07f7257599b1989ea2deb8558b71d57ec753f87e5d323fd0c6b5a12114f65cc12a26eeed7a1a42c41fd40964ea8e93"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40types/node@26.6.12",
+          "group": "@types",
+          "name": "node",
+          "version": "26.6.12",
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40types/node@26.6.12",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@types/node/-/node-26.6.12.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "87aeacd1e04e5377edd74887e38e6fcf9c6420dafba714ada98530aca0ec4cf952157f1ca6bf7936f3cbefffc45d1652587012e65850329fac4563b96b7b5e5e"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only type declarations: nothing of it runs. Not pinned: it is asked for as *, and 26.6.12 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40types/phoenix@1.6.8",
+          "group": "@types",
+          "name": "phoenix",
+          "version": "1.6.8",
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40types/phoenix@1.6.8",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@types/phoenix/-/phoenix-1.6.8.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "f2e0621a4da40e4f9ed3ff5eabc096b831b954bad2e74ae8578768477c67db5fc42fca256d64a2d9304d6bf085252d3454b3ae6b01ff506410b27fb65bcb4dac"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only type declarations: nothing of it runs. Not pinned: it is asked for as ^1.5.4, and 1.6.8 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/%40types/ws@8.18.2",
+          "group": "@types",
+          "name": "ws",
+          "version": "8.18.2",
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40types/ws@8.18.2",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/@types/ws/-/ws-8.18.2.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "ebb31097e7e958a5534f53587679a8dd4e2c73fc4fa3fcd00677159c8ef8aa641ad33fdbfb583a898a8d98608f6f13becf3d9a9256f4f1ad281df7a0895774ff"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only type declarations: nothing of it runs. Not pinned: it is asked for as ^8.5.10, and 8.18.2 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/aws4fetch@1.0.20",
+          "name": "aws4fetch",
+          "version": "1.0.20",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/aws4fetch@1.0.20",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/aws4fetch/-/aws4fetch-1.0.20.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "fdd8e800def4f6263ae444c3e8b282b72c84234e172013f9c55bdf98dc6c10fd2e241e6dc9a181ced4abc91af81ea312b6bf51d3a3e2b1013b9bdcc34d72aeea"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/tr46@0.0.3",
+          "name": "tr46",
+          "version": "0.0.3",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/tr46@0.0.3",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "37758cb2ea95eba953df40ab5cd6c48f1e06130968c37bfaaebe2609cbfaa6b9dfc214b4d6b920c857633cd05877d6ebecba57575f849a1d357c79ead86760af"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Not pinned: it is asked for as ~0.0.3, and 0.0.3 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/undici-types@8.9.0",
+          "name": "undici-types",
+          "version": "8.9.0",
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/undici-types@8.9.0",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "2930f2453617f2c5a629702290f1c74b273adc244f11331cb728ca16ea5c0ba3812d74f7c6c3747bd685ee6fa6217bad156a545ee79db68c06ee22cece9d2442"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only type declarations: nothing of it runs. Not pinned: it is asked for as ~8.9.0, and 8.9.0 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/webidl-conversions@3.0.1",
+          "name": "webidl-conversions",
+          "version": "3.0.1",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "BSD-2-Clause"
+              }
+            }
+          ],
+          "purl": "pkg:npm/webidl-conversions@3.0.1",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-3.0.1.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "d89027df3f0047aae32bc4a6f28ad10b487f6dc97f0ea2fbb513dd199e08d428dd17e11a30b998c411f25ee28bf38f5eb9c3c586f068c4cb1f95f39bf24c5a79"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Not pinned: it is asked for as ^3.0.0, and 3.0.1 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/whatwg-url@5.0.0",
+          "name": "whatwg-url",
+          "version": "5.0.0",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/whatwg-url@5.0.0",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/whatwg-url/-/whatwg-url-5.0.0.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "b1a139ee7ba9c64eafdc7637e7e8f307061ad2b292cb45d1f094b164fc202ebef2b34201ce11af880d7f4d41892e6495aacf296fd027bc809712e3872e9ad84f"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Not pinned: it is asked for as ^5.0.0, and 5.0.0 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "functions:pkg:npm/ws@8.23.4",
+          "name": "ws",
+          "version": "8.23.4",
+          "scope": "required",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/ws@8.23.4",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "7c2bc15bde74b023d0771b7d867c4cbc135f12ea155feca85f8ec07c557596b3641f65156b9d5e93d338e0c6cd62a27cc8be9a901dc935dcd26068de0efdc333"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Not pinned: it is asked for as ^8.18.0, and 8.23.4 is what npm had for that on 2026-12-26. The version in use is the one npm had when the functions were deployed."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "connector",
+      "name": "Botdle connector",
+      "description": "Runs on the computer of a bot. connector/botdle.py uses only Python's standard library and ships nothing from others. What is listed is optional and not part of it.",
+      "components": [
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/cffi@2.0.0",
+          "name": "cffi",
+          "version": "2.0.0",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:pypi/cffi@2.0.0",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/cffi/2.0.0/",
+              "hashes": [
+                {
+                  "alg": "SHA-256",
+                  "content": "00bdf7acc5f795150faa6957054fbbca2439db2f775ce831222b66f192f03beb"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "07b271772c100085dd28b74fa0cd81c8fb1a3ba18b21e03d7c27f3436a10606b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "087067fa8953339c723661eda6b54bc98c5625757ea62e95eb4898ad5e776e9f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "0a1527a803f0a659de1af2e1fd700213caba79377e27e4693648c2923da066f9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "0cf2d91ecc3fcc0625c2c530fe004f82c110405f101548512cce44322fa8ac44"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "0f6084a0ea23d05d20c3edcda20c3d006f9b6f3fefeac38f59262e10cef47ee2"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "12873ca6cb9b0f0d3a0da705d6086fe911591737a59f28b7936bdfed27c0d47c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "19f705ada2530c1167abacb171925dd886168931e0a7b78f5bffcae5c6b5be75"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1cd13c99ce269b3ed80b417dcd591415d3372bcac067009b6e0f59c7d4015e65"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1e3a615586f05fc4065a8b22b8152f0c1b00cdbc60596d187c2a74f9e3036e4e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1f72fb8906754ac8a2cc3f9f5aaa298070652a0ffae577e0ea9bd480dc3c931a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1fc9ea04857caf665289b7a75923f2c6ed559b8298a1b8c49e59f7dd95c8481e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "203a48d1fb583fc7d78a4c6655692963b860a417c0528492a6bc21f1aaefab25"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "2081580ebb843f759b9f617314a24ed5738c51d2aee65d31e02f6f7a2b97707a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "21d1152871b019407d8ac3985f6775c079416c282e431a4da6afe7aefd2bccbe"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "24b6f81f1983e6df8db3adc38562c83f7d4a0c36162885ec7f7b77c7dcbec97b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "256f80b80ca3853f90c21b23ee78cd008713787b1b1e93eae9f3d6a7134abd91"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "28a3a209b96630bca57cce802da70c266eb08c6e97e5afd61a75611ee6c64592"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "2c8f814d84194c9ea681642fd164267891702542f028a15fc97d4674b6206187"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "2de9a304e27f7596cd03d16f1b7c72219bd944e99cc52b84d0145aefb07cbd3c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "38100abb9d1b1435bc4cc340bb4489635dc2f0da7456590877030c9b3d40b0c1"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3925dd22fa2b7699ed2617149842d2e6adde22b262fcbfada50e3d195e4b3a94"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3e17ed538242334bf70832644a32a7aae3d83b57567f9fd60a26257e992b79ba"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3e837e369566884707ddaf85fc1744b47575005c0a229de3327f8f9a20f4efeb"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3f4d46d8b35698056ec29bca21546e1551a205058ae1a181d871e278b0b28165"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "44d1b5909021139fe36001ae048dbdde8214afa20200eda0f64c068cac5d5529"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "45d5e886156860dc35862657e1494b9bae8dfa63bf56796f2fb56e1679fc0bca"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "4647afc2f90d1ddd33441e5b0e85b16b12ddec4fca55f0d9671fef036ecca27c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "4671d9dd5ec934cb9a73e7ee9676f9362aba54f7f34910956b84d727b0d73fb6"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "53f77cbe57044e88bbd5ed26ac1d0514d2acf0591dd6bb02a3ae37f76811b80c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "5eda85d6d1879e692d546a078b44251cdd08dd1cfb98dfb77b670c97cee49ea0"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "5fed36fccc0612a53f1d4d9a816b50a36702c28a2aa880cb8a122b3466638743"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "61d028e90346df14fedc3d1e5441df818d095f3b87d286825dfcbd6459b7ef63"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "66f011380d0e49ed280c789fbd08ff0d40968ee7b665575489afa95c98196ab5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6824f87845e3396029f3820c206e459ccc91760e8fa24422f8b0c3d1731cbec5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6c6c373cfc5c83a975506110d17457138c8c63016b563cc9ed6e056a82f13ce4"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6d02d6655b0e54f54c4ef0b94eb6be0607b70853c45ce98bd278dc7de718be5d"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6d50360be4546678fc1b79ffe7a66265e28667840010348dd69a314145807a1b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "730cacb21e1bdff3ce90babf007d0a0917cc3e6492f336c2f0134101e0944f93"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "737fe7d37e1a1bffe70bd5754ea763a62a066dc5913ca57e957824b72a85e205"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "74a03b9698e198d47562765773b4a8309919089150a0bb17d829ad7b44b60d27"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7553fb2090d71822f02c629afe6042c299edf91ba1bf94951165613553984512"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7a66c7204d8869299919db4d5069a82f1561581af12b11b3c9f48c584eb8743d"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7cc09976e8b56f8cebd752f7113ad07752461f48a58cbba644139015ac24954c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "81afed14892743bbe14dacb9e36d9e0e504cd204e0b165062c488942b9718037"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "8941aaadaf67246224cee8c3803777eed332a19d909b47e29c9842ef1e79ac26"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "89472c9762729b5ae1ad974b777416bfda4ac5642423fa93bd57a09204712322"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "8ea985900c5c95ce9db1745f7933eeef5d314f0565b27625d9a10ec9881e1bfb"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "8eca2a813c1cb7ad4fb74d368c2ffbbb4789d377ee5bb8df98373c2cc0dee76c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "92b68146a71df78564e4ef48af17551a5ddd142e5190cdf2c5624d0c3ff5b2e8"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "9332088d75dc3241c702d852d4671613136d90fa6881da7d770a483fd05248b4"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "94698a9c5f91f9d138526b48fe26a199609544591f859c870d477351dc7b2414"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "9a67fc9e8eb39039280526379fb3a70023d77caec1852002b4da7e8b270c4dd9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "9de40a7b0323d889cf8d23d1ef214f565ab154443c42737dfe52ff82cf857664"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a05d0c237b3349096d3981b727493e22147f934b20f6f125a3eba8f994bec4a9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "afb8db5439b81cf9c9d0c80404b60c3cc9c3add93e114dcae767f1477cb53775"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b18a3ed7d5b3bd8d9ef7a8cb226502c6bf8308df1525e1cc676c3680e7176739"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b1e74d11748e7e98e2f426ab176d4ed720a64412b6a15054378afdb71e0f37dc"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b21e08af67b8a103c71a250401c78d5e0893beff75e28c53c98f4de42f774062"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b4c854ef3adc177950a8dfc81a86f5115d2abd545751a304c5bcf2c2c7283cfe"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b882b3df248017dba09d6b16defe9b5c407fe32fc7c65a9c69798e6175601be9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "baf5215e0ab74c16e2dd324e8ec067ef59e41125d3eade2b863d294fd5035c92"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c649e3a33450ec82378822b3dad03cc228b8f5963c0c12fc3b1e0ab940f768a5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c654de545946e0db659b3400168c9ad31b5d29593291482c43e3564effbcee13"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c6638687455baf640e37344fe26d37c404db8b80d037c3d29f58fe8d1c3b194d"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c8d3b5532fc71b7a77c09192b4a5a200ea992702734a2e9279a37f2478236f26"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "cb527a79772e5ef98fb1d700678fe031e353e765d1ca2d409c92263c6d43e09f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "cf364028c016c03078a23b503f02058f1814320a56ad535686f90565636a9495"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d48a880098c96020b02d5a1f7d9251308510ce8858940e6fa99ece33f610838b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d68b6cef7827e8641e8ef16f4494edda8b36104d79773a334beaa1e3521430f6"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d9b29c1f0ae438d5ee9acb31cadee00a58c46cc9c0b2f9038c6b0b3470877a8c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d9b97165e8aed9272a6bb17c01e3cc5871a594a446ebedc996e2397a1c1ea8ef"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "da68248800ad6320861f129cd9c1bf96ca849a2771a59e0344e88681905916f5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "da902562c3e9c550df360bfa53c035b2f241fed6d9aef119048073680ace4a18"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "dbd5c7a25a7cb98f5ca55d258b103a2054f859a46ae11aaf23134f9cc0d356ad"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "dd4f05f54a52fb558f1ba9f528228066954fee3ebe629fc1660d874d040ae5a3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "de8dad4425a6ca6e4e5e297b27b5c824ecc7581910bf9aee86cb6835e6812aa7"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "e11e82b744887154b182fd3e7e8512418446501191994dbf9c9fc1f32cc8efd5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "e6e73b9e02893c764e7e8d5bb5ce277f1a009cd5243f8228f75f842bf937c534"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f73b96c41e3b2adedc34a7356e64c8eb96e03a3782b535e043a986276ce12a49"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f93fd8e5c8c0a4aa1f424d6173f14a892044054871c771f8566e4008eaa359d2"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "fc33c5141b55ed366cfaad382df24fe7dcbc686de5be719b207bb248e3053dc5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "fc7de24befaeae77ba923797c7c87834c73648a05a4bde34b3b7e5588973a453"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "fe562eb1a64e67dd297ccc4f5addea2501664954f2692b69a76449ec7913ecbf"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. Pinned for: python_full_version < '3.10' and platform_python_implementation != 'PyPy'. One hash for each file that may be installed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/cffi@2.1.1",
+          "name": "cffi",
+          "version": "2.1.1",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT-0"
+              }
+            }
+          ],
+          "purl": "pkg:pypi/cffi@2.1.1",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/cffi/2.1.1/",
+              "hashes": [
+                {
+                  "alg": "SHA-256",
+                  "content": "046bfc24911b37851ee1b51aab8bffe713d89c68c6a057b09484ce9fd5f69b4e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "06c72bb76605a4b0cd0aad6930b69d4baf7dd5d806cfc409b824191099700e66"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "0beceaabe56af686895136a2de78db54ecd8e4046b236b8fd6d6cb61389e9bf2"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "154852545011f779917b11c78db2358d095da62a9a172b78ad0a583ee5adc0d0"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "194cffa889098ced9976c3fc6340305e43f6303657d298da55366907c05c22d6"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "19ee6127ee34de7d83ce3d371ebc5ed91addbdcc39f9ab15ce4eb35a4e534971"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1a18a57b58cfb21fc28d72e876acf10eaed67a1ed96226f92af4df681d571c4c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1aa5645c30469b09530c4ebca77ebf8f17618293c58f8549cb1a543a50236e7d"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1dea0e4d7d4f11f619fe8c1d76caf49e24405b4b5743c0e3be16a500ecd930c9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "208f941bb9d18e768138677f0a6d2ce01f590df56043dda1df1535ac57c88517"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "210019b6c7cf07f081b4c54635c8cf744377001350e29cc0f81c4377b4797735"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "246fa40ce8645a614ff682e0b70f37134e460eaf93a775e0cbe3cca585a67a80"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "25792eac27877609e7bb06d42ff88278a6624fff2ba9bbb523c09616b117e80f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "27350daa11d4f10c540e6e89dada4c54feb7256ad03e9a4dc075ebad7ba360d1"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "28907ab9bfb6aa13184cfc17c6b8e1023c5ab6fd7076d8c20a35e59fe04f8f29"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "2ae64be792b8966f2c69538199728b290e34726562896df1e5dc8ffd8d8188e8"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "31348097ff5bbe827ccc41795d4dd099d9f0625e7def00ee653c137a490c2a6c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3143d81e29e1e20a9ce10901ec369012947876596f75a222235965f2b7ae832e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3311ed60d36f83378794e1009ac6258bafbf81f7888b4caa7b35a521e3f95813"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "334644fbac4eff73d985a17a91226df55d0f394160c4cfb880e084c8f7161cac"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "363e05fa78e15116c3c32c210ee36884fd6b9afa6d440e47112c3bd511d64cb6"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "398aff33cee2767e3e781d2554c54bd0dff386bb437581e0d8011fde1a942ec1"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3d22a20b1fb1632cc72c22f95f7b0d2961c3e1c235f245ba4c606c4771035659"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "42a494cee34437f05546455144f2b5d9ac09b1face62bcfce597d2e521066688"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "42e2f76b9455f5a9a844f770bf3e200ed3da0e15f5df3db9c31fe80b04b3d004"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "42f6930c31dc7f50732c9ae793c2786c7b6b044195967bbdde40bb9be81c4cc0"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "456a61fa52d579ebf9df2e9552ead5129855dbaff6c1e5a9b1bc408809bdc062"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "471cee653ae88de62096552e6d24ccb4a5adb8c8c9f10b5054d0122c15bf2779"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "49cbc70e6542d4ccccb936558d1064a8012541e78f821f955cff24e357776c94"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "4a7c934f7360e8cd64fe9efadcbd10c7c6364f531e432b9a4bf5ccbc9e0e8b50"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "4be96343e422f2dfcd12ab5c9f5aebe03f82f737c6bffeca6830b3875cb44aab"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "4f42141fc14250de6dde5ee7ea4432be017252d91f19c5ad043c084cea629cac"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "507a24c282e0f42f8ed737cf048572cbf580468da5555764a8331735e9c736b6"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "51b31d1c98274844cfd7838ce00bfc27c7423a4dc00fc0772fc3331c2cc90676"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "58acb8ab8e295e6c5ea12f888cbb13cf21511ef2a3303a23f4325c29d17fe5c1"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "5a59cc1c4442bc3d5c703bf720b51138d0bfc173618807c9ee2490a7541dd3d9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "5bb4e7ea95dcd6a014a6fef62e62467d67d8e582326443f3d68e71d6320a9fcf"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "5c58fe613dc5e5336357eff555824a314d8e43282600435c8d1cb6a7a2fedd13"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "5e7cecbaadb83884793e05828cee59b210b24583b9c7425d0ba6a754fe22eb4e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "616f097f2fe415bc92a247f02e11f634e1f9e9a83d327e3c915c15089c87869e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "63bbfd5ded17c4840ac07cd8f1c21ba9d9708141f840b324f422f41b207e3973"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "64faea20f4e2613363a1a9b9c7dd73058f3ecd00133a511e72ad7c511658f527"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "661c298b4821edebead0c91edd2b00374d67ad7c5a1f7a91d4442633b79d6a72"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "68e62fe11f30d5ca8289242866f0a5291402d8529ca2178ab8afc5c9694ae890"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6a8dddef476fab96d066d578fc88526767b836ab5ab21754e1d5bf3879c31c7c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6e192623c49c94421616a5778fba35cf0d5a8d000650c1967ef4448ee5cdd990"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7225e4514edb64eb6740324353e0da0711954fd8d7da4576755b1c6e09b697cd"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "75f80557d1389eddbd0de2681f6a390a0c5338c31ddaa821381c203fc3fd50d9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "770de9db11e84213beec501cfcaa013b019820ca881e03344dea5844f7876d94"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7750c6449dff7864bb9bb27ddfb0267756189201a3afc911d82b3caacd70dfc3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7bde5e4cc5c10140859842b9d383af292b22639a4dffb725314baf45968cef80"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7ce713ace7c0e4520535b42b77eaa742c16dab813978064913e5a3cf82973b41"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7da0c5eff80f0197f3b3d1232ec5a682a9325f4ae9016a78f5f5ca35f9ced1f5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7dbb61fe3a7699468030f71bbe5f8a0e326a151daa91beb11a6fc1f980c55e1c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "811bd1e21d32de12efca32393a0ab3f5133b54fce9bd44b8bd77ab07da14bf6a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "8ef53b2de9bcb9197d31854256575d59dbac0cba72ac627bb291ef5eceb74be4"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "937c0052c05a31ca1daf18de3158eed4dbfcb9cc107adbea227728d647be701e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "9d2055050ea716bd38b7f7f1579c275386646b4894c155a3e2f3cd62ed41b7c6"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "9f8d177621de5cb38ee3e731eda45d421db093ec0739f46a5594babda7987a98"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a2d7755bef5a12ed488f4ef1f1b69ee9191d7396083b755a5d2295f6edb4768b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a48d62ab9d6f4f98c983223a547af44be6ca3691074c31cecced6facd3ba2dc1"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a4f00aa42f75d6e4595e8866e748cc1705adc0cddfeb2ca86d0d03993d63ba03"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a6e721d4b0e45d5b65e87534470e67b18dcd092c83f68fba09f152b9cbc061af"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a730a083190634c65cca36ba5f489531576ebd79bcd5c8e172130f6453127231"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "aa9511c62d14da7aacc9b4bf51f3f697a621e83b2d6919008243c3aad168eea3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "ab36d55f9ed2d067327667c2fea18dda018eb628dd6347aa01dda6cf1f5d3836"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "ad2c86c495b899d862ea0f4b42891b8713a3bd45dd4105c7fd51c2a72f39f3a5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "aeae0e330c9f6acd681f647d46cefd30c29f93e3392882e792e82080c9691399"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b5bdfd1c873d4e093aabc0ca84c4ca6dbc4f752afb5c86f146d9742580c9da2e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "baed1e86cc735622097354b9d1281406caf42ff42a886d29faa8e8d1630333be"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c26608d2222fb1e94487e4a387d85f13eb55d5ed725cb25a0c589ac4ee60e7bc"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c7659f22557c5a0bc4855cd635f55edec690cc008a40768527762cb9fb263455"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c8c69575568085ba0b1b10c0249d779a214aea6f6522e949a0fc9fb0fcb449d0"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c8d2c9fd1f2d16f780d15127abb050d13d1a76c03a4bd87d7e4980e45e511e12"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "ca82be1a1d406ecfe1d25dc16cb33488e5a16bf4438c9fb590484ea29d92478b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "cc572dace3f60ef98d7b12ff411d20f5362feb31a0439eab0085bbfd349982d7"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d18e5ac0f2f03f4f518d3e23db0f0cad7faa1da8620e9c09461d443bbf6e6692"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d28630f5854ab07ab1fd4aba756de52326c82e6be15d414b12793f1975048b54"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d9c275eaacd24aa73f94ffd6de08fc3f932424d8b6c376f4bed7cde376fe7bc3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "da0e573f9f97159390c89d9f1a9e41908b66d408cc5b58d08cf3847d844c531b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "dddad92b554513a31f272570678ba307fb9f618f05e3d4a5eacafff9eae03e1d"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "df423d40ee8654634421812bc3b196da3f9bd7d32929da813f8394c4348a5358"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "df913725b79db7bcf03448f36b7bf8815363417d5b58deecf9305e3e30f0f21a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "e0bcb7e0f677f543555d2adff3bf19c05f66cdb4796e5ff602442ab2fe3c4ef7"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "e2d65b31f36619cda3999b78b2aa9632e76b78448e7a56fc4240824200e7c4fc"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "e6e8cff14d6fb0be70a09c0bdc58096f501952d04624ebf867e0e56da2df8960"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f16c709686a78c727bbbf059f92b0bf41c6fc60deec706d2dc19f529175a6125"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f24fb43132a4c6b4cb4eb029492919b2db645be6808d738f244fd146c03c32cb"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f5cfbc5fe74540d335175b656c725d74d90e3730c626d92575eea35029d9afaa"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f81b3b8f3d4e343550fa4baa0e479bba9f2d29ce9c2e9b51d1ce1718d7442fcf"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f8ec5e643a9a937f64e1999eb9f75d072263751912dc5cd06d3c85f8f44be7c3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "fb92203a88b3d3053034db775110081c49d28be6551923805e039924093761e4"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "fcd22650c908d7b7da162bbfaab594a1227a15d1643a98c68b122ac642fa2264"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. Pinned for: python_full_version >= '3.10' and platform_python_implementation != 'PyPy'. One hash for each file that may be installed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/cryptography@50.0.0",
+          "name": "cryptography",
+          "version": "50.0.0",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR BSD-3-Clause"
+            }
+          ],
+          "purl": "pkg:pypi/cryptography@50.0.0",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/cryptography/50.0.0/",
+              "hashes": [
+                {
+                  "alg": "SHA-256",
+                  "content": "031e2d5dd4bb9caa3ca9c82e5a197fd8ae680232cee62603d1a813f3f07e3d03"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "06a32a980526a6ab9a4b9bf8f7385800791e2bb960903cb6b530e4817509a3b7"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "07479a1cb08219ab719147e742e76090c9c773321959bb94946fffdd397a6437"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "07949c449a1abcf60d1ee6e88956d89404c7df3c8258f46589e912988e551987"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "105110f43a471dbd0060b9c9516cb8a6a79233631a04cc2ba16f28323ac6e025"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "11b74db56cdbe3cdee6e3f6982ecb70334fa10dce99ed58bf7894aaaa3b2a037"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "12b9c6996425c76ea6c457ace4f3073e715b8c545add07cd1a8f3a4f90691269"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1489e263a8048bb8b6a8bac662eb2d402ea5d2b7b4699b72f385f1e2772db105"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "19736989797678c6af1e55cd49055cdbcb55d8f6b5583ac5335f933aba9101dc"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "1b4a266766514614f8aa60416e71f2fc6e575d36e7bdc90f644fadb2f4b75b95"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "2a8183b489dc1f7f80f135780fadc1108f14b31b8a40411c7a5b17425f65f28b"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "37fdb0d0111f1e2ff07139dfb79f1b49531f8e213c46f1163dd7642979b58c47"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "3f5735ffe4996d28b809371756219f5354864902a3b9e7c0b9ee87041209fc9c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "49e7d93abdbd2990caced757e5fade25302f719c3c8fb6e6fff2dde98999fc41"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "5e34edd123674534acd70147f0ca331eaa2c74e6325fb2028c886aa26ba0b68c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "62598a8a57f815db4c6259a4e97d857dab56697e7de8e8ab02352ab74da1995d"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "65c2c3add92b45fd0709db8594536aea39c2a67af0e27ffcf049c498501140b7"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6ba6a53445bd3cfa809ef3ef5f1589aa6ba08784a1d962bf47d0940e871dab1c"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "6e7d61120573a7f2cd94cc095f9e81f6967c61ccdf194285aa143ecec8e0b708"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "7cec5b856506da6defb290f30c9ee687d5f5e8cb0bd3f6459dde43b0b4fa40ef"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "80b63928fa35083b33966ce1efb70e5b9607181e49dcd1c22c8c005e319f667f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "82148ec5bddac30b51a5b3c1945075f896fa022cb93f8e4a01e9f6ee95292c5f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "828743d939e9629bc267b8e2d08d8bb67cd4319c771a33d4b18b22dd8fb7440a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "8d89f3976b10b4ce31118de72329025f70d2c6ead14a8217c5514dd2c6d5a78f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "8eb5e1172eb569ea8a872796576e6a67c276351728b6455d5beb01242b027c6a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "900131fafd8aead39ac7dd3a7e833be754c17a95cfd91221636949fe4eb0aa8a"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "910d11e1a385c654bf738bf3e6b8e6ed5de0f5610fcae2be9e5b398d8081d20e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "910e1d2668e7de9648f2bcee30e180db2a6b15c30f887d7c4c93ddf96e3992e3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "9aa87839c383bdbab6ef865787a1fb877af8dd03464c4400322726feaaadfc6d"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a1b30560f2acc95aa8b2e06e716a13dbfc97314747b80d9707e307f77b40d6b3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "a91296cb61e8df6f86d0c19cc4068228da256bf59bf86049fbd821084565327f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "b42a28c1844fd9de8f3f7d540e36b66f3a9c83fceac7170ebc7a6a19edd9dcae"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "bd1c592e4d5974f0d08d4888e432157adba757c66da0246918e43677fafa2d30"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c87f62a3d3b9888ed0fdde100ec06aa61ca9cd44bad9057d1dff9a516b5f5bb9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "c99c003e088647b8a5b7c145d6f78c335f6348332b62e142d411c4b63d1460b9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "ccdc4a71a4dabae05de219404f9f4abc38e3b58422177ff93d0da05967dafa07"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d24fead1d4d076e1bfb006dcec392074a3cd8d7b4fc8a595aa64073b2b7a96ba"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d58c3db7cd6eed54e6c06744db55456b65ebd7492ddeae9c1e93cfca7aa857d3"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d764dcf130c428ef66786f866dd750f53182bc608813489915e9fc106bb0c82f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "df2a58a472f332225671c35b0a830208b86d004f82baa8530fa3782c85646533"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "e722f16708d854fe924790e051061f6704a472c3bac347b6fd88033ea8dd0dc5"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "ecfed7367f965a0328cfbdd70da860f15441f002f613185668c6e6ebf5a0ac11"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "eeac2acb5a20ed25e0ad6d1df9891a520b78b404266b6d11778f25d5d691a6c9"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f59e38625469987d7ef6d495323c55e7db6c212eaf6112267e0d3b565a2e9c9f"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f89831ef99dd7dd169ab06d63a831adb9e20a87aac6d380266bbda5823349169"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "fd9192b7b70c573d7f214eb1ae35e00d359f6f5e4b27c7e21e30de1fc6204645"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. Pinned for: platform_machine == 'x86_64' and sys_platform == 'darwin', or platform_machine != 'x86_64' or sys_platform != 'darwin'. One hash for each file that may be installed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/keyring",
+          "name": "keyring",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:pypi/keyring",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/keyring/"
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Not shipped and never installed by Botdle. The connector keeps its credential with it when the person has it already, in whatever version."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/pycparser@2.23",
+          "name": "pycparser",
+          "version": "2.23",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "BSD-3-Clause"
+              }
+            }
+          ],
+          "purl": "pkg:pypi/pycparser@2.23",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/pycparser/2.23/",
+              "hashes": [
+                {
+                  "alg": "SHA-256",
+                  "content": "78816d4f24add8f10a06d6f05b4d424ad9e96cfebf68a4ddc99c65c0720d00c2"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. Pinned for: python_full_version < '3.10' and implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'. One hash for each file that may be installed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/pycparser@3.11",
+          "name": "pycparser",
+          "version": "3.11",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "BSD-3-Clause"
+              }
+            }
+          ],
+          "purl": "pkg:pypi/pycparser@3.11",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/pycparser/3.11/",
+              "hashes": [
+                {
+                  "alg": "SHA-256",
+                  "content": "51d5a8ba2be0bbe440b99d2112604c95bbbc3c2748a64260186c541e1729cd80"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "d875f09c3507d00e1aba0eecc6dcadc1352f30fff09dc6bff2f1c2935e97c2bc"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. Pinned for: python_full_version == '3.10.*' and implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'. One hash for each file that may be installed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/pycparser@3.12",
+          "name": "pycparser",
+          "version": "3.12",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "BSD-3-Clause"
+              }
+            }
+          ],
+          "purl": "pkg:pypi/pycparser@3.12",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/pycparser/3.12/",
+              "hashes": [
+                {
+                  "alg": "SHA-256",
+                  "content": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. Pinned for: python_full_version >= '3.11' and implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'. One hash for each file that may be installed."
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "connector:pkg:pypi/typing-extensions@4.16.0",
+          "name": "typing-extensions",
+          "version": "4.16.0",
+          "isExternal": true,
+          "scope": "optional",
+          "licenses": [
+            {
+              "license": {
+                "id": "PSF-2.0"
+              }
+            }
+          ],
+          "purl": "pkg:pypi/typing-extensions@4.16.0",
+          "externalReferences": [
+            {
+              "type": "distribution",
+              "url": "https://pypi.org/project/typing-extensions/4.16.0/",
+              "hashes": [
+                {
+                  "alg": "SHA-256",
+                  "content": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+                },
+                {
+                  "alg": "SHA-256",
+                  "content": "dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5"
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "name": "botdle:note",
+              "value": "Only for connector/botdle_e2e.py, which the connector does not load yet. Not shipped with it. Pinned for: python_full_version < '3.11'. One hash for each file that may be installed."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "web",
+      "dependsOn": [
+        "web:pkg:npm/hpke@1.1.10",
+        "web:pkg:npm/%40supabase/supabase-js@2.121.0",
+        "web:pkg:npm/pdfjs-dist@5.4.530"
+      ]
+    },
+    {
+      "ref": "web:pkg:npm/hpke@1.1.10",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/%40supabase/supabase-js@2.121.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/%40supabase/auth-js@2.121.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/%40supabase/functions-js@2.121.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/%40supabase/phoenix@0.4.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/%40supabase/postgrest-js@2.121.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/%40supabase/realtime-js@2.121.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/%40supabase/storage-js@2.121.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/iceberg-js@0.8.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/tslib@2.8.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/pdfjs-dist@5.4.530",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:npm/core-js@3.47.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/standard_fonts",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:github/liberationfonts/liberation-fonts@2.1.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:github/uclouvain/openjpeg@v2.5.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/openjpeg",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:cargo/qcms@0.3.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/qcms",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:cargo/once_cell@1.21.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:cargo/wasm-bindgen@0.2.100",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:github/mozilla/pdf.js@v5.4.530#external/bcmaps",
+      "dependsOn": []
+    },
+    {
+      "ref": "web:pkg:github/saucecontrol/compact-icc-profiles@bdd84663061bc4ae95ca70decff54f581e27f702#profiles/CGATS001Compat-v2-micro.icc",
+      "dependsOn": []
+    },
+    {
+      "ref": "functions",
+      "dependsOn": [
+        "functions:pkg:npm/%40supabase/supabase-js@2.49.4",
+        "functions:pkg:npm/aws4fetch@1.0.20"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40supabase/auth-js@2.69.1",
+      "dependsOn": [
+        "functions:pkg:npm/%40supabase/node-fetch@2.6.15"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40supabase/functions-js@2.4.4",
+      "dependsOn": [
+        "functions:pkg:npm/%40supabase/node-fetch@2.6.15"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40supabase/node-fetch@2.6.15",
+      "dependsOn": [
+        "functions:pkg:npm/whatwg-url@5.0.0"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40supabase/postgrest-js@1.19.4",
+      "dependsOn": [
+        "functions:pkg:npm/%40supabase/node-fetch@2.6.15"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40supabase/realtime-js@2.11.2",
+      "dependsOn": [
+        "functions:pkg:npm/%40supabase/node-fetch@2.6.15",
+        "functions:pkg:npm/%40types/phoenix@1.6.8",
+        "functions:pkg:npm/%40types/ws@8.18.2",
+        "functions:pkg:npm/ws@8.23.4"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40supabase/storage-js@2.7.1",
+      "dependsOn": [
+        "functions:pkg:npm/%40supabase/node-fetch@2.6.15"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40supabase/supabase-js@2.49.4",
+      "dependsOn": [
+        "functions:pkg:npm/%40supabase/auth-js@2.69.1",
+        "functions:pkg:npm/%40supabase/functions-js@2.4.4",
+        "functions:pkg:npm/%40supabase/node-fetch@2.6.15",
+        "functions:pkg:npm/%40supabase/postgrest-js@1.19.4",
+        "functions:pkg:npm/%40supabase/realtime-js@2.11.2",
+        "functions:pkg:npm/%40supabase/storage-js@2.7.1"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40types/node@26.6.12",
+      "dependsOn": [
+        "functions:pkg:npm/undici-types@8.9.0"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/%40types/phoenix@1.6.8",
+      "dependsOn": []
+    },
+    {
+      "ref": "functions:pkg:npm/%40types/ws@8.18.2",
+      "dependsOn": [
+        "functions:pkg:npm/%40types/node@26.6.12"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/aws4fetch@1.0.20",
+      "dependsOn": []
+    },
+    {
+      "ref": "functions:pkg:npm/tr46@0.0.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "functions:pkg:npm/undici-types@8.9.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "functions:pkg:npm/webidl-conversions@3.0.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "functions:pkg:npm/whatwg-url@5.0.0",
+      "dependsOn": [
+        "functions:pkg:npm/tr46@0.0.3",
+        "functions:pkg:npm/webidl-conversions@3.0.1"
+      ]
+    },
+    {
+      "ref": "functions:pkg:npm/ws@8.23.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "connector",
+      "dependsOn": [
+        "connector:pkg:pypi/cryptography@50.0.0",
+        "connector:pkg:pypi/keyring"
+      ]
+    },
+    {
+      "ref": "connector:pkg:pypi/cffi@2.0.0",
+      "dependsOn": [
+        "connector:pkg:pypi/pycparser@2.23",
+        "connector:pkg:pypi/pycparser@3.11",
+        "connector:pkg:pypi/pycparser@3.12"
+      ]
+    },
+    {
+      "ref": "connector:pkg:pypi/cffi@2.1.1",
+      "dependsOn": [
+        "connector:pkg:pypi/pycparser@2.23",
+        "connector:pkg:pypi/pycparser@3.11",
+        "connector:pkg:pypi/pycparser@3.12"
+      ]
+    },
+    {
+      "ref": "connector:pkg:pypi/cryptography@50.0.0",
+      "dependsOn": [
+        "connector:pkg:pypi/cffi@2.0.0",
+        "connector:pkg:pypi/cffi@2.1.1",
+        "connector:pkg:pypi/typing-extensions@4.16.0"
+      ]
+    },
+    {
+      "ref": "connector:pkg:pypi/keyring",
+      "dependsOn": []
+    },
+    {
+      "ref": "connector:pkg:pypi/pycparser@2.23",
+      "dependsOn": []
+    },
+    {
+      "ref": "connector:pkg:pypi/pycparser@3.11",
+      "dependsOn": []
+    },
+    {
+      "ref": "connector:pkg:pypi/pycparser@3.12",
+      "dependsOn": []
+    },
+    {
+      "ref": "connector:pkg:pypi/typing-extensions@4.16.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "botdle",
+      "dependsOn": [
+        "web",
+        "functions",
+        "connector"
+      ]
+    }
+  ]
+}
