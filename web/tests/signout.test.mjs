@@ -70,11 +70,12 @@ function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, 
       T.options = options;
       const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
       return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => { T.atStart?.(); f("INITIAL_SESSION", T.session); }); }, getUser: async (token) => { if (token) { T.asked++; T.token = token; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
+        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => { T.atStart?.(); f("INITIAL_SESSION", T.session); }); }, getUser: async (token) => { if (token) { T.asked++; T.token = token; await T.thinks; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
     };
     const fetch = async (address, { headers = {}, body } = {}) => {
       const who = headers.Authorization?.split(" ")[1], p = String(address);
       if (T.hold && p.includes(T.hold.path)) await T.hold.until;
+      if (T.refuses && /\/rest\/v1\/|^\/api\//.test(p)) return new Response(JSON.stringify(T.refuses), { status: 401 });
       const answer = p.endsWith("/bootstrap") ? { workspace: { id: `ws-${who}`, name: `${who} space`, owner_id: `u-${who}` } }
         : p.endsWith("/connect") ? { agent: { handle: "alicenew", display_name: "alice new" }, connect_code: "bdd_alice" }
         : p.endsWith("/lookup") ? { requested_name: `pair of ${JSON.parse(body).user_code}`, capabilities: [] }
@@ -90,6 +91,8 @@ function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, 
   T.open("http://localhost:3000/" + query, Object.entries({ "botdle.lang": "en", ...local }), Object.entries(stored), Object.entries(typed));
   return T;
 }
+// The page was loaded again and shows the sign-in page. On a busy computer that takes a while.
+const signInPage = async (T) => { for (let i = 0; i < 250 && !(T.pages > 1 && !T.$("login").hidden); i++) await wait(20); };
 // All of the page, shown or not, that is the first person's.
 const left = (T) => [...[...T.d.querySelectorAll("body *")].filter((n) => !n.children.length && /alice/i.test(n.textContent)).map((n) => n.textContent),
   ...[...T.d.querySelectorAll("input, textarea")].filter((n) => /alice/i.test(n.value)).map((n) => `${n.id}=${n.value}`),
@@ -171,18 +174,18 @@ for (const [way, go] of [
   T.offline = true; T.w.dispatchEvent(new T.w.Event("focus")); await wait();
   check("a minute later it does; no answer changes nothing", T.asked === 2 && T.pages === 1 && !T.$("app").hidden, `${T.asked} ${T.pages}`);
   Date.now = () => real() + 130000;
-  T.gone = true; T.w.dispatchEvent(new T.w.Event("focus")); Date.now = real; await wait(150);
+  T.gone = true; T.w.dispatchEvent(new T.w.Event("focus")); Date.now = real; await signInPage(T);
   check("signed out from another device while it was open: the sign-in page, and why", T.pages === 2 && !T.$("login").hidden && T.$("app").hidden && why.test(says(T)), `${T.pages} ${says(T)}`);
   check("nothing they had typed is left", !left(T), left(T));
   T.gone = false; const again = T.pages; T.w.location.hash = ""; T.auth("SIGNED_OUT", null); await wait();
   check("said once, and still there when supabase-js says it twice", T.pages === again && why.test(says(T)) && !T.w.sessionStorage.getItem("botdle.out"), says(T));
 
   const Q = await busyAlice();
-  Q.w.localStorage.removeItem(KEY); Q.auth("SIGNED_OUT", null); Q.auth("SIGNED_OUT", null); await wait(150);
+  Q.w.localStorage.removeItem(KEY); Q.auth("SIGNED_OUT", null); Q.auth("SIGNED_OUT", null); await signInPage(Q);
   check("told twice while the page is being loaded again, as when two requests were refused: the new page still says why", Q.pages === 2 && !Q.$("login").hidden && why.test(says(Q)), `${Q.pages} ${says(Q)}`);
   check("and nothing they had typed is left", !left(Q), left(Q));
   const B = await busyAlice();
-  B.auth("SIGNED_OUT", null); B.auth("SIGNED_IN", BOB); await wait(200);
+  B.auth("SIGNED_OUT", null); B.auth("SIGNED_IN", BOB); for (let i = 0; i < 250 && !isBobs(B); i++) await wait(20);
   check("someone signs in while it is being loaded again: they get in, and find their own page", isBobs(B) && !left(B), `${B.pages} ${left(B)}`);
 
   const drop = (t) => t.w.localStorage.removeItem(KEY);
@@ -195,13 +198,45 @@ for (const [way, go] of [
   const L = tab({ local: { [KEY]: "{}" }, query: "#token_hash=abc", set: { atStart: () => drop(L) } }); await wait();
   check("opened with the button of a mail: that is what the page is about", !says(L) && !L.$("login-link").hidden, says(L));
 
-  const P = await busyAlice(); P.$("signout").click(); await wait(150);
+  const P = await busyAlice(); P.$("signout").click(); await signInPage(P);
   check("their own press: no reason", P.pages === 2 && P.mark && !P.$("login").hidden && !says(P), says(P));
   const A = tab({ session: ALICE }); await wait();
-  A.w.localStorage.setItem("botdle.left", Date.now()); A.auth("SIGNED_OUT", null); await wait(150);
+  A.w.localStorage.setItem("botdle.left", Date.now()); A.auth("SIGNED_OUT", null); await signInPage(A);
   check("nor in the other tabs of this browser", A.pages === 2 && !A.$("login").hidden && !says(A), says(A));
   const F = tab({ session: ALICE }); await wait(); F.failing = true; F.$("signout").click(); await wait();
   check("signing out failed: it doesn't count as their press", F.mark && !F.w.localStorage.getItem("botdle.left"));
+}
+
+// ---- refused by the server, because it was signed out from another device ----
+{
+  const says = (T) => T.$("login-msg").textContent, why = /signed out.*another device.*Sign in again/, soon = Symbol("still waiting");
+  const OUT = { code: "PT401", message: "signed_out: this device is signed out" }, OLD = { code: "PGRST301", message: "JWT expired" };
+  const read = (T) => T.options.global.fetch("https://x.supabase.co/rest/v1/messages?select=*"), settled = (p, ms = 150) => Promise.race([p.then((r) => r, (e) => e), wait(ms).then(() => soon)]);
+  const T = await busyAlice(); T.asked = 0; T.errors.length = 0;
+  let answer; T.thinks = new Promise((r) => { answer = r; }); T.gone = true; T.refuses = OUT;
+  const reads = [read(T), read(T), read(T)]; await wait(20);
+  check("several refused at once: Auth is asked once, with this sign-in, and nothing is claimed before it answers", T.asked === 1 && T.token === "alice" && T.pages === 1, `${T.asked} ${T.token} ${T.pages}`);
+  answer();
+  const got = await Promise.all(reads.map((r) => settled(r))); await signInPage(T);
+  check("the next request of one that was signed out leads to the sign-in page at once, and why", T.pages === 2 && !T.$("login").hidden && T.$("app").hidden && why.test(says(T)), `${T.pages} ${says(T)}`);
+  check("the refused answers reach nobody: no error is shown or written", got.every((r) => r === soon) && !T.errors.length && !T.$("toast").textContent, `${got.map(String)} ${T.errors} ${T.$("toast").textContent}`);
+  check("and nothing they had typed is left", !left(T), left(T));
+
+  for (const [how, set] of [["Auth still knows it", {}], ["Auth can't be reached", { offline: true }]]) {
+    const K = await busyAlice(); K.asked = 0; Object.assign(K, { refuses: OUT, ...set });
+    const r = await settled(read(K));
+    check(`refused, but ${how}: the answer goes on, whole, and the page stays`, r !== soon && r.status === 401 && (await r.json()).message === OUT.message && K.asked === 1 && K.pages === 1 && !K.$("app").hidden, `${String(r)} ${K.asked} ${K.pages}`);
+  }
+  const X = await busyAlice(); X.asked = 0; X.refuses = OLD; X.gone = true;
+  const r = await settled(read(X));
+  check("refused for another reason, a token that ran out: as before, nobody is asked", r.status === 401 && !X.asked && X.pages === 1, `${r.status} ${X.asked} ${X.pages}`);
+
+  // What the hub refuses: pressing "save" in the account.
+  const save = async (T) => { T.asked = 0; T.errors.length = 0; T.refuses = { message: "Unauthorized" }; T.$("me-form").dispatchEvent(new T.w.Event("submit", { cancelable: true })); const msg = T.$("me-msg"); await wait(150); return msg.textContent; };
+  const H = await busyAlice(); H.gone = true; const said = await save(H); await signInPage(H);
+  check("the hub refuses it: the sign-in page and why, and no error first", H.asked === 1 && H.pages === 2 && why.test(says(H)) && !said && !H.errors.length, `${H.asked} ${H.pages} ${says(H)} ${said} ${H.errors}`);
+  const J = await busyAlice(), told = await save(J);
+  check("the hub refuses it while Auth still knows it: said as any other error", J.asked === 1 && J.pages === 1 && !!told, `${J.asked} ${J.pages} ${told}`);
 }
 
 // ---- answers that come late ----
@@ -233,7 +268,7 @@ for (const [how, table, cut] of [["cut off", "workspace_members", true], ["answe
   for (let i = 0; i < 50 && !T.reads.asked; i++) await wait(20);
   const asked = T.reads.asked, { d } = T; T.reads = null; T.errors.length = 0;
   T.auth("SIGNED_OUT", null); go(); await wait(5);
-  const drawn = !d.getElementById("loading").hidden; await wait();
+  const drawn = !d.getElementById("loading").hidden; await signInPage(T);
   check(`leaving while the page is still opening, its read ${how}: no error from that, and none on the page`, asked && !T.errors.length && !drawn && !T.$("login").hidden, `${asked} ${drawn} ${T.errors.join(" | ")}`);
 }
 

@@ -1,7 +1,7 @@
 """Signing out other devices over HTTP on a local Supabase stack (`supabase start`), with real
-sign-ins: what stops at once on a device that was signed out and what its token still opens until
-it expires (the page says so before it asks), the same button pressed twice at once, two devices
-that sign each other out, and that AI assistants stay. Who may do what is in devices.sql.
+sign-ins: that a device that was signed out is refused at once, the same button pressed twice at
+once, two devices that sign each other out, and that AI assistants stay. Who may do what is in
+devices.sql; live messages, files and everything else that stops, in http_sign_out_now.py.
 
     SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \\
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' \\
@@ -108,13 +108,14 @@ def main():
     check("at once: the api function refuses it", st == 401, (st, r))
     for name, args in (("my_sign_ins", {}), ("sign_out_device", {"p_session_id": laptop["id"]}), ("sign_out_other_devices", {})):
         st, r = rpc(phone["token"], name, **args)
-        check(f"at once: {name} refuses it", st == 403 and r["message"].startswith("signed_out"), (st, r))
+        check(f"at once: {name} refuses it", st == 401 and r["message"].startswith("signed_out"), (st, r))
     check("and the laptop is still signed in", auth("GET", "user", token=laptop["token"])[0] == 200)
     # The page tells people so before they sign a device out. If this fails, change its words.
     st, r = rest("GET", f"workspaces?id=eq.{ws}&select=id", phone["token"])
-    check("until its token expires the phone can still read", st == 200 and r == [{"id": ws}], (st, r))
+    check("at once: the phone can read nothing", st == 401 and r["message"].startswith("signed_out"), (st, r))
     c = claims(phone["token"])
-    check("which is at most one hour", 0 < c["exp"] - c["iat"] <= 3600, c)
+    check("though its token has not expired", c["exp"] > time.time() + 60, c)
+    check("and the laptop reads on", rest("GET", f"workspaces?id=eq.{ws}&select=id", laptop["token"]) == (200, [{"id": ws}]))
 
     # --- Auth's own sign-out takes along what belongs to the sign-in ----------------------------
     table = f"private.devices_http_{os.getpid()}"
@@ -137,12 +138,13 @@ def main():
     want = [str((200, {"signed_out": n})) for n in (0, 1)]
     check("pressed twice at once: one did it, one found nothing left", all(g == want for g in got), got)
 
+    # Who loses is refused before the function runs (401), or by it, when both were let in (403).
     wrong = []
     for _ in range(ROUNDS):
         four = [device(f"Four/{i}") for i in range(4)]
         out = at_once(*[lambda d=d: rpc(d["token"], "sign_out_other_devices") for d in four])
         done = [d for d, (st, _) in zip(four, out) if st == 200]
-        lost = [r["message"][:10] for st, r in out if st == 403]
+        lost = [r["message"][:10] for st, r in out if st in (401, 403)]
         if len(done) != 1 or alive(*four) != 1 or alive(done[0]) != 1 or lost != ["signed_out"] * 3:
             wrong.append((alive(*four), out))
         laptop = done[0] if done else laptop
@@ -153,7 +155,8 @@ def main():
         phone = device("Phone/1")
         out = at_once(lambda: rpc(laptop["token"], "sign_out_device", p_session_id=phone["id"]),
                       lambda: rpc(phone["token"], "sign_out_device", p_session_id=laptop["id"]))
-        if sorted(st for st, _ in out) != [200, 403] or alive(laptop, phone) != 1:
+        lost = [r["message"][:10] for st, r in out if st in (401, 403)]
+        if [st for st, _ in out].count(200) != 1 or lost != ["signed_out"] or alive(laptop, phone) != 1:
             wrong.append((alive(laptop, phone), out))
         laptop = laptop if alive(laptop) else phone
     check("two devices sign each other out at once: one is left", not wrong, wrong)

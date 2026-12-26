@@ -42,7 +42,7 @@ const here = { id: "s1", user_agent: CHROME_WIN, signed_in_at: iso(3 * DAY), las
 const phone = { id: "s2", user_agent: SAFARI_IPHONE, signed_in_at: iso(9 * DAY), last_used_at: iso(2 * hour), current: false }, odd = { ...phone, id: "s3", user_agent: null, last_used_at: iso(5 * DAY) };
 const claude = { session_id: "o1", name: "Claude", signed_in_at: iso(9 * DAY), last_used_at: iso(hour), connector_id: "k1", workspace_id: "w1", workspace: "小安的工作區", handle: "claude" };
 const unused = { ...claude, session_id: "o2", name: "<b>Gemini</b>", connector_id: null, workspace_id: null, workspace: null, handle: null };
-let answer = { devices: [here, phone, odd], assistants: [claude, unused] }, says = true, locked = false, hold = null;
+let answer = { devices: [here, phone, odd], assistants: [claude, unused] }, says = true, keys = false, renewed = [], hold = null;
 let calls = [], asked = [], toasts = [], revoked = [], stillAsked = 0;
 const ends = { sign_out_device: { signed_out: 1 }, sign_out_other_devices: { signed_out: 2 } };
 const el = (tag, attrs = {}, ...kids) => {
@@ -51,10 +51,14 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof w.Node ? k : String(k));
   return n;
 };
+// As app.js has it: ask.answer ends the question that is open. says null: it stays open.
+function ask(title, text, yes) {
+  asked.push({ title, parts: [text].flat(), text: [text].flat().map((x) => x.textContent ?? x).join("\n"), yes });
+  return new Promise((done) => { ask.answer = done; if (says !== null) done(says); });
+}
 const list = openDevices({ el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / hour)}h`, howLong: (s) => `${s / 60} 分鐘`, friendly: (e) => `(${e.message})`, toast: (x) => toasts.push(x),
   sb: { rpc: async (name, args) => { calls.push([name, args]); if (hold && name !== "my_sign_ins") await hold; const data = name === "my_sign_ins" ? answer : ends[name]; return data instanceof Error ? { data: null, error: data } : { data, error: null }; } },
-  ask: async (title, text, yes) => { asked.push({ title, text: text instanceof Array ? text.map((x) => x.textContent ?? x).join("\n") : text, yes }); return says; },
-  revoke: async (...x) => revoked.push(x), stillIn: () => { stillAsked++; }, lifetime: () => 3600, locks: () => locked });
+  ask,   revoke: async (...x) => revoked.push(x), stillIn: () => { stillAsked++; }, lifetime: () => 3600, renewKeys: () => keys ? () => renewed.push(document.activeElement) : null });
 onLang(() => list.draw());
 const rows = () => [...box.querySelectorAll("li")], press = async (n) => { calls = []; asked = []; toasts = []; document.activeElement?.blur(); n.click(); await wait(); };
 const button = (row) => row.querySelector("button");
@@ -72,12 +76,20 @@ check("it is written there that they and the bots are left alone", $("devices-ot
 // ---- signing one out ----
 says = false; await press(button(rows()[0]));
 check("asked first; no means nothing happens", asked.length === 1 && !calls.length && !button(rows()[0]).disabled, calls);
-check("the question names it and says what happens, and how long it may take", asked[0].title === "登出「iPhone · Safari」？" && ["重新登入", "5 分鐘", "60 分鐘", "還讀得到", "草稿"].every((x) => asked[0].text.includes(x)), asked[0]);
+check("the question names it and says what happens, in one line", asked[0].title === "登出「iPhone · Safari」？" && asked[0].text === "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。", asked[0]);
 check("no gives the keyboard back to the button that asked", document.activeElement === button(rows()[0]), document.activeElement?.outerHTML?.slice(0, 200));
-check("nothing about keys for who has none", !asked[0].text.includes("鑰匙"), asked[0].text);
-locked = true; await press(button(rows()[0]));
-check("with 🔒 keys: that they stay there, and what to do when it is lost", asked[0].text.includes("🔒 鑰匙不會跟著刪掉") && asked[0].text.includes("換一組新的鑰匙"), asked[0].text);
-locked = false; says = true;
+check("nothing about keys for who has none", asked[0].parts.length === 1, asked[0].text);
+keys = true; says = null;
+for (const [what, from] of [["one", () => button(rows()[0])], ["all others", () => $("devices-others")]]) {
+  renewed = []; await press(from());
+  const link = asked[0].parts[1];
+  check(`with 🔒 keys, ${what}: one more line, a button`, asked[0].parts.length === 2 && link.localName === "button" && link.className === "link-btn" && link.textContent === "裝置弄丟了？也換一組 🔒 鑰匙", asked[0].text);
+  link.click(); await wait();
+  check(`pressed, ${what}: the page for new keys opens once, after the focus is back on the button that asked, and nothing is signed out`, renewed.length === 1 && renewed[0] === from() && !calls.length && !toasts.length && !from().disabled, [renewed.length, calls, toasts]);
+}
+says = false; renewed = []; await press(button(rows()[0]));
+check("the next question that is answered with no opens nothing", !renewed.length);
+keys = false; says = true;
 let go; hold = new Promise((r) => { go = r; });
 const one = button(rows()[0]); await press(one); one.click(); await wait();
 check("pressed twice: sent once", calls.length === 1 && one.disabled && calls[0][0] === "sign_out_device" && calls[0][1].p_session_id === "s2", calls);
@@ -96,7 +108,7 @@ check("a pressed one that is gone does not leave the keyboard on \"sign out\": o
 // ---- all the others ----
 answer = { ...answer, devices: [here, phone, odd] }; await list.load();
 says = false; await press($("devices-others"));
-check("all others: asked first, with how many, and who is left alone", !calls.length && asked[0].text.includes("另外 2 個登入") && asked[0].text.includes("AI 助理和 bot 都不受影響") && asked[0].text.includes("60 分鐘"), asked[0]);
+check("all others: asked first, with how many, in one line", !calls.length && asked[0].title === "登出其他所有裝置？" && asked[0].text === "另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。", asked[0]);
 says = true; answer = { ...answer, devices: [here] }; await press($("devices-others"));
 check("one call, and only this one is left", calls[0][0] === "sign_out_other_devices" && toasts.join() === "登出了 2 個登入" && box.textContent.startsWith("只有這台裝置登入。") && !$("devices-others"), box.textContent);
 
@@ -110,6 +122,11 @@ check("one that has no bot: its sign-in ends", asked[0].title.includes("<b>Gemin
 setLang("en"); await wait();
 check("in English at once", box.textContent.startsWith("You are signed in on this device only.") && !/[\u3000-\u9fff]/.test(box.textContent.replace("小安的工作區", "")) && /signed in/.test($("me-this").textContent), box.textContent);
 answer = { devices: [here], assistants: [] }; await list.load();
+says = false; answer = { devices: [here, phone, odd], assistants: [] }; keys = true; await list.load(); await press(button(rows()[0]));
+check("the question in English", asked[0].title === "Sign out “iPhone · Safari”?" && asked[0].text === "It has to sign in again, and drafts it hasn't sent are cleared. File links it already opened work for up to an hour.\nLost the device? Make new 🔒 keys too", asked[0]);
+await press($("devices-others")); const two = asked[0].text; answer = { devices: [here, phone], assistants: [] }; await list.load(); await press($("devices-others"));
+check("for one other and for more", two.startsWith("This ends 2 other sign-ins and") && asked[0].text.startsWith("This ends 1 other sign-in and"), [two, asked[0].text]);
+answer = { devices: [here], assistants: [] }; keys = false; says = true; await list.load();
 check("without assistants there is nothing about them", !box.querySelector("h3"), box.textContent);
 answer = new Error("down"); await list.load();
 check("no answer: it says so, and signing out here still works", box.querySelector("[role=alert]").textContent === t("devices.failed", { why: "(down)" }) && $("me-this").hidden && !$("signout").disabled, box.textContent);

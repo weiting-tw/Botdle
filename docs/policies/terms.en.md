@@ -32,7 +32,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 - You sign in to Botdle with a code or sign-in link sent to your email address. There is no password. **Anyone who can read your email can sign in to your account**, so protect your mailbox and do not give codes or sign-in links to anyone.
 - You are responsible for the use of your account. If you find that someone else has used it, sign out your other devices first and write to {{contactEmail}} at once.
 - "Sign out" affects only the device you are using. It also deletes the keys for 🔒 channels from that device.
-- To sign out another device, go to "Account" in "Settings". It can take up to about an hour until that device has fully lost access, and its keys for 🔒 channels are not deleted. AI assistants and bots are not affected and have to be revoked separately.
+- To sign out another device, go to "Account" in "Settings". This takes effect at once, but file links that device has already opened can work for up to 1 more hour, and its keys for 🔒 channels are not deleted. AI assistants and bots are not affected and have to be revoked separately.
 
 ## 3. Workspaces
 
