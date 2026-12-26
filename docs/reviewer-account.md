@@ -23,6 +23,8 @@
 3. 勾選 **Auto Confirm User**。沒勾會登不進去。
 4. 打開 `<Botdle 網址>/?signin=password`，用這組帳密登入一次。要求邀請碼的話，輸入一組。
 
+「密碼登入只給清單上的帳號」打開後，第 4 步之前要先把它加進清單，審查完再拿掉，做法見 [supabase/README.md](../supabase/README.md#password-sign-in)。
+
 這個帳號**不能加入別的工作區**，否則下一步的腳本會停下來。
 
 ## 3. 放範例資料
