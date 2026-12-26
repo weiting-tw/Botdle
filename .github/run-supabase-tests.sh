@@ -109,11 +109,12 @@ SUPABASE_URL="$(value API_URL)"
 SUPABASE_ANON_KEY="$(value PUBLISHABLE_KEY)"
 [ -n "$SUPABASE_ANON_KEY" ] || SUPABASE_ANON_KEY="$(value ANON_KEY)"
 SUPABASE_JWT_SECRET="$(value JWT_SECRET)"
-if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$SUPABASE_JWT_SECRET" ]; then
-  echo "supabase status gave no API_URL, key or JWT_SECRET" >&2
+MAILPIT_URL="$(value MAILPIT_URL)"
+if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$SUPABASE_JWT_SECRET" ] || [ -z "$MAILPIT_URL" ]; then
+  echo "supabase status gave no API_URL, key, JWT_SECRET or MAILPIT_URL" >&2
   exit 1
 fi
-export SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_JWT_SECRET
+export SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_JWT_SECRET MAILPIT_URL
 export PSQL="docker exec -i supabase_db_$project psql -U postgres -d postgres"
 
 wanted="$(find supabase/migrations -type f | wc -l | tr -d ' ')"
