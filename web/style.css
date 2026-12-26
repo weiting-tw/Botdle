@@ -400,10 +400,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @keyframes row-lit { from { background: var(--on-sidebar); color: var(--bg-sidebar); } }
 .bot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 4px 12px 4px 10px; text-align: left; border-radius: 10px; }
 .bot .bot-text { flex: 1; min-width: 0; line-height: 1.35; }
-.bot .bot-head { display: flex; align-items: center; gap: 8px; }
-.bot .bot-at { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); }
-.bot .bot-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bot .bot-sub { display: block; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name comes cut to its room (cutName in app.js). The @handle is never cut: without room beside the name it goes below it. */
+.bot .bot-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.bot .bot-head b { white-space: pre; }
+.bot .bot-head .bot-at { overflow-wrap: anywhere; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); }
+.bot .bot-sub { display: block; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); } .bot .bot-sub > * { display: inline-block; }
 .bot .bot-sub.bad { color: var(--bad); } .bot .bot-sub.warn { color: var(--warn); }
 #bots .off .bot-head b { color: var(--on-sidebar-muted); font-weight: 450; }
 #channels .cname + .pill { margin-left: auto; } #sidebar .pill.paused { color: var(--warn); }

@@ -2539,6 +2539,130 @@ const accountKeys = (size, options) => part(`account menu, the keyboard, ${size}
 });
 await Promise.all([accountMenu("phone", PHONE), accountMenu("desktop", { reducedMotion: "reduce" }), accountKeys("phone", PHONE), accountKeys("desktop", {})]);
 
+// Names in the side bar, by what can be seen of them: the letters that are neither cut off nor under a "…" of CSS.
+const sideRows = (page) => page.evaluate(() => {
+  const box = (n) => n.getBoundingClientRect(), marks = (s) => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)];
+  const bar = box(document.getElementById("sidebar")), view = document.getElementById("bots-rows");
+  return Object.fromEntries([...document.querySelectorAll("#bots li.bot")].map((li) => {
+    const pieces = [], text = li.querySelector(".bot-text"), room = box(text), walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    let cut = false;
+    for (let n; (n = walk.nextNode());) {
+      if (n.parentElement.closest(".sr") || !n.data.trim()) continue;
+      const lids = []; // what may cut it off, itself or around it
+      for (let x = n.parentElement; x !== li.parentElement; x = x.parentElement) if (getComputedStyle(x).overflowX !== "visible") lids.push(x);
+      let shown = "";
+      for (const { segment, index } of marks(n.data)) {
+        const r = document.createRange(); r.setStart(n, index); r.setEnd(n, index + segment.length);
+        const at = r.getBoundingClientRect();
+        if (at.right <= Math.min(bar.right, room.right) + 1 && lids.every((x) => at.right <= box(x).right + 1 && at.bottom <= box(x).bottom + 2)) shown += segment; else cut = true;
+      }
+      cut ||= lids.some((x) => x.scrollWidth > x.clientWidth + 1);
+      pieces.push({ of: n.parentElement.closest(".bot-sub") ? "sub" : n.parentElement.closest("b") ? "name" : "at", shown: shown + (shown === n.data ? "" : "…") });
+    }
+    const said = (of, by = "") => pieces.filter((x) => x.of === of).map((x) => x.shown).join(by);
+    return [li.dataset.id, { head: [said("name"), said("at")].filter(Boolean), sub: said("sub", " "), cut, title: li.title, wide: view.scrollWidth > view.clientWidth + 1 }];
+  }));
+});
+async function sideNames(b, where) {
+  const { page, $, p } = b, phone = where.startsWith("phone"), words = (where.endsWith("English") ? en : zhHant).text;
+  const [bot, conn] = [p.tables.agents[1], p.tables.connectors[1]];
+  const say = (what, ok, detail) => check(`side names, ${where}: ${what}`, ok, detail);
+  const make = (names) => names.map((x, i) => { const [display_name, handle] = [x].flat(); return { ...bot, id: `n${i}`, handle: handle ?? display_name, display_name }; });
+  // Every bot has a connection that is fine, but for what `states` says of it.
+  const show = async (agents, states = {}) => {
+    Object.assign(p.tables, { agents, connectors: agents.map((a) => ({ ...conn, id: `k-${a.id}`, agent_id: a.id, version: "botdle-py/0.13.0", ...states[a.id] })) });
+    await enter(b);
+    await until(async () => await $("#bots li.bot").count() === agents.length);
+    if (!phone) return;
+    await $("#menu").click();
+    await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0 && getComputedStyle(n).visibility === "visible"));
+  };
+  const change = (type, id) => { for (const x of p.sockets) for (const { topic, ids } of x.joined) if (ids.agents) x.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.agents], data: { type, schema: "public", table: "agents", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id }, errors: null } } }); };
+  const differ = (rows) => new Set(rows.map((r) => r.head.join(" "))).size === rows.length;
+
+  // Alike at the start, in the middle or at both ends, and one that shares only its first word with the others.
+  const long = make(["claude-code-workstation-taipei-01", "claude-code-workstation-taipei-02", "claude-code-workstation-tainan-01", "claude-code-workstation-tainan-02", "claude-company",
+    ["Twin", "twin-workstation-one"], ["Twin", "twin-workstation-two"], ["小幫手", "helpdesk"], ["claude-workstation-taipei-kiosk", "other-one"]]);
+  await show(long);
+  let rows = await sideRows(page), all = Object.values(rows);
+  say("of four long names alike, each can be told from the others", differ(all.slice(0, 4)) && all.slice(0, 4).every((r) => !r.cut && /^claude-.*….*(taipei|tainan)-0[12]$/.test(r.head[0])), all.slice(0, 4));
+  say("one that is short enough is there in full", rows.n4.head.join() === "claude-company", rows.n4);
+  say("the @handle beside a name is there in full, and so is all there is to a name that leaves it no room", ["n5", "n6", "n7"].every((id, i) => rows[id].head.join(" ") === `${long[5 + i].display_name} @${long[5 + i].handle}`) && rows.n8.head.at(-1) === "@other-one" && differ(all) && all.every((r) => !r.cut && !r.wide), rows);
+  await shot(b, `side-names-${where.replace(" ", "-")}`);
+
+  // The room changes: the names are cut to the new one, and not cut at all when there is enough.
+  await $("#sidebar").evaluate((n) => { n.style.width = "230px"; });
+  const less = await until(async () => { const now = Object.values(await sideRows(page)); return now.every((r) => !r.cut && !r.wide) && differ(now) && now; }, 2000);
+  say("in a narrower side bar too they are told apart, nothing cut off", less, Object.values(await sideRows(page)));
+  await $("#sidebar").evaluate((n) => { n.style.width = "440px"; });
+  say("in a wider one they are there in full", await until(async () => (await sideRows(page)).n0.head[0] === "claude-code-workstation-taipei-01", 2000), (await sideRows(page)).n0);
+  await $("#sidebar").evaluate((n) => { n.style.width = ""; });
+
+  // What tells these apart is too far apart for one row, so the @handle has to. The longest there can be takes a line more.
+  const far = make([["taipei-research-assistant-for-the-office-01", "northresearchassistantoftheofficenumber1"], ["tainan-research-assistant-for-the-office-01", "south-research-assistant-of-the-office-1"], ["taipei-research-assistant-for-the-office-02", "north-research-assistant-of-the-office-2"], ["tainan-research-assistant-for-the-office-02", "south-research-assistant-of-the-office-2"],
+    ["aaaa-middle-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaa-middle-1"], ["aaaa-muddle-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaa-muddle-2"], ["aaaa-m" + "a".repeat(44) + "1" + "b".repeat(29), "aaaa-m"], ["aaaa-m" + "a".repeat(44) + "2" + "b".repeat(29), "aaaa"]]);
+  await show(far);
+  rows = await sideRows(page); all = Object.values(rows);
+  say("names that no cut can tell apart have their @handle, all of it", differ(all) && all.every((r) => !r.cut && !r.wide) && ["n6", "n7"].every((id, i) => rows[id].head.at(-1) === `@${far[6 + i].handle}`), rows);
+
+  // A flag, a skin colour, a family of signs and an accent are each one sign: whole, or not there.
+  const signs = ["Bots🇹🇼", "Bots🇹🇭", "Dev 👍🏻", "Dev 👍🏿", "Home👩‍💻", "Home👩‍🍳", "Cafe\u0301", "Cafe\u0300", ...["🇹🇼", "🇹🇭", "👍🏻", "👍🏿", "👩‍💻", "👩‍🍳", "e\u0301", "e\u0300"].map((x) => `workstation-in-the-office-${x}`), ...["👩‍💻", "👩‍🍳"].map((x) => x.repeat(20)), "🇹🇼".repeat(14), "🇹🇼".repeat(13) + "🇹🇭"];
+  await show(make(signs.map((name, i) => [name, `sign-${i}`])));
+  rows = await sideRows(page);
+  const parts = (s) => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s.normalize())].map((x) => x.segment);
+  const broken = await $("#bots li.bot").evaluateAll((all) => all.map((li) => { const out = [], w = document.createTreeWalker(li.querySelector(".bot-head b"), NodeFilter.SHOW_TEXT); while (w.nextNode()) out.push(w.currentNode.data); return [li.dataset.id, out]; }))
+    .then((all) => all.map(([id, texts]) => [signs[id.slice(1)], texts]).filter(([name, texts]) => texts.some((x) => parts(x).some((g) => g !== "…" && !parts(name).includes(g)))));
+  say("no sign is cut in two", !broken.length && Object.values(rows).every((r) => !r.cut), { broken, rows });
+  say("a sign at the end that tells two apart is in sight", signs.slice(0, 16).every((name, i) => rows[`n${i}`].head[0].normalize().endsWith(parts(name).at(-1))) && differ(Object.values(rows)), rows);
+
+  // All there is to say under a name: first what is wrong. Nothing of it is cut off.
+  const old = { last_heartbeat_at: iso(90000), last_poll_at: iso(90000), status: "offline" }, was = { version: "botdle-py/0.11.0" };
+  const ill = make(["plain", "paused", "waiting", "everything", "failing"]);
+  Object.assign(ill[1], { human_only: true, plan_pause: "rate" }); ill[2].human_only = true; Object.assign(ill[3], { human_only: true, plan_pause: "quota" }); ill[4].human_only = true;
+  p.tables.delivery_events = ["n2", "n3"].flatMap((id) => Array.from({ length: 12 }, (_, i) => ({ id: `d-${id}-${i}`, message_id: "m1", channel_id: CH, workspace_id: WS, connector_id: `k-${id}`, state: "dispatched", created_at: iso(60), updated_at: iso(60) })));
+  await show(ill, { n1: old, n2: { ...old, ...was }, n3: { ...old, ...was }, n4: { self_status: "model_auth_failed", ...was } });
+  await until(async () => (await sideRows(page)).n4.sub.includes(words["bot.new"]));
+  rows = await sideRows(page);
+  const only = words["bot.humanonly"], plan = words["task.plan_paused"], off = words["health.offline"], twelve = words["bot.waiting"].replace("{n}", 12), fresh = words["bot.new"];
+  const says = { n0: [], n1: [plan, off, only], n2: [off, twelve, fresh, only], n3: [plan, off, twelve, fresh, only], n4: [words["health.auth"], fresh, only] };
+  for (const [id, want] of Object.entries(says)) {
+    const { sub, cut, wide, title } = rows[id], at = want.map((x) => sub.indexOf(x));
+    say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, all in sight, what is wrong first`, !cut && !wide && (want.length ? at.every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && want.every((x) => title.includes(x)), rows[id]);
+  }
+  await shot(b, `side-states-${where.replace(" ", "-")}`);
+
+  p.tables.delivery_events = [];
+
+  // What a screen reader says: the name in one piece, the @handle and how it is, each once.
+  await show([...long, ...make([["paused", "paused"]]).map((a) => ({ ...a, id: "ill", human_only: true, plan_pause: "rate" }))], { ill: old });
+  const heard = await $("#bots").ariaSnapshot(), online = words["health.online"];
+  for (const a of long) say(`a screen reader hears "${a.display_name} @${a.handle}" and how it is`, heard.split("\n").some((x) => x.trim() === `- button "${a.display_name} @${a.handle} ${online}"`), heard);
+  say("and of one with more to say, each thing once", [`paused @paused`, plan, off, only].every((x) => heard.split("\n").find((l) => l.includes("@paused"))?.split(x).length === 2), heard);
+
+  // Another bot comes, and a name is cut in another place: the keyboard stays on its row.
+  const row = (id) => $(`#bots li[data-id="${id}"] button`);
+  await show(make(["claude-code-workstation-taipei-01", "solo", "tail"]));
+  await row("n0").focus();
+  await row("n1").evaluate((n) => { n.same = true; });
+  const before = (await sideRows(page)).n0.head[0];
+  p.tables.agents.unshift({ ...bot, id: "fresh", handle: "claude-code-workstation-taipei-02", display_name: "claude-code-workstation-taipei-02", created_at: iso(99999) });
+  change("INSERT", "fresh");
+  const drawn = await until(async () => await $("#bots li.bot").count() === 4 && (await sideRows(page)).n0.head[0] !== before);
+  say("drawn anew, the row with the keyboard keeps it", drawn && await row("n0").evaluate((n) => document.activeElement === n), { drawn, at: await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)) });
+  say("a row that says the same is not drawn anew", await row("n1").evaluate((n) => n.same));
+
+  // The same while the window of that bot is open: closed, the keyboard is on its row again.
+  await page.keyboard.press("Enter"); await $("#bot-sheet").waitFor();
+  const cut = (await sideRows(page)).n0.head[0];
+  p.tables.agents.find((a) => a.id === "fresh").display_name = "workstation taipei 02";
+  p.tables.agents.push({ ...bot, id: "more", handle: "more", display_name: "more" }); change("INSERT", "more");
+  const anew = await until(async () => await $("#bots li.bot").count() === 5 && (await sideRows(page)).n0.head[0] !== cut);
+  await page.keyboard.press("Escape"); await $("#bot-sheet").waitFor({ state: "hidden" });
+  say("drawn anew under the open window of the bot: closed, the keyboard is on its row again", anew && await until(() => row("n0").evaluate((n) => document.activeElement === n), 2000), { anew, at: await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)) });
+}
+await Promise.all([["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", PHONE]].flatMap(([where, options]) =>
+  [["", {}], [" English", { locale: "en-US" }]].map(([more, lang]) => part(`side names, ${where}${more}`, { ...options, ...lang }, (b) => sideNames(b, where + more)))));
+
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
   const { page, log } = b, hub = new URL(SUPABASE_URL).host;
