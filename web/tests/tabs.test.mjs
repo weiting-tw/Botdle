@@ -265,6 +265,21 @@ async function two(W = browser(world())) {
 }
 
 // ---- a message on its way when the page goes ----
+{ // Safari ends the request before the page is told that it goes
+  const [W, one] = await two(), end = held(), lost = { message: "TypeError: Load failed", code: "" };
+  W.next = [{ store: false, answer: end.until }];
+  await one.send("cut off"); one.w.dispatchEvent(new one.w.Event("beforeunload")); one.down = true; end.go(lost); await wait(100);
+  check("the request ends as the page is about to go: not said to have failed", !one.rows("cut off")[0]?.querySelector(".out-failed"), one.info());
+  one.down = false; one.reload(); await one.at("cut off"); await until(() => arrived(W, "cut off").length);
+  check("the next page sends it on, with the same key", arrived(W, "cut off").length === 1 && new Set(sent(W, "cut off").map((m) => m.idempotency_key)).size === 1, JSON.stringify(sent(W, "cut off")));
+  W.next = [{ store: false, answer: Promise.resolve(lost) }];
+  one.w.dispatchEvent(new one.w.Event("beforeunload")); await one.send("no net"); const failed = () => !!one.rows("no net")[0]?.querySelector(".out-failed");
+  check("nothing was on its way as the page was to go: a failure is said at once", await until(failed), one.info());
+  const later = held(); W.next = [{ store: false, answer: later.until }];
+  await one.send("stayed"); one.w.dispatchEvent(new one.w.Event("beforeunload")); later.go(lost);
+  const says = () => !!one.rows("stayed")[0]?.querySelector(".out-failed"); await wait(5000); // as long as the page itself waits
+  check("the page stays after all: then it is said", await until(says), one.info());
+}
 {
   const [W, one, other] = await two(), h = held(); W.next = [{ before: h.until }];
   await one.send("on its way"); one.reload();

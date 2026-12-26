@@ -5308,10 +5308,16 @@ const within = (ms, request) => Promise.race([request, new Promise((_, no) => { 
 const waits = (out) => S.session?.user.id === out.me && S.outbox.includes(out); // not signed out meanwhile, nor shown by a read
 // A file gets a minute, and longer the bigger it is: 100 KB a second is a slow phone.
 const uploadTime = (f) => 60000 + f.size / 100;
+// Safari ends what is on its way as soon as the page is to be loaded again, and says "pagehide" only later. That is no failure:
+// the next page sends it on. Listened for only while something is being sent.
+let goneAt = 0;
+const goingAway = () => { goneAt = Date.now(); };
 const queues = new Map(); // by channel: one after the other, so they arrive in the order they were sent
 function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
-  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
+  window.addEventListener("beforeunload", goingAway);
+  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error)
+    .then(() => { if (!S.outbox.some((o) => o.state === "sending")) window.removeEventListener("beforeunload", goingAway); }));
 }
 // A slot without a token is for the hub, which encrypts the file.
 async function uploadToHub(slot, f) {
@@ -5351,6 +5357,8 @@ async function carry(out) {
     if (/^e2e_stale_epoch/.test(error?.message)) ({ error } = await insert()); // the key changed on the way: sealed again, with the same id
     if (error && error.code !== "23505") throw error; // 23505: it had arrived the time before
   } catch (err) {
+    const stay = goneAt + 5000 - Date.now(); // still here after that: it didn't go
+    if (!err.code && stay > 0) await new Promise((go) => { setTimeout(go, stay); });
     const there = out.tried && waits(out) ? await arrived(out).catch(() => null) : false; // null: could not find out
     if (!waits(out)) return;
     if (!there) {
