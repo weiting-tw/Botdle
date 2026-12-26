@@ -1136,6 +1136,8 @@ export default {
     "passkeys.none": "Sign in with Face ID, a fingerprint or your computer's password, without waiting for an email.",
     "passkeys.help": "Signing a device out doesn't delete its passkey. If a device is lost, or you see a passkey you didn't add, delete it here.",
     "passkeys.add": "Add a passkey",
+    "passkeys.tip": "Add a passkey, and next time you sign in with Face ID, a fingerprint or your computer's password, without waiting for an email.",
+    "passkeys.tip.no": "Not now",
     "passkeys.adding": "Adding…",
     "passkeys.added": "Added. You can sign in with this passkey next time",
     "passkeys.new": "New",

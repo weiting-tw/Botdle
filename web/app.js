@@ -1709,11 +1709,35 @@ async function offerPasskey() {
   passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
   passkeyLogin.show();
 }
-async function readPasskeys() {
+async function openKeys() {
   const m = await passkeysPart();
-  if (!m || !S.session) return;
-  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn });
-  await passkeys.load();
+  if (!m || !S.session) return null;
+  return passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn, added: endPasskeyTip });
+}
+const readPasskeys = async () => { await (await openKeys())?.load(); };
+// Right after signing in by mail, an account without a passkey is asked whether to add one: once. The answer goes with
+// the account, like that of the guide, as a passkey does: who said no on the phone is not asked again on the computer.
+const PASSKEY_TIP = "botdle.passkey-tip."; // by person: "off" on this device, until the account has it
+const tipOver = (user) => user.user_metadata?.passkey_tip === "off";
+function endPasskeyTip() {
+  $("passkey-tip").hidden = true;
+  if (!tipOver(S.session.user)) markAccount(PASSKEY_TIP + S.session.user.id, "passkey_tip", "off");
+}
+$("passkey-tip-no").addEventListener("click", () => { endPasskeyTip(); $("body").focus({ preventScroll: true }); });
+// How this sign-in was made is in its token, also after the page was loaded again. The database has the last word on the time.
+function justByMail() {
+  try {
+    const { amr } = JSON.parse(atob(S.session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return amr.some((x) => ["otp", "magiclink", "invite", "email/signup"].includes(x.method) && Date.now() - x.timestamp * 1000 < 600000);
+  } catch { return false; }
+}
+async function offerPasskeyTip(guided) {
+  const { user } = S.session;
+  if (tipOver(user) || !justByMail()) return;
+  try { if (localStorage.getItem(PASSKEY_TIP + user.id) === "off") { endPasskeyTip(); return; } } catch { /* storage may be blocked */ }
+  await guided;
+  const may = () => S.session?.user.id === user.id && !tipOver(S.session.user) && !guide.on && $("push-note").hidden;
+  if (may()) await (await openKeys())?.offer(may);
 }
 // Where this person is signed in, and the AI assistants that use their account: devices.js.
 let devices = null;
@@ -5406,11 +5430,11 @@ function guideRun() {
   return () => run === guide.run && S.session?.user.id === me;
 }
 const guideKey = () => GUIDE + (guide.member ? "member." : "") + S.session.user.id;
-async function markGuide(mark) {
-  const key = guideKey(), name = guide.member ? "guide_member" : "guide";
+const markGuide = (mark) => markAccount(guideKey(), guide.member ? "guide_member" : "guide", mark);
+async function markAccount(key, name, mark) {
   try { if (mark === "off") localStorage.setItem(key, mark); else localStorage.removeItem(key); } catch { /* storage may be blocked */ }
   try {
-    const { error } = await (markGuide.now = sb.auth.updateUser({ data: { [name]: mark } })); // the server leaves the other keys alone
+    const { error } = await (markAccount.now = sb.auth.updateUser({ data: { [name]: mark } })); // the server leaves the other keys alone
     if (!error && mark === "off") localStorage.removeItem(key);
   } catch { /* "off" is sent again when the page is loaded the next time */ }
 }
@@ -6136,6 +6160,7 @@ async function signedIn(session) {
   for (const id of SAYS_MAIL) $(id).textContent = session.user.email ?? "";
   const words = () => t(signingIn ? "login.busy" : "load.channels");
   showLoading(words());
+  let guided;
   try {
     const id = await answerInvite();
     takeAlong(); // first: there may be no workspace to say it in
@@ -6153,7 +6178,7 @@ async function signedIn(session) {
     S.people = [];
     await loadWorkspace(had);
     if (linked === link) linked = null;
-    startGuide(); restoreConnect();
+    guided = startGuide(); restoreConnect();
     showLoading(null); $("app").hidden = false; syncLayout();
     loadPlan();
     S.secretReady = loadSecret(session);
@@ -6177,6 +6202,7 @@ async function signedIn(session) {
   if (code && onlyMember()) { // only an owner or admin connects bots here
     if (await ask(t("pair.elsewhere"), t("pair.elsewhere.text", { name: S.workspace.name }), t("pair.elsewhere.go"), false)) ownWorkspace(); else sessionStorage.removeItem("botdle.pair");
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
+  else offerPasskeyTip(guided);
 }
 // The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
 let secretRun = 0;
@@ -6211,7 +6237,7 @@ async function loadPush(session) {
     const { openPush } = await import("./push.js");
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
-      around: () => ({ channel: S.channelId, token: S.session?.access_token, guide: !$("guide").hidden }),
+      around: () => ({ channel: S.channelId, token: S.session?.access_token, guide: !$("guide").hidden || !$("passkey-tip").hidden }),
       go: goToChannel, changed: () => renderChannelPanel(channelById()) });
     if (gone()) return made.stop();
     S.push = made; renderSetNav(); renderChannelPanel(channelById());
@@ -6252,7 +6278,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
-  $("messages").replaceChildren(); $("e2e-note").hidden = true;
+  $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); $("body").value = "";
   S.reasons.clear(); S.deciding.clear();
@@ -6516,7 +6542,7 @@ async function signOut() {
   leftHere(true); signOut.told = false;
   try {
     if (S.push || pushKept()) hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
-    await markGuide.now?.catch(() => {}); // its answer would put the session back
+    await markAccount.now?.catch(() => {}); // its answer would put the session back
     // The server first. supabase-js forgets the session before it asks, and the page is loaded again at that: the
     // request could be cut off, or fail, and this device would stay signed in there with nobody told.
     renewNow();
@@ -6881,6 +6907,7 @@ sb.auth.onAuthStateChange((event, session) => {
     signedIn(session).catch((e) => toast(t("load.failed", { why: friendly(e) }), 8000));
   } else if (session) {
     S.session = session; // token refresh
+    if (tipOver(session.user)) $("passkey-tip").hidden = true; // answered in another tab
   } else {
     const first = !booted;
     booted = true; signedOut(); sayOut();

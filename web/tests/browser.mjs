@@ -2703,6 +2703,72 @@ await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   await $("#devices li button[aria-label]").first().click(); await $("#ask").waitFor();
   check("passkeys: nor in the question before signing out", !/passkey/i.test(await $("#ask").innerText()), await $("#ask").innerText());
 });
+// Asked once whether to add one, right after signing in by mail. account: what Auth has of the person; amr: how they signed in.
+const asksOnce = () => {
+  const it = { account: {}, method: "otp", ago: 5 };
+  const who = () => ({ ...user, user_metadata: it.account });
+  const made = () => ({ ...session, user: who(), access_token: `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: U, role: "authenticated", exp: expires_at, amr: [{ method: it.method, timestamp: Math.floor(Date.now() / 1000) - it.ago }] })}.c2FtcGxl` });
+  it.answers = (p, req) => {
+    const path = new URL(req.url()).pathname;
+    if (path === "/auth/v1/user") { if (req.method() === "PUT") Object.assign(it.account, req.postDataJSON().data); return [200, who()]; }
+    return path === "/auth/v1/verify" || path === "/auth/v1/token" ? [200, made()] : answer(p, req);
+  };
+  return it;
+};
+const byCode = async ({ $ }) => { await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").fill("123456"); await $("#login-code-go").click(); };
+{
+  // Signs in, waits until the page has asked all it asks, and says whether the line is there.
+  const seen = async (b, { passkeys = [], must = false } = {}) => {
+    b.p.passkeys = passkeys; b.p.rpc.must_confirm = must;
+    await b.context.addInitScript(knowsPasskeys, [true]);
+    await b.page.goto(b.to ?? home); await $in(b); return b.$("#passkey-tip").isVisible();
+  };
+  const $in = async (b) => { await b.$("#login").waitFor(); await byCode(b); await b.$("#app").waitFor(); await b.page.waitForTimeout(500); };
+  const tip = asksOnce();
+  await part("passkey tip, once", { signedIn: false, answers: tip.answers }, async (b) => {
+    const { page, $, call, p } = b;
+    check("passkey tip: signed in by mail, none yet: asked", await seen(b));
+    check("passkey tip: it doesn't stand in the way: the channel is there and can be typed in", await $("#body").isEditable() && !await page.locator("dialog[open]").count());
+    await page.reload(); check("passkey tip: not answered: still there after loading the page again", await until(() => $("#passkey-tip").isVisible()));
+    await $("#passkey-tip-no").click();
+    check("passkey tip: not now: gone, and the account keeps that", await $("#passkey-tip").isHidden() && await until(() => tip.account.passkey_tip === "off") && await until(() => page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith("botdle.passkey-tip")))), tip.account);
+    p.calls.length = 0; await page.reload(); await $("#app").waitFor(); await page.waitForTimeout(500);
+    check("passkey tip: not again, and nothing is asked for it", await $("#passkey-tip").isHidden() && !call("GET", "/auth/v1/passkeys").length);
+  });
+  await part("passkey tip, on another device", { signedIn: false, answers: tip.answers }, async (b) => { check("passkey tip: answered on one device, not asked on another", !await seen(b)); });
+  for (const [name, of, set, more = {}] of [
+    ["signed in with a passkey", {}, { method: "webauthn" }], ["signed in with a password", {}, { method: "password" }], ["signed in by mail an hour ago", {}, { ago: 3600 }],
+    ["has a passkey", { passkeys: PASSKEYS }, {}], ["the server has none", { passkeys: null }, {}], ["a code would be asked for first", { must: true }, {}],
+    ["the first steps are shown", {}, {}, { guide: null }],
+  ]) await part(`passkey tip, not where: ${name}`, { signedIn: false, answers: Object.assign(asksOnce(), set).answers, ...more }, async (b) => {
+    if (more.guide === null) { b.p.tables.messages.length = 0; b.p.tables.connectors[0].capabilities = ["hosted"]; b.p.tables.connectors.pop(); } // their own bot never came
+    check(`passkey tip: ${name}: not asked`, !await seen(b, of));
+    if (more.guide === null) check("passkey tip: those are there instead", await b.$("#guide").isVisible());
+  });
+  await part("passkey tip, a link to a channel", { signedIn: false, answers: asksOnce().answers }, async (b) => {
+    b.p.tables.channels.push({ ...b.p.tables.channels[0], id: "22222222-2222-4222-8222-222222222222", name: "plans" }); b.to = `${home}#c=22222222-2222-4222-8222-222222222222`;
+    check("passkey tip: in the channel they were going to", await seen(b) && (await b.$("#channel-title").innerText()).includes("plans"), await b.$("#channel-title").innerText());
+  });
+  await part("passkey tip, an assistant waits", { signedIn: false, answers: asksOnce().answers }, async (b) => {
+    b.p.passkeys = []; b.p.rpc.must_confirm = false;
+    await b.context.addInitScript(knowsPasskeys, [true]); await b.page.goto(home); await b.$("#login").waitFor();
+    await b.page.evaluate(() => localStorage.setItem("botdle.oauth", "auth1"));
+    await byCode(b); await b.page.waitForURL(/oauth\/consent/);
+    check("passkey tip: on to the assistant's page, nothing asked on the way", !b.call("GET", "/auth/v1/passkeys").length);
+    await b.page.waitForTimeout(300);
+  });
+  for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
+    const what = `passkey tip, ${size}, ${locale}`;
+    await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2, answers: asksOnce().answers }, async (b) => {
+      const { page, $ } = b;
+      check(`${what}: there`, await seen(b));
+      for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `passkey-tip-${size}-${locale}-${colorScheme}`); }
+      if (options.hasTouch) await fits(b, what, "#channel", "#passkey-tip-go", "#passkey-tip-no");
+      check(`${what}: the text box stays in view`, await $("#body").evaluate((n) => n.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
+      await sweeper(b, what, ["light", "dark"])("the line", "#passkey-tip", ["#passkey-tip-go", "#passkey-tip-no"], undefined, "button");
+    });
+  }
+}
 for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
   const what = `passkeys, ${size}, ${locale}`;
   await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
