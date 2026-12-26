@@ -163,6 +163,20 @@ def main():
     st, r = call("POST", f"{API}/owner/approvals/{a}/cancel", {}, boss)
     check("... and does", st == 200 and r["status"] == "cancelled", (st, r))
 
+    # --- who asks, as a bot sees it over MCP -----------------------------------------
+    named = call("POST", API + "/owner/me/name", {"workspace_id": ws, "name": "Ann"}, member)
+    st, r = rest("POST", "messages", {"workspace_id": ws, "channel_id": gen, "sender_kind": "human", "sender_user_id": member_id,
+                                      "body": "@one delete the old site"}, member)
+    check("(a member with a name asks a bot)", named[0] == 200 and st == 201, (named, st, r))
+    got = [m for m in mcp(one, "get_new_messages")["messages"] if m["text"] == "@one delete the old site"]
+    check("MCP: get_new_messages says what a person is in the workspace", len(got) == 1 and got[0]["hop"] == 0
+          and (got[0]["sender"]["role"], got[0]["sender"]["user_id"]) == ("member", member_id), got)
+    seen = mcp(one, "read_channel", channel="general", limit=1)["messages"][0]
+    check("MCP: so does read_channel, and `from` does not call a member the owner", seen["sender"]["role"] == "member" and seen["from"] == got[0]["from"] != "owner", seen)
+    mcp(one, "mark_read", event_id=got[0]["event_id"], emoji="👀")
+    r = mcp(one, "request_approval", event_id=got[0]["event_id"], text="Delete the old site", approver_ids=[member_id])
+    check("MCP: after 👀, who asked still cannot be named with that event_id", "who asked for this" in r.get("error", ""), r)
+
     # --- MCP -------------------------------------------------------------------------
     st, r = call("POST", MCP, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, one, headers={"Accept": "application/json, text/event-stream"})
     tools = [t["name"] for t in r["result"]["tools"]]
