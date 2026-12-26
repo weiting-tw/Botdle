@@ -40,13 +40,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [webkit]
-        ref: [98c4c1cac2e3d1db89f71be259abc6fd456f4d64, c535ba05a087d3cc68b2f55e193fe114c2d2fbac]
-        n: [1, 2, 3, 4]
+        engine: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
