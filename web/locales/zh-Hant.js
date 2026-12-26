@@ -300,6 +300,7 @@ export default {
     "menu.open": "打開選單",
     "menu.close": "關閉選單",
     "load.channels": "載入你的頻道…",
+    "link.missing": "沒有這個頻道，或你沒有權限打開。",
     "load.failed": "載入失敗：{why}",
     "invite.needed": "輸入邀請碼，就可以開始用 Botdle",
     "invite.send": "開始使用",
