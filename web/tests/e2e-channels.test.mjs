@@ -135,7 +135,7 @@ async function rpc(name, a) {
 let authCb;
 globalThis.indexedDB = { databases: async () => [] };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => { authCb("SIGNED_OUT", null); return { error: null }; } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, getSession: async () => ({ data: { session: S.session }, error: null }), admin: { signOut: async () => ({ error: null }) }, signOut: async () => { authCb("SIGNED_OUT", null); return { error: null }; } },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
 globalThis.fetch = async (url, o) => { wire.push([String(url), o?.body]); return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }) }; };
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
