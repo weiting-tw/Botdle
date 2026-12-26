@@ -119,8 +119,16 @@ const OFFICE_EXT = new Set("docx docm dotx pptx pptm ppsx potx xlsx xlsm xltx".s
 const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml toml ini conf env diff patch srt vtt ics "
   + "html htm svg css js mjs cjs jsx ts tsx vue py rb php java kt swift go rs c h cpp hpp cs csproj sln sql sh bash zsh "
   + "ps1 bat cmd lua r tex").split(" "));
-const BLOCKED_EXT = new Set(("exe msi msp msix appx com scr pif cpl hta lnk vbs vbe jse wsf wsh apk apks xapk aab ipa "
-  + "dmg pkg deb rpm appimage jar").split(" "));
+// Programs, by name and by type: as in private.attachment_blocked and attachment_type_blocked (blocked-files.test.mjs compares them).
+const BLOCKED_EXT = new Set(("exe com scr pif msi msp msix msixbundle appx appxbundle bat cmd vbs vbe jse wsf wsh hta cpl lnk reg dll msc ocx "
+  + "dmg pkg mpkg app command apk apks xapk aab ipa deb rpm appimage run jar jnlp iso img").split(" "));
+const BLOCKED_TYPE = new Set(("x-msdownload vnd.microsoft.portable-executable x-msdos-program x-ms-dos-executable x-dosexec x-exe exe x-winexe "
+  + "x-msi x-ms-installer x-ms-shortcut msix msixbundle appx appxbundle vnd.ms-appx hta x-bat bat "
+  + "x-apple-diskimage vnd.apple.installer+xml x-newton-compatible-pkg x-mach-binary vnd.android.package-archive x-itunes-ipa x-ios-app "
+  + "vnd.debian.binary-package x-debian-package x-deb x-rpm x-redhat-package-manager vnd.appimage x-iso9660-appimage x-makeself "
+  + "x-executable x-pie-executable x-sharedlib x-elf java-archive x-java-archive x-java-jnlp-file "
+  + "x-iso9660-image x-cd-image x-raw-disk-image").split(" ").map((x) => `application/${x}`)
+  .concat("text/x-msdos-batch", "text/x-ms-regedit", "text/vbscript"));
 const TEXT_PREVIEW = 512 * 1024; // bytes of a text file shown
 const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`, HUB_FILES = `${HUB_API}/files/`;
 
@@ -3285,7 +3293,10 @@ function renderMessages() {
 // ---------------------------------------------------------------------------
 // files: what they are, cards in messages, tiles in the composer, the viewer
 // ---------------------------------------------------------------------------
-const extOf = (name) => /\.([^.]+)$/.exec(String(name).replace(/[. ]+$/, ""))?.[1].toLowerCase() ?? "";
+// What can't be seen in a name or turns the writing direction, and what doesn't count at its end: as in private.attachment_ext.
+const plainName = (name) => String(name).replace(/[\u0001-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu, "");
+const extOf = (name) => /\.([^.]+)$/.exec(plainName(name).replace(/[. \u00a0\u1680\u2000-\u200a\u202f\u205f\u2800\u3000]+$/, ""))?.[1].toLowerCase() ?? "";
+const isProgramFile = (f) => BLOCKED_EXT.has(extOf(f.name)) || BLOCKED_TYPE.has(f.type.split(";")[0].trim().toLowerCase());
 function storedType(f) {
   const ext = extOf(f.name), type = SAME_TYPE[f.type] ?? f.type;
   if (/^(image|video|audio)\//.test(type) && ATTACH_LIMIT[type]) return type;
@@ -3669,7 +3680,7 @@ function addFiles(list, refocus = true, why = []) {
   const added = [];
   for (const f of list) {
     const lim = ATTACH_LIMIT[storedType(f)];
-    if (BLOCKED_EXT.has(extOf(f.name))) { why.push(t("file.program", { name: f.name })); continue; }
+    if (isProgramFile(f)) { why.push(t("file.program", { name: plainName(f.name) })); continue; }
     if (!f.size) { why.push(t("file.empty", { name: f.name })); continue; }
     if (f.size > lim) { why.push(t("file.toobig", { name: f.name, n: lim >> 20 })); continue; }
     if (S.files.length >= 10) { why.push(t("file.toomany")); break; }
