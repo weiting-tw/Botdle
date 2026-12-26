@@ -1191,7 +1191,7 @@ async function passkeys(b) {
   const before = Date.now();
   await touching(async () => { await press(add); await rows.first().waitFor(); });
   check("passkeys: after signing in by mail it is added with one press", inAuth() === "1" && await holds() === 1 && !await $("#confirm-sheet").isVisible(), [inAuth(), await holds()]);
-  const clock = await page.evaluate((ms) => [0, 1, 2].map((n) => new Date(ms + n * 60000).toLocaleString("zh-TW", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })), before);
+  const clock = await page.evaluate((ms) => [0, 1, 2].map((n) => new Date(ms + n * 60000).toLocaleString("zh-TW", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })), before);
   const first = await rows.first().innerText();
   check("passkeys: it is marked as new, with day and time", first.includes("新加入") && clock.some((x) => first.includes(`${x}加入`)) && first.includes("還沒用過"), [first, clock]);
   check("passkeys: and it has a name that tells it apart", /^Linux · Chrome/.test(first), first);

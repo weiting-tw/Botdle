@@ -731,7 +731,49 @@ function renderChannels() {
   putRows(ul, rows); // the mark may be on its way
   if (back && !ul.contains(document.activeElement)) [...ul.querySelectorAll("button")].find((b) => b.closest("li").dataset.id === back[0] && b.className === back[1])?.focus({ preventScroll: true });
   keepChannelMenu();
+  fitRows();
 }
+// The two lists share the height of the side bar, each of them in whole rows: a short one takes what it needs, two long ones
+// about half each. What is left over goes to the rows (--grow in style.css). When all fits, nothing is set.
+function fitRows() {
+  const box = $("side-scroll");
+  if (!box.clientHeight) return; // the side bar is put away
+  const lists = ["channels", "bots"].map((id) => {
+    const ul = $(id), rows = [...ul.children], box = $(`${id}-rows`), note = ul.querySelector(".side-note"), top = box.scrollTop;
+    if (note) note.style.minHeight = "0";
+    // As high as the highest needs to be. With large letters that is more than the least, and not the same for each.
+    const needs = rows.map((li) => (note ?? li.querySelector(".bot-text, .cname") ?? li).getBoundingClientRect().height);
+    if (note) note.style.minHeight = "";
+    const high = Math.ceil(Math.max(parseFloat(getComputedStyle(ul).getPropertyValue("--row")) || 0, ...needs));
+    return { id, box, count: rows.length, high, top };
+  });
+  for (const x of lists) $(x.id).style.setProperty("--high", `${x.high}px`);
+  const [c, b] = lists, all = (x) => x.count * x.high, room = [...box.children].reduce((left, n) => n.matches(".side-rows") ? left : left - n.offsetHeight, box.clientHeight);
+  const fit = (x, high) => Math.min(x.count, Math.max(1, Math.floor(high / x.high)));
+  const long = all(c) + all(b) > room;
+  let grow = 0, rest = 0;
+  if (long) {
+    c.shown = fit(c, Math.max(room / 2, room - all(b)));
+    b.shown = fit(b, room - c.shown * c.high);
+    c.shown = fit(c, room - b.shown * b.high);
+    rest = Math.max(0, room - c.shown * c.high - b.shown * b.high);
+    grow = Math.floor(rest / (c.shown + b.shown));
+    rest -= grow * (c.shown + b.shown);
+  }
+  box.style.setProperty("--grow", `${grow}px`);
+  box.style.paddingTop = `${rest}px`; // the last few pixels are above, where nothing ends
+  lists.forEach((x) => {
+    x.box.style.maxHeight = long ? `${x.shown * (x.high + grow)}px` : "";
+    const was = fitRows.high?.[x.id] ?? x.high + grow;
+    if (!x.top || was === x.high + grow) return;
+    x.box.scrollTop = x.top / was * (x.high + grow); // at the same row
+    if (x === c && showRow.top === x.top) showRow.top = x.box.scrollTop;
+  });
+  fitRows.high = Object.fromEntries(lists.map((x) => [x.id, x.high + grow]));
+}
+// Its own box, not the room in it, which fitRows() changes. In the next frame, as that changes the lists in it, which the
+// browser has told already.
+if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { if (S.session && !newWidth()) fitRows(); })).observe($("side-scroll"), { box: "border-box" });
 // A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
 // scroll. After all of the side bar is drawn, as the bots take from the height of the channels.
 function showRow() {
@@ -740,7 +782,7 @@ function showRow() {
   if (made) created.shown = true;
   if (!li || !view.height) return; // the side bar is put away: when it is back
   showRow.at = S.channelId;
-  const row = li.getBoundingClientRect(), above = row.top - view.top, below = row.top + 48 - view.bottom;
+  const row = li.getBoundingClientRect(), above = row.top - view.top, below = row.top + Math.max(row.height, 36) - view.bottom;
   if (above < 0 || below > 0) box.scrollTop += made ? above - view.height / 2 : above < 0 ? above : below;
   showRow.top = box.scrollTop;
 }
@@ -997,17 +1039,19 @@ function needsHandle(a) {
 // as much of the end as tells them apart. -> what to write, and whether another can still look like it.
 const signs = globalThis.Intl?.Segmenter && new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const signsOf = (text) => signs ? [...signs.segment(text)].map((x) => x.segment) : [...text]; // an emoji of several characters is one
-let side = null; // the room for a name in the list, in pixels, and a pen with its font; null until a row is laid out
+// The room for a bot's text in the list, in pixels, and the fonts of what stands there (style.css, .bot); null until a row is laid out.
+let side = null;
 function sideRoom() {
   const b = $("bots").querySelector(".bot-head b"), wide = b?.closest(".bot-text").clientWidth;
   if (!wide) return null;
-  const pen = side?.pen ?? document.createElement("canvas").getContext("2d"), font = getComputedStyle(b);
-  pen.font = `650 ${font.fontSize} ${font.fontFamily}`; // asleep it is lighter; the cut stays where it is
-  return { wide, pen };
+  const { fontSize, fontFamily } = getComputedStyle(b);
+  return { wide, name: `650 ${fontSize} ${fontFamily}`, small: `400 13px ${fontFamily}`, pill: `550 12px ${fontFamily}` }; // asleep a name is lighter; the cut stays where it is
 }
-function cutName(name, others) {
+let pen = null;
+const widthOf = (text, font) => { pen ??= document.createElement("canvas").getContext("2d"); pen.font = font; return pen.measureText(text).width; };
+function cutName(name, others, font = side?.name, wide = side?.wide) {
   const text = name.normalize(), rest = others.map((x) => x.normalize());
-  const fits = (s) => side.pen.measureText(s).width <= side.wide - 1;
+  const fits = (s) => widthOf(s, font) <= wide - 1;
   if (!side || fits(text)) return { text, alike: rest.includes(text) };
   const all = signsOf(text), letter = (x) => /[\p{L}\p{N}]/u.test(x);
   // As much of the start as there is room for beside this end.
@@ -1023,8 +1067,39 @@ function cutName(name, others) {
   for (const at of [...words, ...ends]) { const c = cut(at); if (c && !c.alike) return c; }
   return plain;
 }
+// An @handle too long is cut like a name. Where all that tells it apart is in the middle, that is what stays ("…taipei-build…").
+function cutHandle(handle, others, wide) {
+  const c = cutName(handle, others, side.small, wide);
+  if (!c.alike) return c.text;
+  for (let n = handle.length; n; n--) for (let i = 0; i + n <= handle.length; i++) {
+    const some = handle.slice(i, i + n);
+    if (widthOf(`…${some}…`, side.small) <= wide - 1 && !others.some((x) => x.includes(some))) return `…${some}…`;
+  }
+  return c.text;
+}
+// The first line of a bot's row: its name, and where that is not enough its @handle, which has the first claim to the room.
+function headOf(a) {
+  const others = S.agents.filter((b) => b !== a), names = others.map((b) => b.display_name), name = cutName(a.display_name, names), handle = `@${a.handle}`;
+  if (!name.alike && !needsHandle(a)) return [name.text];
+  if (!side) return [a.display_name, handle];
+  const wide = side.wide - 8, at = cutHandle(handle, others.map((b) => `@${b.handle}`), Math.max(wide - widthOf(a.display_name, side.name), wide * .6));
+  return [cutName(a.display_name, names.filter((x) => x !== a.display_name), side.name, wide - widthOf(at, side.small)).text, at];
+}
+// The second line: what there is room for, whole, from the start, and how many more there are. The first one is always there.
+// pieces: [words or a label, whether something is wrong]. When that is among what has no room, the number has a mark.
+function fitLine(pieces) {
+  const all = pieces.map(([x]) => x), hidden = (n) => pieces.slice(n).some(([, wrong]) => wrong);
+  const write = (n) => all.slice(0, n).map((x, i) => typeof x === "string" && typeof all[i + 1] === "string" && i < n - 1 ? `${x} ·` : x);
+  const wide = (n) => write(n).reduce((sum, x) => sum + 4 + (typeof x === "string" ? widthOf(x, side.small) : widthOf(x.textContent, side.pill) + 16), -4)
+    + (n < all.length ? 4 + widthOf(`+${all.length - n}`, side.small) + (hidden(n) ? 18 : 0) : 0);
+  let n = all.length;
+  if (side) while (n > 1 && wide(n) > side.wide - 1) n--;
+  const more = all.slice(n).map((x) => x.textContent ?? x);
+  return [...write(n).map((x) => typeof x === "string" ? el("span", {}, x) : x),
+    more.length ? el("span", { class: hidden(n) ? "more wrong" : "more" }, hidden(n) ? icon("alert") : null, el("span", { "aria-hidden": "true" }, `+${more.length}`), el("span", { class: "sr" }, more.join(" "))) : null].filter(Boolean);
+}
 function renderBots() {
-  const ul = $("bots"), rows = [], at = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.id;
+  const ul = $("bots"), rows = [], had = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.id;
   // A bot that stopped working is still noticed, also one that hasn't come by for
   // long. A revoked one was stopped on purpose.
   const stopped = (a) => { const h = botHealth(a); return liveConnector(a.id) && (h.cls === "bad" || h.offline || h.overdue); };
@@ -1036,24 +1111,37 @@ function renderBots() {
     const pending = main ? waitingFor(main) : 0;
     // A second line only when there is something to know: here and up to date needs none.
     const fine = h.cls === "ok", says = [fine ? null : h.label, pending ? t("bot.waiting", { n: pending }) : null, update ? t("bot.new") : null].filter(Boolean);
-    const handle = `@${a.handle}`, name = cutName(a.display_name, S.agents.filter((b) => b !== a).map((b) => b.display_name));
-    // What is wrong comes first. Each piece stays whole when there is more than one line of them.
+    const handle = `@${a.handle}`, [name, at] = headOf(a);
+    // What is wrong comes first, and what only is so (busy, waiting, an update) after it.
     const pause = planPill(a), only = a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null;
-    const under = [pause, ...says.map((x, i) => el("span", {}, i < says.length - 1 ? `${x} ·` : x)), only].filter(Boolean);
+    const wrong = !fine && !h.busy && (!h.online || !!h.cls), label = [fine ? null : h.label, wrong];
+    const under = fitLine([[pause, true], wrong ? label : [], [only, true], wrong ? [] : label, ...says.slice(fine ? 0 : 1).map((x) => [x, false])].filter(([x]) => x));
     const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, title: [`${a.display_name} ${handle}`, pause?.textContent, fine ? h.label : null, ...says, only?.textContent].filter(Boolean).join(" · "), onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
         el("span", { class: "bot-text" },
           el("span", { class: "sr" }, `${a.display_name} ${handle} ${fine ? h.label : ""}`),
-          el("span", { class: "bot-head", "aria-hidden": "true" }, el("b", {}, name.text), needsHandle(a) || name.alike ? el("span", { class: "bot-at" }, handle) : null),
+          el("span", { class: "bot-head", "aria-hidden": "true" }, el("b", {}, name), at ? el("span", { class: "bot-at" }, at) : null),
           under.length ? el("span", { class: `bot-sub ${h.cls}` }, under.flatMap((x, i) => i ? [" ", x] : [x])) : null)));
     rows.push(sameRow(ul, li));
   }
   putRows(ul, rows);
-  if (at && !ul.contains(document.activeElement)) [...ul.children].find((li) => li.dataset.id === at)?.querySelector("button").focus({ preventScroll: true });
+  if (had && !ul.contains(document.activeElement)) [...ul.children].find((li) => li.dataset.id === had)?.querySelector("button").focus({ preventScroll: true });
   if (!side && (side = sideRoom())) return renderBots(); // the first rows there are: now the names can be cut
+  fitRows();
   renderBotSheet();
 }
-if (window.ResizeObserver) new ResizeObserver(() => { const now = S.session && sideRoom(); if (now && now.wide !== side?.wide) { side = now; renderBots(); } }).observe($("bots"));
+// Drawn anew when a name has more or less room: the side bar got wider or narrower, or a scroll bar came.
+function newWidth() {
+  const now = sideRoom();
+  if (!now || now.wide === side?.wide) return false;
+  side = now; renderBots(); return true;
+}
+// By itself, a scroll bar beside it or larger letters: in the next frame, as this may change the heights around it, which the
+// browser has told already.
+if (window.ResizeObserver) {
+  const lists = new ResizeObserver(() => requestAnimationFrame(() => { if (S.session && !newWidth()) fitRows(); }));
+  for (const id of ["channels", "bots"]) lists.observe($(id));
+}
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;
@@ -2960,6 +3048,35 @@ function emptyView() {
     button(t("empty.nobots.button"), () => openSheet("channel-sheet")));
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
 }
+// ---- while the messages of a channel are on their way ----
+// The outline of index.html, in the place of the messages. When the page has just opened it takes over from the one there
+// at once. After a change of channel it comes only if that takes a moment, and then not for an instant only.
+const SOON = 250, STAYS = 300; // ms
+const waitRow = el("li", { class: "wait" }, el("div", { class: "f-words" }, el("p", {})), $("loading").querySelector(".f-rows").cloneNode(true));
+let waitFrom = 0, waitTimer = 0, waitSaid = false; // since when it shows; is a screen reader told
+function startWait(ms) {
+  clearTimeout(waitTimer);
+  waitFrom = ms && Date.now() + ms;
+  waitRow.classList.toggle("soon", ms > 0);
+  if (ms) waitTimer = setTimeout(() => {
+    waitRow.classList.remove("soon");
+    if (waitRow.isConnected) { waitSaid = true; $("arrived").textContent = t("loading"); }
+  }, ms);
+}
+const waitSeen = () => { const left = waitFrom + STAYS - Date.now(); return left > 0 && left <= STAYS && waitRow.isConnected && new Promise((ok) => { setTimeout(ok, left); }); };
+function waitView() {
+  const p = waitRow.querySelector("p");
+  if (p.textContent !== t("loading")) p.textContent = t("loading");
+  return waitRow;
+}
+let retried = false; // the button was pressed: when it fails again the keyboard goes back to it
+function unreadView() {
+  const again = async () => {
+    const at = S.at; S.stale = false; retried = true; startWait(0); redraw();
+    await openChannel(S.channelId, at).catch((e) => toast(t("load.failed", { why: friendly(e) })));
+  };
+  return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("unread.title")), el("p", {}, t("unread.help")), el("button", { type: "button", class: "primary", onclick: again }, t("retry")));
+}
 // Its face breathes. In a channel just made it also comes in, once.
 function welcome(li) {
   li.style.setProperty("--breath", `${-(Date.now() % 4200)}ms`);
@@ -2977,7 +3094,8 @@ function faceButton(a) {
   b.setAttribute("tabindex", "-1"); b.setAttribute("aria-label", b.title);
   return b;
 }
-const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
+const fromEnd = () => { const ol = $("messages"); return ol.scrollHeight - fitted - ol.scrollTop - ol.clientHeight; }; // with the usual room under the last message
+const nearBottom = () => fromEnd() < 80;
 // ---- a message that comes in while someone is here ----
 // It moves into place and makes a sound (sound.js). What was there already does
 // neither: not when a channel is opened, nor what is read after a time away.
@@ -3121,10 +3239,70 @@ function greetNew() {
   }
   if (here.some((x) => x.first)) window.dispatchEvent(new Event("botdle:joined"));
 }
-function toBottom() { const box = $("messages"); box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at; }
+// ---- what the top edge of the conversation falls on ----
+// At the newest message it would fall anywhere, also through a name. So the room under the last message gives or takes a
+// little (--fit): the edge then falls before a message, or else between two lines. Its 24px become 12 to 60. That is less
+// than two lines more, and enough: the highest piece that must stay whole is a face with the room around it, 46px.
+const LESS = 12, MORE = 36;
+let fitted = 0, fitFor = null; // --fit, and how high the conversation was then
+let opening = true; // a channel was just opened and nobody did anything yet: what still comes in is fitted as well
+const highOf = ({ firstElementChild: a, lastElementChild: z }) => z ? z.offsetTop + z.offsetHeight - a.offsetTop : 0;
+// How far to move an edge that is at y, counted from the start of what scrolls, so that it cuts nothing: to where a
+// message starts, if there is one so near, else as little as will do. Counted without what moves just now.
+function clearOf(box, y) {
+  const pad = parseFloat(getComputedStyle(box).paddingTop) || 0, pieces = [], starts = [], line = document.createRange();
+  let end = 0; // of the row before
+  for (const li of box.children) {
+    const top = pad + li.offsetTop - box.firstElementChild.offsetTop, bottom = top + li.offsetHeight, from = li.getBoundingClientRect().top - top;
+    if (top - 22 > y + MORE) break;
+    if (top > end) starts.push([Math.max(end, top - 22), Math.max(end, top - 4)]);
+    end = bottom;
+    if (bottom < y - LESS) continue;
+    const piece = (r, less = 0, more = 0) => { if (r.height > 0) pieces.push([r.top - from + less, r.bottom - from - more]); };
+    // The face beside a text goes down with the edge, as far as the text goes.
+    for (const n of li.querySelectorAll(".msg > :is(.text, .card), .attachments > *")) { const r = n.getBoundingClientRect(); piece(r, Math.max(0, r.height - (n.matches(".avatar ~ .text") ? 40 : 10))); }
+    for (const n of li.querySelectorAll(".msg:not(.talk) > .avatar > *, button, .pill")) {
+      if (n.closest(".talk > .avatar") || (!touch && n.matches(".acts > :not(.reaction)"))) continue; // those only show under the mouse
+      const r = n.getBoundingClientRect(); if (r.height <= LESS + MORE) piece(r);
+    }
+    const texts = document.createTreeWalker(li, 4); // NodeFilter.SHOW_TEXT
+    while (texts.nextNode()) {
+      const { parentElement: around } = texts.currentNode, quote = around.closest(".quote")?.getBoundingClientRect();
+      if (around.closest(".sr, .avatar")) continue;
+      line.selectNodeContents(texts.currentNode);
+      // Above and under the letters there is some room. A quote shows only its first lines.
+      for (const r of line.getClientRects?.() ?? []) if (!quote || r.bottom <= quote.bottom + 1) piece(r, 1, 1);
+    }
+  }
+  const near = (list) => list.filter((d) => d >= -LESS && d <= MORE).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+  const start = near(starts.map(([a, b]) => Math.round(Math.min(Math.max(y, a), b) - y)));
+  if (start !== undefined) return start;
+  return near([0, ...pieces.flatMap(([a, b]) => [Math.floor(a - y), Math.ceil(b - y)])].filter((d) => !pieces.some(([a, b]) => a < y + d && b > y + d))) ?? 0;
+}
+function fitEnd(box) {
+  const high = fitFor = highOf(box);
+  if (!high) return; // out of sight, or nothing there
+  const style = getComputedStyle(box);
+  const y = (parseFloat(style.paddingTop) || 0) + high + (parseFloat(style.paddingBottom) || 0) - fitted - box.clientHeight;
+  const fit = y > 0 ? clearOf(box, y) : 0;
+  if (fit !== fitted) box.style.setProperty("--fit", `${fitted = fit}px`);
+}
+// fit: not when only the list got higher or lower, as by a keyboard or a longer text being written. The messages would hop.
+function toBottom(fit = !held && highOf($("messages")) !== fitFor) {
+  const box = $("messages");
+  if (fit) fitEnd(box);
+  box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at;
+}
+// A message that was looked for, in the middle. The room under the last one is the usual again, or one near the end would
+// stand elsewhere, and it stays that way while the page keeps to that message.
+function toMiddle(li) {
+  if (fitted) $("messages").style.setProperty("--fit", `${fitted = 0}px`);
+  opening = false;
+  li.scrollIntoView({ block: "center" });
+}
 async function toLatest() {
   if (S.at) { S.at = S.found = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
-  toBottom();
+  toBottom(true);
 }
 // Show one message where it was said, wherever that is.
 async function goTo({ id, channel_id, created_at }) {
@@ -3144,7 +3322,7 @@ async function goTo({ id, channel_id, created_at }) {
   if (S.found !== id) return; // on the way somewhere else by now
   const li = [...$("messages").children].find((x) => x.dataset.id === id);
   if (!li) { unmark(); toast(t("reply.gone")); return; }
-  li.scrollIntoView({ block: "center" });
+  toMiddle(li);
   atEnd = false; stick = nearBottom(); // the note above the messages may just have come, and that alone must not pull it back down
   foundAt = Date.now(); held = true;
 }
@@ -3158,7 +3336,7 @@ function unmark() {
   $("messages").querySelector(".found")?.classList.remove("found"); // the very row, so that it fades
 }
 function acted(e) {
-  held = false;
+  held = opening = false;
   if (foundAt && Date.now() - foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark();
 }
 // A picture or recording that is on the page stays in its row while the new one is made, with this in its place there:
@@ -3246,7 +3424,8 @@ function renderMessages() {
     rows.push(li);
   }
   if (empty) rows.push(empty);
-  if (!here) rows.push(el("li", { class: "wait" }, t("loading")));
+  if (!here) rows.unshift(S.stale ? unreadView() : waitView()); // what I just wrote stands under it
+  if (waitSaid && (here || S.stale)) { waitSaid = false; $("arrived").textContent = ""; }
   const busy = typingRow();
   if (busy) rows.push(busy);
   // A reason being typed stays in hand, with what is selected, when its row is drawn anew.
@@ -3257,7 +3436,10 @@ function renderMessages() {
   const line = document.activeElement?.closest?.(".chain summary")?.parentNode.dataset.key;
   // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
   const act = document.activeElement?.closest?.(".reply-btn, .react-btn"), actOf = act?.closest("li").dataset.id;
+  const retry = retried || !!document.activeElement?.closest?.("#messages > .empty button");
   putRows(ol, rows);
+  if (here || S.stale) retried = false;
+  if (retry && !here && S.stale && document.activeElement === document.body) ol.querySelector(".empty button")?.focus({ preventScroll: true });
   if (line && !document.activeElement?.closest?.(".chain summary")) {
     // The line for several is gone once one is left, or all have answered: then the first one under that message.
     const at = ol.querySelector(`[data-key="${line}"]`) ?? ol.querySelector(`.chain [data-key^="${line.split("|")[0]}|"]`); // put away among the others, closed: the line for all of them
@@ -3276,7 +3458,7 @@ function renderMessages() {
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
   if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
-    toBottom(); renderMessages.first &&= !here;
+    toBottom(renderMessages.first || opening || undefined); renderMessages.first &&= !here;
     if (arriving.size) moveIn(ol, end?.dataset.id, was);
     return;
   }
@@ -3820,7 +4002,7 @@ function renderBotChannels(box) {
 }
 // Shown once the live connection has been down for a while, not on every blip.
 const liveLost = () => S.downSince > 0 && Date.now() - S.downSince > 8000;
-function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); $("stale-note").hidden = !S.stale || S.shown !== S.channelId; $("live-note").hidden = !liveLost() || S.stale; $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -3951,6 +4133,7 @@ function takeChannel() {
   const had = S.at ? null : kept.get(S.channelId);
   Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false, stale: false });
   takeChannel.turn = readChannel.turn ?? 0;
+  if (!had) startWait(SOON);
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
 // A read failed. If the open channel was not read since it was opened, what is shown may be old.
@@ -3978,6 +4161,7 @@ async function readChannel() {
   ]);
   if (gone()) return;
   await unseal(ch, messages);
+  if (S.shown !== ch) await waitSeen();
   if (gone()) return;
   if (S.shown !== ch) { // opened for the first time: the messages at once, the rest when it is here
     Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
@@ -4392,7 +4576,7 @@ function tick() {
 async function openChannel(id, at = null) {
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
   if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
-  S.channelId = id;
+  S.channelId = id; opening = true;
   setAddress(id);
   S.at = at;
   if (!at) unmark(); // not on the way to a message (anymore)
@@ -4403,7 +4587,7 @@ async function openChannel(id, at = null) {
   redraw(); // what is in the box goes there, also while it is still being read
   S.push?.looks();
   if (other) { slideTo(was); if (S.shown) comeIn(); }
-  if (S.shown && !at) { toBottom(); ensureUrls(); }
+  if (S.shown && !at) { toBottom(true); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
     if (turn === openChannel.turn) { readFailed(); S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
     throw e;
@@ -5886,7 +6070,7 @@ async function openLink() {
 const outline = [...$("loading").children], loadingText = $("loading-text"); // as in index.html
 function showLoading(text) {
   const box = $("loading");
-  if (text === null) { box.hidden = true; box.classList.remove("ahead"); return; } // laid out once is enough
+  if (text === null) { box.hidden = true; box.classList.remove("ahead"); startWait(0); return; } // laid out once is enough
   loadingText.removeAttribute("data-i18n");
   if (loadingText.textContent !== text) loadingText.textContent = text;
   box.classList.remove("over"); box.classList.add("frame"); // only for who is signed in
@@ -6014,7 +6198,10 @@ async function signedIn(session) {
     loadPlan();
     S.secretReady = loadSecret(session);
     if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
-    await openChannel(S.channelId);
+    try { await openChannel(S.channelId); } catch (e) {
+      if (S.session?.user.id !== session.user.id || !S.stale) throw e;
+      toast(t("load.failed", { why: friendly(e) })); // the page is there, and says it in the place of the messages
+    }
     if (linked) openLink(); // another one came while this was loading
   } catch (e) {
     if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
@@ -6543,11 +6730,20 @@ let stick = true, size = null;
 // Whether someone is right at the newest message. A picture that gets its height once it
 // is here moves the end away; only going up leaves it.
 let atEnd = true, endTop = 0;
-const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
+// The button that leads down takes room beside the bots to mention. When the size of something is what brings or takes it, that
+// waits for the next frame: the browser has told the sizes around it already.
+function sized(run) {
+  const button = $("to-latest"), was = button.hidden;
+  run();
+  if (button.hidden === was) return;
+  button.hidden = was;
+  requestAnimationFrame(() => { button.hidden = !S.at && fromEnd() < 400; });
+}
+const grown = globalThis.ResizeObserver && new ResizeObserver(() => sized(() => {
   const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
-  if (li) li.scrollIntoView({ block: "center" });
+  if (li) toMiddle(li);
   else if (atEnd) toBottom();
-});
+}));
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {
   const box = $("messages");
@@ -6555,7 +6751,7 @@ function scrolled() {
   atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 4 || (atEnd && box.scrollTop >= endTop - 1);
   endTop = box.scrollTop;
   stick = atEnd || nearBottom();
-  $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
+  $("to-latest").hidden = !S.at && fromEnd() < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
@@ -6570,9 +6766,12 @@ document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Dat
 $("mention-chips").addEventListener("scroll", chipsEdge);
 $("mention-chips").addEventListener("wheel", chipsWheel, { passive: false });
 $("mention-chips").addEventListener("focusin", chipSeen);
+// Another window or a turned phone: once it stays as it is, not at every step on the way.
+let still = 0;
+window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(); else scrolled(); }).observe($("messages"), { box: "border-box" });
-  new ResizeObserver(chipsEdge).observe($("mention-chips"));
+  new ResizeObserver(() => sized(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); })).observe($("messages"), { box: "border-box" });
+  new ResizeObserver(() => requestAnimationFrame(chipsEdge)).observe($("mention-chips"));
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"], ["mcp-schedule-copy", "mcp-schedule-text", "prompt"], ["connect-schedule-copy", "connect-schedule-text", "prompt"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
