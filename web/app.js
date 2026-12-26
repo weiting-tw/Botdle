@@ -45,7 +45,9 @@ async function asThem(url, { headers } = {}) {
   if (sb.auth.lastRefreshFailure?.expiresAt > Date.now() + 59_000) return;
   renewNow();
   const { data } = await sb.auth.getSession();
-  if (data.session) headers.set("Authorization", `Bearer ${data.session.access_token}`);
+  // Someone signed in in another tab: that is known here a moment before what the tab stored can be read (WebKit). Until then, by what it told.
+  const own = data.session ?? (S.session?.expires_at > Date.now() / 1000 ? S.session : null);
+  if (own) headers.set("Authorization", `Bearer ${own.access_token}`);
 }
 const $ = (id) => document.getElementById(id);
 drawStill(); liven();
