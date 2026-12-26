@@ -5540,6 +5540,7 @@ async function signedIn(session) {
     S.secretReady = loadSecret(session);
     await openChannel(S.channelId);
   } catch (e) {
+    if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
     if (/^invite_required/.test(e.message)) { askInvite(); return; }
     showInstead(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));

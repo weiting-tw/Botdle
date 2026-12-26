@@ -60,7 +60,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, 
       } };
     const from = (t) => {
       const who = T.session?.access_token; let insert = null;
-      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); if (T.reads?.table === t) { T.reads.asked = true; await T.reads.until; } return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
+      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); if (T.reads?.table === t) { T.reads.asked = true; const r = T.reads; await r.until; if (r.cut) return ok({ data: null, error: { message: "TypeError: Load failed" } }); } return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
       for (const m of ["select", "order", "limit", "gte", "lte", "gt", "in", "eq"]) q[m] = () => q;
       q.insert = (x) => { insert = x; return q; };
       return q;
@@ -215,6 +215,17 @@ for (const [when, fails] of [["", false], [", which then fails", true], [", whic
   const asked = T.reads.asked; T.reads = null; T.errors.length = 0;
   T.auth("SIGNED_OUT", null); go(); await wait();
   check("leaving while the page reads its channels again: no error from that", asked && !T.errors.length, `${asked} ${T.errors.join(" | ")}`);
+}
+
+// WebKit ends what is being read at once when the page is loaded again; elsewhere an answer can still come in between.
+for (const [how, table, cut] of [["cut off", "workspace_members", true], ["answered late", "channels", false]]) {
+  let go;
+  const T = tab({ session: ALICE, set: { reads: { table, cut, until: new Promise((r) => { go = r; }) } } });
+  for (let i = 0; i < 50 && !T.reads.asked; i++) await wait(20);
+  const asked = T.reads.asked, { d } = T; T.reads = null; T.errors.length = 0;
+  T.auth("SIGNED_OUT", null); go(); await wait(5);
+  const drawn = !d.getElementById("loading").hidden; await wait();
+  check(`leaving while the page is still opening, its read ${how}: no error from that, and none on the page`, asked && !T.errors.length && !drawn && !T.$("login").hidden, `${asked} ${drawn} ${T.errors.join(" | ")}`);
 }
 
 // ---- a page the browser opens again with the text that was in it ----
