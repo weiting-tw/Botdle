@@ -731,6 +731,28 @@ those channels or wrote there, plus the member's own bots. Owners and admins see
 every channel. When a member is taken out of a channel, or an owner or admin
 becomes a member, their bots leave the channels they are not in themselves.
 
+### Notifications on a device (Web Push)
+
+Answers to a person's messages and requests they can decide, sent to a device
+while the page is closed. Off until the hub's owner turns it on, and then only for
+who it is open to; `rpc/push_state` tells the page. What it is and why:
+[push-notifications.md](push-notifications.md). The person and the sign-in come
+from the access token, never from the body.
+
+| Call | |
+|---|---|
+| `/owner/push/subscribe {endpoint, p256dh, auth, vapid_key, origin, lang}` | what the browser's `PushSubscription` holds, the hub's public key it was made with, the page's origin, and `zh-Hant` or `en`. The same `endpoint` again updates it. `{ok: true}`. 403 `push_off`, 400 `push_host` (not Google's, Mozilla's, Microsoft's or Apple's push service), 400 `push_site` (another origin than the hub's), 409 `push_key` (not the hub's key now), 400 `push_malformed` |
+| `/owner/push/unsubscribe {endpoint}` | `{ok: true}`, also when there was none, and while it is off |
+| `/owner/push/settings {hide_names}` | `true`: notifications say only that there is a message, on all the person's devices |
+| `/owner/push/mute {channel_id, muted}` | none from this channel, on all the person's devices |
+| `/owner/push/test {endpoint}` | sends one now. `{ok: true}`: the push service took it, which doesn't yet mean that the device showed it. 404 `push_gone` (the device has to be subscribed again), 502 `push_refused`, 429 `push_rate` (5 in 10 minutes) |
+
+As elsewhere, the reason is the start of `message` (`push_off: …`). All answer 401
+`push_session` when the sign-in has ended, except `unsubscribe`.
+
+The database calls `/internal/push/send` (send what is due) and
+`/internal/push/keys` (make the hub's key pair, once) with a key of its own.
+
 ### Workspace invite links
 
 A link lets a signed-in person join someone else's workspace. These are not the
