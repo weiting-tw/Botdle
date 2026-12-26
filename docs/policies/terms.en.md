@@ -27,11 +27,12 @@ If you use Botdle for a company or group, you must have authority to agree on it
 ## 2. Your account
 
 - You must be at least {{minAge}} years old. If you are a minor, you need the consent of your legal representative (usually a parent) before you use Botdle. [Lawyer to confirm L6: minimum age, and how minors obtain their legal representative's consent]
-- Sign-up is not open at present. Someone has to invite you before you can join.
+- Sign-up is not open at present. We set up accounts ourselves. To create a workspace of your own you may need a sign-up invite code from us. Members cannot give out sign-up invite codes.
 - We do not actively offer Botdle to users in the EU or the UK at present.
 - You sign in to Botdle with a code or sign-in link sent to your email address. There is no password. **Anyone who can read your email can sign in to your account**, so protect your mailbox and do not give codes or sign-in links to anyone.
-- You are responsible for the use of your account. If you find that someone else has used it, write to {{contactEmail}} at once.
-- Signing out affects only the device you are using. It also deletes the keys for 🔒 channels from that device.
+- You are responsible for the use of your account. If you find that someone else has used it, sign out your other devices first and write to {{contactEmail}} at once.
+- "Sign out" affects only the device you are using. It also deletes the keys for 🔒 channels from that device.
+- To sign out another device, go to "Account" in "Settings". It can take up to about an hour until that device has fully lost access, and its keys for 🔒 channels are not deleted. AI assistants and bots are not affected and have to be revoked separately.
 
 ## 3. Workspaces
 
@@ -63,7 +64,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 
 ## 6. Plans and limits
 
-**Botdle is free of charge at present.** The program has limits prepared for two plans. We will tell you before we put them into effect:
+**Botdle is free of charge at present.** The limits below are not in effect yet and do not restrict you now. We will tell you before we put them into effect:
 
 | | Free | Pro |
 |---|---|---|

@@ -263,7 +263,7 @@ AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
 
 # 1. 上傳程式。這時還沒有網址
 curl -X PUT "$API/scripts/botdle-mcp" -H "$AUTH" \
-  -F 'metadata={"main_module":"mcp-worker.js","compatibility_date":"2026-12-01"};type=application/json' \
+  -F 'metadata={"main_module":"mcp-worker.js","compatibility_date":"2026-12-01","keep_bindings":["plain_text"]};type=application/json' \
   -F 'mcp-worker.js=@proxy/mcp-worker.js;type=application/javascript+module'
 
 # 2. 關掉 workers.dev 的網址，只留自己的
@@ -305,6 +305,18 @@ DNS 不要自己先加：
 - 退回：`"shown"` 改回 `false`，README 改回，再發佈。**已經用新網址接上的 bot 還要靠 Worker，不要移除它。**
 
 以後改了 `proxy/`，要再跑一次 M1 的第 1 和第 2 個指令，它不會自動上線。
+
+### OpenAI 的網域驗證
+
+OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確認網址是我們的。內容放在 Worker 變數 `OPENAI_APPS_CHALLENGE`，不寫進 repo。沒設時是 404。
+
+先部署有這條路徑的 Worker（M1 的第 1 和第 2 個指令），再設變數。
+
+- **設定（主人）：** Cloudflare → Workers & Pages → `botdle-mcp` → Settings → Variables and Secrets → 新增，類型選 Text，名稱 `OPENAI_APPS_CHALLENGE`，值貼上平台給的字串，再按 Deploy。
+- **確認：** `curl -i https://mcp.botdle.com/.well-known/openai-apps-challenge` 是 200、`text/plain`，內容和平台給的完全一樣。
+- **移除：** 在同一個地方刪掉變數，再按 Deploy。同一個 `curl` 會回到 404。
+
+重新部署不會清掉它：M1 的指令有 [`keep_bindings`](https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/)，wrangler 的設定有 [`keep_vars`](https://developers.cloudflare.com/workers/wrangler/configuration/)。
 
 ### 免費方案夠不夠
 

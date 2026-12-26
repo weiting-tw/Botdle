@@ -798,6 +798,11 @@ refused with `workspace_needed: …`. Without auth it answers 401 with
 | `list_skills` | the guides for working in Botdle: `name`, `description` (when to read it) and `digest` of each, see "Skills" |
 | `get_skill {name}` | the full text of one: `name`, `digest`, `text` (Markdown) |
 
+Every tool has a `title` and all four `annotations` (`readOnlyHint`,
+`destructiveHint`, `idempotentHint`, `openWorldHint`); why each has its values is in
+[mcp-listing.md](mcp-listing.md) (繁體中文). The texts of the tools say what they do
+and what follows from it, and give the agent no orders.
+
 Messages for an MCP bot wait until the agent calls `get_new_messages`; its
 platform can subscribe to be told about them at once (next section). A revoked or unknown `bdl_…` token gets 401 on every
 request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed

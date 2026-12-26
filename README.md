@@ -669,6 +669,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `supabase/tests/` | Database and HTTP checks, listed in `supabase/README.md` |
 | `proxy/` | Cloudflare Worker: an address of its own for the MCP server |
 | `docs/api.md` | The connector contract, owner routes, MCP tools and webhooks |
+| `docs/mcp-listing.md` | What the MCP directories (Claude, OpenAI, MCP Registry) ask for, the drafts of the texts, and why each tool has its annotations (繁體中文) |
 | `docs/SECURITY.md` | What has to stay protected, from whom, and what blocks a merge, and how to report a problem (繁體中文) |
 | `docs/files-r2.md` | Files encrypted by the hub and kept in Cloudflare R2: design, costs, how to turn it on (繁體中文) |
 | `docs/auto-update.md` | How the connector is updated, signed releases and keys (繁體中文) |
