@@ -1020,11 +1020,13 @@ function leftWorkspace() {
     headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${S.session.access_token}`, "Content-Type": "application/json" } }).catch(() => {});
 }
 // ---- another workspace of one's own ----
-// request: made when the form opens and kept for every try, so that an answer that got lost doesn't make two.
-let newWs = { request: null, busy: false };
+// asked: the request for each name that was sent, the same for every try, so that an answer that got lost doesn't make two.
+// unclear: no answer said whether it was made. Then the form opens again as it was.
+const freshWs = () => ({ asked: new Map(), busy: false, unclear: false });
+let newWs = freshWs();
 function openNewWs() {
-  if (!newWs.busy) {
-    newWs = { request: crypto.randomUUID(), busy: false };
+  if (!newWs.busy && !newWs.unclear) {
+    newWs = freshWs();
     $("ws-new").reset(); $("ws-new-msg").textContent = "";
   }
   showNewWs();
@@ -1038,14 +1040,22 @@ async function createWs(e) {
   const now = newWs, msg = $("ws-new-msg"), btn = $("ws-new-go"), name = $("ws-new-name").value.trim();
   if (now.busy) return;
   if (!name) { msg.textContent = t("ws.name.blank"); $("ws-new-name").focus(); return; }
-  const make = async () => (await hub("/owner/workspaces/create", { name, request_id: now.request })).workspace;
+  if (!now.asked.has(name)) now.asked.set(name, crypto.randomUUID()); // the hub would answer another name with the one it made before
+  const make = async () => {
+    try {
+      const { workspace } = await hub("/owner/workspaces/create", { name, request_id: now.asked.get(name) });
+      now.unclear = false;
+      return workspace;
+    } catch (err) { now.unclear ||= !(err.status < 500); throw err; }
+  };
   const free = () => { now.busy = btn.disabled = false; say(btn, () => t("ws.new.go")); };
   now.busy = btn.disabled = true; msg.textContent = ""; say(btn, () => t("ws.new.busy"));
   try {
     const made = await make();
     if (now !== newWs) return; // signed out meanwhile
     free(); closeSheet("ws-new-sheet"); closeSheet("settings-sheet");
-    goToWorkspace(made.id, t("ws.new.done", { name: made.name }));
+    const done = t("ws.new.done", { name: made.name });
+    goToWorkspace(made.id, done).then((went) => { if (went === false) { toast(done, 6000); readWorkspaces(); } });
   } catch (err) {
     if (now !== newWs) return;
     free();
@@ -1054,8 +1064,9 @@ async function createWs(e) {
       askInvite(async () => { const made = await make(); openAgain(made.id, t("ws.new.done", { name: made.name })); }, () => { showLoading(null); $("app").hidden = false; syncLayout(); showNewWs(); });
       return;
     }
-    const max = /^workspace_limit/.test(err.message) && wsMenu.known?.max_owned, why = max ? t("ws.full", { n: max }) : t("ws.own.failed", { why: friendly(err) });
-    if ($("ws-new-sheet").open) msg.textContent = why; else toast(why, 6000);
+    const max = /^workspace_limit/.test(err.message) && wsMenu.known?.max_owned, why = max ? t("ws.full", { n: max }) : t(now.unclear ? "ws.new.unclear" : "ws.own.failed", { why: friendly(err) });
+    msg.textContent = why;
+    if (!$("ws-new-sheet").open) toast(why, 6000);
   }
 }
 // ---- the account's menu ----
@@ -4772,6 +4783,7 @@ function tick() {
   if (document.hidden && S.session && S.downSince) { renewNow(); sb.realtime.connect(); } // as the person, not with the key of the page
   if (!S.session || !S.workspace || document.hidden) return;
   stillSignedIn(300000);
+  sawWorkspace(60000); // what comes in the other channels doesn't say so here
   if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
   if (S.downSince && S.channelId && Date.now() - Math.max(S.downSince, S.subscribedAt) > 30000) subscribe();
   if (Date.now() - S.refreshedAt >= (S.downSince ? 15000 : 60000)) refreshSoon(true);
@@ -5131,12 +5143,14 @@ function send(e) {
 // the database takes it only once, and a read tells by it that the real one is there.
 // tried: it may have arrived although no answer came. workspace_id: where it was written, whichever is open by now.
 // again: from the page before this one (leaveTexts), so its files are only what the hub has of them.
+// "sending" with a why: takeBack() is only asking whether it arrived.
 const outId = (out) => `out-${out.key}`;
 const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
 const outNow = (out) => out.state !== "sending" ? null : out.doing ? t("send.uploading", out.doing) : t("out.sending");
 const outFiles = (out) => out.files.length ? el("div", { class: "attachments" }, out.files.map((f) => kindOf(storedType(f), f.name) === "image"
   ? el("span", { class: "photo" }, el("img", { src: thumbUrl(f), alt: f.name }))
-  : el("span", { class: "file-chip", title: f.name }, f.name))) : null;
+  : el("span", { class: "file-chip", title: f.name }, f.name)))
+  : out.again && out.uploaded.length ? el("div", { class: "attachments" }, out.uploaded.map(({ name }) => el("span", { class: "file-chip", title: name }, name))) : null;
 const outFailed = (out) => el("div", { class: "out-failed" }, el("p", {}, t("send.failed", { why: friendly(out.why) })),
   !isArchived(out.channel_id) && el("div", { class: "row" }, el("button", { type: "button", onclick: () => { deliver(out); renderMessages(); if (!touch) $("body").focus(); } }, t("out.again")),
     el("button", { type: "button", class: "link-btn", onclick: () => takeBack(out) }, t("out.back"))));
@@ -5234,6 +5248,7 @@ async function takeBack(out) {
   S.outbox = S.outbox.filter((o) => o !== out);
   S.drafts.set(out.channel_id, out.again ? { ...out, replyTo: null } : out);
   bringBack(); renderMessages(); $("body").focus();
+  if (out.again && out.uploaded.length) toast(t("out.files.again"), 6000);
 }
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
@@ -5950,7 +5965,7 @@ let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is l
 function leaveTexts(all) {
   const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => all || !locked(ch, x);
   const out = S.outbox.filter((o) => (all ? o.state === "sending" : o.state !== "sent") && !locked(o.channel_id, o) && o.uploaded.length >= o.files.length);
-  const back = S.outbox.filter((o) => (all ? o.state === "failed" : o.state !== "sent") && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
+  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
   const drafts = [...S.drafts, ...back, ...(box === resuming ? [] : [[S.channelId, { body: box, replyTo: S.replyTo }]])].filter(may);
   const texts = drafts.map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
   leftMark = null;
@@ -5959,7 +5974,7 @@ function leaveTexts(all) {
     if (!texts.length && !out.length && !back.length) return;
     const page = crypto.randomUUID();
     sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, page, at: Date.now(), texts, locked: drafts.filter(([ch, x]) => locked(ch, x)).map(([ch]) => ch),
-      out: out.map((o) => ({ ...o, files: [], again: true, doing: null, replyTo: o.replyTo && { m: { id: o.replyTo.m.id } }, why: o.why && { message: o.why.message, code: o.why.code } })) }));
+      out: out.map((o) => ({ ...o, state: o.why ? "failed" : o.state, files: [], again: true, doing: null, replyTo: o.replyTo && { m: { id: o.replyTo.m.id } }, why: o.why && { message: o.why.message, code: o.why.code } })) }));
     leftMark = page;
   } catch { /* storage may be blocked */ }
 }
@@ -6015,7 +6030,8 @@ async function goToWorkspace(id, said, channel) {
     if (run !== going || !S.session) return; // they chose another one meanwhile
   }
   const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length || x.uploaded?.length);
-  if (!files || await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) openAgain(id, said, channel);
+  if (files && !await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) return false; // they stay
+  openAgain(id, said, channel);
 }
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
@@ -6557,7 +6573,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu(); closeWsMenu();
-  wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = { request: null, busy: false }; $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
+  wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); $("body").value = "";

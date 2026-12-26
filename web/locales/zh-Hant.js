@@ -347,6 +347,7 @@ export default {
     "ws.new.go": "建立",
     "ws.new.busy": "建立中…",
     "ws.new.done": "已建立「{name}」",
+    "ws.new.unclear": "還不確定有沒有建好。用同一個名稱再按一次，不會多一個；改了名稱會另外建一個。（{why}）",
     "ws.full": "自己的工作區最多 {n} 個",
     "people.title": "成員",
     "people.manage": "管理 {name}",
@@ -454,6 +455,7 @@ export default {
     "out.arrived": "這則其實已經送到了，不用重送",
     "out.unsure": "還不能放回輸入框，因為查不到這則有沒有送到：{why}",
     "out.files.lost": "有附檔的訊息沒送出。文字放回輸入框了，檔案要重新選。",
+    "out.files.again": "檔案放不回輸入框，要重新選。",
     // ---- replying, searching, @all ----
     "reply": "回覆",
     "reply.label": "回覆 {who} 的訊息",

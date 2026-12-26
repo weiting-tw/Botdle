@@ -517,6 +517,27 @@ const missing = async () => ({ data: null, error: { message: "Could not find the
   form(); T.type(T.$("ws-new-name"), "Trips"); send();
   check("a form opened later is another request: a second one, with the same name if they like", await until(() => T.pages === 3) && made.size === 2, made.size);
 }
+{ // no answer said whether it was made
+  const B = world(), T = tab(B, { session: BEN }), M = menu(T), made = makes(B, T), make = T.hub[CREATE]; await T.at("from my place");
+  const form = () => { M.open(); M.row("add").click(); }, field = () => T.$("ws-new-name"), msg = () => T.$("ws-new-msg").textContent, send = () => T.submit(T.$("ws-new"));
+  const again = async () => { T.$("ws-new-sheet").close(); await wait(); form(); }, ids = () => T.did(CREATE).map((b) => b.request_id);
+  T.hub[CREATE] = () => new Error("not today"); form(); T.type(field(), "Trips"); send(); await until(msg); const no = msg(); await again();
+  check("refused, closed and opened again: an empty form", /^Not created/.test(no) && !field().value && !msg(), `${no} | ${field().value} | ${msg()}`);
+  T.hub[CREATE] = (b) => { make(b); throw new TypeError("Failed to fetch"); }; T.type(field(), "Trips"); send(); await until(msg); await again();
+  check("no answer, closed and opened again: the name is still there, and it says that this is not certain", field().value === "Trips" && /can’t tell yet/.test(msg()), `${field().value} | ${msg()}`);
+  send(); await until(() => T.did(CREATE).length === 3 && !T.$("ws-new-go").disabled);
+  check("... sent again it is the same request, but not that of the one refused", ids()[1] === ids()[2] && ids()[0] !== ids()[1] && made.size === 1, ids().join());
+  T.type(field(), "Books"); send(); await until(() => T.did(CREATE).length === 4 && !T.$("ws-new-go").disabled);
+  check("... with another name it is another one, so nobody gets the old name", ids()[3] !== ids()[2] && [...made.values()].map((w) => w.name).join() === "Trips,Books", [...made.values()].map((w) => w.name).join());
+  T.type(field(), "Trips"); send(); await until(() => T.did(CREATE).length === 5 && !T.$("ws-new-go").disabled);
+  check("... and back to the first name: the first request", ids()[4] === ids()[1] && made.size === 2, ids().join());
+}
+{ // made, but they stay because of a file
+  const B = world(), T = tab(B, { session: BEN }), M = menu(T); makes(B, T); await T.at("from my place"); await until(() => reads(T)); await wait();
+  Object.defineProperty(T.$("attach-input"), "files", { configurable: true, value: [new T.w.File(["abc"], "a.txt", { type: "text/plain" })] }); T.$("attach-input").dispatchEvent(new T.w.Event("change"));
+  M.open(); M.row("add").click(); await wait(); const before = reads(T); T.type(T.$("ws-new-name"), "Trips"); T.submit(T.$("ws-new")); await until(() => T.$("ask").open); T.$("ask-no").click();
+  check("made, and they stay for a file that was not sent: it says that it was made, and the list is read again", await until(() => /Trips.* is ready/.test(T.$("toast").textContent)) && T.pages === 1 && reads(T) === before + 1, `${T.$("toast").textContent} ${T.pages} ${reads(T)} ${before}`);
+}
 {
   const B = world(); B.max = 3; for (const id of ["w3", "w4"]) { B.workspaces.push({ id, name: id, owner_id: "u-ben" }); B.workspace_members.push({ workspace_id: id, user_id: "u-ben", role: "owner" }); }
   const T = tab(B, { session: BEN }), M = menu(T); await T.at("from my place"); await until(() => reads(T)); await wait(); M.open();
@@ -543,10 +564,12 @@ for (const [what, rpc, says] of [["with the number, where it is known", {}, /at 
   check("... messages that come in the same minute don't say it again", looks(T) === "wa", looks(T));
   const now = Date.now; Date.now = () => now() + 61000; try { comes("n3"); comes("n4"); } finally { Date.now = now; } await wait();
   check("... a minute later one does", looks(T) === "wa,wa", looks(T));
+  Date.now = () => now() + 130000; try { T.tick(); T.tick(); } finally { Date.now = now; } await wait();
+  check("... and so does a page that stays open with nothing new in its channel, once a minute", looks(T) === "wa,wa,wa", looks(T));
   turn(true); await wait();
-  check("... and leaving the page does at once", looks(T) === "wa,wa,wa", looks(T));
+  check("... and leaving the page does at once", looks(T) === "wa,wa,wa,wa", looks(T));
   Date.now = () => now() + 200000; try { comes("n5"); } finally { Date.now = now; } await wait();
-  check("... what comes while nobody looks is news", looks(T) === "wa,wa,wa", looks(T));
+  check("... what comes while nobody looks is news", looks(T) === "wa,wa,wa,wa", looks(T));
   check("... and when the hub refuses it, the page says nothing", T.$("toast").hidden && !T.errors.length, T.errors.join());
 }
 

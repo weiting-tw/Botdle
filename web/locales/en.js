@@ -347,6 +347,7 @@ export default {
     "ws.new.go": "Create",
     "ws.new.busy": "Creating…",
     "ws.new.done": "“{name}” is ready",
+    "ws.new.unclear": "We can’t tell yet whether it was created. Try again with the same name and you won’t get two; a different name makes another one. ({why})",
     "ws.full": "You can have at most {n} workspaces of your own",
     "people.title": "Members",
     "people.manage": "Manage {name}",
@@ -454,6 +455,7 @@ export default {
     "out.arrived": "This one did arrive, so there is no need to send it again",
     "out.unsure": "It can’t go back to the box yet, because we could not check whether it arrived: {why}",
     "out.files.lost": "A message with files was not sent. Its text is back in the box; pick the files again.",
+    "out.files.again": "The files can’t go back to the box. Pick them again.",
     // ---- replying, searching, @all ----
     "reply": "Reply",
     "reply.label": "Reply to the message from {who}",

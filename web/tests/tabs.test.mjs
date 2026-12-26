@@ -80,6 +80,7 @@ function tab(W, { session = ANN, at = "", stored = {}, closed = false } = {}) {
           const error = await answer;
           return { data: null, error: error ?? (twice ? { code: "23505", message: "duplicate key" } : null) };
         }
+        await T.slow;
         if (T.down) return { data: null, error: { message: "Failed to fetch" } };
         const rows = structuredClone(seen(B, me, t).filter((r) => tests.every((f) => f(r))));
         if (t === "workspaces" || t === "workspace_members") T.reads.push(rows.map((r) => t === "workspaces" ? r.id : r.workspace_id).join());
@@ -285,6 +286,30 @@ async function two(W = browser(world())) {
   const [W, one] = await two(); one.hub["/owner/attachments"] = () => never;
   one.file("b.txt"); await one.send("half up"); one.reload(); await one.at("in general");
   check("they were not: it says so, and the text is back in the box", one.box() === "half up" && /files was not sent/.test(one.says()) && !sent(W, "half up").length, one.info());
+}
+{
+  const [W, one] = await two(); W.next = [{ store: false, answer: { message: "Failed to fetch" } }];
+  await one.send("second thoughts"); await until(() => one.rows("second thoughts")[0]?.classList.contains("failed"));
+  one.slow = never; one.press("Back to the box"); await wait(); const asking = one.rows("second thoughts")[0].classList.contains("sending");
+  one.slow = null; one.reload(); await one.at("second thoughts"); await wait(200);
+  check("loaded again while it goes back to the box: it is not sent by itself", asking && sent(W, "second thoughts").length === 1 && one.rows("second thoughts")[0]?.classList.contains("failed"), `${asking} ${sent(W, "second thoughts").length} ${one.info()}`);
+}
+{
+  const [W, one] = await two(); W.next = [{ store: false, answer: { message: "Failed to fetch" } }];
+  one.file("c.txt"); await one.send(""); await until(() => one.$("messages").querySelector(".failed")); one.reload(); await one.at("in general");
+  const shown = () => one.$("messages").querySelector(".msg.failed")?.textContent ?? "";
+  check("not sent, only a file, and loaded again: it still says which file", shown().includes("c.txt"), shown());
+  one.press("Back to the box"); await until(() => /Pick them again/.test(one.says()));
+  check("... back to the box: it says that the file has to be picked again", /Pick them again/.test(one.says()), one.info());
+}
+{
+  const [, one] = await two(); one.hub["/owner/attachments"] = () => never; one.file("d.txt"); await one.send("still going up");
+  let code = false; one.hub["/owner/invites/redeem"] = () => { code = true; return {}; };
+  one.hub["/owner/workspaces/create"] = () => { if (!code) throw new Error("invite_required: enter an invite code"); return { workspace: { id: "wc", name: "The club" } }; };
+  const submit = (n) => one.$(n).dispatchEvent(new one.w.Event("submit", { cancelable: true }));
+  one.$("ws-name").click(); one.$("ws-menu").querySelector('[data-key="add"]').click(); one.$("ws-new-name").value = "New"; submit("ws-new");
+  await until(() => one.$("invite-form")); one.$("invite-code").value = "AAAA"; submit("invite-form"); await until(() => one.pages === 2); await one.at("in the club"); one.link(GENERAL); await one.at("in general");
+  check("a new workspace that took an invite code: the words of a message whose file was still going up are in its box", one.box() === "still going up", one.info());
 }
 { // "Duplicate tab" copies the storage of the tab
   const [W, one] = await two(), h = held(); W.next = [{ before: h.until }];
