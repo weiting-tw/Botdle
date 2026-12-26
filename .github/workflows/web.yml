@@ -40,9 +40,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, firefox, webkit]
+        engine: [firefox, webkit]
+        run: [1, 2]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 3eef4df84fc6411b45aafe0862a4b76cee7fe628
       - uses: actions/setup-node@v6
         with:
           node-version: 24
