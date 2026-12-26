@@ -181,6 +181,11 @@ check("more than fit can't be kept", full === true && keep()?.disabled === false
 plan = on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), made: true, bots: many.map((b) => ({ ...b, kept: b.agent_id !== "a2" })) }) });
 await press(d.getElementById("plan-body"), "就留這些");
 check("the choice goes to the hub, and the question is gone", JSON.stringify(last("/owner/plan/choose")?.agent_ids) === '["a1","a3","a4"]' && note() === "" && ticks()[1]?.checked === false, JSON.stringify(last("/owner/plan/choose")));
+const other = (id) => on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), made: true, bots: many.map((b) => ({ ...b, kept: b.agent_id !== id })) }) });
+plan = other("a1"); await press(d.getElementById("plan-body"), "就留這些");
+check("another choice of as many shows at once", ticks().map((x) => x.checked).join() === "false,true,true,true", ticks().map((x) => x.checked).join());
+tick(3, false); globalThis.__tick(); await wait();
+check("and what is ticked after it stays as it is ticked", ticks()[3].checked === false && planSheet().includes("2／3"), planSheet());
 plan = on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13) }) });
 await press(d.getElementById("plan-body"), "不指定");
 check("it can be taken back", last("/owner/plan/choose")?.agent_ids === null && ticks().every((x) => x.checked) && note() !== "");

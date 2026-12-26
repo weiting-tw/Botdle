@@ -44,7 +44,7 @@ export const roomPages = {
         const m = here.find((x) => refOf(x) === ref);
         return m && el("p", { class: "warn-box" }, parts(`e2e.outdated.${reason === "left" ? "left" : "keys"}`, { who: this.nameOf(m) }));
       }),
-      el("div", { class: "rows" }, here.map((m) => this.member(id, m, manages && ready))),
+      el("div", { class: "rows", "data-row": "rows" }, here.map((m) => this.member(id, m, manages && ready))),
       manages ? null : el("p", { class: "help" }, t("e2e.in.managers")),
       el("div", { class: "e2e-more" }, manages && ready ? el("button", { type: "button", class: "small-btn", id: "e2e-add", onclick: () => this.openRoom(id, "add") }, t("e2e.add")) : null,
         el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show"))),

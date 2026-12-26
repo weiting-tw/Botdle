@@ -948,7 +948,8 @@ function renderPlanSheet() {
       p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
   }
   const next = el("div", {}, box.filter(Boolean));
-  if ($("plan-body").textContent !== next.textContent) $("plan-body").replaceChildren(...next.childNodes); // the page's clock comes here too: someone may be on a button
+  const drawn = $("plan-body");
+  if (drawn.textContent !== next.textContent || drawn.keep !== S.planKeep) { drawn.replaceChildren(...next.childNodes); drawn.keep = S.planKeep; } // the page's clock comes here too: someone may be on a button. Its boxes change `keep`, so another one is drawn
 }
 // While the introductory price runs it can be taken back until its end; after that it is at once.
 async function leavePlan(p, own) {
@@ -1684,7 +1685,7 @@ function renderBrief(ch) {
   const by = b && el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) }));
   fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
     !written.length && el("p", { class: "muted small" }, t("brief.none")), !written.length && by,
-    (written.length > 0 || may) && el("div", { class: "rows" },
+    (written.length > 0 || may) && el("div", { class: "rows", "data-row": "rows" },
       written.length > 0 && foldRow("brief", el("span", { class: "row-text" }, el("b", {}, t(`brief.${written[0]}`)), el("span", { class: "one-line" }, b[written[0]])),
         el("dl", { class: "brief" }, written.flatMap((k) => [el("dt", {}, t(`brief.${k}`)), el("dd", {}, b[k])])), by),
       may && el("button", { type: "button", id: "brief-edit", "data-row": "edit", onclick: () => editBrief(ch, aboutHere()?.brief) }, t("brief.edit")))]);
@@ -1735,7 +1736,8 @@ function dutyInput(a, value, placeholder, path) {
   const inp = el("input", { class: "duty", maxlength: 120, value: value ?? "", placeholder, "aria-label": t("duty.label", { handle: a.handle }) });
   inp.addEventListener("change", async () => {
     try {
-      await hub(path, { duty: inp.value });
+      const sent = inp.value;
+      await hub(path, { duty: sent }); value = sent;
       toast(t("duty.saved", { handle: a.handle }));
       refreshSoon(true);
     } catch (err) { inp.value = value ?? ""; toast(t("save.failed", { why: friendly(err) })); }
@@ -1769,20 +1771,26 @@ function fill(box, kids) {
     return (typingIn(was) && !isArchived()) || asItStands(was).isEqualNode(asItStands(kid)) ? was : kid;
   });
   const stays = new Set(next);
-  for (const x of [...box.children]) if (!stays.has(x)) {
-    if (typingIn(x)) document.activeElement.value = document.activeElement.defaultValue; // half a word is not sent as it goes
-    x.remove();
-  }
+  // A browser says "change" of a field that goes while it is typed in: half a word is not to be sent.
+  const hush = (e) => e.stopImmediatePropagation();
+  for (const x of [...box.children]) if (!stays.has(x)) { x.addEventListener("change", hush, true); x.remove(); x.removeEventListener("change", hush, true); }
   next.forEach((x, i) => { if (box.children[i] !== x) box.insertBefore(x, box.children[i] ?? null); });
   if (!at || at.isConnected) return;
   const all = [...box.querySelectorAll("summary, button, input")].filter((x) => !x.disabled);
   (all.find((x) => spotOf(x) === spot) ?? all.find((x) => row && x.closest("[data-row]")?.dataset.row === row) ?? all.findLast((x) => x.matches("summary, .rows > button")) ?? $("channel-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
 }
 const foldRow = (key, head, ...body) => el("details", { "data-row": key }, el("summary", {}, head), el("div", { class: "fold-body" }, body.flat()));
+// What a button does is for the channel it was drawn for: of another channel's, nothing stays, however alike it looks.
+function panelFor(ch) {
+  const panel = $("channel-panel"), id = ch?.id ?? "";
+  if (panel.dataset.channel !== id) for (const x of panel.children) fill(x, []);
+  panel.dataset.channel = id;
+}
 let aboutWhy = null; // why the brief and the roster could not be read
 // Each bot is one row. What keeps it from working stands on the row itself, in
 // words; what it is for, what it may do and taking it out are under it.
 function renderChannelBots(ch) {
+  panelFor(ch);
   const box = $("channel-bots");
   if (!ch || isLocked(ch.id)) return fill(box, []); // there it is who has the key: #channel-people
   const manages = managesChannel() && !ch.archived_at, inBots = botsHere(), others = manages ? S.agents.filter((a) => !inBots.includes(a)) : [], paused = isPaused(ch);
@@ -1802,15 +1810,12 @@ function renderChannelBots(ch) {
   const add = (a) => el("div", { class: "member" }, who(a, (h) => el("span", { class: "row-sub" }, h.label)),
     el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), disabled: paused, "aria-describedby": paused && "others-paused", onclick: () => addBot(a.id) }, t("members.add")));
   fill(box, [el("h3", {}, t("members.in")), !inBots.length && el("p", { class: "muted small" }, t("members.none")),
-    inBots.length + others.length > 0 && el("div", { class: "rows" }, inBots.map(row), others.length > 0 && foldRow("add", [el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("members.join")),
+    inBots.length + others.length > 0 && el("div", { class: "rows", "data-row": "rows" }, inBots.map(row), others.length > 0 && foldRow("add", [el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("members.join")),
       el("span", { class: "muted small" }, paused ? t("limits.paused") : t("members.join.n", { n: others.length }))],
     paused && el("p", { class: "help", id: "others-paused" }, t("paused.nobots")), others.map(add)))]);
 }
 function renderChannelPanel(ch) {
-  // What a button does is for the channel it was drawn for: of another channel's, nothing stays, however alike it looks.
-  const panel = $("channel-panel"), id = ch?.id ?? "";
-  if (panel.dataset.channel !== id) for (const x of panel.children) fill(x, []);
-  panel.dataset.channel = id;
+  panelFor(ch);
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
   fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, t("e2e.bar.none"))] : []);
@@ -1820,7 +1825,7 @@ function renderChannelPanel(ch) {
   const inp = el("input", { type: "number", min: "1", max: "20", inputmode: "numeric", value: String(hops), class: "hop-limit", id: "channel-hops", "aria-label": t("hops.label") });
   inp.addEventListener("change", () => saveHopLimit(ch, inp));
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
-  fill($("channel-settings"), [el("h3", {}, t("limits.title")), el("div", { class: "rows" },
+  fill($("channel-settings"), [el("h3", {}, t("limits.title")), el("div", { class: "rows", "data-row": "rows" },
     el("div", { class: "limit", "data-row": "hops" }, el("label", { for: manages && "channel-hops" }, el("b", {}, t("hops.title")), el("span", { class: "help" }, t("hops.help"))),
       !manages ? el("span", {}, `${hops} ${t("hops.unit")}`) : el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`)),
     limitRow(ch))]);

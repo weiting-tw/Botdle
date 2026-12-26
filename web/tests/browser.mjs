@@ -1787,12 +1787,21 @@ await part("a bot taken out while its duty is typed", {}, async (b) => {
   await $("#channel-gear").click();
   const row = $("#channel-bots details:has(input.duty)").first(); await row.waitFor({ state: "attached" });
   const gone = await row.getAttribute("data-row");
-  await row.locator("summary").click(); await row.locator("input.duty").click(); await page.keyboard.type("half a wo");
+  const sent = () => p.calls.filter((r) => r.url().endsWith("/duty") || r.method() === "PATCH").map((r) => r.postData()), duty = row.locator("input.duty"), hops = $("#channel-hops");
+  p.hub[`/owner/channels/${CH}/bots/${gone}/duty`] = () => ({});
+  await row.locator("summary").click(); await duty.fill("saved before"); await page.keyboard.press("Tab"); await until(() => sent().length === 1);
+  await duty.click(); await page.keyboard.type(" and half a wo");
   p.tables.channel_members = p.tables.channel_members.filter((m) => m.agent_id !== gone);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   check("taken out while its duty is typed: its row goes", await until(async () => !await $(`#channel-bots [data-row="${gone}"]`).count()));
   await page.waitForLoadState("networkidle");
-  check("taken out while its duty is typed: the half word is not sent", !p.calls.some((r) => r.url().endsWith("/duty")), p.calls.filter((r) => r.url().endsWith("/duty")).map((r) => r.postData()));
+  check("taken out while its duty is typed: neither the half word nor an older one is sent", sent().length === 1, sent());
+  await hops.fill("12"); await page.keyboard.press("Tab"); await until(() => sent().length === 2);
+  await hops.click(); await page.keyboard.type("5");
+  Object.assign(p.tables.channels.find((c) => c.id === CH), { archived_at: iso(), archived_by: U });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await until(async () => !await hops.count()); await page.waitForLoadState("networkidle");
+  check("archived while a limit is typed: it stays as it was saved", !await hops.count() && sent().length === 2, sent());
 });
 
 // Signing out loads the page again. A read that ends before the new page is there must not draw the old one.
