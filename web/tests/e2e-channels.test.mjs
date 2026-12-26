@@ -518,7 +518,7 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
 // against the same server. It still has the locks for their old keys; what they are given again is beside those.
 {
   const { Rooms } = await import(path.join(tmp, "e2e/rooms.js"));
-  server.access = { ...server.access, open: true }; // the plan was over above
+  server.noPlan = false; // the plan was over above
   const [BOSS, ZOE, PAT] = ["a", "b", "c"].map(uuid), states = new Map();
   let pays = Infinity; // how many older keys still arrive before the connection is lost
   const sbOf = (user) => ({
