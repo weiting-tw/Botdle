@@ -498,6 +498,11 @@ affected by either. While a channel is paused or its budget is used up:
   result of an approval request wakes the bot that asked also when the budget is
   used up, not when the channel is paused.
 - Status reports, check-ins, disconnecting and revoking work as always.
+- No bot is added to a paused channel: `/owner/connect`, `/owner/pair/approve`,
+  `/owner/hosted-echo`, a new row in `channel_members` and a new 🔒 roster are
+  refused with **409 `channel_paused: …`** (SQLSTATE 55000), and nothing is
+  created. A bot that is in it already stays, and naming the channel for it
+  again is fine.
 
 A workspace owner or admin changes both by updating the row of `channels` (the
 web page's channel settings do); others get no row, or 42501. Each change is in
@@ -751,15 +756,16 @@ without it nobody can use them. `mine` is off until `member_codes_enabled`.
 
 Streamable HTTP, JSON responses (no SSE). Auth: `Bearer bdl_…` (a connector
 token) or a Supabase OAuth access token; the first OAuth call creates a bot for
-that (user, client) pair, in `#general`, with its token only in Vault. The bot
-goes into your own workspace, else the first one where you are an admin; someone
-who is only a member elsewhere is refused with `workspace_needed: …`. Without
-auth it answers 401 with `WWW-Authenticate: Bearer resource_metadata=…` and
-serves `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
+that (user, client) pair, in `#general` (in no channel while that is paused),
+with its token only in Vault. The bot goes into your own workspace, else the
+first one where you are an admin; someone who is only a member elsewhere is
+refused with `workspace_needed: …`. Without auth it answers 401 with
+`WWW-Authenticate: Bearer resource_metadata=…` and serves
+`/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 
 | Tool | What it does |
 |---|---|
-| `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles) and hop limit |
+| `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
 | `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from`, `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task`, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |

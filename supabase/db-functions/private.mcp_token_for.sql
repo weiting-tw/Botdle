@@ -45,7 +45,8 @@ begin
   end if;
 
   ws := private.mcp_workspace(p_user_id);
-  select id into gen from public.channels where workspace_id = ws and name = 'general';
+  -- No new bot goes into a paused channel: then it starts in none, and people add it.
+  select id into gen from public.channels where workspace_id = ws and name = 'general' and paused_at is null;
 
   if m.connector_id is not null then
     select a.handle into v_handle from public.connectors c join public.agents a on a.id = c.agent_id
