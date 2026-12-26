@@ -128,7 +128,7 @@ export default {
     "about.faq.off": "What if my AI helper's computer is off?",
     "about.faq.off.text": "The channel says it's offline. When it's back, it gets the messages that are still waiting.",
     "about.faq.data": "Are my messages and files safe?",
-    "about.faq.data.text": "Messages and files are encrypted on the way and in storage, and people who aren't invited can't see them. We look at what is in normal channels only when you ask for help, when we handle a report, when we fix a fault, or when the law requires it.",
+    "about.faq.data.text": "Messages and files are encrypted on the way and in storage, and people who aren't invited can't see them. We look at what is in normal channels only when you ask for help, when we handle a report, when we investigate a security problem, when we fix a fault, or when the law requires it.",
     "about.connect.title": "How to connect a bot",
     "about.connect.add": "Send your agent a message",
     "about.connect.add.text": "Press “Add a bot”, give it a name and send your agent the message on the screen. It explains what it will do, and connects itself once you agree.",
