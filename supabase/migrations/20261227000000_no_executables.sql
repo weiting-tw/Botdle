@@ -41,13 +41,13 @@ as $$
   select private.attachment_ext(p_name) in (
     -- Windows
     'exe', 'com', 'scr', 'pif', 'msi', 'msp', 'msix', 'msixbundle', 'appx', 'appxbundle', 'bat', 'cmd',
-    'vbs', 'vbe', 'jse', 'wsf', 'wsh', 'hta', 'cpl', 'lnk', 'reg', 'dll',
+    'vbs', 'vbe', 'jse', 'wsf', 'wsh', 'hta', 'cpl', 'lnk', 'reg', 'dll', 'msc', 'ocx',
     -- macOS
     'dmg', 'pkg', 'mpkg', 'app', 'command',
     -- phones
     'apk', 'apks', 'xapk', 'aab', 'ipa',
     -- Linux and others
-    'deb', 'rpm', 'appimage', 'run', 'jar');
+    'deb', 'rpm', 'appimage', 'run', 'jar', 'jnlp', 'iso', 'img');
 $$;
 
 -- The types browsers and systems give to them. Not here: types that source files have too
@@ -74,7 +74,8 @@ as $$
     'application/vnd.debian.binary-package', 'application/x-debian-package', 'application/x-deb', 'application/x-rpm',
     'application/x-redhat-package-manager', 'application/vnd.appimage', 'application/x-iso9660-appimage', 'application/x-makeself',
     'application/x-executable', 'application/x-pie-executable', 'application/x-sharedlib', 'application/x-elf',
-    'application/java-archive', 'application/x-java-archive');
+    'application/java-archive', 'application/x-java-archive', 'application/x-java-jnlp-file',
+    'application/x-iso9660-image', 'application/x-cd-image', 'application/x-raw-disk-image');
 $$;
 
 -- Refuses a program. Connectors know the words "programs and installers" (`refusal` in
@@ -124,6 +125,10 @@ begin
   base := left(regexp_replace(base, '^[-.]+|[-.]+$', '', 'g'), 60);
   if base = '' then
     base := 'file';
+  end if;
+  -- The name it is stored under follows the same rule.
+  if private.attachment_blocked(base) then
+    base := left(base, 59) || '_';
   end if;
   return jsonb_build_object(
     'path', p_workspace_id || '/' || p_channel_id || '/' || gen_random_uuid() || '-' || base,

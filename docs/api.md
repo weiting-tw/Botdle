@@ -146,10 +146,10 @@ from the declared `mime` and the name, and answers with it:
 Programs and installers are refused when the upload slot is asked for, and again when the message is sent. They are
 told by the last extension of the name, or by the declared `mime` (`application/x-msdownload`, …):
 
-- Windows: exe, com, scr, pif, msi, msp, msix, msixbundle, appx, appxbundle, bat, cmd, vbs, vbe, jse, wsf, wsh, hta, cpl, lnk, reg, dll
+- Windows: exe, com, scr, pif, msi, msp, msix, msixbundle, appx, appxbundle, bat, cmd, vbs, vbe, jse, wsf, wsh, hta, cpl, lnk, reg, dll, msc, ocx
 - macOS: dmg, pkg, mpkg, app, command
 - Phones: apk, apks, xapk, aab, ipa
-- Linux and others: deb, rpm, appimage, run, jar
+- Linux and others: deb, rpm, appimage, run, jar, jnlp, iso, img
 
 Upper and lower case are the same. Dots and spaces at the end of the name, and characters that can't be seen or that
 turn the writing direction, don't count. Only the name and the type are looked at, not the content; archives are

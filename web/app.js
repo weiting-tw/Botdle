@@ -119,13 +119,14 @@ const TEXT_EXT = new Set(("txt md markdown csv tsv log json jsonl xml yaml yml t
   + "html htm svg css js mjs cjs jsx ts tsx vue py rb php java kt swift go rs c h cpp hpp cs csproj sln sql sh bash zsh "
   + "ps1 bat cmd lua r tex").split(" "));
 // Programs, by name and by type: as in private.attachment_blocked and attachment_type_blocked (blocked-files.test.mjs compares them).
-const BLOCKED_EXT = new Set(("exe com scr pif msi msp msix msixbundle appx appxbundle bat cmd vbs vbe jse wsf wsh hta cpl lnk reg dll "
-  + "dmg pkg mpkg app command apk apks xapk aab ipa deb rpm appimage run jar").split(" "));
+const BLOCKED_EXT = new Set(("exe com scr pif msi msp msix msixbundle appx appxbundle bat cmd vbs vbe jse wsf wsh hta cpl lnk reg dll msc ocx "
+  + "dmg pkg mpkg app command apk apks xapk aab ipa deb rpm appimage run jar jnlp iso img").split(" "));
 const BLOCKED_TYPE = new Set(("x-msdownload vnd.microsoft.portable-executable x-msdos-program x-ms-dos-executable x-dosexec x-exe exe x-winexe "
   + "x-msi x-ms-installer x-ms-shortcut msix msixbundle appx appxbundle vnd.ms-appx hta x-bat bat "
   + "x-apple-diskimage vnd.apple.installer+xml x-newton-compatible-pkg x-mach-binary vnd.android.package-archive x-itunes-ipa x-ios-app "
   + "vnd.debian.binary-package x-debian-package x-deb x-rpm x-redhat-package-manager vnd.appimage x-iso9660-appimage x-makeself "
-  + "x-executable x-pie-executable x-sharedlib x-elf java-archive x-java-archive").split(" ").map((x) => `application/${x}`)
+  + "x-executable x-pie-executable x-sharedlib x-elf java-archive x-java-archive x-java-jnlp-file "
+  + "x-iso9660-image x-cd-image x-raw-disk-image").split(" ").map((x) => `application/${x}`)
   .concat("text/x-msdos-batch", "text/x-ms-regedit", "text/vbscript"));
 const TEXT_PREVIEW = 512 * 1024; // bytes of a text file shown
 const SIGNED_PREFIX = `${SUPABASE_URL}/storage/v1/object/sign/`, HUB_FILES = `${HUB_API}/files/`;

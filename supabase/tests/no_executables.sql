@@ -95,8 +95,8 @@ select pg_temp.stored(pg_temp.v('file'), 'text/plain');
 -- ---- refused by name -------------------------------------------------------
 -- Written out here, so that one missing in the migration is noticed.
 create temp table ext as select x from unnest(string_to_array(
-  'exe com scr pif msi msp msix msixbundle appx appxbundle bat cmd vbs vbe jse wsf wsh hta cpl lnk reg dll '
-  'dmg pkg mpkg app command apk apks xapk aab ipa deb rpm appimage run jar', ' ')) x;
+  'exe com scr pif msi msp msix msixbundle appx appxbundle bat cmd vbs vbe jse wsf wsh hta cpl lnk reg dll msc ocx '
+  'dmg pkg mpkg app command apk apks xapk aab ipa deb rpm appimage run jar jnlp iso img', ' ')) x;
 select pg_temp.blocked('.' || x, 'setup.' || x, '.' || x), pg_temp.blocked('.' || upper(x), 'SETUP.' || upper(x), '.' || x) from ext;
 select pg_temp.blocked(what, name, '.exe') from (values
   ('mixed case', 'Setup.eXe'), ('two extensions', '報告.pdf.exe'), ('only an extension', '.exe'),
@@ -113,7 +113,8 @@ select pg_temp.blocked('type ' || t, 'notes.txt', shown, t) from (values
   ('application/x-msdownload', 'application/x-msdownload'), ('application/x-msdownload; charset=binary', 'application/x-msdownload'),
   ('Application/X-MSDOWNLOAD', 'application/x-msdownload'), ('application/vnd.microsoft.portable-executable', 'application/vnd.microsoft.portable-executable'),
   ('application/x-apple-diskimage', 'application/x-apple-diskimage'), ('application/vnd.android.package-archive', 'application/vnd.android.package-archive'),
-  ('application/vnd.debian.binary-package', 'application/vnd.debian.binary-package'), ('application/java-archive', 'application/java-archive')) x(t, shown);
+  ('application/vnd.debian.binary-package', 'application/vnd.debian.binary-package'), ('application/java-archive', 'application/java-archive'),
+  ('application/x-iso9660-image', 'application/x-iso9660-image'), ('application/x-java-jnlp-file', 'application/x-java-jnlp-file')) x(t, shown);
 
 -- ---- refused without a name: the one in the path counts --------------------
 select pg_temp.want(format('message without a name (%s), %s', coalesce(name::text, 'none'), w),
@@ -128,6 +129,12 @@ select pg_temp.taken(name, mime) from (values ('install.sh', 'application/x-sh')
   ('deploy.ps1', 'application/x-powershell'), ('src.zip', 'application/zip'), ('data.bin', 'application/octet-stream'), ('報告.pdf', 'application/pdf')) t(name, mime);
 select pg_temp.want('a message without a name, of another file, ' || w, pg_temp.send(w, jsonb_build_object('path', pg_temp.v('file')))::jsonb->>'name', 'notes.txt')
   from unnest(array['bot', 'person']) w;
+
+-- ---- the stored name follows the same rule ---------------------------------
+select pg_temp.taken(name) from unnest(array['x.com 報價', repeat('a', 56) || '.app 說明']) name;
+select pg_temp.want(format('stored name of %s, %s', name, w), substr(pg_temp.slot(w, name)::jsonb->>'path', 112), stored)
+  from unnest(array['bot', 'person']) w, (values ('x.com 報價', 'x.com_'), (repeat('a', 56) || '.app 說明', repeat('a', 56) || '.ap_'),
+    ('notes.txt', 'notes.txt'), ('報告 2.pdf', '2.pdf')) t(name, stored);
 
 -- ---- files from before stay ------------------------------------------------
 select pg_temp.want('a bot can still get it', pg_temp.run('service_role', format('select public.hub_bot_attachment(%L, %L)->>''name''', pg_temp.v('token'), pg_temp.v('old'))), 'setup.exe');
