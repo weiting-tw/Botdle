@@ -3,8 +3,9 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
-// phone, bots, rename or devices. Leaves its throwaway users in the scratch database.
+// phone, bots, rename, password or devices. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -68,7 +69,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "devices"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename or devices)`);
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password or devices)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -95,15 +96,16 @@ function all(text, find, replace, what) {
 }
 site.change = (path, body) => {
   const [, file, ...edits] = BREAKS[broken] ?? [];
-  if (!["index.html", "config.js", file].includes(path)) return body;
+  if (!["index.html", "oauth/consent/index.html", "config.js", file].includes(path)) return body;
   let text = String(body);
   if (path === "index.html") text = all(all(text, HOSTED, stack, path), HOSTED.replace("https:", "wss:"), stack.replace("http:", "ws:"), path);
+  if (path === "oauth/consent/index.html") text = all(text, HOSTED, stack, path);
   if (path === "config.js") text = all(all(text, HOSTED, stack, path), HOSTED_KEY, KEY, path);
   if (path === file) for (let i = 0; i < edits.length; i += 2) text = once(text, edits[i], edits[i + 1], `BREAK=${broken}, ${path}`);
   return text;
 };
 // Here, so that a swap that finds nothing stops the run instead of becoming a 404.
-for (const path of new Set(["index.html", "config.js", ...(broken ? [BREAKS[broken][1]] : [])])) site.change(path, readFileSync(join(site.root, path)));
+for (const path of new Set(["index.html", "oauth/consent/index.html", "config.js", ...(broken ? [BREAKS[broken][1]] : [])])) site.change(path, readFileSync(join(site.root, path)));
 
 // ---- bots: the connector of this repository ----
 const bots = new Set();
@@ -166,7 +168,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 403/.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
@@ -1094,12 +1096,50 @@ async function devices(b) {
 }
 const signsIn = (got, people) => got === `${people} 1`; // and the assistant, always
 
+// ---- a reviewer: an account with a password, an agent that asks for access, and Auth's own answers ----
+async function password(b) {
+  const { page, $, press } = b, email = `flows-password-${run}@example.test`, secret = word("pass-");
+  b.wrongCodes = true; // Auth answers a wrong password with 400, and the browser notes that
+  await signIn(b, email);
+  const { token } = await fixtures(page);
+  await api(token, "PUT", "/auth/v1/user", { password: secret }); // as the operator gives it one
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  // As an MCP client does it: Auth sends the browser to the consent page with an id.
+  const callback = `${home}about/`;
+  const client = await api(token, "POST", "/auth/v1/oauth/clients/register", { client_name: "Flows Agent", redirect_uris: [callback], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" });
+  const query = new URLSearchParams({ response_type: "code", client_id: client.client_id, redirect_uri: callback, state: "flows", code_challenge: createHash("sha256").update("v".repeat(43)).digest("base64url"), code_challenge_method: "S256" });
+  const to = (await fetch(`${stack}/auth/v1/oauth/authorize?${query}`, { redirect: "manual" })).headers.get("location");
+  const id = to && new URL(to).searchParams.get("authorization_id");
+  if (!id) throw new Error(`Auth did not send the browser to the consent page but to ${to}`);
+  await page.goto(`${home}oauth/consent/?authorization_id=${id}&signin=password`);
+  await press($("#msg a"));
+  await $("#login-password").waitFor();
+  const people = () => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -c "select count(*) from auth.users"`], { input: "" }).toString().trim(), had = people();
+  const enterPassword = async (who, what) => {
+    await $("#password-email").fill(who); await $("#password").fill(what);
+    await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/v1/token" && r.request().method() === "POST"), press($("#password-go"))]);
+  };
+  for (const [who, what] of [[email, "not-it-at-all"], [`nobody-${email}`, secret]]) {
+    await enterPassword(who, what);
+    check(`password: ${who === email ? "a wrong one" : "an address without an account"}: refused, in the same words`, await until(async () => await $("#password-msg").innerText() === "Email 或密碼不對。"), await $("#password-msg").innerText());
+  }
+  check("password: no account was made", people() === had);
+  await enterPassword(email, secret);
+  await $("#approve").waitFor();
+  check("password: signed in, and back on the consent page for the same request", page.url() === `${home}oauth/consent/?authorization_id=${id}`, page.url());
+  check("password: it names the agent", (await $("#title").innerText()).includes("Flows Agent"), await $("#title").innerText());
+  await press($("#approve"));
+  await page.waitForURL((u) => u.searchParams.has("code"));
+  check("password: allowed, the agent gets its code", page.url().startsWith(callback) && new URL(page.url()).searchParams.get("state") === "flows");
+}
+
 for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, noTick: true, locale }, mail(locale));
 if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
 for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
   if (!only || only === "switch") await part(`switch ${width}`, { width, height, touch, motion: "no-preference" }, switching);
 }
+if (!only || only === "password") await part("password", { width: 1280, height: 800 }, password);
 if (!only || only === "rename") await part("rename", { width: 1280, height: 800 }, rename);
 if (!only || only === "devices") await part("devices", { width: 1280, height: 800 }, devices);
 for (const [width, height] of [[360, 740], [390, 844]]) {

@@ -157,10 +157,10 @@ for (const lang of LANGS) {
 }
 guardError = null; rosterError = new Error("bot not found");
 setLang("zh-Hant"); $("messages").querySelector("[aria-haspopup=dialog][title*=Orca]")?.click(); await wait(100);
-check("a refusal of the roster is said in the bot's window", $("bot-card").open, "not open");
+check("a refusal of the roster is said in the bot's window", $("bot-sheet").open, "not open");
 for (const lang of LANGS) {
   setLang(lang); await wait(20);
-  const text = LOCALES[lang].text, said = $("bot-card-body").textContent;
+  const text = LOCALES[lang].text, said = $("bot-page-state").textContent;
   check(`${lang}: why a bot's state can't be read, also after a change of language`, said.includes(text["botcard.failed"].replace("{why}", text["err.botgone"] ?? "?")), said);
 }
 rosterError = null;
