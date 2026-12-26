@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,9 +10,11 @@
 <link rel="icon" href="../../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
 <link rel="manifest" href="../../icons/site.webmanifest">
-<script src="../../v84/theme.js"></script>
-<link rel="stylesheet" href="../../v84/style.css">
-<link rel="stylesheet" href="../../v84/oauth/consent/consent.css">
+<script src="../../v85/theme.js"></script>
+<!-- As on the main page: nothing is drawn before the words are there. -->
+<script type="module" blocking="render" src="../../v85/i18n.js"></script>
+<link rel="stylesheet" href="../../v85/style.css">
+<link rel="stylesheet" href="../../v85/oauth/consent/consent.css">
 </head>
 <body>
 <div class="brand"><span class="face f1 e0" aria-hidden="true"><i></i><i></i></span><b>Botdle</b></div>
@@ -36,6 +38,6 @@
   <a id="home" href="../../" data-i18n="oauth.home"></a>
   <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
 </main>
-<script type="module" src="../../v84/oauth/consent/consent.js"></script>
+<script type="module" src="../../v85/oauth/consent/consent.js"></script>
 </body>
 </html>
