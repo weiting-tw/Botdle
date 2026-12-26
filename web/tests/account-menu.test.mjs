@@ -8,6 +8,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-account-menu-"));
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
@@ -49,7 +50,7 @@ let authCb, signOutAnswer = async () => ({ error: null });
 const outs = []; // what each signing out was asked with
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async (options) => { outs.push(options); return signOutAnswer(); } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async (options) => { outs.push(options); return signOutAnswer(); }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
 }) };
 globalThis.fetch = async (url, { body } = {}) => ({ ok: true, json: async () => (String(url).endsWith("/owner/me/name")

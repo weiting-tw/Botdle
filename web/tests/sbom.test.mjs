@@ -43,15 +43,16 @@ const shasum = (integrity) => Buffer.from(integrity.slice(7), "base64").toString
 const vendor = read("web/vendor/README.md"), folders = fs.readdirSync(path.join(root, "web/vendor"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
 check("every folder of web/vendor/", folders.length === 3 && folders.every((f) => under("web").some((c) => `${c.name}-${c.version}` === f)), folders.join(" "));
 const tarballs = [...vendor.matchAll(/^\| (\S+) \| (\S+) \|.*`(sha512-\S+)`/gm)];
-check("every npm package in its tables, with its hash", tarballs.length === 10 && tarballs.every(([, n, v, sum]) => told(has("web", n, v)).includes(shasum(sum))));
+check("every npm package in its tables, with its hash", tarballs.length === 12 && tarballs.every(([, n, v, sum]) => told(has("web", n, v)).includes(shasum(sum))));
 const bundled = files("web/vendor").filter((f) => f.endsWith("-bundled.txt")).flatMap((f) => [...read(`web/vendor/${f}`).matchAll(/^===== (.+)@(.+) =====$/gm)]);
-check("every package in LICENSES-bundled.txt, inside supabase-js", bundled.length === 6 && bundled.every(([, n, v]) => has("web", "@supabase/supabase-js", "2.49.4").components.some((c) => full(c) === n && c.version === v)));
+check("every package in LICENSES-bundled.txt, inside supabase-js", bundled.length === 8 && bundled.every(([, n, v]) => has("web", "@supabase/supabase-js", "2.121.0").components.some((c) => full(c) === n && c.version === v)));
 const legal = files("web/vendor").filter((f) => /LICENSE/.test(f) && !/bundled/.test(f)).map((f) => read(`web/vendor/${f}`));
 check("the text of every license file, each for one component", legal.length === 11 && legal.every((t) => all.web.filter((c) => c.text === t).length === 1) && all.web.every((c) => c.text.length > 500));
 check("what is built into PDF.js without a license file of its own", ["core-js", "qcms", "once_cell", "wasm-bindgen"].every((n) => has("web", "pdfjs-dist", "5.4.530").components.some((c) => c.name === n)));
 const npm = files("supabase/functions").filter((f) => /\.ts$/.test(f) && !/_test\.ts$/.test(f)).flatMap((f) => [...read(`supabase/functions/${f}`).matchAll(/from "npm:(.+)@([\d.]+)"/g)]);
 check("every npm: import of the edge functions, with a hash", npm.length >= 3 && npm.every(([, n, v]) => told(has("functions", n, v)).length === 1));
 check("what those need is there too, and says so when nothing pins it", has("functions", "@supabase/realtime-js", "2.11.2") && all.functions.some((c) => c.name === "ws" && /^Not pinned: .*\^8\.18\.0/.test(c.note)) && all.functions.every((c) => c.needs.every((n) => all.functions.some((x) => x.name === n))));
+check("a package.json that doesn't tell the whole license is corrected", has("functions", "@supabase/storage-js", "2.7.1").licenses[0].expression === "MIT AND Apache-2.0" && all.functions.some((c) => c.name === "@supabase/storage-js" && /package\.json says MIT/.test(c.note)));
 const pins = read("connector/requirements-e2e.txt").split(/\n(?=\S)/).map((b) => [/^([\w.-]+)==(\S+)/.exec(b), [...b.matchAll(/sha256:(\w+)/g)].map((m) => m[1])]).filter(([m]) => m);
 check("every pinned Python package, optional, with all its hashes", pins.length === 8 && pins.every(([[, n, v], sums]) => { const c = has("connector", n, v); return c?.scope === "optional" && c.isExternal && sums.length && sums.every((s) => told(c).includes(s)); }));
 check("the connector itself needs only Python, and the file says so", /only Python's standard library/.test(bom.components[2].description) && has("connector", "keyring", undefined)?.isExternal);
@@ -76,7 +77,7 @@ function after(changes) {
   for (const d of tops) fs.rmSync(d, { recursive: true, force: true });
   return said;
 }
-const add = (line) => (t) => `${line}\n${t}`, V = "web/vendor/", S = `${V}supabase-js-2.49.4/`, P = `${V}pdfjs-dist-5.4.530/`, T = `${V}README.md`, F = "supabase/functions/", API = `${F}api/index.ts`, MCP = `${F}mcp/index.ts`, BOT = "connector/botdle.py";
+const add = (line) => (t) => `${line}\n${t}`, V = "web/vendor/", S = `${V}supabase-js-2.121.0/`, P = `${V}pdfjs-dist-5.4.530/`, T = `${V}README.md`, F = "supabase/functions/", API = `${F}api/index.ts`, MCP = `${F}mcp/index.ts`, BOT = "connector/botdle.py";
 // The names in a font are there with one byte for a letter and with two. The new one has to be as long.
 const wide = (x) => x.replace(/./g, "\0$&"), inFont = (a, b) => (t) => { if (a.length !== b.length) throw new Error(`"${b}" is not as long as "${a}"`); return t.replaceAll(a, b).replaceAll(wide(a), wide(b)); };
 const LS = `${P}standard_fonts/LiberationSans-Bold.ttf`, noLicense = (t) => t.replace(/(\0\x01\0\0\0\0|\0\x03\0\x01\x04\x09)\0\x0d/g, "$1\0\x13"); // a name of another kind
@@ -87,7 +88,7 @@ const cases = [
   ["a row without its hash", { [T]: (t) => t.replace(/`sha512-7jnc[^`]*`/, "") }, /hpke@1\.1\.10.*hash/],
   ["a license that is no SPDX name", { [T]: (t) => t.replace(/^(\| hpke .*)MIT \|$/m, "$1Mine |") }, /hpke@1\.1\.10.*Mine/],
   ["a new header in LICENSES-bundled.txt", { [`${S}LICENSES-bundled.txt`]: (t) => `${t}\n===== @supabase/new-js@1.0.0 =====\n\nMIT\n` }, /@supabase\/new-js@1\.0\.0/],
-  ["an updated one there", { [`${S}LICENSES-bundled.txt`]: (t) => t.replace("auth-js@2.69.1", "auth-js@2.70.0") }, /auth-js@2\.(69\.1|70\.0)/],
+  ["an updated one there", { [`${S}LICENSES-bundled.txt`]: (t) => t.replace("auth-js@2.121.0", "auth-js@2.122.0") }, /auth-js@2\.12[12]\.0/],
   ["a new license file in PDF.js", { [`${P}wasm/LICENSE_JBIG2`]: "MIT" }, /LICENSE_JBIG2/],
   ["a license file that is gone", { [T]: (t) => t.replace("`iccs/LICENSE`", "`iccs/LICENSE_ICC`") }, /CGATS001Compat.*LICENSE_ICC/],
   ["a new font", { [`${P}standard_fonts/Other.ttf`]: "x" }, /Other\.ttf/],

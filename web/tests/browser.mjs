@@ -167,11 +167,12 @@ function arrive(p, row) { p.tables.messages.push(row); tell(p, "INSERT", row.id)
 function tell(p, type, id) {
   for (const s of p.sockets) for (const { topic, ids } of s.joined) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.messages], data: { type, schema: "public", table: "messages", commit_timestamp: iso(), columns: [{ name: "id", type: "text" }], record: { id }, ...(type === "UPDATE" && { old_record: { id } }), errors: null } } });
 }
+// The live connection, in version 2.0.0 of its protocol: [join_ref, ref, topic, event, payload].
 function socket(p, ws) {
-  const s = { joined: [], send: (m) => ws.send(JSON.stringify(m)) };
+  const s = { joined: [], send: ({ join = null, ref, topic, event, payload }) => ws.send(JSON.stringify([join, ref, topic, event, payload])) };
   p.sockets.push(s);
   ws.onMessage((text) => {
-    const { topic, event, ref, payload } = JSON.parse(text), reply = (response) => s.send({ topic, ref, event: "phx_reply", payload: { status: "ok", response } });
+    const [join, ref, topic, event, payload] = JSON.parse(text), reply = (response) => s.send({ join, ref, topic, event: "phx_reply", payload: { status: "ok", response } });
     if (event !== "phx_join") return reply({});
     const changes = payload.config.postgres_changes.map((c, i) => ({ ...c, id: i + 1 }));
     s.joined.push({ topic, ids: Object.fromEntries(changes.map((c) => [c.table, c.id])) });

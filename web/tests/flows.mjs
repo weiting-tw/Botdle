@@ -3,7 +3,7 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
-// phone, bots, rename, password or devices. Leaves its throwaway users in the scratch database.
+// phone, bots, rename, password, devices or update. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -59,6 +59,8 @@ const BREAKS = {
   "no-reason": ["bots", "app.js", "why: t(`why.${code}`) }", 'why: "" }'],
   "out-not-noticed": ["devices", "app.js", "sb.auth.getUser(S.session.access_token)", "0"],
   "out-without-reason": ["devices", "app.js", 'if (out && !mailLink', "if (false && !mailLink"],
+  "login-lost": ["update", "app.js", "const hadLogin = hasLogin();", 'for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token$/.test(k)) localStorage.removeItem(k); const hadLogin = hasLogin();'],
+  "out-not-told": ["update", "app.js", 'await sb.auth.admin.signOut(data.session.access_token, "local")', "{}"],
   "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
 };
 
@@ -69,7 +71,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password or devices)`);
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices", "update"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password, devices or update)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -1121,6 +1123,62 @@ async function devices(b) {
 }
 const signsIn = (got, people) => got === `${people} 1`; // and the assistant, always
 
+// ---- a new version of the page: who signed in with the one before stays signed in ----
+// The supabase-js that was published until December 2026, as npm has it: it writes down the login that the page finds.
+const BEFORE = { version: "2.49.4", integrity: "sha512-jUF0uRUmS8BKt37t01qaZ88H9yV1mbGYnqLeuFWLcdV+x1P4fl0yP9DGtaEhFPZcwSom7u16GkLEH9QJZOqOkw==" };
+async function before() {
+  const tgz = Buffer.from(await (await fetch(`https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-${BEFORE.version}.tgz`)).arrayBuffer());
+  const got = `sha512-${createHash("sha512").update(tgz).digest("base64")}`;
+  if (got !== BEFORE.integrity) throw new Error(`supabase-js ${BEFORE.version} from npm is not the file that was published here: ${got}`);
+  return execFileSync("tar", ["-xzO", "package/dist/umd/supabase.js"], { input: tgz, maxBuffer: 1e7 });
+}
+async function update(b) {
+  const { page, $, press } = b, email = `flows-update-${run}@example.test`, old = await before(), change = site.change;
+  const sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)) ?? "") ?? "null"));
+  const of = (s) => s && JSON.parse(Buffer.from(s.access_token.split(".")[1], "base64url")).session_id;
+  const newer = () => page.evaluate(() => typeof globalThis.supabase.createClient(location.origin, "k", { auth: { storageKey: "none", persistSession: false } }).auth.signInWithPasskey === "function");
+  const mine = async (uid) => (await $("#login").isHidden()) && (await $("#channel-title").innerText()).startsWith("#") && sql(`select count(*) from auth.sessions where user_id = '${uid}'`) === "1";
+  // Ways of the new file that this one lacks don't matter here: the page is only signed in with it. As in Botdle, each
+  // version has its own address: under one address, a browser that keeps files would go on with the old one.
+  const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
+  site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address) : change(path, body);
+  site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
+  let was, uid;
+  try {
+    await signIn(b, email); ({ uid } = await fixtures(page));
+    was = await kept();
+    check(`update: signed in with supabase-js ${BEFORE.version}`, was?.refresh_token && !await newer(), Object.keys(was ?? {}));
+  } finally { Object.assign(site, { change, answer }); }
+  await loadAgain(b);
+  check("update: the new version opens signed in, with the same sign-in", await newer() && of(await kept()) === of(was) && await mine(uid), [await newer(), of(await kept()) === of(was)]);
+  // Closed for longer than a token lasts, as over a night: the old one kept is over when the new version opens.
+  await page.evaluate((s) => localStorage.setItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)), JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 })), was);
+  await loadAgain(b);
+  const now = await kept();
+  check("update: the same when the token had run out: it is renewed", now.refresh_token !== was.refresh_token && of(now) === of(was) && await mine(uid), [now.refresh_token !== was.refresh_token, of(now) === of(was)]);
+  await $("#body").fill(word("after")); await press($("#send-btn"));
+  check("update: and they can write", await until(() => sql(`select count(*) from public.messages where sender_user_id = '${uid}'`) === "1"));
+  // Two tabs find a token that has run out at the same moment. supabase-js has no lock between them any more: both may
+  // ask for a new one with the same refresh token, and Auth has to take that for one person's two tabs.
+  const second = await b.context.newPage();
+  await second.goto(home); await second.locator("#app").waitFor();
+  const last = await kept();
+  await page.evaluate((s) => localStorage.setItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)), JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 })), last);
+  b.leaving = true;
+  await Promise.all([page, second].map(async (p) => { await p.reload(); await p.locator("#app").waitFor(); await until(async () => (await p.locator("#channel-title").innerText()).startsWith("#")); }));
+  b.leaving = false;
+  const both = await kept();
+  check("update: two tabs that renew it at once both stay signed in", both.refresh_token !== last.refresh_token && of(both) === of(was) && await mine(uid) && await second.locator("#login").isHidden(), [both.refresh_token !== last.refresh_token, of(both) === of(was)]);
+  await second.close();
+  // Signing out ends it on the server too, also over a slow line.
+  await b.context.route(`${stack}/auth/v1/logout*`, async (route) => { await new Promise((ok) => setTimeout(ok, 400)); await route.continue().catch(() => {}); });
+  b.leaving = b.signingOut = true;
+  await press($("#set-open")); await press($("#signout")); await $("#login-form").waitFor();
+  check("update: signed out here, the sign-in is over on the server", await until(() => sql(`select count(*) from auth.sessions where user_id = '${uid}'`) === "0", 3000));
+  check("update: and nothing of it is kept", !await kept());
+}
+
 // ---- a reviewer: an account with a password, an agent that asks for access, and Auth's own answers ----
 async function password(b) {
   const { page, $, press } = b, email = `flows-password-${run}@example.test`, secret = word("pass-");
@@ -1173,6 +1231,7 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
 if (!only || only === "password") await part("password", { width: 1280, height: 800 }, password);
 if (!only || only === "rename") await part("rename", { width: 1280, height: 800 }, rename);
 if (!only || only === "devices") await part("devices", { width: 1280, height: 800 }, devices);
+if (!only || only === "update") await part("update", { width: 1280, height: 800 }, update);
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;
   await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);
