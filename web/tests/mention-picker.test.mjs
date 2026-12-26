@@ -185,7 +185,7 @@ check("sending closes it", list.hidden && box.value === "");
 const at = $("at-btn"), open = () => !list.hidden && at.getAttribute("aria-expanded") === "true", shut = () => list.hidden && at.getAttribute("aria-expanded") === "false";
 type("");
 check("nothing stands over the box until an @ is typed", list.hidden && [...$("composer").children].filter((n) => !n.hidden).map((n) => n.id).join() === "composer-row", [...$("composer").children].filter((n) => !n.hidden).map((n) => n.id).join());
-check("the button is there, named, and says that it opens a list", at && !at.hidden && at.type === "button" && at.title === "選要 @ 的 bot" && at.getAttribute("aria-label") === at.title && at.getAttribute("aria-controls") === list.id && shut(), at?.outerHTML);
+check("the button is there, named, and says that it opens a list", at && !at.hidden && at.type === "button" && at.title === "選要 @ 的 bot 或人" && at.getAttribute("aria-label") === at.title && at.getAttribute("aria-controls") === list.id && shut(), at?.outerHTML);
 check("beside it the box has a short hint", box.placeholder === "輸入訊息", box.placeholder);
 const held = new w.Event("mousedown", { bubbles: true, cancelable: true }); at.dispatchEvent(held);
 check("a tap on it leaves the box in focus too", held.defaultPrevented);

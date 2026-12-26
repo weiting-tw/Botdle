@@ -138,9 +138,9 @@ check("the new message is there", !!li("m130"));
 await arrives(3);
 check("so do three at once", at(id) === y, `${id} went from ${y} to ${at(id)}`);
 await goesOn("m40", "processing");
-check("a status under a message further up does too", li("m40").querySelector(".chain") && at(id) === y, `${id} went from ${y} to ${at(id)}`);
+check("a status under a message further up does too", li("m40").querySelector(".eyes") && at(id) === y, `${id} went from ${y} to ${at(id)}`);
 await goesOn("m133", "processing");
-check("and one further down", li("m133").querySelector(".chain") && at(id) === y, `${id} went from ${y} to ${at(id)}`);
+check("and one further down", li("m133").querySelector(".eyes") && at(id) === y, `${id} went from ${y} to ${at(id)}`);
 T.messages.find((m) => m.id === "m41").attachments = [{ path: photo, name: "photo.png", mime: "image/png", size: 1000 }];
 await push("messages");
 check("and a picture whose link comes in further up", li("m41").querySelector("img") && at(id) === y, `${id} went from ${y} to ${at(id)}`);
@@ -154,7 +154,7 @@ scrollTo(Math.round(tall(ol.children[0]) + 10)); // m30 is partly above the edge
 id = "m31"; y = at(id);
 await arrives(5);
 check("the oldest messages stay while you read them", li("m30") && li("m31") && at(id) === y, `${id} went from ${y} to ${at(id)}`);
-check("with their status", !!li("m31")?.querySelector(".chain"));
+check("with their status", !!li("m31")?.querySelector(".eyes"));
 await goesOn("m31", "replied");
 check("which still changes", li("m31")?.querySelector(".chain")?.textContent.includes("✓"), li("m31")?.textContent.slice(-40));
 T.messages.find((m) => m.id === "m30").body = "changed";
@@ -166,7 +166,7 @@ check("one of them that is deleted goes, one that is changed shows it", !li("m33
 // --- near the bottom
 scrollTo(ol.scrollHeight);
 await goesOn("m138", "processing");
-check("at the bottom, a status that makes the last message taller is followed", li("m138").querySelector(".chain") && fromBottom() === 0, fromBottom());
+check("at the bottom, a status that makes the last message taller is followed", li("m138").querySelector(".eyes") && fromBottom() === 0, fromBottom());
 await reacted("m138");
 check("so are emoji on it", li("m138").querySelectorAll(".reaction").length === 8 && fromBottom() === 0, fromBottom());
 await arrives();
@@ -191,7 +191,7 @@ check("but not by someone who has just begun to scroll up", at(id) === y && from
 // Opening what is folded in the last message makes it taller too, and the page isn't told of that at all.
 scrollTo(ol.scrollHeight);
 await goesOn("m140", "processing");
-li("m140").querySelector("summary").click(); opened = "m140";
+li("m140").querySelector(".eyes-open").click(); opened = "m140";
 id = "m140"; y = at(id);
 await goesOn("m100", "replied");
 check("nor away from what someone has just opened at the bottom", fromBottom() === 240 && at(id) === y, `${id} went from ${y} to ${at(id)}, ${fromBottom()} from the bottom`);
@@ -220,7 +220,7 @@ await push("messages");
 scrollTo(ol.scrollHeight);
 for (let i = 0; i < 2000; i++) status(T.messages.at(-90).id, "processing");
 await goesOn(T.messages.at(-1).id, "processing");
-check("the newest message keeps its status", !!li(T.messages.at(-1).id)?.querySelector(".chain"));
+check("the newest message keeps its status", !!li(T.messages.at(-1).id)?.querySelector(".chain, .eyes"));
 
 // --- what moves the list on purpose
 scrollTo(500);
