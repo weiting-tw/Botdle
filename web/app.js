@@ -4804,7 +4804,8 @@ function putIn(id, ...kids) {
   box.replaceChildren(...next.childNodes);
   if (on) (box.querySelector(`[data-do="${on}"]`) ?? $("task-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
 }
-const alsoSays = (o) => t(o.replied || o.state === "done" ? "task.replied" : `task.${{ timeout: "timeout", plan_paused: "plan_paused", reassigned: "reassigned" }[o.state] ?? "waiting"}`);
+// One that has not begun when the task is done has nothing left to do: in the words of the line under the message.
+const alsoSays = (o, x) => t(o.replied ? "task.replied" : o.state === "done" ? "step.read" : o.state === "open" && x.state === "done" ? "chain.over" : `task.${{ timeout: "timeout", plan_paused: "plan_paused", reassigned: "reassigned" }[o.state] ?? "waiting"}`);
 function drawTask() {
   const { x } = task;
   if (!x) return;
@@ -4829,7 +4830,7 @@ function drawTask() {
   $("task-give-label").textContent = t(x.agent_id ? "work.give.other" : "work.give");
   $("task-give-go").disabled = going || !$("task-bot").value;
   const last = x.state === "doing" && !x.reason_code ? null : otherBot(x)?.id; // one press, where its bot does not go on
-  putIn("task-also", x.also.length ? [el("h3", {}, t("work.also")), el("ul", {}, x.also.map((o) => el("li", {}, el("span", {}, el("b", {}, taskBot(o)), " ", alsoSays(o)),
+  putIn("task-also", x.also.length ? [el("h3", {}, t("work.also")), el("ul", {}, x.also.map((o) => el("li", {}, el("span", {}, el("b", {}, taskBot(o)), " ", alsoSays(o, x)),
     gives && o.agent_id === last ? el("button", { type: "button", class: "small-btn", "data-do": `give:${o.agent_id}`, "aria-disabled": going && "true" }, t("work.do.give", { who: taskBot(o) })) : null)))] : null);
   // The two boxes keep what is being typed, also when someone else changed them meanwhile.
   const at = JSON.stringify([x.task_id, lang, x.title, x.goal_id, goalsOf(x.channel_id)]);

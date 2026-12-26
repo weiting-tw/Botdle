@@ -287,6 +287,8 @@ check("the goal can be taken away", JSON.stringify(hub[0]?.[1]) === '{"goal_id":
 hub.length = 0; hubSays = () => { TASKS = [{ ...TASKS[0], agent_id: "a3", agent_handle: "scout" }]; return TASKS[0]; }; set("task-bot", "a3", "change"); submit("task-give"); await until(() => tidy($("task-now")).includes("scout"));
 check("given to the bot that was picked", hub[0][0] === "/owner/tasks/full/give" && hub[0][1].agent_id === "a3", hub);
 $("task-sheet").close();
+await show([task("over", "done", { also: [{ agent_id: "a2", agent_handle: "muse", state: "open", replied: false }, { agent_id: "a3", agent_handle: "scout", state: "done", replied: false }] })]); press("over", "more"); await wait(60);
+check("done: a bot that had not begun has nothing left to do, one that only read it says so, and it can be sent back but not given", /@muse 任務已完成，不用做了.*@scout 看過了，沒有回覆/.test(tidy($("task-also"))) && tidy($("task-acts")) === "退回" && $("task-give").hidden, [tidy($("task-also")), tidy($("task-acts"))]); $("task-sheet").close();
 await show([task("theirs", "review", { confirm_user_id: "u2", added_by_user_id: "u2" })]); press("theirs", "more"); await wait(60);
 check("not mine: no buttons but why, and the title can only be read", $("task-acts").hidden && $("task-give").hidden && $("task-note-row").hidden && tidy($("task-only")).startsWith("只有加入任務的人") && $("task-name").readOnly, tidy($("task-only")));
 says.task_history = () => ({ data: null, error: { message: "task not found" } }); await quietly(async () => { heard(); await until(() => !sheet("task-sheet")); });
