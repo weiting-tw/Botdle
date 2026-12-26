@@ -5575,7 +5575,7 @@ async function answerInvite() {
 // not read, the database doesn't give: they stay where they are. Signed out, the link waits on this
 // device for an hour, because the button in the sign-in mail opens another tab, and works once.
 const LINK = "botdle.link";
-let linked = null, linking = 0; // the one to open, as { id, until }; the latest that was looked for
+let linked = null, linking = 0; // the one to open, as { id, until, user: whose page it was, if known }; the latest that was looked for
 function linkIn(hash) {
   const id = new URLSearchParams(hash.slice(1)).get("c");
   return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
@@ -5603,6 +5603,7 @@ function keepLink() {
 function useLink() {
   if (!(linked?.until > Date.now())) linked = keptLink();
   dropKeptLink();
+  if (linked?.user && linked.user !== S.session.user.id) { linked = null; setAddress(null); } // where somebody else was
   if (linked) setAddress(linked.id);
 }
 const findChannel = async (id) => must(await sb.from("channels").select("id,workspace_id").eq("id", id))[0];
@@ -5889,6 +5890,8 @@ function startOver() {
     location.reload();
     return true;
   }
+  const was = lastUser();
+  if (linked && was) linked.user ??= was; // their sign-in had ended before the page was opened again: only they go back there
   lastUser(null);
   dropCode();
   try { for (const k of ["botdle.pair", DRAFTS, SAID]) sessionStorage.removeItem(k); } catch { /* storage may be blocked */ }
