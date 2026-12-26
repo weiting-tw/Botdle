@@ -13,6 +13,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { NAME as LICENSES, lineTo } from "./licenses.mjs";
 
 const LANGS = ["zh-Hant", "en"];
 // The words of each link are in web/locales/. The descriptions are for link previews, which have one for both languages.
@@ -212,7 +213,7 @@ const titleOf = (doc) => LANGS.map((l) => doc[l].title).join(" · ");
 const LEFT = /\{\{|\}\}|待填|未定|\bTODO\b|【|律師確認|Lawyer to confirm|\bTBD\b|[（(]\s*(?:草稿|draft\b)|<!--\s*\/?draft/i;
 
 // { "privacy/index.html": …, … } from the texts of docs/policies/ and scripts/policies/
-function render(docsDir, templates, values) {
+function render(docsDir, templates, values, licenses = false) {
   const value = reader(values), docs = {}, template = fs.readFileSync(path.join(templates, "page.html"), "utf8"), out = {};
   const inFile = (file, f) => { try { return f(); } catch (e) { throw new Error(`docs/policies/${file}: ${e.message}`); } };
   for (const name of NAMES) {
@@ -237,7 +238,7 @@ function render(docsDir, templates, values) {
       const to = { value: (key) => value(key, lang), link };
       return `<article lang="${lang}">\n<h1>${words(docs[name][lang].title, to)}</h1>\n${html(docs[name][lang].blocks, to)}\n</article>`;
     }));
-    const title = titleOf(docs[name]), put = { name, title: escape(/Botdle/.test(title) ? title : `${title} · Botdle`), about: escape(about), articles: articles.join("\n"), links: linksTo(docs, "../", { more: " data-keep", here: name }) };
+    const title = titleOf(docs[name]), put = { name, title: escape(/Botdle/.test(title) ? title : `${title} · Botdle`), about: escape(about), articles: articles.join("\n"), links: linksTo(docs, "../", { more: " data-keep", here: name }), licenses: licenses ? lineTo("../", " data-keep") : "" };
     const page = template.replace(/\{\{(\w+)\}\}/g, (all, k) => put[k] ?? all), bad = LEFT.exec(page);
     if (bad) throw new Error(`${name}: the page still has "${page.slice(Math.max(0, bad.index - 30), bad.index + 50).replace(/\s+/g, " ").trim()}"`);
     out[`${name}/index.html`] = page;
@@ -245,16 +246,16 @@ function render(docsDir, templates, values) {
   return { docs, pages: out };
 }
 
-// Adds the pages and the links to `web`, a copy of web/. docs: a folder like docs/policies/, templates: like
+// Adds the pages and the links to `web`, a copy of web/, where the page of licenses already is if there is one. docs: a folder like docs/policies/, templates: like
 // scripts/policies/, values: the text of values.json. -> what is still to be filled in; if there is any, `web` stays as it is.
 export function addPolicies(web, docsDir, templates, values = fs.readFileSync(path.join(docsDir, "values.json"), "utf8")) {
   const left = pending(values);
   if (left.length) return left;
-  const { docs, pages } = render(docsDir, templates, values);
+  const licenses = `${LICENSES}/index.html`, isThere = fs.existsSync(path.join(web, licenses)), { docs, pages } = render(docsDir, templates, values, isThere);
   for (const [file, text] of Object.entries(pages)) { fs.mkdirSync(path.join(web, path.dirname(file)), { recursive: true }); fs.writeFileSync(path.join(web, file), text); }
   for (const ext of ["css", "js"]) fs.copyFileSync(path.join(templates, `page.${ext}`), path.join(web, `policies.${ext}`));
   // In the settings they open beside the app, which may have something half written in it.
-  for (const [file, places] of [["index.html", [linksTo(docs, ""), linksTo(docs, "", { more: ' target="_blank" rel="noopener"' })]], ["about/index.html", [linksTo(docs, "../")]]]) {
+  for (const [file, places] of [["index.html", [linksTo(docs, ""), linksTo(docs, "", { more: ' target="_blank" rel="noopener"' })]], ["about/index.html", [linksTo(docs, "../")]], ...(isThere ? [[licenses, [linksTo(docs, "../", { more: " data-keep" })]]] : [])]) {
     const text = fs.readFileSync(path.join(web, file), "utf8").split(HERE);
     if (text.length !== places.length + 1) throw new Error(`${file}: ${HERE} must be there ${places.length} times, not ${text.length - 1}`);
     fs.writeFileSync(path.join(web, file), text.map((s, i) => s + (places[i] ?? "")).join(""));

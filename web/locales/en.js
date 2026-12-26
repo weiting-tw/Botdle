@@ -296,6 +296,12 @@ export default {
     "policy.terms": "Terms of Service",
     "policy.use": "Acceptable Use",
     "policy.support": "Support",
+    // The page of licenses (scripts/licenses.mjs)
+    "licenses.title": "Third-party licenses",
+    "licenses.intro": "Botdle's web page uses this software and these files made by others. Open one to read its full license.",
+    "licenses.inside": "Includes",
+    "licenses.sbom.text": "The software list (SBOM) also has the packages the server uses.",
+    "licenses.sbom": "Download the software list",
     "signout.failed": "Not signed out: {why}",
     "side.nobots": "No bots yet. Connect your first one.",
     "menu.open": "Open menu",

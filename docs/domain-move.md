@@ -48,6 +48,7 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | `web/app.js` 的 `SITE`（安裝和更新指令、給 agent 的那段話） | 舊網址 | 發佈到新網址時自動換成 `https://botdle.com/`，原始碼不用改 |
 | `web/about/` 的 `og:url`、`og:image`、登入按鈕 | 舊網址、相對路徑 | 自動換。舊的介紹頁轉到 `botdle.com`，分享預覽還在 |
 | 政策和支援頁（`/privacy/`、`/terms/`、`/acceptable-use/`、`/support/`） | `docs/policies/` 填完才有。舊網址、相對路徑 | 自動換，和介紹頁一起放 `botdle.com`。`app.botdle.com` 和舊站的同名網址會轉過去 |
+| 第三方授權頁（`/licenses/`）和軟體元件清單（`/licenses/sbom.json`） | 發佈時產生，不用等政策。舊網址、相對路徑 | 和政策頁一樣。`app.botdle.com` 的兩個網址各自轉到 `botdle.com` 的同一個；舊站的頁面會轉過去，清單檔留著 |
 | `web/llms.txt`、`web/install.sh` | 舊網址 | 新站的自動換。**舊站的原封不動** |
 | `web/index.html`、同意頁的 CSP | `'self'` 加 Supabase | 不用改，沒有寫到網址 |
 | `web/icons/site.webmanifest` 的 `id` | `/Botdle/` | 新站是 `/`。瀏覽器當成另一個 app |
