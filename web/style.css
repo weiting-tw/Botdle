@@ -1030,7 +1030,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #viewer .turn.next { right: 10px; }
 #viewer-body .notice { position: relative; padding: 10px 16px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 #toast .face { --s: 40px; --ring: var(--ink); display: inline-grid; vertical-align: middle; margin: 2px 12px 2px -4px; } #toast .face + .face { margin-left: -14px; }
-#toast { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid var(--edge); background: var(--ink); color: var(--on-ink); padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); overflow: visible; z-index: 20; text-align: center; white-space: pre-line; box-shadow: var(--shadow-md); }
+#toast { position: fixed; inset: calc(76px + env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%); margin: 0; border: 1px solid var(--edge); background: var(--ink); color: var(--on-ink); padding: 12px 18px; border-radius: 14px; width: max-content; max-width: calc(100vw - 32px); overflow: visible; z-index: 20; text-align: center; white-space: pre-line; overflow-wrap: anywhere; box-shadow: var(--shadow-md); }
 
 /* ---- search or jump ---- */
 kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--muted); font: 12px/1.5 system-ui, -apple-system, sans-serif; }

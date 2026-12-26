@@ -72,6 +72,7 @@ project's migration history.
 | `20261226150000_sign_out_now` | Signing a device out counts from its next request: a token whose sign-in is gone from `auth.sessions` is refused with 401 `signed_out`. PostgREST asks before every request (`pgrst.db_pre_request` = `public.check_sign_in`); Realtime and Storage ask through the policy `sign_in_not_ended`, on every table of the Realtime publication and on `storage.objects`. Requests without a sign-in, `service_role` and sign-ins that are still there, AI assistants' too, are not affected. When the check itself fails, the request is let through with a warning in the log. Off at once: `update private.sign_in_check set enabled = false;`. Changes no data. The web page may be published before or after; no function needs a deploy. How to verify it and take it back: "Signing out at once" |
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
 | `20261226200000_confirm_first_passkey` | Before a passkey is added, the person confirms that it is them: they signed in with a mail in the last 10 minutes. A trigger `confirm_first` on `auth.webauthn_credentials`, on INSERT only; Auth answers 403 `PT403` `confirm_first: ...`, and to supabase-js 500 `Database error creating passkey`. Signing in, mails, renewing, signing out and the other uses of a passkey don't pass it. When the question can't be answered, no passkey is added. Changes no data, and nothing has to be published or deployed with it. How to look at it and take it back: "Confirm first" |
+| `20261227000000_no_executables` | No programs or installers in messages, by the last extension of the name or the declared type: `private.attachment_blocked` and `private.attachment_type_blocked` hold the lists, `private.attachment_no_program` refuses with `22023` `file_blocked: ...`, asked by `private.attachment_slot` and `private.attachments_check`. Files already on messages stay. Changes no data. Apply it before publishing the web page and deploying `mcp`, which only says it in its tool description; `api` needs no deploy. To take it back: "Programs and installers" |
 
 ## Signing out at once
 
@@ -322,6 +323,12 @@ keys (the keys themselves are in Vault).
   path is in the message's workspace and channel, the object exists, and its
   stored type and size are allowed and match. The row keeps Storage's type and
   size.
+- **Programs and installers** are refused by the slot functions and again by that trigger
+  ([the list](../docs/api.md#files)). The page has a copy of the list to refuse before
+  uploading, and `web/tests/blocked-files.test.mjs` compares the two. To take the rule back, add a migration with the earlier
+  definitions of `private.attachment_ext` and `private.attachment_blocked` (`20261222054639_general_files`),
+  `private.attachment_slot` (`20261225200000_e2e_channels`) and `private.attachments_check`
+  (`20261226120000_files_r2`), then drop `private.attachment_no_program` and `private.attachment_type_blocked`.
 - **Unsent attachments** are deleted (file and row) by the hourly job
   `botdle-attachment-sweep` once they are 24 hours old and on no message; that
   includes files whose message was deleted, alone or with its channel: those over
@@ -702,6 +709,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/p
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/delete_bot.sql                  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/no_executables.sql              # rolled back; programs and installers are refused in a slot and in a message, everything else is taken
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sign_out_now.sql                # rolled back; a token whose sign-in is gone is refused, every live table has the policy, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/confirm_first.sql               # rolled back; which sign-ins confirm who it is, that a change in Auth's tables ends in no passkey, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
@@ -792,6 +800,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_attachment_sweep.py    # uploads, then the clean-up job; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_files_r2.py            # encrypted files in R2, with MinIO in its place; needs Docker and Node, PSQL through the database container
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_no_executables.py      # the same over HTTP and MCP, and with the real connector; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

@@ -131,7 +131,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
   25 MB) shown or played on the web page where the browser can; any other file
-  (up to 25 MB; no programs or installers) as a card with 下載, and 預覽 for PDF,
+  (up to 25 MB; no [programs or installers](docs/api.md#files)) as a card with 下載, and 預覽 for PDF,
   text and Office files (docx, pptx, xlsx). A preview opens beside the conversation
   when the window is at least 960 px wide, with a button for the full screen, and over
   everything when it is narrower. Attached with the paperclip, pasted or dragged in, and previewed before sending; handed to bots with
@@ -790,6 +790,7 @@ node connector-update.test.mjs                                  # 82 checks: the
 node bot-card.test.mjs                                          # 47 checks: pressing a bot in the conversation, writing what it does
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in
+node blocked-files.test.mjs                                     # 45 checks: programs and installers are refused before uploading, by the same lists as the database; needs supabase/migrations
 node i18n.test.mjs                                              # languages: missing texts, picking and switching (needs nothing installed)
 node mcp-address.test.mjs                                       # 22 checks: the MCP server's own address: the Worker, and what the pages show (needs nothing installed)
 node loading.test.mjs                                           # what is there before app.js is, and that every module is named in the head of the page
