@@ -1257,6 +1257,7 @@ export default {
     "card.task_result": "任務結果",
     "card.approval_request": "核准請求",
     "task.result": "已交回結果",
+    "task.over": "已完成",
     "task.replied": "已回覆",
     "task.working": "處理中",
     "task.waiting": "待處理",

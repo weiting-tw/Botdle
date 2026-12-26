@@ -1257,6 +1257,7 @@ export default {
     "card.task_result": "Task result",
     "card.approval_request": "Approval request",
     "task.result": "Result in",
+    "task.over": "Done",
     "task.replied": "Replied",
     "task.working": "Working",
     "task.waiting": "To do",
