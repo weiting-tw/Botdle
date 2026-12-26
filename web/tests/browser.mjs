@@ -1025,6 +1025,16 @@ if (engine === "chromium") {
     await page.evaluate(() => { window.same = true; });
     await worker.evaluate(async (tag) => { const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
     check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible() && (await $("#channel-title").innerText()).includes("trip")) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
+    // Another tab in front, in another workspace.
+    p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "讀書會", owner_id: U }];
+    const CLUB = "33333333-3333-4333-8333-333333333333", other = await context.newPage(); p.tables.channels.push({ ...p.tables.channels[0], id: CLUB, workspace_id: "ws2", name: "club" });
+    await other.goto(`${home}#c=${CLUB}`); await until(async () => (await other.locator("#channel-title").innerText()).includes("club"));
+    await $(`#channels [data-id="${CH}"] button`).first().click(); await other.bringToFront(); await until(() => other.evaluate(() => Notification.permission === "granted" && document.hasFocus()));
+    await worker.evaluate(async (tag) => { self.told = []; const { matchAll } = self.clients; self.clients.matchAll = async (o) => { const all = await matchAll.call(self.clients, o); return all.toSorted((x, y) => y.url.endsWith("333") - x.url.endsWith("333")); };
+      await self.registration.showNotification("Botdle", { tag, data: { url: `${self.registration.scope}#c=22222222-2222-4222-8222-222222222222` } });
+      const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
+    check("notifications: of two tabs, the one with the channel's workspace open shows it, and the other stays where it is", await until(async () => (await $("#channel-title").innerText()).includes("trip")) && other.url() === `${home}#c=${CLUB}` && await other.locator("#ws-name").innerText() === "讀書會", [page.url(), other.url()]);
+    await other.close();
   });
   rmSync(profile, { recursive: true, force: true });
 }
@@ -1163,6 +1173,27 @@ await part("several workspaces", {}, async (b) => {
   await b.page.evaluate((user) => localStorage.removeItem(`botdle.workspace.${user}`), U);
   await b.page.reload(); await $("#messages .msg").first().waitFor();
   check("several workspaces: what is in it comes with it, and is not waited for again", asked().includes("messages") && !asked().slice(0, asked().indexOf("messages")).some((x) => ["channels", "agents", "connectors"].includes(x)) && await looks() === before && before.length > 5, [asked(), before, await looks()]);
+});
+await part("two tabs, each in a workspace of its own", {}, async (b) => {
+  const { p, $, page, context } = b, CLUB = "33333333-3333-4333-8333-333333333333", other = await context.newPage(), o = (s) => other.locator(s);
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "讀書會", owner_id: U }];
+  p.tables.channels.push({ ...p.tables.channels[0], id: CLUB, workspace_id: "ws2", name: "club" });
+  p.tables.workspace_members.push({ user_id: U, workspace_id: "ws2", role: "owner", display_name: "小安" });
+  await enter(b);
+  await other.goto(`${home}#c=${CLUB}`); await until(async () => (await o("#channel-title").innerText()).includes("club"));
+  const names = async () => [await $("#ws-name").innerText(), await o("#ws-name").innerText()].join();
+  check("two tabs: each shows its own", await names() === "我的工作區,讀書會", await names());
+  await $("#body").fill("寫到一半"); await o("#body").fill("另一邊的");
+  // Without the channel in the address: only the tab itself knows.
+  for (const x of [page, other]) await x.evaluate(() => history.replaceState(null, "", location.pathname));
+  await Promise.all([page.reload(), other.reload()]);
+  await $("#messages .msg").first().waitFor(); await until(async () => (await o("#channel-title").innerText()).includes("club"));
+  check("two tabs: both loaded again, each is where it was, with what was typed there", await names() === "我的工作區,讀書會" && await until(async () => await $("#body").inputValue() === "寫到一半" && await o("#body").inputValue() === "另一邊的"), [await names(), await $("#body").inputValue(), await o("#body").inputValue()]);
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  check("two tabs: and it is out of the storage again", !/寫到一半|另一邊的/.test(kept), kept);
+  await page.goto(`${home}about/`); await page.goBack(); await $("#messages .msg").first().waitFor();
+  check("two tabs: to another page and Back: the same", await until(async () => await $("#body").inputValue() === "寫到一半") && await names() === "我的工作區,讀書會", [await names(), await $("#body").inputValue()]);
+  await other.close();
 });
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why

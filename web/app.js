@@ -5691,6 +5691,7 @@ async function pickWorkspace(id) {
 // What this page leaves for the one that opens next in this tab: the words of drafts, and messages that are still on their
 // way, with their key, so that the database takes each once. all: to go to another workspace. Otherwise the page was loaded
 // again or left, and nothing of a 🔒 channel is written down. Files can't be kept, only what the hub has of them.
+// (The box has autocomplete="off": else, on Back, the browser puts its text there too, in whatever channel is open.)
 let left = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
 function leaveTexts(all) {
   const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => all || !locked(ch, x);

@@ -188,8 +188,8 @@ async function two(W = browser(world())) {
 }
 {
   const W = browser(world()), T = tab(W, { session: BEN, stored: { [LAST]: "wa", [DRAFTS]: JSON.stringify({ user: "u-ann", at: Date.now(), texts: [[GENERAL, "ann's words"]], out: [{ key: "k", me: "u-ann", workspace_id: "wa", channel_id: GENERAL, body: "ann's message", files: [], uploaded: [], state: "sending", at: new Date().toISOString() }] }) } });
-  await until(() => !T.$("app").hidden); T.link(GENERAL); await T.at("in general"); await wait(200);
-  check("what somebody else left in this tab is not shown, not sent, and gone", T.box() === "" && !W.inserts.length && !T.rows("ann's message").length && !T.own[DRAFTS] && !T.own[LAST], T.info());
+  await until(() => !T.$("app").hidden); T.link(GENERAL); const there = await T.at("in general"); await wait(200);
+  check("what somebody else left in this tab is not shown, not sent, and gone", there && T.box() === "" && !W.inserts.length && !T.rows("ann's message").length && !T.own[DRAFTS] && !T.own[LAST], T.info());
 }
 
 // ---- drafts ----
