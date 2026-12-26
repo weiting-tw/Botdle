@@ -1441,6 +1441,7 @@ export default {
     "err.seesall": "Owners and admins see every channel, so there is nothing to choose",
     "err.reactions": "You can put up to 10 emoji on a message",
     "err.toolong": "The text is too long. Make it shorter and try again",
+    "err.confirmfirst": "Sign in with an email first, so we know it's you. Then try again.",
     "err.denied": "You don't have permission to do this",
     "err.server": "The server has a problem right now. Try again in a moment",
     "err.files": "Files can't be sent right now. Tell whoever runs this Botdle",
