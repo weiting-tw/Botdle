@@ -57,9 +57,9 @@ Services that process data for us:
 | Service | What it does and what it receives |
 |---|---|
 | Supabase | Database, files, sign-in, live updates, server code. Most of the data in the previous section is stored here |
-| GitHub | Serves the web page and installer, and is used to check for new versions. It receives your IP address and browser details, but not your messages |
+| GitHub | Serves the installer and the web pages at the old address (weiting-tw.github.io), and is used to check for new versions. It receives your IP address and browser details, but not your messages |
 | {{mailService}} | Sends sign-in emails and our replies to you. It receives your email address and the content of those emails. Under [its privacy policy](https://www.smtp2go.com/privacy/), it keeps the headers of every email, such as recipient and subject, for 35 days, and a full copy of one email in every 1,000 for 35 days |
-| Cloudflare: website and connections | Some web pages may pass through Cloudflare, and AI assistant connections do when they use mcp.botdle.com. It receives the IP address of whoever connects. When an assistant's connection passes through, so do its content and sign-in credentials; our forwarding program does not read or record them |
+| Cloudflare: website and connections | Cloudflare serves the web pages and installer at app.botdle.com and botdle.com, which do not contain your messages. AI assistant connections pass through it when they use mcp.botdle.com. It receives the IP address of whoever connects. When an assistant's connection passes through, so do its content and sign-in credentials; our forwarding program does not read or record them |
 | Cloudflare: Main point | **Not turned on at present, so nothing is sent to it.** Once it is on, when someone presses "Main point", it processes the text of that one message |
 | Cloudflare: files | **Not used at present. All files are stored at Supabase.** If we move files to Cloudflare R2 later, Botdle encrypts them first and Cloudflare is not given the key. After existing files move there from Supabase, the old copies, which Botdle did not encrypt, stay at Supabase until we delete them by hand or the message they belong to is deleted |
 | Cloudflare: support email | Forwards what you send to {{contactEmail}} to our mail server, and so handles your address and what you write |
