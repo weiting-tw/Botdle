@@ -886,7 +886,7 @@ await part("approvals", {}, async (b) => {
 await part("plans", {}, async (b) => {
   const { $, p, call } = b, [scout, coder] = p.tables.agents;
   const mine = (a) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: true });
-  const free = { ...PLAN, plan: "free", source: "default", bot_messages: { used: 12 }, plans: [{ ...PLAN.plans[0], bots: 1 }, { ...PLAN.plans[1], intro_price_month: 3, intro_until: null }], choice: { plan: "free", units: 1, from: null, made: false, bots: [mine(scout), mine(coder)] } };
+  const free = { ...PLAN, plan: "free", source: "default", bot_messages: { used: 12 }, tasks: { used: 2, limit: 2 }, plans: [{ ...PLAN.plans[0], bots: 1, tasks: 2 }, { ...PLAN.plans[1], tasks: null, intro_price_month: 3, intro_until: null }], choice: { plan: "free", units: 1, from: null, made: false, bots: [mine(scout), mine(coder)] } };
   let now = free;
   scout.plan_pause = "rate";
   p.hub = {
@@ -904,6 +904,7 @@ await part("plans", {}, async (b) => {
   check("plans: more bots than fit: the page asks", await says("#plan-note", "最多 1 個 bot"));
   await $("#plan-note button").click();
   check("plans: the sheet shows each with what it gives", await body.locator(".plan").count() === 2 && await says("#plan-body", "發了 12 則，最多 3000 則", "最多 1 個 bot 同時在線，每月 3000 則", "最多 10 個 bot 同時在線，每月 30000 則", "自己的 bot 圖示"), await body.innerText());
+  check("plans: how many tasks are unfinished, and what each plan has room for", await says("#plan-body", "未完成的任務 2 個，同時最多 2 個", "同時最多 2 個未完成的任務", "任務數量不限"), await $("#plan-body").innerText());
   await shot(b, "plans");
   const keep = body.getByRole("button", { name: "就留這些" }), full = await keep.isDisabled();
   await body.getByRole("checkbox", { name: /Coder/ }).uncheck();
@@ -3146,12 +3147,51 @@ await Promise.all([part("work, desktop", { ...LOOK, ...SHARP }, (b) => workList(
     check(`work, 🔒, ${size}: and nothing happens`, await $("#task-add-sheet").isHidden() && !call("POST", "/functions/v1/api/owner/tasks").length);
     await page.keyboard.press("Escape");
   }))]);
+// A plan that has room for two tasks, and both places are taken.
+await Promise.all([["desktop", {}], ["phone", PHONE]].map(([size, options]) => part(`work, full, ${size}`, { ...options, ...LOOK, ...SHARP, fine: /409/ }, async (b) => {
+  const { page, $, p, call } = b, phone = size === "phone", say = (what, ok, detail) => check(`work, full, ${size}: ${what}`, ok, detail);
+  const FULL = "Free 方案同時最多 2 個任務，完成一個就能再加", rows = works(p, 0), pick = (id, x = {}) => Object.assign(rows.find((r) => r.task_id === id), x);
+  p.rpc.task_list = [pick("t-review"), pick("t-blocked", { waiting_user_id: U, confirm_user_id: "u2", added_by_user_id: "u2" }), pick("trip1")];
+  for (const m of p.tables.workspace_members) if (m.user_id === U) m.role = "member"; p.rpc.waiting_on_me = p.rpc.waiting_on_me.filter((x) => x.message_id === "m7"); p.rpc.task_quota = { used: 2, limit: 2, plan: "Free" };
+  p.tables.messages.push({ ...p.tables.messages.find((m) => m.id === "m13"), id: "off1", body: "@coder 訂民宿，訂好跟 @小安 說", mentioned_people: [{ id: U, at: 14, len: 3 }], mentioned_agent_ids: ["a2"], created_at: iso(20), type: "task_request", task_listed: false });
+  p.hub = { ...p.hub, "/owner/plan": () => ({ ...PLAN, tasks: { used: 0, limit: null } }), "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: "u2" } }), "/owner/tasks": () => [409, { error: "conflict", message: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" }] };
+  await enter(b); const open = async () => { if (phone) await $("#menu").click(); await $("#work-open").click(); await $("#work-full").waitFor(); };
+  await open();
+  const top = () => page.evaluate(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(), q = at("work-quota"), f = at("work-full"), g = at("work-groups"), w = document.getElementById("work"); return { order: q.top < f.top && q.bottom <= f.top + .5 && f.bottom <= g.top + .5, in: q.top >= at("channel-head").bottom && f.right <= innerWidth, wide: w.scrollWidth > w.clientWidth }; });
+  let at = await top(), heard = await $("#work").ariaSnapshot();
+  say("on top how many of how many, then why no more fit; all of it in sight", at.order && at.in && !at.wide && /2 \/ 2/.test(await $("#work-quota").innerText()) && await $("#work-full").textContent() === FULL, at);
+  say("heard: what is counted, not two bare numbers", heard.includes("未完成的任務 2 個，最多 2 個") && !heard.includes("2 / 2") && heard.includes(FULL), heard);
+  await shot(b, `work-full-${size}`);
+  await sweeper(b, size, ["light", "dark"])("how much of the plan is taken", "#work", ["#work-quota span", "#work-quota b", "#work-full", ".work-why:not(.fail)"]); await page.emulateMedia({ colorScheme: "light" });
+  const there = $('#work [data-id="t-blocked"]');
+  say("one that waits for them, though they can't send it back: where to answer, and no button for it", (await there.innerText()).includes("請到原訊息回覆") && !await there.locator(".work-acts").count(), await there.innerText());
+  await $('#work [data-id="m7"] [data-do=add]').click(); await $("#task-add-full").waitFor();
+  await $("#task-add-title").fill("我打的標題"); await $("#task-add-title").press("Enter"); await until(() => $("#task-add-msg").textContent());
+  say("added all the same: refused in the same words, and what was typed is still there", await $("#task-add-msg").textContent() === FULL && await $("#task-add-full").isHidden() && await $("#task-add-title").inputValue() === "我打的標題" && call("POST", "/functions/v1/api/owner/tasks").length === 1, await $("#task-add-msg").textContent());
+  const box = await $("#task-add-msg").boundingBox(), go = await $("#task-add-go").boundingBox(), wide = page.viewportSize();
+  say("that is in sight", box.x >= 0 && box.x + box.width <= wide.width && box.y + box.height <= go.y + .5 && go.y + go.height <= wide.height, [box, go]);
+  await shot(b, `task-add-full-${size}`);
+  await page.keyboard.press("Escape"); await speak(page, "en"); at = await top();
+  const kept = p.rpc.task_list, waits = p.rpc.waiting_on_me; p.rpc.task_list = []; p.rpc.waiting_on_me = []; taskTold(p); await $("#work-none button").waitFor();
+  const none = await page.evaluate(() => { const box = (id) => document.getElementById(id).getBoundingClientRect(), w = document.getElementById("work"); return { over: box("work-unlisted").bottom <= box("work-none").top + .5 && box("work-full").bottom <= box("work-unlisted").top + .5, scrolls: w.scrollHeight > w.clientHeight || w.scrollWidth > w.clientWidth }; });
+  say("nothing listed, and full: how much, why, that others count, and the way back, with nothing to scroll; no word of adding one", await $("#work-none p").innerText() === "No tasks here" && none.over && !none.scrolls && /archived channels/.test(await $("#work-unlisted").innerText()), none);
+  await sweeper(b, size, ["light", "dark"])("that others count", "#work", ["#work-unlisted"]); await page.emulateMedia({ colorScheme: "light" });
+  await speak(page, "zh-Hant"); await shot(b, `work-full-none-${size}`); await speak(page, "en");
+  p.rpc.task_list = kept; p.rpc.waiting_on_me = waits; taskTold(p); await $('#work [data-id="t-review"]').waitFor();
+  say("the same in English", at.order && at.in && !at.wide && await $("#work-full").textContent() === "The Free plan has room for 2 tasks at a time. Finish one to add another", at); await speak(page, "zh-Hant");
+  if (phone) await $("#menu").click(); await $("#channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden());
+  const card = $('#messages [data-id="off1"] .card'); await card.scrollIntoViewIfNeeded();
+  const shown = await card.innerText();
+  say("a hand-off that found no room says so on its card, not as a failure, beside whom it calls", ["送出時任務已滿，沒有進任務清單。派工照常。", "訂好跟 @小安 說"].every((x) => shown.includes(x)), shown);
+  await shot(b, `task-notlisted-${size}`);
+})));
 // A database from before it: nothing of it shows, and the rest is there.
 await part("work, not there yet", { fine: /404/ }, async (b) => {
   const { $, p, call } = b, not = () => [404, { code: "PGRST202", message: "Could not find the function", details: null, hint: null }];
   Object.assign(p.rpc, { task_list: not, waiting_on_me: not });
   await enter(b); const hidden = await until(() => $("#work-open").isHidden());
   check("work, not there yet: no way to it and no menu at the messages, which are there", hidden && !await $(".more-btn").count() && await $(".reply-btn").count() > 0 && call("POST", "/rest/v1/rpc/task_list").length === 1);
+  check("work, not there yet: what else such a database refuses is not asked for", !call("POST", "/rest/v1/rpc/task_quota").length && !p.calls.some((x) => x.url().includes("task_listed")));
 });
 
 // The side bar: two small +, and the channels and the bots each scrolling by themselves under headings that stay.

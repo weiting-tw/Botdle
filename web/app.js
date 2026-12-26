@@ -305,6 +305,8 @@ function friendly(err) {
   if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
   return t("err.unknown");
 }
+// The plan has room for so many unfinished tasks at a time, as task_quota() says it: the words the hub's refusal has too.
+const fullSays = ({ used, limit: n, plan }) => t(used > n ? "work.over" : "err.task.limit", { plan, n });
 const hhmm = (iso) => iso ? time(iso) : "";
 const fmtTime = (iso) => iso ? time(iso, true) : "";
 const dayTime = (at) => dayOf(at) === dayOf(Date.now()) ? time(at) : `${date(at, { month: "numeric", day: "numeric" })} ${time(at)}`;
@@ -1174,6 +1176,14 @@ const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("tas
 // The person's plan and what plans cost; nothing while limits are off.
 const money = (plan, n) => `${plan.currency === "USD" ? "US$" : `${plan.currency} `}${n}`;
 const planNow = () => S.plan?.enforced ? S.plan : null;
+// Limits are on, and the hub counts tasks: only then is anything asked of the migration task_limit, so that a database
+// from before it is asked for nothing that it would refuse.
+const countsTasks = () => !!planNow()?.tasks;
+function setPlan(plan) {
+  const was = countsTasks();
+  Object.assign(S, { plan });
+  if (countsTasks() !== was) { readWork(); refreshSoon(); } // which hand-offs are not in the list comes with the messages
+}
 const planName = (id) => S.plan.plans.find((x) => x.id === id)?.name ?? id;
 const planDay = (at) => date(at, { dateStyle: "medium" });
 const daysTo = (at) => (new Date(at) - Date.now()) / 86400000;
@@ -1218,7 +1228,8 @@ function renderPlanSheet() {
   const own = p.plans.find((x) => x.id === p.plan), { bots, units, from, made, auto_from: auto } = p.choice;
   const box = [el("div", {}, el("b", {}, t("plan.mine", { name: planName(p.plan) })),
     p.expires_at ? el("div", {}, t("plan.ends", { date: planDay(p.expires_at), free: freeName(p) })) : null,
-    el("div", { class: "muted small" }, t("plan.used", { n: p.bot_messages.used, limit: own?.bot_messages_per_month })))];
+    el("div", { class: "muted small" }, t("plan.used", { n: p.bot_messages.used, limit: own?.bot_messages_per_month })),
+    p.tasks?.limit != null ? el("div", { class: "muted small" }, t("plan.tasks.used", { n: p.tasks.used, limit: p.tasks.limit })) : null)];
   if (overPlan(p)) {
     const keep = S.planKeep ??= new Set(bots.filter((b) => b.kept).map((b) => b.agent_id));
     const sum = el("p", { class: "help", role: "status" });
@@ -1238,6 +1249,7 @@ function renderPlanSheet() {
   }
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
+    x.tasks !== undefined ? el("div", { class: "muted small" }, x.tasks === null ? t("plan.gives.tasks.all") : t("plan.gives.tasks", { n: x.tasks })) : null,
     x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null)),
   el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
@@ -1259,7 +1271,7 @@ async function changePlan(what, body) {
   try {
     const plan = await hub(`/owner/plan/${what}`, body);
     if (S.session?.user.id !== id) return;
-    Object.assign(S, { plan, planKeep: null, planAt: Date.now() });
+    setPlan(plan); Object.assign(S, { planKeep: null, planAt: Date.now() });
     renderPlan(); renderPlanSheet(); refreshSoon(true);
   } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
@@ -1269,7 +1281,7 @@ async function loadPlan() {
   S.planAt = Date.now();
   let plan;
   try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
-  if (S.session?.user.id === id) { S.plan = plan; renderPlan(); renderPlanSheet(); }
+  if (S.session?.user.id === id) { setPlan(plan); renderPlan(); renderPlanSheet(); }
 }
 // A bot's one window, however it is reached. It opens on how the bot is; from "duty" of the
 // channel's settings it opens where that is written. here: pressed in the conversation.
@@ -2672,6 +2684,8 @@ function taskStatus(m, agentId) {
   return taskPill(a ? { replied: "working", timeout: "stalled" }[status] ?? status : status);
 }
 // Everything here goes in as text (el() never parses HTML).
+// Handed off while the plan had no room for one more task: the bot has it, the list has not. It can be added later.
+const notListed = (m) => m.type === "task_request" && m.task_listed === false && !taskOf(m.id);
 function cardView(m) {
   const from = senderName(m);
   const card = (pills, to, ...rest) => el("div", { class: "card" },
@@ -2687,6 +2701,7 @@ function cardView(m) {
     const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
       .filter((id) => id !== m.sender_agent_id);
+    if (notListed(m)) body.push(el("div", { class: "muted small" }, t("work.notlisted")));
     if (!ids.length) return card(pill([t("task.nobot"), "bad"]), null, ...body);
     return card(S.filling ? null : ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), ...body);
   }
@@ -4148,28 +4163,34 @@ async function loadWorkspace(had = {}) {
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
 // `e2e` is there from 20261225200000_e2e_channels: a page that is published before goes on without.
-const messageColumns = () => S.channels.some((c) => "e2e" in c) ? `${MESSAGE},e2e` : MESSAGE;
+const messageColumns = () => `${MESSAGE}${S.channels.some((c) => "e2e" in c) ? ",e2e" : ""}${askMessages.old || !countsTasks() ? "" : ",task_listed"}`;
+// `task_listed` is there from the migration task_limit. As above: the first read finds out, the others leave it.
+async function askMessages(which) {
+  const read = () => which(sb.from("messages").select(messageColumns())), r = await read();
+  if (r.error?.code !== "42703" || !/task_listed/.test(r.error.message)) return must(r);
+  askMessages.old = true;
+  return must(await read());
+}
 // Those written in one transaction have the same time: by id too, or two reads could give them in two orders and move
 // what is being read.
 async function readMessages(ch, at, from) {
-  const some = () => sb.from("messages").select(messageColumns()).eq("channel_id", ch);
   const sorted = (q, ascending) => q.order("created_at", { ascending }).order("id", { ascending });
   if (at) {
     const [before, after] = await Promise.all([
-      sorted(some().lte("created_at", at), false).limit(50).then(must),
-      sorted(some().gt("created_at", at), true).limit(50).then(must),
+      askMessages((q) => sorted(q.eq("channel_id", ch).lte("created_at", at), false).limit(50)),
+      askMessages((q) => sorted(q.eq("channel_id", ch).gt("created_at", at), true).limit(50)),
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
-  const latest = from ? some().gte("created_at", from).limit(200) : some().limit(100);
-  return { at: null, messages: (await sorted(latest, false).then(must)).reverse() };
+  const latest = (q) => from ? q.gte("created_at", from).limit(200) : q.limit(100);
+  return { at: null, messages: (await askMessages((q) => sorted(latest(q.eq("channel_id", ch)), false))).reverse() };
 }
 // Messages that loaded ones answer, from further back.
 async function readQuoted(messages) {
   const have = new Set(messages.map((m) => m.id)), had = S.quoted; // the same one throughout: another read may put a new one in place
   const ids = [...new Set(messages.map((m) => m.reply_to_id).filter((id) => id && !have.has(id)))];
   const missing = ids.filter((id) => !had.has(id));
-  const rows = missing.length ? await sb.from("messages").select(messageColumns()).in("id", missing).then(must) : [];
+  const rows = missing.length ? await askMessages((q) => q.in("id", missing)) : [];
   await unseal(messages[0]?.channel_id, rows);
   return new Map(ids.map((id) => [id, had.get(id) ?? rows.find((m) => m.id === id) ?? null])); // null: deleted, or not for this person; not asked for again
 }
@@ -4482,7 +4503,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.messages.filter(notListed).length, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -4558,7 +4579,7 @@ async function applyNews() {
   let fresh = [], quoted = [];
   try {
     if (ids.length) {
-      fresh = await unseal(S.channelId, must(await sb.from("messages").select(messageColumns()).in("id", ids)));
+      fresh = await unseal(S.channelId, await askMessages((q) => q.in("id", ids)));
       quoted = await readQuoted([...S.messages, ...fresh]);
     }
   } catch (e) { console.error(e); fresh = []; } finally { for (const id of ids) news.coming.delete(id); }
@@ -4687,10 +4708,10 @@ function slideTo(was) {
 // memory only, as the messages are. It lies over the conversation, which stays laid out under it, unseen: where someone was
 // reading, the draft and the files are the same when they come back.
 // off: the database has no such functions yet, and nothing of this shows. again: something changed while it was read.
-// run: which reads still count. due: when the timer ends. readAt: when the last read began. sub: its own live connection. going: ids of tasks with a change on its way.
+// noQuota: the database knows of no limit. run: which reads still count. due: when the timer ends. readAt: when the last read began. sub: its own live connection. going: ids of tasks with a change on its way.
 // goals: made here, maybe without a task yet: the database names a goal only with a task.
 const WAITS_MOST = 100, OPEN_MOST = 500, DONE_MOST = 200; // as many as those two give
-const work = { open: false, off: false, failed: null, busy: false, again: false, timer: null, due: 0, readAt: 0, run: 0, sub: null, going: new Set(), goals: [] };
+const work = { open: false, off: false, failed: null, busy: false, again: false, timer: null, due: 0, readAt: 0, run: 0, noQuota: false, sub: null, going: new Set(), goals: [] };
 const NO_FUNCTION = ["PGRST202", "42883"];
 function openWork() {
   closeMenu();
@@ -4716,7 +4737,7 @@ function showWork() { putWork(); renderNotes(); renderChannels(); renderChannelH
 function clearWork() {
   clearTimeout(work.timer);
   if (work.sub) sb.removeChannel(work.sub);
-  Object.assign(work, { open: false, off: false, failed: null, busy: false, again: false, timer: null, due: 0, readAt: 0, run: work.run + 1, sub: null, going: new Set(), goals: [] });
+  Object.assign(work, { open: false, off: false, failed: null, busy: false, again: false, timer: null, due: 0, readAt: 0, run: work.run + 1, noQuota: false, sub: null, going: new Set(), goals: [] });
   S.work = null;
   putWork();
   $("work-groups").replaceChildren(); $("work-none").replaceChildren(); drawNoWork.says = "";
@@ -4741,19 +4762,24 @@ async function readWork() {
   const run = work.run, args = { p_workspace_id: S.workspace.id };
   Object.assign(work, { busy: true, again: false, readAt: Date.now() });
   const ask = async (name) => { try { return { rows: must(await within(20000, sb.rpc(name, args))) ?? [] }; } catch (failed) { return { failed }; } };
-  const [tasks, waits] = await Promise.all([ask("task_list"), ask("waiting_on_me")]);
+  const [tasks, waits, quota] = await Promise.all([ask("task_list"), ask("waiting_on_me"), work.noQuota || !countsTasks() ? { rows: null } : ask("task_quota")]);
   if (run !== work.run) return; // for someone who has left, or from before a change made here
   work.busy = false;
   if (NO_FUNCTION.includes(tasks.failed?.code)) { work.off = true; S.work = null; leaveWork(); renderAll(); return; } // a database from before it
   if (NO_FUNCTION.includes(waits.failed?.code)) { delete waits.failed; waits.rows = []; }
+  if (NO_FUNCTION.includes(quota.failed?.code)) { work.noQuota = true; quota.rows = null; }
   work.failed = tasks.failed ?? waits.failed ?? null;
   if (work.failed) console.warn("work:", work.failed.code ?? "", work.failed.message);
-  if (tasks.rows) S.work = { tasks: tasks.rows, waits: waits.rows ?? S.work?.waits ?? [] };
+  if (tasks.rows) S.work = { tasks: tasks.rows, waits: waits.rows ?? S.work?.waits ?? [], quota: quota.rows === undefined ? S.work?.quota ?? null : quotaOf(quota.rows) };
   renderNotes(); renderWork();
+  if (S.messages.some((m) => m.task_listed === false)) redraw(); // one may be in the list now
   if (S.work) hearWork();
   if ($("task-sheet").open) refreshTask();
+  if ($("task-add-sheet").open) drawAddTask();
   if (work.again) workSoon();
 }
+const quotaOf = (x) => x?.limit >= 0 && x.used >= 0 ? x : null; // null: no limit, or limits are off
+const fullNow = () => { const q = S.work?.quota; return q && q.used >= q.limit ? q : null; };
 // Live, over all channels: that some task changed, and that a message failed. Only a sign to read the list again. On its own
 // connection: a server without this table would refuse all that is asked for together with it. When it goes down, the
 // next read of everything (tick) starts another.
@@ -4902,7 +4928,7 @@ async function changeTask(x, what, body) {
   try {
     now = await hub(`/owner/tasks/${id}/${what}`, body);
     if (S.session?.user.id !== me) return null;
-    putTask(now);
+    putTask(now, x);
     // The bot could not take it back: that it went to nobody is not what was pressed.
     if (body.decision === "return" && now.state === "open" && now.reason_code) toast(t("work.returned", { why: whyOf(now.reason_code) }));
   } catch (err) {
@@ -4912,8 +4938,10 @@ async function changeTask(x, what, body) {
   renderWork(); drawTask(); readWorkAgain();
   return now;
 }
-function putTask(x) {
-  if (S.work) S.work = { ...S.work, tasks: [x, ...S.work.tasks.filter((y) => y.task_id !== x.task_id)] };
+// was: how it stood before, null when it is new. The number of the plan follows at once, the next read says it again.
+function putTask(x, was) {
+  const more = (x.state !== "done") - (!!was && was.state !== "done"), quota = S.work?.quota;
+  if (S.work) S.work = { ...S.work, quota: quota && { ...quota, used: quota.used + more }, tasks: [x, ...S.work.tasks.filter((y) => y.task_id !== x.task_id)] };
   if (task.x?.task_id === x.task_id) task.x = x;
 }
 // ---- drawing it ----
@@ -4959,6 +4987,7 @@ function drawWork(groups) {
   });
   for (const n of [...box.children]) if (!next.includes(n)) n.remove();
   next.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] ?? null); });
+  drawQuota();
   const tasks = S.work?.tasks ?? [], done = tasks.filter((x) => x.state === "done").length;
   $("work-most").replaceChildren(...[[S.work?.waits.length > WAITS_MOST, "waits", WAITS_MOST], [tasks.length - done >= OPEN_MOST, "open", OPEN_MOST], [done >= DONE_MOST, "done", DONE_MOST]]
     .filter(([more]) => more).map(([, what, n]) => el("p", { class: "help" }, t(`work.most.${what}`, { n }))));
@@ -4971,15 +5000,27 @@ function drawWork(groups) {
   const to = on.isConnected && !on.closest("details:not([open])") ? on : row && all.includes(row) ? row.querySelector(`[data-do="${on.dataset.do}"]`) ?? row.firstChild : all[Math.min(Math.max(at, 0), all.length - 1)]?.firstChild;
   (to ?? $("work-none").querySelector("button") ?? view).focus({ preventScroll: true });
 }
+// How much of the plan is taken; when that is all, what then.
+function drawQuota() {
+  const q = S.work?.quota, box = $("work-quota"), full = $("work-full"), why = fullNow();
+  // It counts for all workspaces of the owner: full, there may be fewer to finish here, or none.
+  const more = !!why && workItems().filter(({ kind, x }) => kind === "task" && x.state !== "done").length < q.used, says = q ? JSON.stringify([lang, q, more]) : "";
+  if ((box.dataset.says ?? "") === says) return;
+  box.dataset.says = says;
+  box.hidden = !q; full.hidden = !why;
+  box.replaceChildren(...(q ? [el("span", { "aria-hidden": "true" }, t("work.quota"), " ", el("b", {}, `${q.used} / ${q.limit}`)), el("span", { class: "sr" }, t("work.quota.sr", { n: q.used, limit: q.limit }))] : []));
+  full.textContent = why ? fullSays(why) : "";
+  $("work-unlisted").hidden = !more; $("work-unlisted").textContent = more ? t("work.unlisted") : "";
+}
 // In place of the rows: that there are none, that it is still being read, or that it can't be.
 function drawNoWork(none) {
   const box = $("work-none"), c = channelById(), name = c && `${isLocked(c.id) ? "🔒 " : "#"}${c.name}`;
-  const says = !none ? "" : JSON.stringify([lang, S.work ? name : work.failed ? friendly(work.failed) : null, !!S.work]);
+  const says = !none ? "" : JSON.stringify([lang, S.work ? name : work.failed ? friendly(work.failed) : null, !!S.work, !!fullNow()]);
   box.hidden = !none;
   if (says === drawNoWork.says) return;
   drawNoWork.says = says;
   const button = (label, onclick) => el("button", { type: "button", onclick }, label);
-  box.replaceChildren(...(!none ? [] : S.work ? [icon("work"), el("p", {}, t("work.none")), c ? button(t("work.back", { channel: name }), () => openChannel(S.channelId).catch(console.error)) : ""]
+  box.replaceChildren(...(!none ? [] : S.work ? [icon("work"), el("p", {}, t(fullNow() ? "work.none.full" : "work.none")), c ? button(t("work.back", { channel: name }), () => openChannel(S.channelId).catch(console.error)) : ""]
     : work.failed ? [el("p", { class: "error" }, el("span", { "aria-hidden": "true" }, "⚠ "), t("load.failed", { why: friendly(work.failed) })), button(t("retry"), () => { work.failed = null; readWork(); renderWork(); })]
       : [el("p", { class: "wait" }, t("loading"))]));
 }
@@ -5038,6 +5079,9 @@ function openAddTask(m) {
 function drawAddTask() {
   $("task-add-go").disabled = adding.busy;
   $("task-add-help").hidden = !!$("task-add-bot").value;
+  const full = fullNow();
+  $("task-add-full").hidden = !full || !!$("task-add-msg").textContent; // that says it too, once it was tried
+  $("task-add-full").textContent = full ? fullSays(full) : "";
 }
 async function addTask(e) {
   e.preventDefault();
@@ -5047,17 +5091,23 @@ async function addTask(e) {
   if (!title) { $("task-add-msg").textContent = t("work.name.need"); $("task-add-title").focus(); return; }
   adding.busy = true; drawAddTask();
   try {
+    // No goal is made for a task that finds no room. Whether there is some is asked again: a place may be free by now.
+    if ($("task-add-goal").value === NEW_GOAL && fullNow()) {
+      const q = quotaOf(must(await sb.rpc("task_quota", { p_workspace_id: S.workspace.id })));
+      if (q && q.used >= q.limit) throw Object.assign(new Error("full"), { says: fullSays(q) });
+    }
     const goal_id = await pickedGoal("task-add", m.channel_id);
     const x = await hub("/owner/tasks", { message_id: m.id, title, goal_id, agent_id });
-    putTask(x);
+    putTask(x, x.duplicate ? x : null);
     renderWork(); readWorkAgain();
     if (adding.m !== m) return; // closed meanwhile
     closeSheet("task-add-sheet");
     if (x.duplicate) openTask(x);
     toast(x.duplicate ? t("work.add.had") : x.agent_id ? t("work.add.given", { who: taskBot(x) }) : t("work.add.done"));
   } catch (err) {
-    const why = err.says ?? t("work.add.failed", { why: friendly(err) });
+    const full = /^task_limit/.test(err.message), why = err.says ?? (full ? friendly(err) : t("work.add.failed", { why: friendly(err) }));
     if (adding.m === m) $("task-add-msg").textContent = why; else if (S.session) toast(why);
+    if (full && S.session) readWorkAgain(); // others have taken what was free
   } finally { if (adding.m === m) { adding.busy = false; drawAddTask(); } }
 }
 // ---- one task ----

@@ -41,26 +41,30 @@ const task = (id, state, x = {}) => ({ task_id: id, channel_id: "ch1", source_me
   claimed_until: null, handed_in: state === "review" ? "result" : null, reason: null, reason_code: null, waiting_user_id: null, waiting_agent_id: null, confirm_user_id: U, added_by_user_id: U, added_by_agent_id: null, created_at: iso(900), state_at: iso(600), also: [], ...x });
 const bot = (i, state, x = {}) => ({ agent_id: `a${i}`, connector_id: `k${i}`, state, reason: null, sealed: null, reaction: null, no_reply: false, at: iso(600), ...x });
 const row = (message_id, bots, x = {}) => ({ kind: "message", message_id, channel_id: "ch1", created_at: iso(720), at: iso(720), body: `@orca ${message_id}`, files: [], bots, ...x });
-let TASKS = [], WAITS = [], LOG = [], early = null;
-const says = { task_list: () => ({ data: structuredClone(TASKS), error: null }), waiting_on_me: () => ({ data: structuredClone(WAITS), error: null }), task_history: () => ({ data: structuredClone(LOG), error: null }) };
-const asked = { task_list: [], waiting_on_me: [], task_history: [] }, hub = [];
+let TASKS = [], WAITS = [], LOG = [], QUOTA = null, early = null;
+const says = { task_list: () => ({ data: structuredClone(TASKS), error: null }), waiting_on_me: () => ({ data: structuredClone(WAITS), error: null }), task_history: () => ({ data: structuredClone(LOG), error: null }), task_quota: () => ({ data: structuredClone(QUOTA), error: null }) };
+const asked = { task_list: [], waiting_on_me: [], task_history: [], task_quota: [] }, hub = [];
 let hubSays = () => ({});
 const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function from(t) {
   const test = [], keys = []; let most = Infinity, one = false;
   const q = { then: async (ok, no) => {
     if (t === "messages" && one) await slow;
+    if (t === "messages" && /task_listed/.test(what)) wanted++;
+    if (t === "messages" && columnless && /task_listed/.test(what)) { refused++; return Promise.resolve({ data: null, error: { code: "42703", message: "column messages.task_listed does not exist" } }).then(ok, no); }
     const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r)));
     rows.sort((a, b) => keys.reduce((so, [k, way]) => so || way * less(a[k], b[k]), 0));
     return Promise.resolve({ data: rows.slice(0, most), error: null }).then(ok, no);
   } };
-  q.select = () => q; q.limit = (n) => { most = n; return q; };
+  let what = ""; q.select = (x) => { what = x; return q; }; q.limit = (n) => { most = n; return q; };
   for (const [m, ok] of [["gte", (x) => x >= 0], ["gt", (x) => x > 0], ["lte", (x) => x <= 0]]) q[m] = (k, v) => { test.push((r) => !(k in r) || ok(less(r[k], v))); return q; };
   q.order = (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; };
   q.eq = (k, v) => { one ||= k === "id"; test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => v.includes(r[k])); return q; };
   return q;
 }
+let PLAN = { enforced: false }, wanted = 0; // wanted: how often messages.task_listed was asked for
+let columnless = false, refused = 0; // columnless: a database without messages.task_listed
 let slow = null; // while it is there, one message that is asked for by its id waits for it
 let authCb; const subs = [], gone = [], timers = [];
 globalThis.__mock = { every: (f, ms) => timers.push(ms), createClient: () => ({
@@ -69,10 +73,11 @@ globalThis.__mock = { every: (f, ms) => timers.push(ms), createClient: () => ({
 }) };
 globalThis.fetch = async (url, { body, method } = {}) => {
   const at = String(url).replace("/api", ""), sent = body ? JSON.parse(body) : {};
+  if (at === "/owner/plan") return { ok: true, status: 200, json: async () => structuredClone(PLAN) };
   if (!/^\/owner\/(tasks|goals)/.test(at)) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: "u2" } }) };
   hub.push([at, sent, method]);
   const got = await hubSays(at, sent);
-  return got.error ? { ok: false, status: got.status ?? 409, json: async () => ({ message: got.error }) } : { ok: true, status: 200, json: async () => structuredClone(got) };
+  return got.error ? { ok: false, status: got.status ?? 409, json: async () => ({ ...got, message: got.error }) } : { ok: true, status: 200, json: async () => structuredClone(got) };
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
@@ -370,6 +375,87 @@ await (async () => {
     $("work-open").click(); await wait(60); // reads what is still waiting
   } finally { Date.now = now; globalThis.setTimeout = set; globalThis.clearTimeout = clear; }
 })();
+
+// --- a plan with room for so many tasks at a time
+{
+  const quota = () => tidy($("work-quota").querySelector("[aria-hidden]")), spoken = () => tidy($("work-quota").querySelector(".sr")), rest = () => $("work-unlisted").hidden ? "" : tidy($("work-unlisted")), note = () => tidy($("work-full"));
+  const FULL = "Free 方案同時最多 2 個任務，完成一個就能再加", two = [task("q1", "review"), task("q2", "doing")];
+  if (!listed()) $("work-open").click();
+  const planIs = async (x) => { PLAN = x; S.planAt = 0; tick(); await until(() => S.plan?.enforced === x.enforced && !!S.plan.tasks === !!x.tasks); await wait(300); };
+  const PLANS = { plan: "free", source: "default", expires_at: null, choice: { plan: "free", units: 3, bots: [] }, bot_messages: { used: 0 }, light_per_bot: 4, plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000 }] };
+  QUOTA = { used: 2, limit: 2, plan: "Free" }; await show(two);
+  check("limits are off: neither the number nor the column of messages is asked for, by any read so far, and nothing shows", !asked.task_quota.length && !wanted && $("work-quota").hidden && $("work-full").hidden && $("work-unlisted").hidden && !!li("q1"), [asked.task_quota.length, wanted]);
+  await planIs({ ...PLANS, enforced: true }); await show(two);
+  check("nor of a database that has limits, but none for tasks yet", !asked.task_quota.length && !wanted && $("work-quota").hidden, [asked.task_quota.length, wanted]);
+  await planIs({ ...PLANS, enforced: true, tasks: { used: 2, limit: 2 } });
+  check("one that has: both are asked for as soon as the page knows", asked.task_quota.length > 0 && wanted > 0 && quota().includes("2 / 2"), [asked.task_quota.length, wanted, quota()]);
+  QUOTA = null; await show(two); check("a plan without a limit: nothing of it", $("work-quota").hidden && !tidy($("work-quota")) && $("work-full").hidden);
+  QUOTA = { used: 1, limit: 2, plan: "Free" }; await show([two[0]]);
+  check("with a limit: how many of how many, and in words for who hears it", !$("work-quota").hidden && quota().includes("1 / 2") && spoken() === "未完成的任務 1 個，最多 2 個" && $("work-full").hidden, tidy($("work-quota")));
+  QUOTA.used = 2; await show(two);
+  check("full: that too, with the plan and the number as the server says them", quota().includes("2 / 2") && note() === FULL && !$("work-full").hidden, note());
+  QUOTA = { used: 4, limit: 3, plan: "Basic" }; await show(two);
+  check("more than there is room for now: as it is, and when there is room again", quota().includes("4 / 3") && note() === "Basic 方案同時最多 3 個任務，少於 3 個就能再加", note());
+  QUOTA = { used: 2, limit: 2, plan: "Free" }; await show(two);
+  check("all of them are listed: no word of others", rest() === "", rest());
+  const REST = "沒列在這裡的也算，例如封存頻道、其他工作區";
+  await show([two[0], task("q9", "done"), task("q8", "open", { channel_id: "ch5" })]);
+  check("full, but fewer are listed, one is in an archived channel: that others count too", quota().includes("2 / 2") && note() === FULL && rest() === REST, rest());
+  await show([]);
+  check("nothing is listed and it is full all the same: how much, why, and that it is not from here", quota().includes("2 / 2") && note() === FULL && rest() === REST && !$("work-none").hidden, rest());
+  check("and it does not say to add one: there is no room", tidy($("work-none")) === "這裡沒有任務回到 #general", tidy($("work-none")));
+  QUOTA.used = 1; await show([]); check("not full: that is of no use yet", rest() === "" && quota().includes("1 / 2"), rest());
+  check("room again: how to add one", tidy($("work-none")).startsWith("還沒有任務，從訊息的 ⋯ 加入"), tidy($("work-none")));
+  QUOTA.used = 2; await show(two);
+  // Before the list is read again.
+  const late = async (f) => { let on; says.task_list = () => new Promise((ok) => { on = () => ok({ data: structuredClone(TASKS), error: null }); }); await f(); const got = [quota(), note()].join(); says.task_list = real; on(); await wait(60); return got; };
+  answers(task("q1", "done")); let now = await late(async () => { press("q1", "done"); await wait(60); });
+  check("one is done: there is room at once", now.includes("1 / 2") && !now.includes("最多"), now);
+  await show([task("q1", "done"), two[1]]); QUOTA.used = 1; await show([task("q1", "done"), two[1]]);
+  answers(task("q1", "doing")); now = await late(async () => { li("q1").querySelector(".work-more").click(); $("task-acts").querySelector('[data-do="return"]').click(); await wait(60); $("task-sheet").close(); });
+  check("sent back: it counts again at once", now.includes("2 / 2") && now.includes(FULL), now);
+  QUOTA.used = 1; await show([two[1]]);
+  answers(task("q3", "open", { source_message_id: "plain" }), { duplicate: false });
+  now = await late(async () => { click("general"); menuOf("plain").click(); item().click(); submit("task-add-form"); await until(() => !sheet("task-add-sheet")); $("work-open").click(); });
+  check("added: it counts at once", now.includes("2 / 2"), now);
+  QUOTA.used = 2; await show(two); click("general"); hub.length = 0;
+  hubSays = (at) => at === "/owner/goals" ? { goal_id: "g77", name: "新的" } : { error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" };
+  const full = async () => { set("task-add-title", "我打的標題"); await quietly(async () => { submit("task-add-form"); await until(() => tidy($("task-add-msg"))); }); return [sheet("task-add-sheet"), $("task-add-title").value, tidy($("task-add-msg"))].join("|"); };
+  const same = `true|我打的標題|${FULL}`;
+  menuOf("plain").click(); item().click();
+  check("full, and another is to be added: it is said before anything is typed", tidy($("task-add-full")) === FULL && !$("task-add-full").hidden, tidy($("task-add-full")));
+  now = await full(); check("pressed all the same: not added, why, and what was typed stays", now === same && $("task-add-full").hidden && !$("task-add-go").disabled, now);
+  hub.length = 0; set("task-add-goal", "new", "change"); set("task-add-goal-name", "新的"); now = await full();
+  check("nor is a goal made for nothing", now === same && !hub.some(([at]) => at === "/owner/goals") && $("task-add-goal-name").value === "新的", hub);
+  $("task-add-sheet").close();
+  QUOTA.used = 1; await show([two[1]], [row("here", [bot(1, "failed")], { body: "@orca 修好登入" })]); $("work-open").click(); press("here", "add"); await wait(30);
+  check("room as far as this page knows", $("task-add-full").hidden); QUOTA.used = 2; now = await full();
+  check("someone else took it meanwhile, here from an @ that failed: the same words", now === same, now); $("task-add-sheet").close(); await wait(60);
+  check("and the list shows that it is full", quota().includes("2 / 2") && note() === FULL, quota());
+  setLang("en"); await wait(60);
+  check("in English", note() === "The Free plan has room for 2 tasks at a time. Finish one to add another" && spoken() === "2 unfinished tasks, up to 2 allowed", [note(), spoken()]);
+  QUOTA = { used: 1, limit: 1, plan: "Free" }; await show([two[1]]);
+  check("and of a single one", note() === "The Free plan has room for 1 task at a time. Finish it to add another" && spoken() === "1 unfinished task, up to 1 allowed", [note(), spoken()]); setLang("zh-Hant"); await wait(30);
+  QUOTA = null; await show(two); check("the limits are switched off: it is gone", $("work-quota").hidden && $("work-full").hidden && !tidy($("work-quota")));
+  says.task_quota = () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function public.task_quota" } });
+  const warned = [], { warn } = console; console.warn = (...x) => warned.push(x.join(" ")); await show(two); const n = asked.task_quota.length; await show(two); console.warn = warn;
+  check("a database without it: nothing of it, no word, and it is not asked for again", $("work-quota").hidden && !warned.length && $("stale-note").hidden && asked.task_quota.length === n && !!li("q1"), { warned, asked: asked.task_quota.length - n });
+
+  // ---- a hand-off that is not in the list, because it was full
+  const sent = (id, x) => msg(id, "ch1", 1, "@orca 訂車票", { type: "task_request", mentioned_agent_ids: ["a1"], ...x }), LOST = "送出時任務已滿，沒有進任務清單。派工照常。";
+  T.messages.push(sent("h-both", { task_listed: false, body: "@orca 訂車票，訂好跟 @小安 說", mentioned_people: [{ id: "u1", at: 14, len: 3 }] }), sent("h-out", { task_listed: false }), sent("h-in", { task_listed: true }), sent("h-old", { task_listed: null }));
+  await show(two); click("general"); S.refreshedAt = 0; tick(); const card = (id) => tidy($("messages").querySelector(`[data-id="${id}"] .card`));
+  await until(() => card("h-old"));
+  check("its card says that it is not in the list, why, and that the bot has it all the same; the others say nothing", card("h-out").includes(LOST) && !card("h-in").includes("清單") && !card("h-old").includes("清單"), [card("h-out"), card("h-in")]);
+  check("one that calls a person too: whom, and that it is not in the list", card("h-both").includes("訂好跟 @小安 說") && card("h-both").includes(LOST), card("h-both"));
+  check("that is no failure", !$("messages").querySelector('[data-id="h-out"] .card .bad') && !/失敗/.test(card("h-out")), card("h-out"));
+  await show([task("later", "open", { source_message_id: "h-out" })]); await until(() => !card("h-out").includes(LOST));
+  check("added later: it is in the list, and the card says no more of it", !card("h-out").includes("清單"), card("h-out"));
+  columnless = true; click("dev"); await until(() => $("messages").querySelector('[data-id="there"]')); await wait(60);
+  const first = refused; click("general"); await until(() => $("messages").querySelector('[data-id="plain"]')); await wait(60);
+  check("a database without that column: the first read finds out, the messages are there all the same", first > 0 && refused === first && !!$("messages").querySelector('[data-id="h-old"]') && $("stale-note").hidden, [first, refused]);
+  $("work-open").click(); await show(two);
+}
 
 // --- live, failures
 check("a sign that comes while the tab is hidden reads nothing", await (async () => { const was = asked.task_list.length; hidden = true; heard(); await wait(1200); hidden = false; return asked.task_list.length === was; })());

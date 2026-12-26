@@ -186,6 +186,9 @@
     </div>
     <!-- The list of work: over the conversation, which stays as it is under it (app.js) -->
     <section id="work" aria-labelledby="channel-title" tabindex="-1" hidden>
+      <p id="work-quota" hidden></p>
+      <p id="work-full" role="status" hidden></p>
+      <p id="work-unlisted" class="help" hidden></p>
       <div id="work-groups"></div>
       <div id="work-most"></div>
       <div id="work-none" role="status" hidden></div>
@@ -503,6 +506,7 @@
 <dialog id="task-add-sheet" class="sheet" aria-labelledby="task-add-heading">
   <div class="sheet-head"><h2 id="task-add-heading" data-i18n="work.add"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
   <form id="task-add-form" class="sheet-body" novalidate>
+    <p id="task-add-full" class="help" role="status" hidden></p>
     <label class="field"><span data-i18n="work.name"></span><input id="task-add-title" maxlength="200" autocomplete="off" enterkeyhint="done" aria-describedby="task-add-msg"></label>
     <label class="field"><span data-i18n="work.goal"></span><select id="task-add-goal"></select></label>
     <label id="task-add-new" class="field" hidden><span data-i18n="work.goal.name"></span><input id="task-add-goal-name" maxlength="80" autocomplete="off" enterkeyhint="done" aria-describedby="task-add-msg"></label>

@@ -509,6 +509,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* The list of work. */
 #work { position: absolute; inset: 0; overflow: hidden auto; padding: 20px max(28px, calc((100% - 800px) / 2)) max(24px, env(safe-area-inset-bottom)); overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 #work:focus { outline: 0; }
+#work-quota { margin: 0 0 16px; font-size: 14px; color: var(--muted); } #work-quota b { color: var(--text); font-variant-numeric: tabular-nums; } #work-quota:has(+ #work-full:not([hidden])) { margin-bottom: 2px; }
+#work-unlisted { margin: -14px 0 16px; } #work:not([hidden]):has(#work-none:not([hidden])) { display: flex; flex-direction: column; } #work-none { flex: 1 0 auto; }
+#work-full { margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
 .work-group { margin-bottom: 28px; } .work-group h2 { margin-bottom: 4px; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; } #work-most:not(:empty) { margin-bottom: 20px; }
 .work-group ul { list-style: none; margin: 0 -12px; padding: 0; } .work-group li + li { border-top: 1px solid var(--line); }
 .work-group li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; } .work-group li > :only-child { grid-column: 1 / -1; }
@@ -535,7 +538,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #task-also ul, #task-log { list-style: none; margin: 0; padding: 0; font-size: 14px; } #task-also li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; overflow-wrap: anywhere; } #task-also li + li { border-top: 1px solid var(--line); }
 #task-edit { padding-top: 16px; border-top: 1px solid var(--line); } #task-save { justify-self: start; } #task-body h3 { margin: 0; font-size: 15px; }
 #task-log { display: grid; gap: 12px; } #task-log p { margin: 0; overflow-wrap: anywhere; } .task-said { padding-left: 10px; border-left: 3px solid var(--line); white-space: pre-wrap; }
-#work-none { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); }
+#work-none { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); }
 #work-none > .i { width: 40px; height: 40px; } #work-none .wait { animation: wait .6s; } #work-none button { max-width: 100%; overflow-wrap: anywhere; }
 .day { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }

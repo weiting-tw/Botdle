@@ -127,6 +127,19 @@ check("nor when the hub does not know the route yet", !d.getElementById("app").h
 await signIn(on({}));
 check("the introductory price, with the regular one", line().includes("試營運 US$3／月（正式 US$5）"), line());
 check("which plan the person is on, and no yearly price", line().includes("目前方案：Free") && !line().includes("年"), line());
+{
+  const withTasks = (used, one, other, more) => { const p = on({}); p.plans[0].tasks = one; p.plans[1].tasks = other; return { ...p, tasks: { used, limit: one }, ...more }; };
+  const rows = () => [...d.querySelectorAll("#plan-body .plan")].map((n) => n.textContent);
+  check("a hub without a number of tasks: nothing about them", !line().includes("任務"), line());
+  await signIn(withTasks(2, 2, null));
+  check("how many tasks are unfinished, and what each plan gives", line().includes("未完成的任務 2 個，同時最多 2 個") && rows()[0].includes("同時最多 2 個未完成的任務") && rows()[1].includes("任務數量不限"), line());
+  await signIn(withTasks(5, 2, null)); check("more than the plan has room for: as it is", line().includes("未完成的任務 5 個，同時最多 2 個"), line());
+  await signIn(withTasks(5, null, null)); check("no limit: no number of one's own", !line().includes("未完成的任務") && rows().every((x) => x.includes("任務數量不限")), line());
+  await signIn(withTasks(2, 2, null, { enforced: false })); check("while limits are off nothing of it", line() === "", line());
+  const { setLang } = await import(path.join(tmp, "i18n.js"));
+  setLang("en"); await signIn(withTasks(1, 1, null)); check("in English, also of one", line().includes("Unfinished tasks: 1 of 1") && rows()[0].includes("1 unfinished task at a time") && rows()[1].includes("No limit on tasks"), line());
+  setLang("zh-Hant");
+}
 await signIn(on({ intro_until: new Date(Date.now() + 86400000).toISOString() }));
 check("with an end that has not come it is the same", line().includes("試營運 US$3／月（正式 US$5）"), line());
 await signIn(on({ intro_until: new Date(Date.now() + 700).toISOString() }));

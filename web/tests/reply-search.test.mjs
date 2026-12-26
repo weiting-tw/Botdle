@@ -74,7 +74,7 @@ function from(t) {
 }
 // public.search_messages: every word in the text, any case, newest first.
 async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
-  if (name === "task_list" || name === "waiting_on_me") return { data: null, error: { code: "PGRST202" } };
+  if (["task_list", "waiting_on_me", "task_quota"].includes(name)) return { data: null, error: { code: "PGRST202" } };
   if (name !== "search_messages") throw new Error(name);
   const late = delays.shift();
   searches.push(p_words);
