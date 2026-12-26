@@ -41,7 +41,7 @@ class Secret {
       this.body);
     // Closed half way: the code on it is gone, and so are the keys made for it.
     this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = null; });
-    document.getElementById("me-out").before(this.row);
+    document.getElementById("me-account").after(this.row);
     document.body.append(this.sheet);
     await this.reload();
     return this;
