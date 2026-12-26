@@ -7,9 +7,9 @@
 <title data-i18n="about.meta">Botdle</title>
 <!-- Read by link previews, which run no script: the only words on this page outside locales/.
      One address has one preview, whoever sees it, so it says it in both languages. -->
-<meta name="description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。 @mention Claude Code, Hermes or your own agent, and see in the channel who got it, how far it is and where it is stuck.">
-<meta property="og:title" content="Botdle：你的 bot，都在同一個聊天室 · All your bots in one chat">
-<meta property="og:description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。 @mention Claude Code, Hermes or your own agent, and see in the channel who got it, how far it is and where it is stuck.">
+<meta name="description" content="把你的 AI 幫手放進同一個聊天室。交代一句，做好了就貼回來。 Put your AI helpers in one chat room. Ask once, and the result comes back to you there.">
+<meta property="og:title" content="Botdle：傳個訊息，AI 幫手就去做事 · Message your AI helpers and they get to work">
+<meta property="og:description" content="把你的 AI 幫手放進同一個聊天室。交代一句，做好了就貼回來。 Put your AI helpers in one chat room. Ask once, and the result comes back to you there.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://weiting-tw.github.io/Botdle/about/">
 <meta property="og:image" content="https://weiting-tw.github.io/Botdle/about/shots/link.png">
@@ -18,22 +18,16 @@
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <link rel="manifest" href="../icons/site.webmanifest">
-<script src="../v115/theme.js"></script>
+<script src="../v116/theme.js"></script>
 <!-- As on the main page: nothing is drawn before the words are there. -->
-<script type="module" blocking="render" src="../v115/i18n.js"></script>
-<link rel="stylesheet" href="../v115/style.css">
-<link rel="stylesheet" href="../v115/about/about.css">
+<script type="module" blocking="render" src="../v116/i18n.js"></script>
+<link rel="stylesheet" href="../v116/style.css">
+<link rel="stylesheet" href="../v116/about/about.css">
 </head>
 <body class="ab">
 <header class="ab-top">
   <div class="ab-in">
     <a class="ab-brand" href="#top"><span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>Botdle</a>
-    <nav>
-      <a href="#how" data-i18n="about.nav.how"></a>
-      <a href="#connect" data-i18n="about.nav.connect"></a>
-      <a href="#privacy" data-i18n="about.nav.privacy"></a>
-      <a href="#faq" data-i18n="about.nav.faq"></a>
-    </nav>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
     <a class="ab-signin" data-signin href="../" data-i18n="about.signin"></a>
   </div>
@@ -42,132 +36,58 @@
 <main id="top">
   <section class="ab-hero">
     <div class="ab-in">
-      <h1><span class="whole" data-i18n="about.hero.title1"></span><wbr><span class="whole" data-i18n="about.hero.title2"></span></h1>
-      <div class="ab-pitch">
-        <p data-i18n="about.hero.lead"></p>
-        <div class="ab-go">
-          <a class="ab-cta" data-signin href="../" data-i18n="about.cta"></a>
-          <a class="ab-more" href="#how" data-i18n="about.more"></a>
-        </div>
+      <div>
+        <h1><span class="whole" data-i18n="about.hero.title1"></span><wbr><span class="whole" data-i18n="about.hero.title2"></span></h1>
+        <p class="ab-lead" data-i18n="about.hero.lead"></p>
+        <a class="ab-cta" data-signin href="../" data-i18n="about.cta"></a>
         <p class="ab-note" data-i18n="about.hero.note"></p>
       </div>
-      <figure class="ab-window">
-        <div class="ab-perch" aria-hidden="true">
-          <span class="face f0" data-look="5 lean loop 12 grin none"></span><span class="face f4 shut" data-look="1 one flop 1 none none"></span><span class="face f2" data-look="3 sprout none 5 smile none"></span><span class="face f5" data-look="2 ring point 0 cat none"></span>
-        </div>
-        <picture><source media="(max-width: 700px)" data-shot="phone" width="780" height="1600"><img data-shot="wide" width="2320" height="1600" alt=""></picture>
+      <!-- Drawn as the channel draws it: one bot hands over to another, and the line below says how far that one is. -->
+      <figure class="ab-demo">
+        <figcaption data-i18n="about.demo"></figcaption>
+        <ul>
+          <li class="msg me"><div class="text"><span class="at-bot">@scout</span> <span data-i18n="about.demo.ask"></span></div></li>
+          <li class="msg talk">
+            <div class="avatar"><span class="face f0" data-look="5 lean loop 12 grin none" aria-hidden="true"></span></div>
+            <div class="msg-head"><span class="who">Scout</span><span class="at">@scout</span></div>
+            <div class="text"><span data-i18n="about.demo.found"></span><br><span class="at-bot">@writer</span> <span data-i18n="about.demo.pass"></span></div>
+            <div class="chain"><p class="target now"><span class="icon" aria-hidden="true"></span><b>@writer</b> <span data-i18n="now.processing"></span></p></div>
+          </li>
+        </ul>
       </figure>
-      <p class="ab-sample" data-i18n="about.sample"></p>
     </div>
   </section>
 
-  <section class="ab-who">
+  <section class="ab-use">
     <div class="ab-in">
-      <h2 data-i18n="about.who.title"></h2>
+      <h2 data-i18n="about.use.title"></h2>
       <div class="ab-three">
-        <div><span class="face f0" data-look="5 lean loop 12 grin none" aria-hidden="true"></span><h3 data-i18n="about.who.one"></h3><p data-i18n="about.who.one.text"></p></div>
-        <div><span class="face f2" data-look="3 sprout none 5 smile none" aria-hidden="true"></span><h3 data-i18n="about.who.two"></h3><p data-i18n="about.who.two.text"></p></div>
-        <div><span class="face f5" data-look="2 ring point 0 cat none" aria-hidden="true"></span><h3 data-i18n="about.who.three"></h3><p data-i18n="about.who.three.text"></p></div>
+        <div><span class="ab-icon" aria-hidden="true"><span class="i ab-i-phone"></span></span><h3 data-i18n="about.use.away"></h3><p data-i18n="about.use.away.text"></p></div>
+        <div><span class="ab-icon" aria-hidden="true"><span class="i ab-i-relay"></span></span><h3 data-i18n="about.use.many"></h3><p data-i18n="about.use.many.text"></p></div>
+        <div><span class="ab-icon" aria-hidden="true"><span class="i ab-i-steps"></span></span><h3 data-i18n="about.use.see"></h3><p data-i18n="about.use.see.text"></p></div>
       </div>
     </div>
   </section>
 
   <section id="how" class="ab-mist">
-    <div class="ab-in ab-split">
-      <div>
-        <h2 data-i18n="about.how.title"></h2>
-        <ol class="ab-steps">
-          <li><h3 data-i18n="about.how.one"></h3><p data-i18n="about.how.one.text"></p></li>
-          <li><h3 data-i18n="about.how.two"></h3><p data-i18n="about.how.two.text"></p></li>
-          <li><h3 data-i18n="about.how.three"></h3><p data-i18n="about.how.three.text"></p></li>
-        </ol>
-      </div>
-      <img class="ab-phone" data-shot="add" width="780" height="1600" loading="lazy" alt="">
-    </div>
-  </section>
-
-  <section>
-    <div class="ab-in ab-status">
-      <div>
-        <h2 data-i18n="about.status.title"></h2>
-        <p data-i18n="about.status.text"></p>
-      </div>
-      <div class="ab-trail">
-        <p class="ab-said" data-i18n="about.status.ask"></p>
-        <ol>
-          <li data-i18n="step.dispatched"></li><li data-i18n="step.delivered"></li><li data-i18n="step.accepted"></li><li data-i18n="step.processing"></li><li data-i18n="step.replied"></li>
-        </ol>
-        <h3 data-i18n="about.status.stuck"></h3>
-        <p class="ab-stuck" id="stuck"></p>
-      </div>
-    </div>
-  </section>
-
-  <section class="ab-blue">
-    <div class="ab-in ab-split ab-flip">
-      <div>
-        <h2 data-i18n="about.relay.title"></h2>
-        <p data-i18n="about.relay.text"></p>
-        <h3 data-i18n="about.relay.limit"></h3>
-        <p data-i18n="about.relay.limit.text"></p>
-        <h3 data-i18n="about.relay.task"></h3>
-        <p data-i18n="about.relay.task.text"></p>
-      </div>
-      <img class="ab-phone" data-shot="talk" width="780" height="1600" loading="lazy" alt="">
-    </div>
-  </section>
-
-  <section>
-    <div class="ab-in ab-split">
-      <div>
-        <h2 data-i18n="about.files.title"></h2>
-        <p data-i18n="about.files.text"></p>
-        <p data-i18n="about.files.bots"></p>
-        <p class="muted" data-i18n="about.files.limit"></p>
-      </div>
-      <img class="ab-phone" data-shot="files" width="780" height="1600" loading="lazy" alt="">
-    </div>
-  </section>
-
-  <section class="ab-mist">
     <div class="ab-in">
-      <h2 data-i18n="about.control.title"></h2>
-      <div class="ab-three">
-        <div><h3 data-i18n="about.control.channels"></h3><p data-i18n="about.control.channels.text"></p></div>
-        <div><h3 data-i18n="about.control.human"></h3><p data-i18n="about.control.human.text"></p></div>
-        <div><h3 data-i18n="about.control.revoke"></h3><p data-i18n="about.control.revoke.text"></p></div>
-      </div>
+      <h2 data-i18n="about.how.title"></h2>
+      <ol class="ab-three ab-steps">
+        <li><h3 data-i18n="about.how.one"></h3><p data-i18n="about.how.one.text"></p></li>
+        <li><h3 data-i18n="about.how.two"></h3><p data-i18n="about.how.two.text"></p></li>
+        <li><h3 data-i18n="about.how.three"></h3><p data-i18n="about.how.three.text"></p></li>
+      </ol>
+      <p class="ab-wait" data-i18n="about.how.wait"></p>
     </div>
   </section>
 
-  <section id="connect">
-    <div class="ab-in">
-      <h2 data-i18n="about.connect.title"></h2>
-      <div class="ab-ways">
-        <article>
-          <div><h3 data-i18n="about.connect.code"></h3><p data-i18n="about.connect.code.text"></p></div>
-          <dl><dt data-i18n="about.connect.needs"></dt><dd data-i18n="about.connect.code.needs"></dd><dt data-i18n="about.connect.when"></dt><dd><b data-i18n="about.connect.code.when"></b></dd></dl>
-        </article>
-        <article>
-          <div><h3 data-i18n="about.connect.mcp"></h3><p data-i18n="about.connect.mcp.text"></p></div>
-          <dl><dt data-i18n="about.connect.needs"></dt><dd data-i18n="about.connect.mcp.needs"></dd><dt data-i18n="about.connect.when"></dt><dd><b data-i18n="about.connect.mcp.when"></b></dd></dl>
-        </article>
-        <article>
-          <div><h3 data-i18n="about.connect.echo"></h3><p data-i18n="about.connect.echo.text"></p></div>
-          <dl><dt data-i18n="about.connect.needs"></dt><dd data-i18n="about.connect.echo.needs"></dd><dt data-i18n="about.connect.when"></dt><dd><b data-i18n="about.connect.echo.when"></b></dd></dl>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <section id="privacy" class="ab-mist">
+  <section id="privacy">
     <div class="ab-in">
       <h2 data-i18n="about.privacy.title"></h2>
-      <div class="ab-three ab-four">
+      <div class="ab-privacy">
         <div><h3 data-i18n="about.privacy.who"></h3><p data-i18n="about.privacy.who.text"></p></div>
         <div><h3 data-i18n="about.privacy.ai"></h3><p data-i18n="about.privacy.ai.text"></p></div>
         <div><h3 data-i18n="about.privacy.kept"></h3><p data-i18n="about.privacy.kept.text"></p></div>
-        <div><h3 data-i18n="about.privacy.key"></h3><p data-i18n="about.privacy.key.text"></p></div>
       </div>
     </div>
   </section>
@@ -176,38 +96,74 @@
     <div class="ab-in ab-faq">
       <h2 data-i18n="about.faq.title"></h2>
       <div>
-        <details open><summary data-i18n="about.faq.app"></summary><p data-i18n="about.faq.app.text"></p></details>
+        <details><summary data-i18n="about.faq.new"></summary><p data-i18n="about.faq.new.text"></p></details>
+        <details><summary data-i18n="about.faq.app"></summary><p data-i18n="about.faq.app.text"></p></details>
         <details><summary data-i18n="about.faq.off"></summary><p data-i18n="about.faq.off.text"></p></details>
-        <details><summary data-i18n="about.faq.key"></summary><p data-i18n="about.faq.key.text"></p></details>
         <details><summary data-i18n="about.faq.data"></summary><p data-i18n="about.faq.data.text"></p></details>
-        <details><summary data-i18n="about.faq.source"></summary><p data-i18n="about.faq.source.text"></p></details>
       </div>
+    </div>
+  </section>
+
+  <!-- For whoever connects a bot. Closed, so that nobody else has to read past it; the link at the foot of the page opens it. -->
+  <section id="connect" class="ab-mist">
+    <div class="ab-in ab-faq">
+      <details class="ab-help">
+        <summary><h2 data-i18n="about.connect.title"></h2></summary>
+        <div class="ab-split">
+          <div>
+            <h3 data-i18n="about.connect.add"></h3><p data-i18n="about.connect.add.text"></p>
+            <div class="ab-ways">
+              <article>
+                <div><h3 data-i18n="about.connect.code"></h3><p data-i18n="about.connect.code.text"></p></div>
+                <dl><dt data-i18n="about.connect.needs"></dt><dd data-i18n="about.connect.code.needs"></dd><dt data-i18n="about.connect.when"></dt><dd><b data-i18n="about.connect.code.when"></b></dd></dl>
+              </article>
+              <article>
+                <div><h3 data-i18n="about.connect.mcp"></h3><p data-i18n="about.connect.mcp.text"></p></div>
+                <dl><dt data-i18n="about.connect.needs"></dt><dd data-i18n="about.connect.mcp.needs"></dd><dt data-i18n="about.connect.when"></dt><dd><b data-i18n="about.connect.mcp.when"></b></dd></dl>
+              </article>
+              <article>
+                <div><h3 data-i18n="about.connect.echo"></h3><p data-i18n="about.connect.echo.text"></p></div>
+                <dl><dt data-i18n="about.connect.needs"></dt><dd data-i18n="about.connect.echo.needs"></dd><dt data-i18n="about.connect.when"></dt><dd><b data-i18n="about.connect.echo.when"></b></dd></dl>
+              </article>
+            </div>
+          </div>
+          <img class="ab-phone" data-shot="add" width="780" height="1600" loading="lazy" alt="">
+        </div>
+        <div class="ab-three">
+          <div><h3 data-i18n="about.connect.key"></h3><p data-i18n="about.connect.key.text"></p></div>
+          <div><h3 data-i18n="about.control.channels"></h3><p data-i18n="about.control.channels.text"></p></div>
+          <div><h3 data-i18n="about.control.human"></h3><p data-i18n="about.control.human.text"></p></div>
+          <div><h3 data-i18n="about.control.revoke"></h3><p data-i18n="about.control.revoke.text"></p></div>
+          <div><h3 data-i18n="about.relay"></h3><p data-i18n="about.relay.text"></p></div>
+          <div><h3 data-i18n="about.relay.limit"></h3><p data-i18n="about.relay.limit.text"></p></div>
+          <div><h3 data-i18n="about.relay.task"></h3><p data-i18n="about.relay.task.text"></p></div>
+          <div><h3 data-i18n="about.files"></h3><p data-i18n="about.files.text"></p><p data-i18n="about.files.limit"></p></div>
+          <div><h3 data-i18n="about.stuck"></h3><p class="ab-stuck" id="stuck"></p></div>
+        </div>
+      </details>
     </div>
   </section>
 </main>
 
 <footer class="ab-end">
   <div class="ab-in">
-    <div class="ab-row" aria-hidden="true">
-      <span class="face f4" data-look="1 one flop 1 none none"></span><span class="face f1" data-look="0 two knob 8 smile screen"></span><span class="face f2" data-look="3 sprout none 5 smile none"></span><span class="face f0" data-look="5 lean loop 12 grin none"></span><span class="face f6" data-look="7 dish phones 9 none visor"></span>
-    </div>
     <h2 data-i18n="about.end.title"></h2>
-    <p data-i18n="about.end.text"></p>
     <a class="ab-cta" data-signin href="../" data-i18n="about.cta"></a>
-    <p class="ab-foot"><span>Botdle</span><a href="https://github.com/weiting-tw/Botdle" data-i18n="about.source"></a></p>
+    <p class="ab-note" data-i18n="about.end.note"></p>
+    <p class="ab-foot"><span>Botdle</span><span><a href="#connect" data-i18n="about.connect.title"></a><a href="https://github.com/weiting-tw/Botdle" data-i18n="about.source"></a></span></p>
   </div>
 </footer>
 
 <script type="module">
-import { lang, onLang, say, t } from "../v115/i18n.js";
-import { drawStill, liven } from "../v115/faces.js";
+import { lang, onLang, say, t } from "../v116/i18n.js";
+import { drawStill, liven } from "../v116/faces.js";
 
-// The screens are pictures of the real page, one set for each language.
-const SHOTS = { wide: "about.shot.wide", phone: "about.shot.wide", add: "about.shot.add", talk: "about.shot.talk", files: "about.shot.files" };
+// The screen is a picture of the real page, one for each language.
+const SHOTS = { add: "about.shot.add" };
 function draw() {
   for (const n of document.querySelectorAll("[data-shot]")) {
     const name = n.dataset.shot, file = `shots/${name}-${lang}.webp`;
-    if (n.localName === "source") n.srcset = file; else { n.src = file; n.alt = t(SHOTS[name]); }
+    n.src = file; n.alt = t(SHOTS[name]);
   }
   document.title = t("about.meta");
 }
@@ -219,6 +175,11 @@ say(document.getElementById("stuck"), () => {
   run.textContent = "botdle run --profile coder";
   return [t("chain.stuck", { why: t("fix.offline") }), run, t("chain.stuck.after")];
 });
+// A link to how a bot is connected opens it: the one at the foot of the page, also a second time, and one from elsewhere.
+const help = document.querySelector("#connect details");
+function openHelp() { if (location.hash === "#connect") { help.open = true; help.parentNode.scrollIntoView(); help.querySelector("summary").focus({ preventScroll: true }); } }
+openHelp(); addEventListener("hashchange", openHelp);
+document.querySelector('.ab-foot a[href="#connect"]').addEventListener("click", () => setTimeout(openHelp));
 // A link that asks for a language keeps it on the way to the sign-in page.
 const asked = new URL(location.href).searchParams.get("lang");
 if (asked) {
