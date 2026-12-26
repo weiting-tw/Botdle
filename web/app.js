@@ -1130,8 +1130,12 @@ function newWidth() {
   if (!now || now.wide === side?.wide) return false;
   side = now; renderBots(); return true;
 }
-// By itself, a scroll bar beside it or larger letters: in the next frame, as this may change the heights around it, which the browser has told already.
-if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { if (S.session && !newWidth()) fitRows(); })).observe($("bots"));
+// By itself, a scroll bar beside it or larger letters: in the next frame, as this may change the heights around it, which the
+// browser has told already.
+if (window.ResizeObserver) {
+  const lists = new ResizeObserver(() => requestAnimationFrame(() => { if (S.session && !newWidth()) fitRows(); }));
+  for (const id of ["channels", "bots"]) lists.observe($(id));
+}
 // Stopped by its owner's plan (agents.plan_pause); only "rate" needs a person to end it.
 const PLAN_PAUSE = { rate: "plan.pause.rate", quota: "plan.pause.quota", choice: "plan.pause.choice", connections: "plan.pause.connections" };
 const planPill = (a) => a.plan_pause ? el("span", { class: "pill warn" }, t("task.plan_paused")) : null;

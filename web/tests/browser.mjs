@@ -3587,6 +3587,12 @@ await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 },
   await whole("back from another app");
   // Another channel is opened with a finger, and the bar again.
   await $("#channels-rows").evaluate((n) => { n.scrollTop = 0; }); await $("#channels li").nth(1).locator("button").first().tap(); await until(() => $("#sidebar").evaluate((n) => getComputedStyle(n).visibility === "hidden")); await open(); await whole("opened again after a change of channel");
+  // One list put away: the other has all the room, and still ends with a whole row. So it does with larger letters.
+  const part = () => page.evaluate(() => { const out = {}; for (const id of ["channels", "bots"]) { const box = document.getElementById(`${id}-rows`); box.scrollTop = 0; const r = box.getBoundingClientRect(), end = Math.min(r.bottom, document.getElementById("side-foot").getBoundingClientRect().top);
+    out[id] = [...box.querySelectorAll("li")].map((li) => li.getBoundingClientRect()).filter((x) => x.top < end - 1 && x.bottom > end + 1).map((x) => [Math.round(end - x.top), x.height]); } return out; });
+  const cut = async (when) => { let at; say(`${when}: no row in part`, await until(async () => { at = await part(); return !at.channels.length && !at.bots.length; }, 2000), at); };
+  for (const id of ["bots", "channels"]) for (const now of ["put away", "there again"]) { await $(`#${id}-fold`).click(); await cut(`the ${id} ${now}`); await whole(`the ${id} ${now}`); }
+  await page.evaluate(() => { document.body.style.fontSize = "30px"; }); await cut("letters of 30px"); await page.evaluate(() => { document.body.style.fontSize = ""; });
   // On a computer it has no place of its own, and the whole page would go up.
   await page.setViewportSize({ width: 1280, height: 720 }); await until(() => $("body").evaluate((n) => !n.classList.contains("side-drawer")));
   await page.evaluate(() => { document.scrollingElement.scrollTop = 9999; document.body.scrollTop = 9999; });

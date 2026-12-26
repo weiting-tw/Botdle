@@ -375,7 +375,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* At an edge with more behind it lies a shade, under the rows. The first two move with the rows and cover it at the end.
    position: what only a screen reader has, in a row, would otherwise make the side bar itself scroll where it is a drawer. */
 .side-rows { --shade: color-mix(in srgb, var(--on-sidebar) 20%, var(--bg-sidebar)); position: relative; min-height: var(--channel-row); overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; background: linear-gradient(var(--bg-sidebar) 70%, transparent) top / 100% 24px no-repeat local, linear-gradient(transparent, var(--bg-sidebar) 30%) bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, var(--shade), transparent) top / 100% 16px no-repeat, radial-gradient(farthest-side at 50% 100%, var(--shade), transparent) bottom / 100% 16px no-repeat; }
-#bots-rows { min-height: var(--bot-row); }
+#bots-rows:not(:has(> ul:empty)) { min-height: var(--bot-row); }
 .side-rows:has(> ul:empty) { min-height: 0; } /* folded: no blank left */
 .side-rows + .side-list { border-top: 1px solid var(--sidebar-hover); } /* where the channels are cut off */
 .side-list { display: flex; align-items: center; gap: 8px; }
