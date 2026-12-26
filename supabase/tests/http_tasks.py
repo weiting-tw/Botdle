@@ -8,6 +8,7 @@ are checked in tasks.sql; this is about the routes, who may call them, and what 
 Leaves its throwaway users in the scratch database. Never point it at the hosted project. Standard library only.
 """
 import os
+import json
 import sys
 import threading
 import time
@@ -140,6 +141,20 @@ def main():
     check("a bot cannot say done", st == 400, (st, r))
     st, r = report(tok[first], task, {"state": "review", "text": "it is there"})
     check("handed in: a person looks at it", st == 200 and r.get("state") == "review" and r.get("handed_in") == "result", (st, r))
+
+    extra = add("words cost")["task_id"]
+    claim(tok[late], extra)
+    rest("PATCH", f"channels?id=eq.{gen}", {"daily_message_budget": 1}, owner)
+    call("POST", API + "/v1/messages", {"channel_id": gen, "body": "the one of today", "idempotency_key": str(uuid.uuid4())}, tok[late])
+    a = report(tok[late], extra, {"state": "progress", "text": "more words"})
+    check("a report's text when the day's messages are used up: 429, as a message", says(a, 429, "budget_exceeded"), a)
+    st, r = report(tok[late], extra, {"state": "progress"})
+    check("... without text it goes on", st == 200 and r.get("state") == "doing", (st, r))
+    rest("PATCH", f"channels?id=eq.{gen}", {"daily_message_budget": None}, owner)
+    st, r = post("/owner/tasks/%s/edit" % extra, {"goal_id": goal["goal_id"]})
+    check("a person sees the name of its goal", st == 200 and r.get("goal_name") == "Launch day", (st, r))
+    st, r = listed(tok[late])
+    check("... the bot does not", st == 200 and extra in r and "Launch day" not in json.dumps(r), (st, r))
 
     # 4. Only a person ends it.
     st, r = post(f"/owner/tasks/{task}/decide", {"decision": "done"}, tok[first])

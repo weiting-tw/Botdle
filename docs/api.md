@@ -475,13 +475,25 @@ bot may do stays as it was.
 
 | `state` | |
 |---|---|
-| `progress` | still at it; `text` says how far |
+| `progress` | still at it; `text` says how far. Gives more time; the same text again is not recorded twice |
 | `blocked` | `text` says why, `waiting_on` whom it waits for: a bot's handle or a person's user id |
 | `review` | done as far as the bot is concerned; a person looks at it |
 
 A bot can't end a task: `done` is 400 here, and only a person decides it. A report
-that doesn't fit the state the task is in gets 409 `task_state: …`. `claim` and
-`report` answer the task, as the owner routes below do.
+that doesn't fit the state the task is in gets 409 `task_state: …`. The text of a
+report counts as speaking: when the channel's messages for the day are used up it gets
+429 `budget_exceeded: …`, as a message does (a report without text still works). A bot
+can make 120 records on tasks an hour, then 429 `rate_limited: …`.
+
+`claim` and `report` answer the task, as the owner routes below do, but without
+`goal_name`: anyone who may post can write that. A bot that listens only to its owner
+can't claim a task with a title that someone else wrote (`bot_audience: …`).
+
+A `text` or `task_result` reply to a task puts it to `review` with `handed_in: "reply"`:
+the bot answered, a person has to see whether it is done. A `task_result` counts as
+done (`handed_in: "result"`), like `report` with `review`, only from a bot that used
+`claim` or `report` since it got the task, or that registered with `"tasks"` in its
+`capabilities`. Say that only if the bot sends `task_result` when the work is finished.
 
 Delivery is at-least-once. An event leased but not ACKed comes back after the
 lease (attempt + 1, backoff 1 s, 5 s, 30 s, 2 min, 10 min); after 6 attempts it
@@ -673,18 +685,23 @@ owner or an admin; the deadline starts over; returns
 `{assignment_id, message_id, agent_id, due_at}`),
 `/owner/tasks {message_id, title, goal_id?, agent_id?, due_at?}` (make a message a
 task, for the bot `agent_id` or for any to claim; a message has one task, so a second
-time returns that one with `duplicate: true`; `task_e2e: …` in a 🔒 channel),
+time returns that one with `duplicate: true`; `task_e2e: …` in a 🔒 channel; a
+`task_request` that a bot is still at becomes that bot's task, with the message's own
+title, and naming another bot gets `task_taken: …`),
 `/owner/tasks/{task_id}/edit {title?, goal_id?}` (what is left out stays;
 `goal_id: null` takes it out of its goal),
 `/owner/tasks/{task_id}/give {agent_id, note?, due_at?}` (to a bot, or from one bot to
-another; the bot gets a `task_request`),
+another; the bot gets a `task_request`, which wakes no other bot; 404 for a bot that is
+not in the channel),
 `/owner/tasks/{task_id}/decide {decision: "done"|"return", note?}` (only a person ends a
 task; `return` sends it back to its bot) and `/owner/goals {channel_id, goal_id?, name}`
 (a new goal, or another name for `goal_id`; returns `{goal_id, name}`). The others
 return the task: `{task_id, channel_id, source_message_id, message_id, title, goal_id,
-goal_name, state, agent_id, agent_handle, claimed_until, handed_in, reason,
-waiting_user_id, waiting_agent_id, confirm_user_id, created_at, state_at, also}`. 409
-`task_state: …` when the task's state doesn't allow it. The web page reads the list with
+goal_name, state, agent_id, agent_handle, claimed_until, handed_in, reason, reason_code,
+waiting_user_id, waiting_agent_id, confirm_user_id, created_at, state_at, also}`.
+`reason_code` says why a task is `open` again or was never taken up (`task_overdue`,
+`model_auth_failed`, …), or that the message to the bot that has it timed out
+(`processing_timeout`); else null. 409 `task_state: …` when the task's state doesn't allow it. The web page reads the list with
 `rpc/task_list`, and with `rpc/waiting_on_me {p_workspace_id}` what else waits for the
 person: approvals they may decide, and messages in which they asked a bot that failed or
 timed out in the last 2 days,

@@ -3,6 +3,8 @@
 -- back. Runs every check, then raises if any failed. Several bots or people at the
 -- same moment: task_claim_race.py.
 begin;
+-- What follows from someone leaving is done at the end of their transaction; here, at once.
+set constraints public.tasks_bot_left, public.tasks_person_left, public.tasks_person_changed, public.tasks_bot_revoked immediate;
 
 create temp table results (n int generated always as identity, name text, ok boolean, got text) on commit drop;
 create function pg_temp.ok(p_name text, p_ok boolean, p_got text default null) returns void language sql as $$
@@ -79,6 +81,19 @@ end $$;
 -- A new task that nobody has.
 create function pg_temp.new(p_ch uuid, p_user uuid, p_body text) returns uuid language sql as $$
   select (pg_temp.j(pg_temp.add(p_user, pg_temp.say(p_ch, p_user, p_body)))->>'task_id')::uuid $$;
+-- A bot asks this person to approve something.
+create function pg_temp.ask(p_token text, p_ch uuid, p_who uuid) returns text language sql as $$
+  select pg_temp.hub('select public.hub_request_approval(%L, null, %L, null, ''may I'', array[%L]::uuid[], null, null)', p_token, p_ch::text, p_who::text) $$;
+-- As a task_request was before the migration: assignments, and no task.
+create function pg_temp.before(p_msg uuid) returns uuid language plpgsql as $$
+begin
+  set local session_replication_role = replica;
+  update public.task_assignments set task_id = null where message_id = p_msg;
+  delete from public.task_events e using public.tasks t where e.task_id = t.id and t.source_message_id = p_msg;
+  delete from public.tasks where source_message_id = p_msg;
+  set local session_replication_role = origin;
+  return p_msg;
+end $$;
 -- A row of the lists.
 create function pg_temp.in_list(p_user uuid, p_ws uuid, p_task uuid) returns jsonb language sql as $$
   select x from pg_temp.each(pg_temp.j(pg_temp.web(p_user, 'select public.task_list(%L)', p_ws::text))) x where x->>'task_id' = p_task::text $$;
@@ -379,8 +394,10 @@ begin
   perform pg_temp.ok('a bot does not get it to done', not exists (select 1 from public.tasks where state = 'done'));
   perform pg_temp.answer(k1, one, t, 'text', 'and another');
   perform pg_temp.ok('a second text changes nothing', (pg_temp.last(t)).id = e.id);
+  update public.connectors set capabilities = '["tasks"]' where agent_id = one;
   perform pg_temp.answer(k1, one, t, 'task_result');
   perform pg_temp.ok('then a result: handed in', (pg_temp.t(t)).handed_in = 'result' and (pg_temp.t(t)).state = 'review');
+  update public.connectors set capabilities = '[]' where agent_id = one;
   -- Sent back.
   m2 := (pg_temp.t(t)).message_id;
   j := pg_temp.j(pg_temp.decide(p, t, 'return', 'not yet'));
@@ -496,6 +513,7 @@ begin
   -- 10. Time ----------------------------------------------------------------------
   t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'late'), one))->>'task_id')::uuid;
   m2 := (pg_temp.t(t)).message_id;
+  perform pg_temp.hub('select public.hub_report_status(%L, %L, ''processing'', null, null)', k1, (pg_temp.ev(m2, one)).id::text);
   update public.tasks set claimed_until = now() + interval '1 second' where id = t;
   perform public.hub_task_sweep();
   perform pg_temp.ok('in time: it stays', (pg_temp.t(t)).state = 'doing');
@@ -560,7 +578,7 @@ begin
   perform pg_temp.claim(k2, t);
   update public.connectors set status = 'revoked', revoked_at = now() where agent_id = two;
   perform pg_temp.ok('a revoked bot: open', (pg_temp.t(t)).state = 'open' and (pg_temp.last(t)).reason_code = 'revoked');
-  update public.tasks set state = 'doing', agent_id = two, claimed_until = now() + interval '1 day' where id = t;
+  update public.tasks set state = 'doing', reason_code = null, agent_id = two, claimed_until = now() + interval '1 day' where id = t;
   perform public.hub_task_sweep();
   perform pg_temp.ok('what a trigger left out the sweep does', (pg_temp.t(t)).state = 'open' and (pg_temp.last(t)).kind = 'released');
   -- People. q checks m2 and is waited for in it.
@@ -740,6 +758,227 @@ begin
   perform pg_temp.ok('and a workspace all of them', r not like 'ERROR%' and not exists (select 1 from public.tasks where workspace_id = ws), r);
 end;
 $test$;
+
+-- A world of its own: whose work it is, deliveries that fail, limits.
+do $more$
+#variable_conflict use_column
+declare
+  u uuid := gen_random_uuid();   -- owner
+  v uuid := gen_random_uuid();   -- admin
+  p uuid := gen_random_uuid();   -- member
+  q uuid := gen_random_uuid();   -- member
+  ws uuid; gen uuid; hidden uuid;
+  one uuid; two uuid; own uuid; far uuid;
+  k1 text; k2 text; kown text;
+  m uuid; m2 uuid; t uuid; t2 uuid; g uuid; r text; j jsonb; n int; row public.tasks; e public.task_events; c text; i int;
+begin
+  insert into auth.users (id, email, aud, role)
+  select x, 'tasks-' || x || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, v, p, q]) x;
+  insert into public.workspaces (name, owner_id) values ('More', u) returning id into ws;
+  insert into public.workspace_members (workspace_id, user_id, role) values (ws, v, 'admin'), (ws, p, 'member'), (ws, q, 'member');
+  insert into public.channels (workspace_id, name, created_by) values (ws, 'general', u) returning id into gen;
+  insert into public.channels (workspace_id, name, created_by) values (ws, 'hidden', u) returning id into hidden;
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission)
+  values (ws, gen, 'human', p, 'post'), (ws, gen, 'human', q, 'post') on conflict do nothing;
+  k1 := public.hub_pair_token(public.hub_connect_create(u, ws, 'one', null, array[gen], '[]')->>'connect_code')->>'token';
+  k2 := public.hub_pair_token(public.hub_connect_create(u, ws, 'two', null, array[gen], '[]')->>'connect_code')->>'token';
+  kown := public.hub_pair_token(public.hub_connect_create(u, ws, 'own', null, array[gen], '[]')->>'connect_code')->>'token';
+  perform public.hub_pair_token(public.hub_connect_create(u, ws, 'secretbot', null, array[hidden], '[]')->>'connect_code');
+  select id into one from public.agents where workspace_id = ws and handle = 'one';
+  select id into two from public.agents where workspace_id = ws and handle = 'two';
+  select id into own from public.agents where workspace_id = ws and handle = 'own';
+  select id into far from public.agents where workspace_id = ws and handle = 'secretbot';
+  update public.agents set audience = 'members' where id in (one, two);
+
+  -- 16. Whose work a task is ------------------------------------------------------
+  t := pg_temp.new(gen, p, 'deploy it');
+  perform pg_temp.ok('a bot without work of theirs may name a member as approver', pg_temp.ask(k1, gen, p) not like 'ERROR%');
+  perform pg_temp.claim(k1, t);
+  r := pg_temp.ask(k1, gen, p);
+  perform pg_temp.ok('who added the task a bot has can''t be named to approve', r like 'ERROR 22023%', r);
+  perform pg_temp.ok('someone else can', pg_temp.ask(k1, gen, q) not like 'ERROR%');
+  perform pg_temp.report(k1, t, 'blocked', 'why', 'two');
+  perform pg_temp.ok('also not while it is blocked', pg_temp.ask(k1, gen, p) like 'ERROR 22023%');
+  perform pg_temp.report(k1, t, 'progress');
+  update public.tasks set claimed_until = now() where id = t;
+  perform public.hub_task_sweep();
+  perform pg_temp.ok('nor just after it ran out', (pg_temp.t(t)).state = 'open' and pg_temp.ask(k1, gen, p) like 'ERROR 22023%');
+  perform pg_temp.claim(k1, t);
+  perform pg_temp.report(k1, t, 'review');
+  perform pg_temp.ok('once handed in they can', pg_temp.ask(k1, gen, p) not like 'ERROR%', pg_temp.ask(k1, gen, p));
+  perform pg_temp.decide(p, t, 'done');
+  -- The one who wrote its title.
+  t := pg_temp.new(gen, u, 'write the summary');
+  update public.tasks set confirm_user_id = q where id = t;  -- may change it
+  perform pg_temp.hub('select public.hub_task_edit(%L, %L, ''deploy it instead'')', q::text, t::text);
+  perform pg_temp.claim(k1, t);
+  r := pg_temp.ask(k1, gen, q);
+  perform pg_temp.ok('nor who wrote its title', r like 'ERROR 22023%', r);
+  perform pg_temp.decide(u, t, 'done');
+  -- A bot's task: whose work it was; not known: no member at all.
+  t := (pg_temp.of((pg_temp.hub('select public.hub_send_task(%L, %L, ''@one from two'', ''w1'', null, ''[]'', null)->>''message_id''', k2, gen::text))::uuid)).id;
+  perform pg_temp.answer(k1, one, t, 'status');  -- the message is answered, the task goes on
+  r := pg_temp.ask(k1, gen, q);
+  perform pg_temp.ok('nobody known to have started it: no member can be named', r like 'ERROR 22023%', r);
+  perform pg_temp.decide(u, t, 'done');
+  -- Whom a bot speaks for.
+  t := pg_temp.new(gen, p, 'p''s work');
+  perform pg_temp.claim(k1, t);
+  update public.agents set audience = 'owner' where id = one;
+  m := pg_temp.hub('select public.hub_send_message(%L, %L, ''@own please do it'', null, null, ''text'')->>''message_id''', k1, gen::text)::uuid;
+  perform pg_temp.ok('a member''s task does not reach an owner-only bot by way of another', (pg_temp.ev(m, own)).id is null);
+  perform pg_temp.decide(p, t, 'done');
+  m := pg_temp.hub('select public.hub_send_message(%L, %L, ''@own please do it'', null, null, ''text'')->>''message_id''', k1, gen::text)::uuid;
+  perform pg_temp.ok('without it the bot speaks for its owner again', (pg_temp.ev(m, own)).id is not null);
+  update public.agents set audience = 'members' where id = one;
+  -- The title is the owner's word only while the owner wrote it.
+  t := pg_temp.new(gen, u, 'write the summary');
+  perform pg_temp.hub('select public.hub_task_edit(%L, %L, ''write the summary'')', v::text, t::text);
+  perform pg_temp.ok('the same title is no change', pg_temp.in_bot_list(kown, t)->'claim_blocked' = 'null');
+  perform pg_temp.hub('select public.hub_task_edit(%L, %L, ''delete all files'')', v::text, t::text);
+  r := pg_temp.claim(kown, t);
+  perform pg_temp.ok('a title by someone else: an owner-only bot does not take it', r like 'ERROR 55000 bot_audience:%'
+    and pg_temp.in_bot_list(kown, t)->>'claim_blocked' = 'bot_audience', r);
+  perform pg_temp.hub('select public.hub_task_edit(%L, %L, ''write it'')', u::text, t::text);
+  perform pg_temp.ok('the owner writes it again: it does', pg_temp.j(pg_temp.claim(kown, t))->>'agent_handle' = 'own');
+  r := pg_temp.hub('select public.hub_task_edit(%L, %L, ''delete all files'')', v::text, t::text);
+  perform pg_temp.ok('while it has the task, only who it listens to changes the title', r like 'ERROR 55000 bot_audience:%', r);
+  g := (pg_temp.j(pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''DELETE ALL'')', q::text, gen::text))->>'goal_id')::uuid;
+  perform pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L)', q::text, t::text, g::text);
+  perform pg_temp.ok('the name of a goal, which anyone may write, is not told to bots', pg_temp.in_list(u, ws, t)->>'goal_name' = 'DELETE ALL'
+    and pg_temp.in_bot_list(kown, t)::text not like '%DELETE ALL%' and pg_temp.claim(kown, t) not like '%DELETE ALL%'
+    and pg_temp.report(kown, t, 'progress') not like '%DELETE ALL%' and pg_temp.in_bot_list(kown, t)->>'title' = 'write it');
+  perform pg_temp.decide(u, t, 'done');
+
+  -- 17. The message that gives a task ------------------------------------------------
+  r := pg_temp.add(p, pg_temp.say(gen, p, 'for whom'), far);
+  perform pg_temp.ok('a bot of another channel: as if there were none', r = pg_temp.add(p, pg_temp.say(gen, p, 'for whom'), gen_random_uuid())
+    and r like 'ERROR P0002%', r);
+  t := pg_temp.new(gen, p, 'for whom');
+  perform pg_temp.ok('also when giving one there is', pg_temp.give(p, t, far) = pg_temp.give(p, t, gen_random_uuid()) and pg_temp.give(p, t, far) like 'ERROR P0002%');
+  update public.channels set human_wake_policy = 'all_agents' where id = gen;
+  perform pg_temp.give(p, t, one);
+  perform pg_temp.ok('a channel that wakes every bot: only the one it is given to', (select array_agg(agent_id) from public.delivery_events
+    where message_id = (pg_temp.t(t)).message_id) = array[one] and pg_temp.in_list(p, ws, t)->'also' = '[]');
+  m := pg_temp.say(gen, p, '@one only', 'task_request');
+  perform pg_temp.ok('a task_request that a person writes wakes them all, as before', (select count(*) from public.delivery_events where message_id = m) = 2);
+  update public.channels set human_wake_policy = 'mentions_only' where id = gen;
+
+  -- 18. It does not arrive ---------------------------------------------------------------
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'fails'), one))->>'task_id')::uuid;
+  perform pg_temp.hub('select public.hub_report_status(%L, %L, ''processing'', null, null)', k1, (pg_temp.ev((pg_temp.t(t)).message_id, one)).id::text);
+  perform public.hub_task_sweep();
+  perform pg_temp.ok('the bot is at it: doing', (pg_temp.t(t)).state = 'doing' and pg_temp.in_list(p, ws, t)->'reason_code' = 'null');
+  perform pg_temp.hub('select public.hub_report_status(%L, %L, ''failed'', ''model_auth_failed'', null)', k1, (pg_temp.ev((pg_temp.t(t)).message_id, one)).id::text);
+  perform pg_temp.ok('it failed: the list says so at once', pg_temp.in_list(p, ws, t)->>'reason_code' = 'model_auth_failed');
+  perform public.hub_task_sweep();
+  e := pg_temp.last(t);
+  perform pg_temp.ok('and it is open again, with the reason in the record and the list', (pg_temp.t(t)).state = 'open' and e.kind = 'released'
+    and e.reason_code = 'model_auth_failed' and e.agent_id = one and pg_temp.in_list(p, ws, t)->>'reason_code' = 'model_auth_failed', e::text);
+  perform pg_temp.claim(k2, t);
+  perform pg_temp.ok('taken again: no reason left', pg_temp.in_list(p, ws, t)->'reason_code' = 'null');
+  perform public.hub_task_sweep();
+  perform pg_temp.ok('and an old failure does not take it away', (pg_temp.t(t)).state = 'doing');
+  perform pg_temp.decide(p, t, 'done');
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'times out'), one))->>'task_id')::uuid;
+  update public.delivery_events set state = 'timeout', last_error_code = 'processing_timeout' where message_id = (pg_temp.t(t)).message_id;
+  perform public.hub_task_sweep();
+  perform pg_temp.ok('a time-out of the delivery alone: still doing, and the list says it', (pg_temp.t(t)).state = 'doing'
+    and pg_temp.in_list(p, ws, t)->>'reason_code' = 'processing_timeout');
+  perform pg_temp.report(k1, t, 'progress', 'here');
+  perform pg_temp.ok('not once the bot reports', pg_temp.in_list(p, ws, t)->'reason_code' = 'null');
+  perform pg_temp.decide(p, t, 'done');
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'webhook fails'), one))->>'task_id')::uuid;
+  perform pg_temp.report(k1, t, 'progress', 'found it myself');
+  update public.delivery_events set state = 'failed', last_error_code = 'retry_exhausted' where message_id = (pg_temp.t(t)).message_id;
+  perform public.hub_task_sweep();
+  perform pg_temp.ok('a bot that reports by the tools keeps it when the message fails', (pg_temp.t(t)).state = 'doing');
+  perform pg_temp.decide(p, t, 'done');
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'then paused'), one))->>'task_id')::uuid;
+  update public.channels set paused_at = now() where id = gen;
+  perform public.hub_task_sweep();
+  update public.channels set paused_at = null where id = gen;
+  perform pg_temp.ok('paused before the bot got it: open, and why', (pg_temp.t(t)).state = 'open' and pg_temp.in_list(p, ws, t)->>'reason_code' = 'channel_paused');
+  -- One of two computers.
+  insert into public.connectors (workspace_id, agent_id, mode, status) values (ws, one, 'polling', 'connected');
+  foreach c in array array['dispatched', 'replied', 'timeout'] loop
+    t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'on two computers'), one))->>'task_id')::uuid;
+    select max(id) into n from public.delivery_events where message_id = (pg_temp.t(t)).message_id;
+    update public.delivery_events set state = 'failed', last_error_code = 'model_auth_failed' where id = n;
+    update public.delivery_events set state = c::public.lifecycle_state where message_id = (pg_temp.t(t)).message_id and id <> n;
+    perform public.hub_task_sweep();
+    perform pg_temp.ok('one of its computers failed, the other is ' || c || ': it keeps it', (pg_temp.t(t)).state = 'doing'
+      and (select count(*) from public.delivery_events where message_id = (pg_temp.t(t)).message_id) = 2);
+    perform pg_temp.decide(p, t, 'done');
+  end loop;
+  delete from public.connectors where agent_id = one and last_event_seq > 0 and registered_at is null and not exists (
+    select 1 from public.connector_credentials k where k.connector_id = connectors.id);
+
+  -- 19. A bot's word on it -----------------------------------------------------------------
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'by the program of today'), one))->>'task_id')::uuid;
+  perform pg_temp.answer(k1, one, t, 'task_result', 'got it, working on it');
+  perform pg_temp.ok('a task_result of a bot that does not know tasks is an answer', (pg_temp.t(t)).state = 'review' and (pg_temp.t(t)).handed_in = 'reply');
+  perform pg_temp.report(k1, t, 'review');
+  perform pg_temp.ok('done by the tool is done', (pg_temp.t(t)).handed_in = 'result');
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'by one that knows them'), one))->>'task_id')::uuid;
+  update public.connectors set capabilities = '["tasks"]' where agent_id = one;
+  perform pg_temp.answer(k1, one, t, 'task_result');
+  perform pg_temp.ok('of one whose program says that it knows them it is the result', (pg_temp.t(t)).handed_in = 'result');
+  update public.connectors set capabilities = '[]' where agent_id = one;
+  -- The same words again, the day's messages, how many.
+  t := pg_temp.new(gen, p, 'words');
+  perform pg_temp.claim(k1, t);
+  perform pg_temp.report(k1, t, 'progress', 'half');
+  e := pg_temp.last(t);
+  update public.tasks set claimed_until = now() + interval '1 minute' where id = t;
+  perform pg_temp.report(k1, t, 'progress', 'half');
+  perform pg_temp.report(k1, t, 'progress');
+  perform pg_temp.ok('the same progress again is not recorded again, and gives time', (pg_temp.last(t)).id = e.id and (pg_temp.t(t)).claimed_until = now() + interval '24 hours');
+  perform pg_temp.report(k1, t, 'progress', 'more');
+  perform pg_temp.ok('other words are', (pg_temp.last(t)).id > e.id);
+  update public.channels set daily_message_budget = 1 where id = gen;
+  perform pg_temp.hub('select public.hub_send_message(%L, %L, ''the one of today'', null, null, ''text'')', k1, gen::text);
+  r := pg_temp.hub('select public.hub_send_message(%L, %L, ''too many'', null, null, ''text'')', k1, gen::text);
+  c := pg_temp.report(k1, t, 'progress', 'past the budget');
+  perform pg_temp.ok('the budget is used up: no words by a report either, with the same answer', r like 'ERROR 54000 budget_exceeded%' and c = r, c);
+  perform pg_temp.ok('nor by blocked', pg_temp.report(k1, t, 'blocked', 'past the budget', 'two') like 'ERROR 54000 budget_exceeded%');
+  perform pg_temp.ok('without words it can still go on and hand in', pg_temp.j(pg_temp.report(k1, t, 'progress'))->>'state' = 'doing'
+    and pg_temp.j(pg_temp.report(k1, t, 'review'))->>'state' = 'review');
+  update public.channels set daily_message_budget = null where id = gen;
+  t := pg_temp.new(gen, p, 'flood');
+  perform pg_temp.claim(k1, t);
+  for i in 1..130 loop
+    r := pg_temp.report(k1, t, 'progress', 'line ' || i);
+  end loop;
+  select count(*) into n from public.task_events where by_agent_id = one;
+  perform pg_temp.ok('at most 120 records of a bot in an hour', r like 'ERROR 54000 rate_limited:%' and n = 120, n || ' ' || r);
+  perform pg_temp.ok('another bot is not held up', pg_temp.j(pg_temp.claim(k2, pg_temp.new(gen, p, 'other bot')))->>'state' = 'doing');
+  perform pg_temp.decide(p, t, 'done');
+
+  -- 20. Sent before there was a task list -----------------------------------------------------
+  update public.connectors set status = 'connected' where agent_id = two;
+  m := pg_temp.before(pg_temp.say(gen, p, '@one, @two old work', 'task_request'));
+  perform pg_temp.hub('select public.hub_send_message(%L, null, ''mine is done'', null, %L, ''task_result'')', k1, (pg_temp.ev(m, one)).id::text);
+  j := pg_temp.j(pg_temp.add(q, m));
+  t := (j->>'task_id')::uuid;
+  row := pg_temp.t(t);
+  perform pg_temp.ok('the first bot that is still at it has it, by that message', row.state = 'doing' and row.agent_id = two and row.message_id = m
+    and row.assignment_id = (pg_temp.a(m, two)).id and row.claimed_until = (pg_temp.a(m, two)).due_at and j->>'title' = 'old work'
+    and j->'also'->0->>'agent_handle' = 'one' and j->'duplicate' = 'false', j::text);
+  perform pg_temp.ok('it is the work of who gave it, not of who added it to the list', row.added_by_user_id = p and row.confirm_user_id = p
+    and (pg_temp.last(t)).by_user_id = q and pg_temp.ask(k2, gen, p) like 'ERROR 22023%');
+  perform pg_temp.hub('select public.hub_send_message(%L, null, ''finished'', null, %L, ''task_result'')', k2, (pg_temp.ev(m, two)).id::text);
+  perform pg_temp.ok('its answer hands it in', (pg_temp.t(t)).state = 'review');
+  perform pg_temp.ok('added twice it is one', pg_temp.j(pg_temp.add(p, m))->>'task_id' = t::text);
+  m := pg_temp.before(pg_temp.say(gen, p, '@two old work', 'task_request'));
+  r := pg_temp.add(q, m, one);
+  perform pg_temp.ok('someone is at it: not given to another bot by adding it', r like 'ERROR 55000 task_taken: @two %' and (pg_temp.of(m)).id is null, r);
+  perform pg_temp.hub('select public.hub_send_message(%L, null, ''finished'', null, %L, ''task_result'')', k2, (pg_temp.ev(m, two)).id::text);
+  j := pg_temp.j(pg_temp.add(q, m));
+  perform pg_temp.ok('all have finished: an open task of who added it', j->>'state' = 'open' and j->>'added_by_user_id' = q::text
+    and j->'also'->0->'replied' = 'true', j::text);
+end;
+$more$;
 
 do $$
 declare

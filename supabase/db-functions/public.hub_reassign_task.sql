@@ -107,7 +107,7 @@ begin
     update public.tasks x
        set state = 'doing', state_at = now(), agent_id = p_agent_id, assignment_id = new_id, claimed_until = due,
            handed_in = null, used_tools = false,
-           reason = null, reason_enc = null, waiting_user_id = null, waiting_agent_id = null
+           reason = null, reason_enc = null, reason_code = null, waiting_user_id = null, waiting_agent_id = null
      where x.id = t.id returning * into t;
     perform private.task_log(t, 'given', old_state, p_user_id, null, p_agent_id);
   end if;

@@ -6,6 +6,8 @@
   4. it runs out while its bot reports progress, in both orders
   5. two people add the same message
   6. everything at once, on a few tasks: no deadlock, and every task as the rules have it
+  7. a bot is revoked, a member removed, an account or channel deleted, a channel paused or
+     archived, a hair before or after someone uses the bot's task: no deadlock, both are done
 
 Two sessions need committed rows, so this makes a throwaway workspace and deletes it
 at the end. In 2 to 5 every step waits until the other session is seen waiting for a
@@ -240,6 +242,82 @@ def main():
         bad = admin.run(f"""select count(*) from (select e.from_state, lag(e.to_state) over (partition by e.task_id order by e.id) as was
             from public.task_events e join public.tasks t on t.id = e.task_id where t.channel_id = '{ch}') x where from_state is distinct from was""")
         check("... and each record begins where the one before ended", bad == "0", bad)
+
+        # 7. Real calls, up to 10 ms apart: what each locks, and when, is its own affair.
+        def round_(leave, use, seed):
+            """A bot that `member` connected, with a task it was given and one that is open."""
+            rnd = random.Random(seed)
+            who = admin.run("insert into auth.users (id, email, aud, role) select u, "
+                            f"'{MAIL}-' || u || '@example.test', 'authenticated', 'authenticated' from gen_random_uuid() u returning id")
+            admin.run(f"insert into public.workspace_members (workspace_id, user_id, role) values ('{ws}', '{who}', 'admin')")
+            name = f"r{who[:8]}"
+            at = admin.run(f"insert into public.channels (workspace_id, name, created_by) values ('{ws}', '{name}', '{owner}') returning id")
+            key = admin.run(f"select public.hub_pair_token(public.hub_connect_create('{who}', '{ws}', '{name}', null, "
+                            f"array['{at}']::uuid[], '[]')->>'connect_code')->>'token'")
+            it, conn = admin.run(f"select agent_id || ' ' || id from public.connectors where paired_by = '{who}'").split()
+            admin.run(f"update public.agents set audience = 'members' where id = '{it}'")
+            # Its token was last used a while ago: every call of the bot writes that down first.
+            old = f"update public.connector_credentials set last_used_at = now() - interval '5 minutes' where connector_id = '{conn}'"
+            def one(to):
+                msg = admin.run("insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) "
+                                f"values ('{ws}', '{at}', 'human', '{owner}', 'text', 'x') returning id")
+                return json.loads(admin.run(add(msg, to=to)))
+            has, open_ = one(it), one(None)
+            event = admin.run(f"select id from public.delivery_events where message_id = '{has['message_id']}'")
+            if use == "return":
+                admin.run(f"select public.hub_send_message('{key}', null, 'here', null, {event}, 'text')")
+                again = one(it)  # something it has not answered
+                assert again["state"] == "doing"
+            admin.run(old)
+            leaving = {
+                "revoke": f"select public.hub_revoke_connector('{owner}', '{conn}', 'x')->>'connector_id'",
+                "remove member": f"select public.hub_remove_member('{owner}', '{ws}', '{who}')->>'user_id'",
+                "delete account": f"select public.hub_delete_account('{who}')->>'user_id'",
+                "delete channel": f"select public.hub_delete_channel('{owner}', '{at}', '{name}')->>'channel_id'",
+                "pause": f"update public.channels set paused_at = now() where id = '{at}' returning id",
+                "archive": f"select public.hub_archive_channel('{owner}', '{at}', true)",
+                "leave": f"delete from public.channel_members where channel_id = '{at}' and agent_id = '{it}' returning agent_id",
+            }[leave]
+            using = {
+                "done": f"select public.hub_task_decide('{owner}', '{has['task_id']}', 'done', null)->>'state'",
+                "return": f"select public.hub_task_decide('{owner}', '{has['task_id']}', 'return', 'again')->>'state'",
+                "report": f"select public.hub_task_report('{key}', '{has['task_id']}', 'review', 'x', null)->>'state'",
+                "claim": f"select public.hub_task_claim('{key}', '{open_['task_id']}')->>'state'",
+                "answer": f"select public.hub_send_message('{key}', null, 'here', null, {event}, 'text')->>'duplicate'",
+                "give": f"select public.hub_task_give('{owner}', '{open_['task_id']}', '{it}', null, null)->>'state'",
+                "sweep": "select public.hub_task_sweep()",
+            }[use]
+            left, right = (0, rnd.random() / 100) if rnd.random() < 0.5 else (rnd.random() / 100, 0)
+            got = {}
+            def go(s, sql, wait, k):
+                time.sleep(wait)
+                got[k] = s.run(sql)
+            pair = [threading.Thread(target=go, args=a) for a in ((sessions[0], leaving, left, "leave"), (sessions[1], using, right, "use"))]
+            for x in pair:
+                x.start()
+            for x in pair:
+                x.join()
+            # Leaving always goes through; the other may come too late.
+            fine = not got["leave"].startswith("ERROR") and (
+                not got["use"].startswith("ERROR") or got["use"].split()[1] in ("55000", "42501", "P0002", "28000"))
+            # What the end of its transaction leaves for the job that runs every minute.
+            admin.run("select private.tasks_sweep()")
+            stuck = admin.run(f"select count(*) from public.tasks t where t.channel_id = '{at}' and t.state in ('doing', 'blocked') "
+                              "and private.task_bot_gone(t.agent_id, t.channel_id) is not null")
+            admin.run(f"update public.connectors set status = 'revoked' where id = '{conn}'")
+            return None if fine and stuck == "0" else (got, stuck)
+
+        for s in sessions[:2]:
+            s.run("set role service_role")
+        for leave, uses in (("revoke", ("done", "return", "report", "claim", "answer", "give", "sweep")),
+                            ("remove member", ("done", "return", "report", "claim", "answer", "give")),
+                            ("delete account", ("done", "report", "claim", "give")),
+                            ("delete channel", ("done", "return", "report", "claim", "answer", "give", "sweep")),
+                            ("pause", ("return", "report", "claim", "answer", "give")),
+                            ("archive", ("return", "report", "claim", "answer", "give")),
+                            ("leave", ("done", "return", "report", "claim", "give"))):
+            bad = [(use, x) for use in uses for n in range(12) for x in [round_(leave, use, f"{leave} {use} {n}")] if x]
+            check(f"{leave}, as someone uses the task ({', '.join(uses)}): both go through", not bad, (len(bad), bad[:2]))
     finally:
         second.run("rollback")
         admin.run("rollback")
