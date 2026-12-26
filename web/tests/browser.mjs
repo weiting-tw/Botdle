@@ -1918,6 +1918,17 @@ async function sideBar(b, where) {
   const fitsAll = (s) => !!s && s.high <= s.room + 1 && s.all && s.height - s.content <= 20;
   const still = (side) => side.high <= side.room + 1;
 
+  // Long names that start alike, two of the same name, and one nothing like its @handle.
+  const long = [["taipei-cmp2", "claude-workstation-taipei-cmp2"], ["taipei-home", "claude-workstation-taipei-home"], ["twin-workstation-one", "Twin"], ["twin-workstation-two", "Twin"], ["helpdesk", "小幫手"], ["other-one", "claude-workstation-taipei-kiosk"]].map(([handle, display_name], i) => ({ ...bot, id: `l${i}`, handle, display_name }));
+  await show(few.channels, long);
+  const looks = await $("#bots li.bot").evaluateAll((all) => all.map((li) => {
+    const box = (n) => n.getBoundingClientRect(), text = li.querySelector(".bot-text"), parts = [...li.querySelectorAll(".bot-head > :not(.sr) > span")];
+    return { id: li.dataset.id, out: box(text.querySelector(".bot-head")).right - Math.max(...parts.map((n) => box(n).right)), parts: parts.map((n) => ({ text: n.textContent, cut: n.scrollWidth > n.clientWidth, shared: n.className === "shared" })) };
+  }).sort((a, b) => a.id < b.id ? -1 : 1));
+  say("of long names, only what they start with alike is cut", looks.slice(0, 2).every(({ out, parts: [a, b, more] }) => out >= -1 && a.shared && a.cut && !b.shared && !b.cut && !more), looks);
+  say("the @handle beside a name keeps what tells it apart too", looks.slice(2).every(({ out, parts }) => out >= -1 && parts.every((x) => x.shared || !x.cut)) && looks.slice(2).every(({ parts }) => parts.some((x) => x.text.startsWith("@"))), looks);
+  await shot(b, `side-names-${where}`);
+
   await show(few.channels, few.agents);
   const plus = await page.evaluate(() => ["new-open", "add-open"].map((id) => {
     const n = document.getElementById(id), r = n.getBoundingClientRect();

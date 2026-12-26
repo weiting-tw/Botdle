@@ -387,8 +387,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .bot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 4px 12px 4px 10px; text-align: left; border-radius: 10px; }
 .bot .bot-text { flex: 1; min-width: 0; line-height: 1.35; }
 .bot .bot-head { display: flex; align-items: center; gap: 8px; }
-.bot .bot-at { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); }
-.bot .bot-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot .bot-head :is(b, .bot-at) { display: flex; min-width: 0; white-space: pre; }
+.bot .bot-head b { flex: 0 1 auto; } .bot .bot-head .bot-at { flex: 0 0 auto; max-width: 45%; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); }
+.bot .bot-head :is(b, .bot-at) > span { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.bot .bot-head :is(b, .bot-at) > .shared { flex: 0 1 auto; min-width: 1.6em; } .bot .bot-head :is(b, .bot-at) > .shared + span { max-width: calc(100% - 1.6em); } /* others start the same: this goes first */
 .bot .bot-sub { display: block; font-size: 13px; font-weight: 400; color: var(--on-sidebar-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot .bot-sub.bad { color: var(--bad); } .bot .bot-sub.warn { color: var(--warn); }
 #bots .off .bot-head b { color: var(--on-sidebar-muted); font-weight: 450; }
