@@ -71,6 +71,7 @@ project's migration history.
 | `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();` (see "Notifications"). Apply it before deploying `api` |
 | `20261226150000_sign_out_now` | Signing a device out counts from its next request: a token whose sign-in is gone from `auth.sessions` is refused with 401 `signed_out`. PostgREST asks before every request (`pgrst.db_pre_request` = `public.check_sign_in`); Realtime and Storage ask through the policy `sign_in_not_ended`, on every table of the Realtime publication and on `storage.objects`. Requests without a sign-in, `service_role` and sign-ins that are still there, AI assistants' too, are not affected. When the check itself fails, the request is let through with a warning in the log. Off at once: `update private.sign_in_check set enabled = false;`. Changes no data. The web page may be published before or after; no function needs a deploy. How to verify it and take it back: "Signing out at once" |
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
+| `20261226200000_confirm_first_passkey` | Before a passkey is added, the person confirms that it is them: they signed in with a mail in the last 10 minutes. A trigger `confirm_first` on `auth.webauthn_credentials`, on INSERT only; Auth answers 403 `PT403` `confirm_first: ...`. Signing in, mails, renewing, signing out and the other uses of a passkey don't pass it. When the question can't be answered, no passkey is added. Changes no data, and nothing has to be published or deployed with it. How to look at it and take it back: "Confirm first" |
 
 ## Signing out at once
 
@@ -133,6 +134,35 @@ drop function public.check_sign_in();
 drop function private.sign_in_ended();
 drop table private.sign_in_check;
 ```
+
+## Confirm first
+
+Before a passkey is added, the person has to have signed in with a mail in the last 10
+minutes (`private.confirmed_lately`). A sign-in by password or passkey does not count, nor
+does one of an AI assistant, nor renewing the token.
+
+Is it there, and on?
+
+```sql
+select tgrelid::regclass, tgenabled, (select enabled from private.confirm_first where action = 'passkey')
+  from pg_trigger where tgname = 'confirm_first';
+-- auth.webauthn_credentials | O | t
+```
+
+Take it back, and on again with `true`:
+
+```sql
+update private.confirm_first set enabled = false where action = 'passkey';
+```
+
+It is a switch because the table belongs to Auth: `postgres` can add a trigger there, but
+not drop it.
+
+Auth may change its tables. When one of the columns that are read has gone or has another
+name, no passkey is added, until a migration follows it; `supabase/tests/confirm_first.sql`
+tries each of them. When Auth keeps passkeys in another table, the trigger does not see
+them: run `http_confirm_first.py` with each new version of the CLI, which brings a new
+Auth, and look again with the query above after Supabase has updated the project.
 
 ## Functions kept in full
 
@@ -658,6 +688,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/d
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_deletion.sql            # rolled back; what goes with an account and what stays
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sign_out_now.sql                # rolled back; a token whose sign-in is gone is refused, every live table has the policy, the switch
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/confirm_first.sql               # rolled back; which sign-ins confirm who it is, that a change in Auth's tables ends in no passkey, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -738,6 +769,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_devices.py            # signing out another device: what stops at once, two at the same time; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_sign_out_now.py       # a signed-out device over HTTP, Realtime and Storage, while other devices and AI assistants go on; set PSQL to change the connection
+  python3 supabase/tests/http_confirm_first.py      # a passkey is added only after a sign-in by mail, with the real Auth, its mails and real passkeys; a fault in the check stops nothing else. Set PSQL and MAILPIT_URL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
