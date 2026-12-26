@@ -333,12 +333,39 @@ const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
 // "on it, I answer later" (mark_read): that is said in the same line, not a second time as an emoji.
-const EYES = "👀", SEEN = ["work", "later", "done"];
+const EYES = "👀", SEEN = ["work", "asks", "later", "done", "rejected", "expired"];
 const isEyes = (emoji) => !!emoji?.startsWith(EYES);
 const saidLater = (m, agentId) => S.log.some((l) => l.message_id === m.id && l.state === "replied" && isEyes(l.detail?.reaction)
   && (l.detail.agent_id ?? S.connectors.find((c) => c.id === l.connector_id)?.agent_id) === agentId);
-// What it answered after it had ended the message without words: the log has no line for that.
-const cameBack = (msg, agentId, since) => S.messages.find((m) => m.reply_to_id === msg.id && m.sender_agent_id === agentId && m.created_at > since);
+// What came of a message that a bot ended without words, which the log has no line for: its first answer in
+// words, and its request for approval if no words came after that. Once a person has decided, it answers the decision.
+function cameBack(msg, agentId, since) {
+  const about = new Set([msg.id]);
+  let answer = null, ask = null;
+  for (const m of S.messages) {
+    if (!about.has(m.reply_to_id)) continue;
+    if (m.meta?.event === "approval_decided") about.add(m.id);
+    else if (m.sender_agent_id !== agentId) continue;
+    else if (m.type === "approval_request") { about.add(m.id); ask = m; }
+    else if (m.created_at > since) { answer ??= m; ask = null; }
+  }
+  return { answer, asked: ask && approvalStatus(S.approvals.find((a) => a.request_message_id === ask.id)) };
+}
+// Why no answer comes now from a bot that has the message, and what to do; null while one still can.
+function leftOff(conn, agent) {
+  const because = (code, fix) => ({ says: t("chain.left.why", { why: t(`why.${code}`) }), hint: fix ?? t("chain.fix", { fix: t(`why.${code}.fix`) }) });
+  const c = conn?.status === "revoked" ? liveConnector(conn.agent_id) : conn; // it may have connected anew
+  if (conn && !c) return because("revoked");
+  if (!agent) return null;
+  if (!S.members.some((m) => m.agent_id === agent.id)) return because("not_in_channel", addItHint(agent));
+  if (agent.plan_pause) return because("plan_paused");
+  const fix = c && fixFor(c, agent.handle);
+  return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
+}
+const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+// How a bot gets into this channel, for whoever may add it; undefined in an archived one.
+const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
+  : el("span", {}, t("chain.addit"), el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
 
 // One line per @mentioned bot: where the message is now, and if it is stuck or has
 // failed, why. Tapping the line shows what to do about it, and every step with its time.
@@ -372,8 +399,9 @@ function chainFor(msg) {
     }
     let current = null;
     for (const s of STEPS) if (reached.has(s)) current = s;
-    const ended = reached.get("replied"), after = ended?.detail?.no_reply && cameBack(msg, g.agentId, ended.at);
-    if (after) reached.set("replied", { state: "replied", at: after.created_at });
+    const ended = reached.get("replied"), after = ended?.detail?.no_reply ? cameBack(msg, g.agentId, ended.at) : null;
+    const asks = after?.asked === "pending";
+    if (after?.answer && !asks) reached.set("replied", { state: "replied", at: after.answer.created_at });
     let cls, icon, summary, hint = "", seen = null; // seen: one of SEEN, for a bot that has the message and has not answered it in words
     if (terminal) {
       const sealed = terminal.detail?.e2e;
@@ -383,40 +411,32 @@ function chainFor(msg) {
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
-      } else if (terminal.reason_code === "not_in_channel" && agent && !isArchived() && !managesChannel()) {
-        hint = t("chain.addit.ask");
-      } else if (terminal.reason_code === "not_in_channel" && agent && !isArchived()) {
-        hint = el("span", {}, t("chain.addit"),
-          el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
-      }
+      } else if (terminal.reason_code === "not_in_channel" && agent) hint = addItHint(agent) ?? hint;
     } else if (current === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
       const how = reached.get("replied").detail;
       if (how?.no_reply) {
-        seen = isEyes(how.reaction) ? "later" : "done";
+        seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) ? "later" : "done";
         if (how.reaction && seen === "done") hint = t("chain.reacted", { emoji: how.reaction });
       } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
-    } else if (TAKEN.includes(current)) {
-      // It has the message, and no answer comes while it is away: that is no "working on it".
-      const fix = conn && agent ? fixFor(conn, agent.handle) : null;
-      if (fix) {
-        cls = "now stuck"; icon = ""; summary = health(conn).authFailed ? t(fix.wait) : t("chain.left");
-        hint = el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
-      } else seen = "work";
-    } else {
+    } else if (TAKEN.includes(current)) seen = "work";
+    else {
       cls = "now"; icon = ""; summary = t(`now.${current ?? "published"}`);
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
         if (fix) {
           cls = "now stuck"; summary = t(fix.wait);
-          hint = el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+          hint = stuckHint(fix);
         } else if (conn && isMcp(conn)) { summary = t("chain.wait.mcp"); hint = t("chain.mcp", { ago: lastSeen(conn) }); }
         else if (conn && isVisitor(conn)) { summary = t("chain.wait.visits"); hint = every ? t("chain.visits.gap", { ago: lastSeen(conn), every: howLong(every) }) : t("chain.visits", { ago: lastSeen(conn) }); }
         else if (every) summary = t("chain.polls.every", { every: everyText(every) });
       }
     }
-    if (seen) { cls = "seen"; icon = EYES; summary = t(`seen.${seen}`); }
+    // It has the message and still owes an answer, and none comes while it is away: that is no 👀.
+    const left = ["work", "asks", "later"].includes(seen) ? leftOff(conn, agent) : null;
+    if (left) { cls = "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
+    else if (seen) { cls = "seen"; icon = EYES; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.no_reply ? t("step.read") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
@@ -433,7 +453,7 @@ function chainFor(msg) {
     const stuck = cls === "fail" || cls === "now stuck";
     const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
       : reached.get("replied")?.detail?.no_reply ? t("step.read") : stepLabel(current ?? "dispatched");
-    bots.push({ key, who, stuck, seen, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
+    bots.push({ key, who, stuck, seen: left ? null : seen, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
   // Several that have the message are one line, and so are several others that are fine; either opens
   // theirs. One that failed or is stuck keeps a line of its own, which says why: it is never put away.
@@ -2204,6 +2224,8 @@ const CARDS = ["task_request", "task_result", "approval_request"];
 // stalled: the bot stopped answering, but the task's deadline has not passed.
 const TASK_CLASS = { result: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
+// Nothing marks an approval expired when its time passes, so check the time too.
+const approvalStatus = (a) => a?.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a?.status;
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
 const person = (userId) => S.people.find((p) => p.user_id === userId);
@@ -2384,8 +2406,7 @@ function cardView(m) {
   }
   const a = S.approvals.find((x) => x.request_message_id === m.id);
   if (!a) return card(S.filling ? null : pill([t("approval.unknown"), ""]), t("approval.to"), text);
-  // Nothing marks an approval expired when its time passes, so check the time too.
-  const status = a.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a.status;
+  const status = approvalStatus(a);
   if (status !== "pending") { S.reasons.delete(a.id); S.deciding.delete(a.id); } // it has its answer
   const when = (at) => date(at, { dateStyle: "short", timeStyle: "short" });
   const mine = a.approver_ids?.includes(S.session.user.id), named = a.approver_ids?.length;

@@ -291,10 +291,76 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   app.S.log = chain("s1", "a4", "dispatched", "accepted").map(at); app.redraw(); await wait(20);
   check("and once it has read it, 👀", said("s1") === "👀@away 處理中", said("s1"));
 
+  // "On it, I answer later", and then it is gone: the line must not go on saying that.
+  const bye = (m = "s1") => read(m, "a4", "👀"), c4 = app0.connectors[0], gone = [{ ...c4, last_poll_at: iso(90000) }], back = [{ ...c4, last_poll_at: iso(5) }];
+  const promised = [...chain("s1", "a4", "dispatched"), bye()].map((l) => ({ ...l, connector_id: "c4", detail: { ...l.detail, agent_id: undefined } }));
+  const promise = "👀@away 在做了，晚點回覆", hint = () => li("s1").querySelector(".chain > .stuck .hint")?.textContent ?? "";
+  const its = [{ ...eyes, agent_id: "a4" }];
+  await show(promised, { reactions: its, connectors: back });
+  check("it answers later and is online: 👀", said("s1") === promise, said("s1"));
+  await show(promised, { connectors: gone });
+  check("it said later and went offline: no 👀 anywhere, but what happened, and inside what to do", said("s1") === "@away 收到了，但後來沒有回應" && hint().includes("botdle run --profile away") && !chips("s1").includes("👀"), [said("s1"), chips("s1")]);
+  await show([...promised, ...chain("s1", "a1", "dispatched", "processing")]);
+  check("and it is not put in the line of those that are at work", text("s1").join(" | ") === "👀@orca 處理中 | @away 收到了，但後來沒有回應", said("s1"));
+  await show(promised, { connectors: back });
+  check("back online: it answers later again", said("s1") === promise, said("s1"));
+  await show(promised, { connectors: [{ ...c4, last_poll_at: iso(5), status: "revoked" }] });
+  check("it said later and was revoked: the line says so, and inside what to do", said("s1") === "@away 收到了，但這個 bot 的連線已被撤銷" && hint().includes("拿一組新連線碼"), said("s1"));
+  await show(promised, { connectors: [{ ...c4, status: "revoked" }, { ...c4, id: "c5", last_poll_at: iso(5) }] });
+  check("connected anew after that: it answers later again", said("s1") === promise, said("s1"));
+  await show(promised, { connectors: [{ ...c4, self_status: "model_auth_failed", last_poll_at: iso(5) }] });
+  check("its model refuses it: the line says so", said("s1") === "@away 模型認證失敗，修好前無法回覆", said("s1"));
+  for (const [what, x] of [["an MCP bot between two visits", { version: "x", capabilities: ["mcp"] }], ["one that comes by on a schedule", { version: "x", last_poll_at: iso(3600) }]]) {
+    await show(promised, { connectors: [{ ...c4, ...x }] }); check(`${what} is not gone`, said("s1") === promise, said("s1"));
+  }
+  await show(promised, { connectors: [] });
+  check("a connection the page can't read: nothing is made up", !said("s1").includes("沒有回應") && !said("s1").includes("撤銷"), said("s1"));
+  const { members, agents } = app.S;
+  await show(promised, { connectors: back, members: members.filter((m) => m.agent_id !== "a4") });
+  check("it said later and was taken out of the channel: the line says so", said("s1") === "@away 收到了，但這個 bot 沒有加入此頻道" && !!li("s1").querySelector(".stuck .hint button"), said("s1"));
+  await show(promised, { members, agents: agents.map((a) => a.id === "a4" ? { ...a, plan_pause: "quota" } : a) });
+  check("it said later and its plan paused it: the line says so", said("s1") === "@away 收到了，但這個 bot 被方案暫停了", said("s1"));
+  await show(promised.map((l) => l.detail.reaction ? { ...l, detail: { no_reply: true } } : l), { agents, connectors: gone });
+  check("one that has seen it and is done owes nothing: gone or not, the same", said("s1") === "👀@away 看過了", said("s1"));
+
+  // It asks a person for approval: that is no answer, and no "on it" either while it waits.
+  const post = (id, reply_to_id, when, x = {}) => ({ ...mine, id, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a4", reply_to_id, body: id, created_at: iso(when), ...x });
+  const request = (id, to, when) => post(id, to, when, { type: "approval_request" });
+  const decided = (id, to, when) => post(id, to, when, { type: "status", sender_kind: "human", sender_user_id: U, sender_agent_id: null, meta: { event: "approval_decided", status: "approved" } });
+  const row = (id, status, x = {}) => ({ id: `ap-${id}`, request_message_id: id, status, payload: {}, approver_ids: [], expires_at: null, ...x });
+  const asks = async (posts, approvals, more = {}) => { Object.assign(app.S, { connectors: back, approvals, ...more }); app.S.messages = [...app0.messages, ask("s1"), ...posts]; app.S.log = more.log ?? promised; app.redraw(); await wait(20); };
+  const { approvals } = app.S, req = request("r1", "s1", 40), waits = "👀@away 等核准";
+  await asks([req], [row("r1", "pending")]);
+  check("it said later and then asks for approval: waiting for that, not answered", said("s1") === waits && !chips("s1").includes("👀"), [said("s1"), chips("s1")]);
+  await asks([request("r1", "s1", 60)], [row("r1", "pending")]);
+  check("the same when it asked first and then said later", said("s1") === waits, said("s1"));
+  await asks([req], [row("r1", "pending")], { connectors: gone });
+  check("waiting for approval, and offline: both are said", said("s1") === "@away 等核准 · 收到了，但後來沒有回應", said("s1"));
+  await asks([req, decided("d1", "r1", 30)], [row("r1", "approved")]);
+  check("approved: it is on it again", said("s1") === promise, said("s1"));
+  await asks([req, decided("d1", "r1", 30), post("done", "d1", 20)], [row("r1", "approved")]);
+  check("its answer to the approval is the answer", said("s1").startsWith("✓@away 已回覆"), said("s1"));
+  await asks([req, decided("d1", "r1", 30), request("r2", "d1", 20)], [row("r1", "approved"), row("r2", "pending")]);
+  check("a second request after the first: waiting again", said("s1") === waits, said("s1"));
+  await asks([req, decided("d1", "r1", 30)], [row("r1", "rejected")]);
+  check("rejected: the line says so", said("s1") === "👀@away 核准請求已拒絕", said("s1"));
+  await asks([req], [row("r1", "pending", { expires_at: iso(5) })]);
+  check("its time is over: the line says so", said("s1") === "👀@away 核准請求已過期", said("s1"));
+  await asks([req], [row("r1", "cancelled")]);
+  check("taken back: it is on it, as before", said("s1") === promise, said("s1"));
+  await asks([req], []);
+  check("a request whose state can't be read: not answered", said("s1") === promise, said("s1"));
+  for (const status of ["pending", "approved", "rejected"]) { await asks([req, post("words", "s1", 20)], [row("r1", status)]); check(`${status}, and words after the request: answered`, said("s1").startsWith("✓@away 已回覆"), said("s1")); }
+  await asks([post("words", "s1", 45), req], [row("r1", "pending")]);
+  check("words first, then a request: waiting for approval", said("s1") === waits, said("s1"));
+  await asks([{ ...req, sender_agent_id: "a1" }], [row("r1", "pending")]);
+  check("another bot's request is not its own", said("s1") === promise, said("s1"));
+  app.S.approvals = approvals;
+
   const crowd = Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, handle: `bot${i}`, display_name: `bot${i}`, workspace_id: WS })), few = app.S.agents;
-  await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { agents: [...few, ...crowd] });
+  await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { agents: [...few, ...crowd], members: [...members, ...crowd.map((a) => ({ id: `m-${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch1" }))] });
   check("many: the first names and how many more", said("s1") === "👀@bot0 @bot1 @bot2 @bot3 @bot4 和另外 3 個 處理中" && li("s1").querySelectorAll(".eyes .target").length === 8, said("s1"));
-  Object.assign(app.S, app0, { agents: few }); app.redraw(); await wait(20);
+  Object.assign(app.S, app0, { agents: few, members }); app.redraw(); await wait(20);
 }
 
 // ---- English ----
