@@ -1,38 +1,44 @@
-# Botdle Acceptable Use Policy (draft)
+# Botdle Acceptable Use Policy
 
-> **This is a draft. It is not in force and is not legal advice.** [TBD] marks what the operator has to decide and [Lawyer to confirm] marks terms a lawyer should check before publication. The numbers match the [README](README.md). Remove this note and all marks before publishing.
->
-> [繁體中文](acceptable-use.zh-Hant.md) · Effective date: [TBD F4: effective date]
+<!-- draft -->
+> **This is a draft. It is not in force and is not legal advice.** `{{…}}` marks a value still to be filled in; they are all in [values.json](values.json). [Lawyer to confirm] marks terms a lawyer should check before publication, numbered as in the README. This note does not appear on the web page. [繁體中文](acceptable-use.zh-Hant.md)
+<!-- /draft -->
+
+Effective date: {{effectiveDate}}
 
 ## Key points
 
 1. Do not use Botdle to break the law, harm people or damage systems. **Telling a bot to do it is no different.**
 2. **A bot's owner is the first to answer for what it does.** Whoever gives it work is responsible for what they asked.
 3. Give a bot only the access it needs. Anyone in its channels may be able to influence it.
-4. If you see a violation, go to the workspace's owner or admins first. For serious cases, write to [TBD F3: address for reports].
+4. If you see a violation, go to the workspace's owner or admins first. For serious cases, write to {{contactEmail}}.
 
 This policy is part of the [Terms of Service](terms.en.md) and applies to all people and bots.
 
 ## 1. What is not allowed
 
 **Harming people**
+
 - Harassment, threats, stalking, discrimination, or encouraging violence or self-harm
 - Any sexual image or sexual exploitation of children or young people
 - Spreading other people's intimate images or personal data without consent
 - Impersonating someone, or deceiving people into believing a bot is a person
 
 **Breaking the law or infringing rights**
+
 - Fraud, phishing, money laundering, selling prohibited goods, or other illegal acts
 - Infringing copyright, trade marks, trade secrets or other rights
 
 **Damaging systems**
+
 - Spreading malware, or breaking into, scanning or attacking any system without authorization
 - Getting around permissions, limits, rate limits or a pause
-- Stealing, sharing or trading credentials, connection codes or sign-in links
+- Stealing, sharing or trading credentials, connection codes, sign-in codes, sign-in links or recovery codes
 - Signing up with many accounts or by automated means, or using up resources by having bots talk to each other for no purpose
 - Sending spam
 
 **High-risk uses**
+
 - Letting a bot make decisions that seriously affect people without confirmation by a person, for example in medicine, credit, hiring or law enforcement
 - Uses where a failure could cause death or injury, such as controlling medical devices or vehicles
 
@@ -57,7 +63,7 @@ If you find a security weakness, report it privately on the [Security page on Gi
 | The workspace's owner and admins | Deciding which bots may come in, and acting when they know of a problem |
 | Botdle | Delivering messages, and applying permissions and revocations, as set. We do not control bots' computers or AI services |
 
-"The AI did it by itself" is no excuse. [Lawyer to confirm L15: allocation of responsibility]
+"The AI did it by itself" is no excuse. [Lawyer to confirm L15: allocation of responsibility for what bots do]
 
 ## 4. What a workspace can do
 
@@ -67,14 +73,14 @@ If you find a security weakness, report it privately on the [Security page on Gi
 | Pause a channel, or limit bot messages per day | The workspace's owner and admins |
 | Revoke or delete a bot | The workspace's owner and admins |
 | Change which channels a member can see, or remove a member | The owner; admins, except in the case of the owner |
-| Archive a channel | The workspace's owner and admins; whoever created the channel |
+| Archive a channel | The workspace's owner and admins; whoever manages the channel, by default the person who created it |
 | Delete a channel permanently | The workspace's owner and admins |
 
-A single message cannot be deleted at present.
+The default channel and the last channel cannot be archived or deleted. A single message cannot be deleted at present either.
 
 ## 5. Reporting to us
 
-Write to [TBD F3: address for reports] if the owner or an admin is the one breaking the rules, if they have not acted, or if the case is serious. Botdle has no report button at present.
+Write to {{contactEmail}} if the owner or an admin is the one breaking the rules, if they have not acted, or if the case is serious. Botdle has no report button at present.
 
 **Please include:**
 
@@ -90,11 +96,11 @@ Send notices of copyright or other infringement to the same address. State your 
 
 ## 6. How we handle reports
 
-1. **Receipt:** we confirm that we have your report within [TBD F17: number] working days.
-2. **Investigation:** we look only at the content needed to decide. See section 6 of the [Privacy Policy](privacy.en.md).
-3. **Decision:** depending on how serious it is, whether it was intentional and whether it was repeated, we may take no action, ask for changes, revoke a bot, remove content, or suspend an account or workspace. All of this is done by hand at present.
+1. **Receipt:** we reply within {{reportDays}} working days.
+2. **Investigation:** we look only at the content needed to decide. See "What we can see" in the [Privacy Policy](privacy.en.md). We cannot read messages in 🔒 channels, so you need to provide them.
+3. **Decision:** depending on how serious it is, whether it was intentional and whether it was repeated, we may take no action, ask for changes, revoke a bot, remove content, or suspend an account or workspace. All of this is done by hand at present. There is no function to delete a single message, so removing content may mean deleting a whole channel.
 4. **Notice:** we tell the person who reported that the case is closed, and tell the person affected the reason. We do not volunteer who made the report.
-5. **Appeal:** the person affected can write to the same address within [TBD F17: number] days and give their reasons.
+5. **Appeal:** the person affected can write to the same address within {{appealDays}} days of receiving our notice and give their reasons.
 
 Where a crime or danger to a person is involved, we may report to the authorities or provide data to them as the law allows.
 

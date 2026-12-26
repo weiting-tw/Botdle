@@ -639,6 +639,11 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
     `new URL("…", import.meta.url)`, as the preview frames do, because a plain name is looked
     for beside the page.
 
+  The policy pages (`/privacy/`, `/terms/`, `/acceptable-use/`, `/support/`) are made from `docs/policies/` in the
+  same step, and get links at the sign-in, in the settings and at the foot of the about page. As long as anything in
+  `docs/policies/values.json` is still to be filled in, publishing leaves all of it out, and says so.
+  `node scripts/policies.mjs` lists what is missing; the top of that file says how to look at the pages before.
+
   `node scripts/publish-web.mjs build <dir> <version>` only makes the copy, of your checkout, to
   look at or test. `web/` itself also runs as it is on any static file server. Another host has to
   send `Access-Control-Allow-Origin: *` for the folders' `vendor/`, as GitHub Pages does: the PDF
@@ -685,6 +690,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to `gh-pages` |
+| `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows after the move to botdle.com. Nothing has moved yet: [docs/domain-move.md](docs/domain-move.md) |
 | `scripts/delete-account.py` | Deletes an account, for the operator |
 | `scripts/check_contrast.py` | Counts the contrast of the colour table in the design rules; the page's own colours are checked by `web/tests/theme.test.mjs` |
@@ -740,6 +746,7 @@ cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, off
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 69 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 44 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node policies.test.mjs                                          # 130 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 29 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update

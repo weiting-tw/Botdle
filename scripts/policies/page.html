@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#191a2e">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>{{title}}</title>
+<meta name="description" content="{{about}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{about}}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://weiting-tw.github.io/Botdle/{{name}}/">
+<meta property="og:image" content="https://weiting-tw.github.io/Botdle/about/shots/link.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://weiting-tw.github.io/Botdle/{{name}}/">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="manifest" href="../icons/site.webmanifest">
+<script src="../theme.js"></script>
+<!-- As on the main page: nothing is drawn before the language is picked. Without scripts both languages are shown. -->
+<script type="module" blocking="render" src="../i18n.js"></script>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../about/about.css">
+<link rel="stylesheet" href="../policies.css">
+</head>
+<body class="ab po">
+<header class="ab-top">
+  <div class="ab-in">
+    <a class="ab-brand" data-keep href="../about/"><span class="face f1 e0" aria-hidden="true"><i></i><i></i></span>Botdle</a>
+    <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
+    <a class="ab-signin" data-keep href="../" data-i18n="about.signin">登入 · Sign in</a>
+  </div>
+</header>
+<main class="ab-in">
+{{articles}}
+</main>
+<footer class="ab-end">
+  {{links}}
+</footer>
+<script type="module" src="../policies.js"></script>
+</body>
+</html>

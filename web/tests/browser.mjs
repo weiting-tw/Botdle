@@ -29,7 +29,7 @@ site.answer = (path, req, res) => {
     res.writeHead(body ? 200 : 404).end(body);
     return true;
   }
-  if (site.root === built) asked.push(req.url);
+  if (site.root === built || site.root === site.policies) asked.push(req.url);
   return false;
 };
 const tried = []; // the hosts a browser asked the proxy for
@@ -865,6 +865,7 @@ await part("several workspaces", {}, async (b) => {
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
+  [".po article a", "as above, in a policy page"],
   [".msg.cont.talk .face-btn", "behind the cover of .msg.cont until it is scrolled to; the bot's name above opens the same"],
 ];
 const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => {
@@ -1932,6 +1933,85 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   await page.waitForTimeout(100);
   log.length = 0;
 });
+
+// ---- the policy pages ----
+// Made from docs/policies/ with everything filled in, as they go online then (scripts/policies.mjs), with the links to them.
+{
+  const { NAMES, sample } = await import("../../scripts/policies.mjs");
+  const filled = mkdtempSync(join(tmpdir(), "botdle-policies-")), site2 = join(filled, "site"), values = join(filled, "values.json");
+  writeFileSync(values, sample(readFileSync(new URL("../../docs/policies/values.json", import.meta.url), "utf8")));
+  execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", site2, "81"], { stdio: "inherit", env: { ...process.env, PUBLISH_POLICY_VALUES: values } });
+  site.root = site.policies = site2;
+  const shown = (page) => page.evaluate(() => [...document.querySelectorAll("article")].filter((a) => a.checkVisibility()).map((a) => a.lang).join());
+  const go = async ({ page }, name, more = "") => { await page.goto(`${home}${name}/${more}`); await page.waitForFunction(() => document.documentElement.lang && document.querySelector("[data-lang] option")); };
+  await part("policy pages", { signedIn: false, locale: "zh-TW", reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b;
+    for (const name of NAMES) for (const lang of ["zh-Hant", "en"]) {
+      const wide = [];
+      for (const width of [360, 390, 701, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        await go(b, name, `?lang=${lang}`);
+        wide.push(...await page.evaluate(() => { const w = innerWidth; return [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && !n.closest("thead") && n.getBoundingClientRect().right > w + .5).map((n) => `${w}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > w ? [`${w}: the page`] : []); }));
+        if (width === 390 || width === 1440) await shot(b, `policy-${name}-${lang}-${width}`);
+      }
+      check(`policy pages: ${name}, ${lang}: from 360 to 1440 wide nothing is wider than the page`, !wide.length, wide.slice(0, 5));
+      check(`policy pages: ${name}, ${lang}: only that language is shown, also in the title and around the text`, await shown(page) === lang && await page.evaluate(() => document.title.replace(/ · Botdle$/, "") === [...document.querySelectorAll("h1")].find((h) => h.checkVisibility()).textContent) && !mixed(lang, await $("header, footer").allInnerTexts().then((all) => all.flatMap((s) => s.split("\n")))).length);
+      const links = await page.$$eval("a[data-keep]", (all) => all.map((a) => a.href));
+      check(`policy pages: ${name}, ${lang}: every link to another page keeps the language`, links.length > 5 && links.every((u) => new URL(u).searchParams.get("lang") === lang), links);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await go(b, "terms");
+    check("policy pages: the language of the device", await shown(page) === "zh-Hant");
+    await $("[data-lang]").selectOption("en");
+    check("policy pages: another can be picked", await shown(page) === "en" && await $(".policies a").first().textContent() === en.text["policy.privacy"]);
+    await $(".policies a").first().click(); await page.waitForURL("**/privacy/");
+    check("policy pages: and stays on the next page", await until(async () => await shown(page) === "en"));
+    // An address made in one language, opened in the other.
+    const id = await page.evaluate(() => [...document.querySelectorAll('article[lang="zh-Hant"] h2')].at(-1).id);
+    const near = (id) => until(() => page.evaluate((id) => { const top = document.getElementById(id).getBoundingClientRect().top; return top >= 60 && top < innerHeight; }, id));
+    for (const [lang, asked, want] of [["en", id, `${id}-en`], ["zh-Hant", `${id}-en`, id], ["en", `${id}-en`, `${id}-en`]]) {
+      await page.goto("about:blank"); await go(b, "privacy", `?lang=${lang}#${asked}`);
+      check(`policy pages: #${asked} in ${lang} leads to the heading in that language`, !!await near(want));
+    }
+    await go(b, "privacy"); await $(".ab-brand").click(); await page.waitForURL("**/about/");
+    check("policy pages: the name leads to the page about Botdle, which has the links at its foot", await $("footer .policies a").count() === 4);
+    await $("footer .policies a").nth(1).click(); await page.waitForURL("**/terms/");
+    await $(".ab-signin").click(); await page.waitForURL(home);
+    await $("#login-card .policies a").nth(3).click(); await page.waitForURL("**/support/");
+    check("policy pages: from the sign-in page to the support page", await until(async () => !!await shown(page)));
+  });
+  await part("policy pages without scripts", { signedIn: false, javaScriptEnabled: false }, async ({ page, $ }) => {
+    await page.goto(`${home}privacy/`);
+    check("policy pages: without scripts both languages can be read, and every link has words", await $("article >> visible=true").count() === 2 && await $(".policies a, .ab-signin").evaluateAll((all) => all.every((a) => a.textContent.trim())) && await $(".lang").isHidden());
+  });
+  await part("policy pages from the settings", {}, async (b) => {
+    const { page, $, context } = b;
+    await enter(b); await $("#me").click(); await $("#me-sheet .policies a").first().waitFor();
+    await shot(b, "policy-settings");
+    const [beside] = await Promise.all([context.waitForEvent("page"), $("#me-sheet .policies a").first().click()]);
+    await beside.waitForURL("**/privacy/");
+    check("policy pages: from the settings they open beside the app", await until(async () => !!await shown(beside)) && await $("#me-sheet").isVisible());
+    await beside.close();
+  });
+  await part("touch, policy pages", { ...PHONE, signedIn: false }, async (b) => {
+    for (const name of NAMES) { await go(b, name); await fits(b, `the ${name} page`, "body", ".ab-brand", ".ab-signin", "[data-lang]", ".policies a"); }
+    await b.page.goto(home); await b.$("#login-card .policies a").first().waitFor();
+    await fits(b, "signing in, with the policy pages", "#login", ".policies a");
+    await shot(b, "policy-signin");
+  });
+  await part("contrast, policy pages", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+    for (const name of NAMES) for (const width of [1440, 390]) {
+      await b.page.setViewportSize({ width, height: 900 });
+      await go(b, name);
+      await sweeper(b, `${width} wide`, ["light", "dark"])(`the ${name} page`, "body", ["h1", "article p", ".policies a"], undefined, "a");
+      await shot(b, `policy-${name}-dark-${width}`);
+    }
+    await b.page.goto(`${home}about/`);
+    await sweeper(b, "wide", ["light", "dark"])("the policy links of the page about Botdle", ".policies", ["a"], undefined, "a");
+  });
+  site.root = built;
+  rmSync(filled, { recursive: true, force: true });
+}
 
 // ---- pages that are already out, while a new version is published ----
 // GitHub Pages does not look at the query: an old page gets whatever is at the path it asks for. The real

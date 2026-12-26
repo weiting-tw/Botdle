@@ -328,6 +328,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-card .lang select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 10px 42px; border-color: var(--edge); background: var(--paper); color: var(--text); } #login-card .lang select:focus { border-color: var(--accent); }
 #login-about { justify-self: center; padding: 10px 0; color: var(--accent-text); font-weight: 550; text-decoration: none; }
 #login-about:hover { text-decoration: underline; }
+/* The links to the policy pages, once those are online (scripts/policies.mjs): here, in the settings, and at the foot of other pages. */
+.policies { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; font-size: 14px; color: var(--muted); }
+.policies a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: inherit; text-underline-offset: 3px; }
+#me-sheet .policies { margin-top: 12px; }
+.ab-end .policies { width: min(1120px, 100% - 40px); margin: 8px auto 0; color: var(--on-ink-2); }
 
 /* ---- frame ---- */
 /* The left side, the conversation, and a file on the right (#viewer.beside).

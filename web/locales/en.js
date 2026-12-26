@@ -297,6 +297,12 @@ export default {
     "side.signout": "Sign out",
     "signout.busy": "Signing out…",
     "signout.help": "Signs out this device only. Your other devices stay signed in.",
+    // The pages made from docs/policies/ (scripts/policies.mjs)
+    "policy.label": "Policies and support",
+    "policy.privacy": "Privacy Policy",
+    "policy.terms": "Terms of Service",
+    "policy.use": "Acceptable Use",
+    "policy.support": "Support",
     "signout.failed": "Not signed out: {why}",
     "side.nobots": "No bots yet. Connect your first one.",
     "menu.open": "Open menu",
