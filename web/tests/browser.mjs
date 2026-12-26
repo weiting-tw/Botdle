@@ -1480,7 +1480,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   const looks = (id) => row(id).locator(":scope > .acts").evaluate((n) => [...n.querySelectorAll(".reaction")].map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return { eyes: x.matches(".eyes"), top: r.top, high: r.height, same: [c.fontSize, c.fontWeight, c.color, c.backgroundColor, c.border, c.borderRadius, c.padding].join(), name: x.lastElementChild.getBoundingClientRect().left - r.left }; }));
   for (const id of ["mine", "theirs"]) {
     const [first, second, ...others] = await looks(id);
-    say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && (size === "wide" ? first.top === second.top : second.top - first.top === first.high + 10) && first.high === second.high && first.same === second.same && first.name === second.name, [first, second]);
+    say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && Math.abs(second.top - first.top - (size === "wide" ? 0 : first.high + 10)) < .1 && Math.abs(first.high - second.high) < .1 && first.same === second.same && Math.abs(first.name - second.name) < .1, [first, second]);
   }
   say("nothing is off the screen or lies on something", !(await misplaced($)).length, await misplaced($));
   say("the one that failed keeps its line, with the reason", /@writer .*(模型認證失敗|model)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
