@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v116/theme.js">
-<link rel="preload" as="script" href="v116/early.js">
-<link rel="modulepreload" href="v116/config.js">
-<link rel="preload" as="style" href="v116/style.css">
-<link rel="preload" as="script" href="v116/boot.js">
-<link rel="modulepreload" href="v116/i18n.js">
-<link rel="modulepreload" href="v116/locales/zh-Hant.js">
-<link rel="modulepreload" href="v116/locales/en.js">
-<link rel="modulepreload" href="v116/phone.js">
-<link rel="modulepreload" href="v116/sound.js">
-<link rel="modulepreload" href="v116/faces.js">
-<link rel="modulepreload" href="v116/supabase.js">
-<link rel="modulepreload" href="v116/vendor/supabase-js-2.49.4/supabase.js">
-<link rel="modulepreload" href="v116/app.js?v=116">
-<script src="v116/theme.js"></script>
+<link rel="preload" as="script" href="v117/theme.js">
+<link rel="preload" as="script" href="v117/early.js">
+<link rel="modulepreload" href="v117/config.js">
+<link rel="preload" as="style" href="v117/style.css">
+<link rel="preload" as="script" href="v117/boot.js">
+<link rel="modulepreload" href="v117/i18n.js">
+<link rel="modulepreload" href="v117/locales/zh-Hant.js">
+<link rel="modulepreload" href="v117/locales/en.js">
+<link rel="modulepreload" href="v117/phone.js">
+<link rel="modulepreload" href="v117/sound.js">
+<link rel="modulepreload" href="v117/faces.js">
+<link rel="modulepreload" href="v117/supabase.js">
+<link rel="modulepreload" href="v117/vendor/supabase-js-2.49.4/supabase.js">
+<link rel="modulepreload" href="v117/app.js?v=117">
+<script src="v117/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v116/early.js"></script>
-<link rel="stylesheet" href="v116/style.css">
-<meta name="botdle-news" content="%E8%A8%AD%E5%AE%9A%E9%83%BD%E6%94%B6%E9%80%B2%E5%B7%A6%E4%B8%8B%E8%A7%92%E7%9A%84%E3%80%8C%E8%A8%AD%E5%AE%9A%E3%80%8D%EF%BC%8C%E5%81%B4%E9%82%8A%E6%AC%84%E7%95%99%E7%B5%A6%E9%A0%BB%E9%81%93%E5%92%8C%20bot%EF%BC%9B%E9%A0%BB%E9%81%93%E8%A8%AD%E5%AE%9A%E5%85%88%E5%88%97%20bot%EF%BC%9B%E7%94%A8%E6%BB%91%E9%BC%A0%E6%99%82%E5%9B%9E%E8%A6%86%E5%92%8C%E8%A1%A8%E6%83%85%E6%8C%89%E9%88%95%E6%BB%91%E5%88%B0%E8%A8%8A%E6%81%AF%E6%89%8D%E5%87%BA%E7%8F%BE%EF%BC%9B%E4%BB%8B%E7%B4%B9%E9%A0%81%E8%AE%8A%E7%9F%AD"></head>
+<script src="v117/early.js"></script>
+<link rel="stylesheet" href="v117/style.css">
+<meta name="botdle-news" content="%E8%A8%AD%E5%AE%9A%E8%A3%A1%E7%9C%8B%E5%BE%97%E5%88%B0%E5%B8%B3%E8%99%9F%E5%9C%A8%E5%93%AA%E4%BA%9B%E8%A3%9D%E7%BD%AE%E7%99%BB%E5%85%A5%EF%BC%8C%E4%B9%9F%E8%83%BD%E7%99%BB%E5%87%BA%E5%88%A5%E5%8F%B0%EF%BC%9B%E9%BB%9E%20bot%20%E5%8F%AA%E9%96%8B%E4%B8%80%E5%80%8B%E8%A6%96%E7%AA%97%EF%BC%9B%E9%A0%BB%E9%81%93%E6%9C%89%E8%87%AA%E5%B7%B1%E7%9A%84%E7%B6%B2%E5%9D%80%EF%BC%8C%E9%87%8D%E6%96%B0%E6%95%B4%E7%90%86%E6%9C%83%E7%95%99%E5%9C%A8%E5%8E%9F%E6%9C%AC%E7%9A%84%E9%A0%BB%E9%81%93"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -47,7 +47,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v116/boot.js"></script>
+<script src="v117/boot.js"></script>
 
 <section id="login" hidden>
   <div id="login-art" aria-hidden="true">
@@ -63,6 +63,13 @@
       <p class="help" data-i18n="login.new"></p>
     </form>
     <p id="login-msg" class="muted" role="status"></p>
+    <!-- Only for ?signin=password -->
+    <form id="login-password" hidden>
+      <label class="field"><span data-i18n="login.email"></span><input id="password-email" type="email" required autocomplete="username" inputmode="email"></label>
+      <label class="field"><span data-i18n="login.password"></span><input id="password" type="password" required autocomplete="current-password" aria-describedby="password-msg"></label>
+      <p id="password-msg" class="error" role="alert"></p>
+      <button class="primary wide" id="password-go" data-i18n="login.password.go"></button>
+    </form>
     <!-- After the mail was sent -->
     <form id="login-code" hidden>
       <label class="field"><span data-i18n="login.code"></span><input id="login-digits" type="text" inputmode="numeric" required autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="login-code-msg"></label>
@@ -83,6 +90,7 @@
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select><span class="i i-fold" aria-hidden="true"></span></label>
+    <!-- policies -->
   </div>
 </section>
 
@@ -311,10 +319,22 @@
   </div>
 </dialog>
 
-<!-- 一個 bot 的狀態和管理 -->
+<!-- 一個 bot：狀態、設定、權限、連線 -->
 <dialog id="bot-sheet" class="sheet" aria-labelledby="bot-title">
-  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="bot-body" class="sheet-body"></div>
+  <div class="sheet-head bot-hero"><span id="bot-face"></span><div class="bot-who"><h2 id="bot-title"></h2><div id="bot-state"></div></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button>
+    <div id="bot-tabs" class="tabs" role="tablist" data-i18n-label="bot.tabs">
+      <button id="bot-tab-state" type="button" role="tab" aria-selected="true" aria-controls="bot-page-state" data-i18n="bot.tab.state"></button>
+      <button id="bot-tab-set" type="button" role="tab" aria-selected="false" aria-controls="bot-page-set" tabindex="-1" data-i18n="bot.tab.set"></button>
+      <button id="bot-tab-rights" type="button" role="tab" aria-selected="false" aria-controls="bot-page-rights" tabindex="-1"><span data-i18n="bot.tab.rights"></span><span id="bot-rights-dot" hidden> <span class="sr" data-i18n="bot.tab.rights.off"></span></span></button>
+      <button id="bot-tab-link" type="button" role="tab" aria-selected="false" aria-controls="bot-page-link" tabindex="-1" data-i18n="bot.connection"></button>
+    </div>
+  </div>
+  <div id="bot-body" class="sheet-body">
+    <div id="bot-page-state" role="tabpanel" aria-labelledby="bot-tab-state"></div>
+    <div id="bot-page-set" role="tabpanel" aria-labelledby="bot-tab-set" hidden></div>
+    <div id="bot-page-rights" role="tabpanel" aria-labelledby="bot-tab-rights" hidden></div>
+    <div id="bot-page-link" role="tabpanel" aria-labelledby="bot-tab-link" hidden></div>
+  </div>
 </dialog>
 
 <!-- 換 bot 的圖示：選圖、裁切，或換回內建的 -->
@@ -347,7 +367,7 @@
   <div id="set-main">
     <div class="sheet-head"><button id="set-back" type="button" class="icon-btn" data-i18n-label="set.back" data-i18n-title="set.back"><span class="i i-back"></span></button><h2 id="set-heading" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
     <div id="set-body" class="sheet-body">
-      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登出 -->
+      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登入中的裝置：這台先，其餘和 AI 助理由 devices.js 畫 -->
       <section id="set-me" hidden>
         <form id="me-form" class="set-row">
           <label for="me-input"><span data-i18n="me.label"></span><small data-i18n="me.help"></small></label>
@@ -355,7 +375,9 @@
           <p id="me-msg" class="error" role="alert"></p>
         </form>
         <div id="me-account" class="set-row"><span data-i18n="me.mail"></span><span id="me-mail" class="set-value"></span></div>
-        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
+        <h3 data-i18n="devices.title"></h3>
+        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="me-this" hidden></small><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
+        <div id="devices"></div>
       </section>
       <!-- 只影響這台裝置：深淺和主色（theme.js）、語言、音效（sound.js）、安裝（phone.js） -->
       <section id="set-look" hidden>
@@ -409,15 +431,10 @@
       <section id="set-help" hidden>
         <div class="set-row"><span id="guide-label" data-i18n="guide.open"></span><button type="button" id="guide-open" aria-describedby="guide-label" data-i18n="set.show"></button></div>
         <div class="set-row"><span id="about-label" data-i18n="login.about"></span><a class="btn" href="about/" target="_blank" rel="noopener" aria-describedby="about-label" data-i18n="set.show"></a></div>
+        <!-- policies -->
       </section>
     </div>
   </div>
-</dialog>
-
-<!-- 在對話裡點一個 bot：它在這個頻道負責什麼 -->
-<dialog id="bot-card" class="sheet" aria-labelledby="bot-card-title">
-  <div class="sheet-head"><h2 id="bot-card-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="bot-card-body" class="sheet-body"></div>
 </dialog>
 
 <!-- 頻道設定 -->
@@ -475,9 +492,9 @@
 </dialog>
 
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v116/i18n.js"></script>
-<script type="module" src="v116/phone.js"></script>
-<script type="module" src="v116/sound.js"></script>
-<script type="module" src="v116/app.js?v=116"></script>
+<script type="module" src="v117/i18n.js"></script>
+<script type="module" src="v117/phone.js"></script>
+<script type="module" src="v117/sound.js"></script>
+<script type="module" src="v117/app.js?v=117"></script>
 </body>
 </html>
