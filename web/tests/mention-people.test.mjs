@@ -70,8 +70,12 @@ async function open(T, { tab = [], lang = "zh-Hant", user = ME } = {}) {
   const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, set hash(to) { w.location.hash = to; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
     reload() { P.reloaded = Object.entries(w.sessionStorage); } };
   const from = (t) => {
-    const test = [], q = { then: (ok, no) => { const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))); return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no); } };
-    for (const m of ["select", "order", "limit", "gte", "gt", "lte", "neq"]) q[m] = () => q;
+    // Only the columns that were asked for, of what is in the row; `body:body_text` is the body. Not where another table is read along.
+    let columns = null;
+    const cut = (r) => (columns ? Object.fromEntries(columns.filter((c) => c in r).map((c) => [c, r[c]])) : r);
+    const test = [], q = { then: (ok, no) => { const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))).map(cut); return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no); } };
+    for (const m of ["order", "limit", "gte", "gt", "lte", "neq"]) q[m] = () => q;
+    q.select = (what = "*") => { columns = /[*(]/.test(what) ? null : what.split(",").map((c) => c.trim().split(":")[0]); return q; };
     q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
     q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
     q.insert = (row) => { q.then = async (ok, no) => {
@@ -133,6 +137,7 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   for (const [text, want] of [["@小", ["orca", `person:${BO}`]], ["@明", [`person:${BO}`]], ["@SAM", [SAM1, SAM2].map((u) => `person:${u}`)], ["@lee", [`person:${ANN}`]], ["＠ｓａｍ", [SAM1, SAM2].map((u) => `person:${u}`)], ["@cat", []], ["@wei", []]]) {
     type(text); check(`${text} finds ${want.length ? want.length : "nobody"}`, same(listed(), want), listed());
   }
+  type("@小"); check("a bot that is called so comes before a person who is, also by its name", listed().join() === `orca,person:${BO}`, listed());
   type("@orca"); check("a bot and a person of one name are both there, the bot first", listed().join() === `orca,person:${ORCA}`, listed());
   type(""); P.$("at-btn").click();
   check("the @ button opens it with the people in it", !P.$("at-btn").hidden && !!row(BO), listed());
@@ -284,6 +289,45 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   check("the page opens again in another workspace", !!P.reloaded);
   const Q = await open(T, { tab: P.reloaded ?? [] }), body = await Q.sent();
   check("the draft and the one that was not sent come along, each with who it calls", body === `😀 ${at(TWIN2)} 草稿\n先前 ${at(TWIN1)}`, body);
+}
+
+// ===== who left the channel before it went out =====
+{
+  const T = team(), P = await open(T), { type, pick, more, sent } = P, last = () => [...P.$("messages").querySelectorAll(".msg")].at(-1);
+  const leaves = (u, ch) => { T.channel_members = T.channel_members.filter((m) => m.user_id !== u || m.channel_id !== ch); };
+  type(""); pick("@小", BO); more("和 "); pick("@sam", SAM1);
+  leaves(BO, "ch1"); await P.refresh();
+  check("the line over the box names only who still gets it", /^會通知 Sam（[^、]*）。$/.test(P.note()), P.note());
+  check("who left is a name in the text, and no id is shown", await sent() === `@小明 和 ${at(SAM1)}`, P.inserts.at(-1)?.body);
+  type(""); pick("@sam", SAM2); leaves(SAM2, "ch1");
+  check("also when the page has not heard of it yet", await sent() === "@sam", P.inserts.at(-1)?.body);
+  type(""); pick("@orca", ORCA); leaves(ORCA, "ch1");
+  check("their name does not wake the bot that has it", await sent() === "＠orca", P.inserts.at(-1)?.body);
+  type(""); pick("@ann", ANN); check("an admin needs no row of their own", await sent() === at(ANN), P.inserts.at(-1)?.body);
+  // Not sent, and sent again after a while: by its own channel, whichever is open.
+  await P.go("people"); type(""); pick("@小", BO); more("在嗎");
+  P.next = Object.assign(new Error("no"), { code: "42501" }); await P.submit(); await until(() => last().classList.contains("failed"));
+  const again = [...last().querySelectorAll("button")].find((b) => b.textContent === "重送"), n = P.inserts.length;
+  await P.go("general"); again.click(); await until(() => P.inserts.length > n);
+  check("sent again from another channel, where they are not: they are called", P.inserts.at(-1)?.body === `${at(BO)} 在嗎` && P.inserts.at(-1).channel_id === "ch2", P.inserts.at(-1));
+  await P.go("people"); type(""); pick("@小", BO); more("還在嗎");
+  P.next = Object.assign(new Error("no"), { code: "42501" }); await P.submit(); await until(() => last().classList.contains("failed"));
+  leaves(BO, "ch2"); [...last().querySelectorAll("button")].find((b) => b.textContent === "重送").click(); await wait(100);
+  check("sent again after they left: a name", P.inserts.at(-1)?.body === "@小明 還在嗎", P.inserts.at(-1)?.body);
+}
+// ===== what an input method does =====
+{
+  const P = await open(team()), { box, type, pick } = P;
+  type(""); pick("@小", BO);
+  // Letters before the name, and undone: the browser may leave a selection that reaches past the name.
+  const set = (text, from, to) => { box.value = text; box.setSelectionRange(from, to); box.dispatchEvent(new P.w.Event("input", { bubbles: true })); };
+  set("ㄋ@小明 ", 0, 5); set("@小明 ", 0, 4);
+  check("written before the name and undone, the name still calls", P.note() === "會通知 小明。" && await P.sent() === at(BO), P.inserts.at(-1)?.body);
+}
+// ===== what the page reads first has the day too =====
+{
+  const people = (f) => /people:workspace_members\(([^)]*)\)/.exec(read(f))?.[1];
+  check("with everything else, in both places", people("app.js")?.includes("created_at") && people("app.js") === people("early.js"), [people("app.js"), people("early.js")]);
 }
 
 // ===== the first steps don't take a person for the bot they ask for =====

@@ -2417,11 +2417,17 @@ function peopleHere() {
 }
 // Two that read the same, most of all without a name: the day they came tells them apart.
 const shownAs = (id) => person(id)?.display_name ?? t("member");
-function sinceWhen(id) {
-  const p = person(id), alike = p && S.people.filter((x) => shownAs(x.user_id).toLowerCase() === shownAs(id).toLowerCase());
-  if (!(alike?.length > 1) || !p.created_at) return "";
-  const day = (x) => x.created_at ? date(x.created_at, { dateStyle: "medium" }) : "", same = alike.some((x) => x !== p && day(x) === day(p));
-  return t("mention.since", { at: (same ? `${date(p.created_at, { timeStyle: "medium" })} ` : "") + day(p) }); // the time first: a narrow list cuts the end
+function sinceWhen() { // id: when they came, for those who need it
+  const alike = new Map(), out = new Map();
+  for (const p of S.people) { const says = shownAs(p.user_id).toLowerCase(); alike.set(says, [...(alike.get(says) ?? []), p]); }
+  for (const all of alike.values()) {
+    if (all.length < 2) continue;
+    const days = all.map((p) => p.created_at ? date(p.created_at, { dateStyle: "medium" }) : ""), times = new Map();
+    for (const day of days) times.set(day, (times.get(day) ?? 0) + 1);
+    // The time first: a narrow list cuts the end.
+    all.forEach((p, i) => { if (days[i]) out.set(p.user_id, t("mention.since", { at: (times.get(days[i]) > 1 ? `${date(p.created_at, { timeStyle: "medium" })} ` : "") + days[i] })); });
+  }
+  return out;
 }
 function followPeople() {
   const box = $("body"), now = box.value, was = inBox.text;
@@ -2429,7 +2435,7 @@ function followPeople() {
   if (inBox.people.length) {
     // What changed lies before the caret: with the same name twice, only that says which of them went.
     let end = 0, start = 0;
-    const most = Math.min(was.length, now.length - box.selectionEnd);
+    const most = Math.min(was.length, now.length - box.selectionStart);
     while (end < most && was.at(-1 - end) === now.at(-1 - end)) end++;
     while (start < Math.min(was.length, now.length) - end && was[start] === now[start]) start++;
     const by = now.length - was.length;
@@ -2441,10 +2447,28 @@ function followPeople() {
 function fillBox(text, people = []) { $("body").value = inBox.text = text; inBox.people = people; }
 const shifted = (people, by) => people.map((p) => ({ ...p, at: p.at + by }));
 // As it goes to the hub.
-const withIds = (text, people = []) => halfWidthAt([...people].sort((a, b) => b.at - a.at).reduce((all, p) => `${all.slice(0, p.at)}<@${p.id}>${all.slice(p.at + p.len)}`, text));
+const withIds = (text, people = []) => [...people].sort((a, b) => b.at - a.at).reduce((all, p) => `${all.slice(0, p.at)}<@${p.id}>${all.slice(p.at + p.len)}`, text);
+// Whoever can't read its channel any more, which need not be the open one, is a name in the text and no more. That wakes
+// no bot of the same name either.
+async function onlyReaders(out) {
+  const ids = [...new Set((out.people ?? []).map((p) => p.id))];
+  if (!ids.length) return;
+  const [people, inside] = await within(10000, Promise.all([
+    sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).in("user_id", ids).then(must),
+    sb.from("channel_members").select("user_id").eq("channel_id", out.channel_id).eq("kind", "human").in("user_id", ids).then(must)]));
+  const reads = new Set(people.filter((p) => ["owner", "admin"].includes(p.role) || inside.some((m) => m.user_id === p.user_id)).map((p) => p.user_id));
+  for (const p of out.people) {
+    if (reads.has(p.id)) continue;
+    const says = out.body.slice(p.at, p.at + p.len);
+    if (["all", ...S.agents.map((a) => a.handle)].some((h) => names(says, h))) out.body = `${out.body.slice(0, p.at)}\uFF20${out.body.slice(p.at + 1)}`;
+  }
+  out.people = out.people.filter((p) => reads.has(p.id));
+}
 // Said before it goes out: a name in a text looks the same whether it calls someone or not.
 function toldWho() {
-  const ids = [...new Set([...inBox.people].sort((a, b) => a.at - b.at).map((p) => p.id))], since = (id) => { const at = sinceWhen(id); return shownAs(id) + (at && t("mention.which", { at })); };
+  if (!inBox.people.length) return null;
+  const here = new Set(peopleHere().map((p) => p.user_id)), ids = [...new Set([...inBox.people].sort((a, b) => a.at - b.at).map((p) => p.id))].filter((id) => here.has(id));
+  const came = sinceWhen(), since = (id) => shownAs(id) + (came.has(id) ? t("mention.which", { at: came.get(id) }) : "");
   return !ids.length ? null : t("mention.tells", { who: ids.slice(0, MOST_PEOPLE).map(since).join(t("list.comma")) }) + (ids.length > MOST_PEOPLE ? t("mention.toomany", { n: MOST_PEOPLE }) : "");
 }
 // Where a message calls someone, in the units of a text here: the hub counts code points.
@@ -2484,7 +2508,7 @@ function candidates(text) {
   const here = botsHere(), wakes = here.filter((a) => !a.human_only).length;
   const bots = here.map((a) => ({ handle: a.handle, name: a.display_name, only: a.human_only, h: botHealth(a) })).sort((a, b) => b.h.online - a.h.online);
   const people = peopleHere().map((p) => ({ user: p.user_id, name: shownAs(p.user_id), role: p.role })).sort((a, b) => a.name.localeCompare(b.name, lang));
-  const starts = (c) => (c.handle ?? c.name).toLowerCase().startsWith(text);
+  const starts = (c) => [c.handle, c.name].some((x) => x?.toLowerCase().startsWith(text));
   return [...(wakes > 1 ? [{ handle: "all", wakes }] : []), ...bots, ...people]
     .filter((c) => starts(c) || (c.name && (c.handle?.toLowerCase().includes(text) || c.name.toLowerCase().includes(text))))
     .sort((a, b) => starts(b) - starts(a));
@@ -2513,10 +2537,10 @@ function renderPicker() {
   const key = (c) => c.user ? `person:${c.user}` : c.handle, was = same && picker.found[picker.on] ? key(picker.found[picker.on]) : null; // no handle has a colon
   Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => key(c) === was)) });
   // A row stays the same element while it says the same, so that a refresh can't take it away as it is being tapped.
-  const list = $("mention-list"), here = botsHere(), named = [...here.map((a) => a.display_name), ...found.filter((c) => c.user).map((c) => c.name)], handles = here.map((a) => `@${a.handle}`);
+  const list = $("mention-list"), here = botsHere(), came = found.some((c) => c.user) ? sinceWhen() : null, named = [...here.map((a) => a.display_name), ...found.filter((c) => c.user).map((c) => c.name)], handles = here.map((a) => `@${a.handle}`);
   putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `mention-row-${key(c)}`, "data-id": key(c), "aria-selected": String(i === picker.on), onclick: () => insertMention(c, picker.half) },
     c.h ? face(c.handle, c.h) : c.user ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(c.user)) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
-    el("span", { class: "who" }, el("b", {}, cuttable(c.name ?? "@all", named)), c.h ? el("span", { class: "muted" }, cuttable(`@${c.handle}`, handles)) : c.user && sinceWhen(c.user) ? el("span", { class: "muted" }, el("span", {}, sinceWhen(c.user))) : null),
+    el("span", { class: "who" }, el("b", {}, cuttable(c.name ?? "@all", named)), c.h ? el("span", { class: "muted" }, cuttable(`@${c.handle}`, handles)) : c.user && came.has(c.user) ? el("span", { class: "muted" }, el("span", {}, came.get(c.user))) : null),
     el("span", { class: "how" }, c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
       el("span", { class: "muted" }, c.h ? c.h.label : c.user ? t("mention.person", { role: roleName(c.role) }) : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))))));
   list.hidden = false; $("at-btn").setAttribute("aria-expanded", "true");
@@ -5101,7 +5125,9 @@ async function carry(out) {
     }
     if (out.doing) { out.doing = null; renderMessages(); }
     const insert = async () => {
-      const text = out.locked || isLocked(out.channel_id) ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
+      const locked = out.locked || isLocked(out.channel_id);
+      if (!locked) await onlyReaders(out);
+      const text = locked ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
       if (!waits(out)) return {};
       out.tried = true;
       return within(30000, sb.from("messages").insert({ workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
@@ -5836,7 +5862,7 @@ function rememberWorkspace(id) {
 }
 // With what loadWorkspace() starts with, in the same answer: asked for one after the other, a phone waits twice.
 // early.js asks in the same words.
-const WHOLE = `*,channels(*),agents(*,icon,connectors(${CONNECTOR})),people:workspace_members(user_id,role,display_name)`;
+const WHOLE = `*,channels(*),agents(*,icon,connectors(${CONNECTOR})),people:workspace_members(user_id,role,display_name,created_at)`;
 const inOrder = (q, at = "") => q.order("name", { referencedTable: `${at}channels` }).order("handle", { referencedTable: `${at}agents` });
 function unpack(row, manages) {
   const { channels, agents, people, ...workspace } = row;

@@ -802,7 +802,7 @@ node sign-in-speed.mjs                                          # no test: measu
 node reactions.test.mjs                                         # 43 checks: emoji on messages, the reason typed into an approval card
 node reply-search.test.mjs                                      # 176 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 91 checks: the list that opens when you type @, and the @ button of a phone
-node mention-people.test.mjs                                    # 121 checks: calling a person with @, sent by id, and how the message shows it
+node mention-people.test.mjs                                    # 131 checks: calling a person with @, sent by id, and how the message shows it
 node display.test.mjs                                           # 41 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
