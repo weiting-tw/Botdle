@@ -2321,23 +2321,28 @@ function limitRow(ch) {
 // Typing @ on a phone takes a second keyboard, so there is a button for it, where the box keeps room to write.
 function renderAtBtn() {
   if (S.channelId && S.shown !== S.channelId) return; // its bots aren't read yet: as it was, so that the box doesn't jump
-  const btn = $("at-btn"), box = $("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere().length > 0, says = on ? "body.placeholder.short" : "body.placeholder";
+  const btn = $("at-btn"), box = $("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere().length + peopleHere().length > 0, says = on ? "body.placeholder.short" : "body.placeholder";
   btn.hidden = !on;
   box.setAttribute("data-i18n-placeholder", says); box.placeholder = t(says); // the words about @ have no room beside it
 }
 // "@all" as the hub reads it. It wakes every bot here but the human-only ones;
 // say so before the message goes out.
 const names = (text, handle) => new RegExp(`(?:^|[^A-Za-z0-9_.])@${handle}(?![A-Za-z0-9_-])`, "i").test(text);
+// Without the people it calls: someone's name can read as a bot's.
+const cutPlaces = (text, places) => [...places].sort((a, b) => b.at - a.at).reduce((rest, p) => `${rest.slice(0, p.at)} ${rest.slice(p.at + p.len)}`, text);
+const boxWords = () => cutPlaces($("body").value, inBox.people);
+const wordsOf = (m) => cutPlaces(m.body ?? "", placesOf(m));
 const botsHere = () => S.agents.filter((a) => S.members.some((m) => m.kind === "agent" && m.agent_id === a.id));
 function renderAllNote() {
-  const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only), text = halfWidthAt($("body").value), all = names(text, "all");
+  const note = $("all-note"), here = botsHere(), only = here.filter((a) => a.human_only), text = halfWidthAt(boxWords()), all = names(text, "all"), told = toldWho();
   const deaf = !isPaused() ? [] : all ? ["@all"] : here.filter((a) => names(text, literal(a.handle))).map((a) => `@${a.handle}`);
   note.classList.toggle("warn", deaf.length > 0);
-  note.hidden = !all && !deaf.length;
+  note.hidden = !all && !deaf.length && !told;
   if (note.hidden) return;
   const n = here.length - only.length;
-  const says = deaf.length ? t("paused.who", { who: deaf.join(t("list.comma")) })
-    : t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "");
+  const bots = deaf.length ? t("paused.who", { who: deaf.join(t("list.comma")) })
+    : all ? t(n ? "all.wakes" : "all.nobody", { n }) + (only.length ? t("all.only", { who: only.map((a) => `@${a.handle}`).join(t("list.comma")) }) : "") : null;
+  const says = [bots, told].filter(Boolean).join("\n");
   if (note.textContent !== says) note.textContent = says; // role=status: written again at every key, it would be read out again
 }
 // The box grows with its text; browsers without field-sizing need a hand.
@@ -2348,7 +2353,7 @@ function fitBody() {
   box.style.height = "auto";
   if (box.value) box.style.height = `${box.scrollHeight}px`;
 }
-function bodyChanged() { fitBody(); renderAllNote(); renderPicker(); renderSend(); renderGuide(); }
+function bodyChanged() { followPeople(); fitBody(); renderAllNote(); renderPicker(); renderSend(); renderGuide(); }
 // Pale while there is nothing to send. Not `disabled`: it can still be reached.
 function renderSend() {
   $("send-btn").setAttribute("aria-disabled", String(!$("body").value.trim() && !S.files.length));
@@ -2356,8 +2361,8 @@ function renderSend() {
 // From a bot's window or the search: finish a half-typed name, or put one at the caret.
 function mention(handle) {
   const box = $("body"), at = box.selectionStart, half = halfName(box);
-  if (half) insertMention(handle, half);
-  else if (!names(box.value, handle)) insertMention(handle, { start: at, end: at }, gapBefore(box, at));
+  if (half) insertMention({ handle }, half);
+  else if (!names(boxWords(), handle)) insertMention({ handle }, { start: at, end: at }, gapBefore(box, at));
   box.focus();
 }
 const gapBefore = (box, at) => /\S$/.test(box.value.slice(0, at)) ? " " : "";
@@ -2384,25 +2389,129 @@ const isName = (name) => name.toLowerCase() === "all" || botsHere().some((a) => 
 function halfName(box) {
   const at = box.selectionStart, m = /(?:^|[^A-Za-z0-9_.])[@\uFF20]([^\s@\uFF20]{0,40})$/.exec(box.value.slice(0, at));
   if (!m || at !== box.selectionEnd) return null;
+  const start = at - m[1].length - 1, whole = inBox.people.find((p) => p.at === start && p.at + p.len >= at);
   // With the caret inside a whole name, the rest of it is part of it.
   const rest = /^[A-Za-z0-9_-]*/.exec(box.value.slice(at))[0];
-  return { start: at - m[1].length - 1, end: at + (rest && m[1] && isName(m[1] + rest) ? rest.length : 0), text: m[1].normalize("NFKC").toLowerCase() };
+  return { start, end: whole ? whole.at + whole.len : at + (rest && m[1] && isName(m[1] + rest) ? rest.length : 0), text: m[1].normalize("NFKC").toLowerCase() };
 }
-function insertMention(handle, { start, end }, before = "") {
-  const box = $("body"), after = box.value.slice(end), gap = /^\s/.test(after);
-  box.value = `${box.value.slice(0, start)}${before}@${handle}${gap ? "" : " "}${after}`;
-  const at = start + before.length + handle.length + 2;
+function insertMention({ handle, user }, { start, end }, before = "") {
+  inBox.people = inBox.people.filter((p) => p.at + p.len <= start || p.at >= end); // the one it takes the place of
+  const box = $("body"), after = box.value.slice(end), gap = /^\s/.test(after), says = user ? atPerson(user) : `@${handle}`;
+  box.value = `${box.value.slice(0, start)}${before}${says}${gap ? "" : " "}${after}`;
+  const at = start + before.length + says.length + 1;
   box.setSelectionRange(at, at);
+  if (user) { followPeople(); inBox.people.push({ id: user, at: start + before.length, len: says.length }); }
   bodyChanged();
-  smile(handle, 1100); // it is being called
+  if (handle) smile(handle, 1100); // it is being called
 }
-// Who can be picked: all, then the bots of this channel, those that answer now first.
+// ---- the people a message calls ----
+// The hub calls a person by the id only: <@id>. The box shows the name, and keeps here who was picked and where it stands,
+// { id, at, len }. Whoever changes a letter of it has written a word like any other, which calls nobody.
+const inBox = { text: "", people: [] }; // text: the box as it was when the places were right
+const MOST_PEOPLE = 10; // of one message, as private.messages_people
+const atPerson = (id) => `@${(person(id)?.display_name ?? t("member")).replaceAll("@", "\uFF20")}`;
+// Who can read this channel, but for you. Not in a 🔒 one: there the hub can't call anyone.
+function peopleHere() {
+  if (S.shown !== S.channelId || isLocked(S.channelId)) return [];
+  const inside = new Set(S.members.filter((m) => m.kind === "human").map((m) => m.user_id));
+  return S.people.filter((p) => p.user_id !== S.session.user.id && (["owner", "admin"].includes(p.role) || inside.has(p.user_id)));
+}
+// Two that read the same, most of all without a name: the day they came tells them apart.
+const shownAs = (id) => person(id)?.display_name ?? t("member");
+function sinceWhen() { // id: when they came, for those who need it
+  const alike = new Map(), out = new Map();
+  for (const p of S.people) { const says = shownAs(p.user_id).toLowerCase(); alike.set(says, [...(alike.get(says) ?? []), p]); }
+  for (const all of alike.values()) {
+    if (all.length < 2) continue;
+    const days = all.map((p) => p.created_at ? date(p.created_at, { dateStyle: "medium" }) : ""), times = new Map();
+    for (const day of days) times.set(day, (times.get(day) ?? 0) + 1);
+    // The time first: a narrow list cuts the end.
+    all.forEach((p, i) => { if (days[i]) out.set(p.user_id, t("mention.since", { at: (times.get(days[i]) > 1 ? `${date(p.created_at, { timeStyle: "medium" })} ` : "") + days[i] })); });
+  }
+  return out;
+}
+function followPeople() {
+  const box = $("body"), now = box.value, was = inBox.text;
+  if (now === was) return;
+  if (inBox.people.length) {
+    // What changed lies before the caret: with the same name twice, only that says which of them went.
+    let end = 0, start = 0;
+    const most = Math.min(was.length, now.length - box.selectionStart);
+    while (end < most && was.at(-1 - end) === now.at(-1 - end)) end++;
+    while (start < Math.min(was.length, now.length) - end && was[start] === now[start]) start++;
+    const by = now.length - was.length;
+    inBox.people = inBox.people.flatMap((p) => p.at + p.len <= start ? [p] : p.at >= was.length - end ? [{ ...p, at: p.at + by }] : []);
+  }
+  inBox.text = now;
+}
+// The box with another text in it, and the people that text calls.
+function fillBox(text, people = []) { $("body").value = inBox.text = text; inBox.people = people; }
+const shifted = (people, by) => people.map((p) => ({ ...p, at: p.at + by }));
+// As it goes to the hub.
+const withIds = (text, people = []) => [...people].sort((a, b) => b.at - a.at).reduce((all, p) => `${all.slice(0, p.at)}<@${p.id}>${all.slice(p.at + p.len)}`, text);
+// Whoever can't read its channel any more, which need not be the open one, is a name in the text and no more. That wakes
+// no bot of the same name either.
+async function onlyReaders(out) {
+  const ids = [...new Set((out.people ?? []).map((p) => p.id))];
+  if (!ids.length) return;
+  const [people, inside] = await within(10000, Promise.all([
+    sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).in("user_id", ids).then(must),
+    sb.from("channel_members").select("user_id").eq("channel_id", out.channel_id).eq("kind", "human").in("user_id", ids).then(must)]));
+  const reads = new Set(people.filter((p) => ["owner", "admin"].includes(p.role) || inside.some((m) => m.user_id === p.user_id)).map((p) => p.user_id));
+  for (const p of out.people) {
+    if (reads.has(p.id)) continue;
+    const says = out.body.slice(p.at, p.at + p.len);
+    if (["all", ...S.agents.map((a) => a.handle)].some((h) => names(says, h))) out.body = `${out.body.slice(0, p.at)}\uFF20${out.body.slice(p.at + 1)}`;
+  }
+  out.people = out.people.filter((p) => reads.has(p.id));
+}
+// Said before it goes out: a name in a text looks the same whether it calls someone or not.
+function toldWho() {
+  if (!inBox.people.length) return null;
+  const here = new Set(peopleHere().map((p) => p.user_id)), ids = [...new Set([...inBox.people].sort((a, b) => a.at - b.at).map((p) => p.id))].filter((id) => here.has(id));
+  const came = sinceWhen(), since = (id) => shownAs(id) + (came.has(id) ? t("mention.which", { at: came.get(id) }) : "");
+  return !ids.length ? null : t("mention.tells", { who: ids.slice(0, MOST_PEOPLE).map(since).join(t("list.comma")) }) + (ids.length > MOST_PEOPLE ? t("mention.toomany", { n: MOST_PEOPLE }) : "");
+}
+// Where a message calls someone, in the units of a text here: the hub counts code points.
+function placesOf(m) {
+  if (!m.mentioned_people?.length || !m.body) return [];
+  const starts = [0]; for (const c of m.body) starts.push(starts.at(-1) + c.length);
+  return m.mentioned_people.filter((p) => starts[p.at + p.len] !== undefined).map((p) => ({ id: p.id, at: starts[p.at], len: starts[p.at + p.len] - starts[p.at] }));
+}
+// The text with something else in the place of each, in the order they stand.
+const inPlaces = (m, put) => { const places = placesOf(m); return places.length ? places.sort((a, b) => b.at - a.at).reduce((text, p, i) => text.slice(0, p.at) + put(p, i) + text.slice(p.at + p.len), m.body) : m.body; };
+// The name of today, also where someone has changed it since. Who has left keeps the one that was written.
+const nameNow = (p, m) => p.id === S.session.user.id ? `@${t("you")}` : person(p.id) ? atPerson(p.id) : m.body.slice(p.at, p.at + p.len);
+// One sign stands for each while the text is taken apart into lines, tables and marks; textView() makes it the name.
+// They are from the last private planes, which no text has a use for. Those from ME_SIGN on are you.
+const SIGNS = /[\u{100000}-\u{10FFFD}]/gu, A_SIGN = 0x100000, ME_SIGN = 0x10F000, CALLS_ME = /[\u{10F000}-\u{10FFFD}]/u;
+let callSigns = [];
+function withSigns(m) {
+  callSigns = [];
+  if (!placesOf(m).length) return null;
+  const own = { ...m, body: m.body.replace(SIGNS, "\uFFFD") }; // one that somebody wrote is no name
+  return inPlaces(own, (p, i) => { callSigns[i] = nameNow(p, own); return String.fromCodePoint((p.id === S.session.user.id ? ME_SIGN : A_SIGN) + i); });
+}
+function withNames(text) {
+  if (!callSigns.length) return [text];
+  const out = []; let at = 0;
+  for (const m of text.matchAll(SIGNS)) {
+    const code = m[0].codePointAt(0), me = code >= ME_SIGN, says = callSigns[code - (me ? ME_SIGN : A_SIGN)];
+    if (m.index > at) out.push(text.slice(at, m.index));
+    out.push(says ? el("span", { class: me ? "at-person at-me" : "at-person" }, says) : m[0]);
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+// Who can be picked: all, then the bots of this channel, those that answer now first, then its people.
 function candidates(text) {
   const here = botsHere(), wakes = here.filter((a) => !a.human_only).length;
   const bots = here.map((a) => ({ handle: a.handle, name: a.display_name, only: a.human_only, h: botHealth(a) })).sort((a, b) => b.h.online - a.h.online);
-  const starts = (c) => c.handle.toLowerCase().startsWith(text);
-  return [...(wakes > 1 ? [{ handle: "all", wakes }] : []), ...bots]
-    .filter((c) => starts(c) || (c.name && (c.handle.toLowerCase().includes(text) || c.name.toLowerCase().includes(text))))
+  const people = peopleHere().map((p) => ({ user: p.user_id, name: shownAs(p.user_id), role: p.role })).sort((a, b) => a.name.localeCompare(b.name, lang));
+  const starts = (c) => [c.handle, c.name].some((x) => x?.toLowerCase().startsWith(text));
+  return [...(wakes > 1 ? [{ handle: "all", wakes }] : []), ...bots, ...people]
+    .filter((c) => starts(c) || (c.name && (c.handle?.toLowerCase().includes(text) || c.name.toLowerCase().includes(text))))
     .sort((a, b) => starts(b) - starts(a));
 }
 const picker = { half: null, found: [], on: 0, closed: null, put: null }; // put: the @ that came from the button
@@ -2426,15 +2535,15 @@ function renderPicker() {
   const found = half && picker.closed === null ? candidates(half.text) : [];
   if (!found.length) return closePicker();
   const same = picker.half?.start === half.start && picker.half.text === half.text;
-  const was = same ? picker.found[picker.on]?.handle : null;
-  Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => c.handle === was)) });
+  const key = (c) => c.user ? `person:${c.user}` : c.handle, was = same && picker.found[picker.on] ? key(picker.found[picker.on]) : null; // no handle has a colon
+  Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => key(c) === was)) });
   // A row stays the same element while it says the same, so that a refresh can't take it away as it is being tapped.
-  const list = $("mention-list"), here = botsHere(), named = here.map((a) => a.display_name), handles = here.map((a) => `@${a.handle}`);
-  putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `mention-row-${c.handle}`, "data-id": c.handle, "aria-selected": String(i === picker.on), onclick: () => insertMention(c.handle, picker.half) },
-    c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
-    el("span", { class: "who" }, el("b", {}, cuttable(c.name ?? "@all", named)), c.h ? el("span", { class: "muted" }, cuttable(`@${c.handle}`, handles)) : null),
+  const list = $("mention-list"), here = botsHere(), came = found.some((c) => c.user) ? sinceWhen() : null, named = [...here.map((a) => a.display_name), ...found.filter((c) => c.user).map((c) => c.name)], handles = here.map((a) => `@${a.handle}`);
+  putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `mention-row-${key(c)}`, "data-id": key(c), "aria-selected": String(i === picker.on), onclick: () => insertMention(c, picker.half) },
+    c.h ? face(c.handle, c.h) : c.user ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(c.user)) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
+    el("span", { class: "who" }, el("b", {}, cuttable(c.name ?? "@all", named)), c.h ? el("span", { class: "muted" }, cuttable(`@${c.handle}`, handles)) : c.user && came.has(c.user) ? el("span", { class: "muted" }, el("span", {}, came.get(c.user))) : null),
     el("span", { class: "how" }, c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
-      el("span", { class: "muted" }, c.h ? c.h.label : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))))));
+      el("span", { class: "muted" }, c.h ? c.h.label : c.user ? t("mention.person", { role: roleName(c.role) }) : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))))));
   list.hidden = false; $("at-btn").setAttribute("aria-expanded", "true");
   pickRow(picker.on, !same); // someone may have scrolled it since
 }
@@ -2450,7 +2559,7 @@ function pickerKey(e) {
   if (!picker.half || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
   if (e.key === "ArrowDown") pickRow(picker.on + 1);
   else if (e.key === "ArrowUp") pickRow(picker.on - 1);
-  else if (e.key === "Enter" || e.key === "Tab") insertMention(picker.found[picker.on].handle, picker.half);
+  else if (e.key === "Enter" || e.key === "Tab") insertMention(picker.found[picker.on], picker.half);
   else if (e.key === "Escape") shutPicker();
   else return false;
   return true;
@@ -2529,15 +2638,16 @@ const gist = (m, max = 160) => plain(wording(m)).slice(0, max);
 function startReply(m) {
   endReply();
   const box = $("body"), a = botsHere().find((x) => x.id === m.sender_agent_id);
-  const at = a && !names(box.value, a.handle) ? `@${a.handle} ` : "";
-  box.value = at + box.value;
+  const at = a && !names(boxWords(), a.handle) ? `@${a.handle} ` : "";
+  fillBox(at + box.value, shifted(inBox.people, at.length));
   S.replyTo = { m, at };
   renderReplyTo(); bodyChanged();
   box.focus();
 }
 const withoutAt = ({ body, replyTo }) => replyTo?.at && body.startsWith(replyTo.at) ? body.slice(replyTo.at.length) : body;
 function endReply() {
-  $("body").value = withoutAt({ body: $("body").value, replyTo: S.replyTo });
+  const body = $("body").value, rest = withoutAt({ body, replyTo: S.replyTo });
+  fillBox(rest, shifted(inBox.people, rest.length - body.length));
   S.replyTo = null;
   renderReplyTo(); bodyChanged();
 }
@@ -2746,14 +2856,14 @@ function decideView(a, what) {
 // Text with the few marks bots write most: **bold**, `code`, ``` blocks,
 // # headings, lists, tables, web links and @names of bots here. Built from text nodes only,
 // so nothing in a message is ever read as HTML.
-const MARKS = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`，。、；：！？（）「」]+)|@([a-z0-9][a-z0-9_-]*)/g;
+const MARKS = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`，。、；：！？（）「」\uDBC0-\uDBFF]+)|@([a-z0-9][a-z0-9_-]*)/g;
 function inline(text, everyone) {
   const out = [];
   let at = 0;
   for (const m of text.matchAll(MARKS)) {
     let [all, code, bold, link, name] = m, node = null;
-    if (code) node = el("code", {}, code);
-    else if (bold) node = el("b", {}, bold);
+    if (code) node = el("code", {}, withNames(code));
+    else if (bold) node = el("b", {}, withNames(bold));
     else if (link) {
       link = all = link.replace(/[.,;:!?)\]]+$/, "");
       node = el("a", { href: link, target: "_blank", rel: "noopener noreferrer nofollow" }, link);
@@ -2762,11 +2872,11 @@ function inline(text, everyone) {
       node = a ? atBot(a, all) : everyone && name.toLowerCase() === "all" ? el("span", { class: "at-bot" }, all) : null;
     }
     if (!node) continue;
-    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m.index > at) out.push(...withNames(text.slice(at, m.index)));
     out.push(node);
     at = m.index + all.length;
   }
-  if (at < text.length) out.push(text.slice(at));
+  if (at < text.length) out.push(...withNames(text.slice(at)));
   return out;
 }
 // A list item keeps its later lines clear of its mark.
@@ -2860,7 +2970,7 @@ function blocks(text, everyone) {
 // still a table, unless the block says it is code.
 function fenced(label, text, everyone) {
   const each = text.split("\n"), table = /^(text|txt|md|markdown)?$/i.test(label.trim()) ? pipeTable(each, 0) : null;
-  return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, text);
+  return table?.end === each.length ? tableView(table, everyone) : el("pre", {}, withNames(text));
 }
 const FENCE = /^```([^\n]*)\n([\s\S]*?)\n?```[ \t]*(?:\n|$)/m;
 function rich(text, everyone) {
@@ -2927,7 +3037,7 @@ function fold(text) {
   const each = text.split("\n"), all = paragraphs(each, text);
   const said = all.map((p) => each.slice(p.from, p.to).join("\n").trim());
   // What failed, and what the reader is asked, stays with what belongs to it.
-  const must = said.map((s) => tellsWhy(s) || ASKS.test(s)), bold = said.map((s, i) => !all[i].code && BOLD.test(s));
+  const must = said.map((s) => tellsWhy(s) || ASKS.test(s) || CALLS_ME.test(s)), bold = said.map((s, i) => !all[i].code && BOLD.test(s));
   const last = all.findLastIndex((p) => !p.whole), keep = must.map((m, i) => m || bold[i] || i === last);
   let section = false; // under a heading that is kept
   for (let i = 0; i < all.length; i++) {
@@ -2988,9 +3098,9 @@ function toggleText(btn, key, opened = S.unfolded) {
 // A decision is told in this page's language; the note is under the hub's first line. So is what the hub
 // has in place of a text it can't read.
 const UNREADABLE = "（這則訊息無法解密）", DECIDED = /^已(核准|拒絕)(\n|$)/;
-const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? m.body : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? inPlaces(m, (p) => nameNow(p, m)) : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
 function textView(m) {
-  const said = saidOf(m);
+  const said = withSigns(m) ?? saidOf(m);
   const everyone = m.sender_kind === "human";
   const cut = m.sender_kind === "agent" && m.type === "text" ? folded(said) : null;
   const open = !!cut && S.unfolded.has(m.id);
@@ -3090,7 +3200,7 @@ function emptyView() {
   if (!S.channelId) return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.nochannel")), el("p", {}, t("empty.nochannel.help")));
   if (!first && onlyMember()) return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.nobots")));
   if (first) return el("li", { class: "empty" }, face(first.handle, botHealth(first)), el("b", {}, t("empty.ready", { name: first.display_name })), el("p", {}, t("empty.ready.help")),
-    button(t("empty.hello.button", { handle: first.handle }), () => { $("body").value = t("empty.hello", { handle: first.handle }); bodyChanged(); $("body").focus(); }));
+    button(t("empty.hello.button", { handle: first.handle }), () => { fillBox(t("empty.hello", { handle: first.handle })); bodyChanged(); $("body").focus(); }));
   if (S.agents.length) return el("li", { class: "empty" }, face(S.agents[0].handle), el("b", {}, t("empty.nobots")), el("p", {}, t("empty.nobots.help")),
     button(t("empty.nobots.button"), () => openSheet("channel-sheet")));
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("empty.first")), el("p", {}, t("empty.first.help")), button(t("add.title"), openAdd));
@@ -3167,13 +3277,14 @@ function noteArrivals(ch, at, messages, began, up, known) {
   // For a screen reader. Not the list itself: it is drawn again at every new status.
   $("arrived").textContent = heard.length > 1 ? t("arrived.many", { n: heard.length }) : t("arrived.one", { who: senderName(heard[0]), text: gist(heard[0]) });
 }
-// Whether the server notifies this person of a message from someone else: it answers one of theirs, or asks for a decision they can make.
+// Whether the server notifies this person of a message from someone else: it calls them, answers one of theirs, or asks for a decision they can make.
 function notified(m, messages, { quoted, approvals, admin }) {
   const me = S.session.user.id;
   if (m.type === "approval_request") {
     const a = approvals.find((x) => x.request_message_id === m.id);
     return a?.status === "pending" && (a.approver_ids?.length ? a.approver_ids.includes(me) : !!admin);
   }
+  if (m.mentioned_people?.some((p) => p.id === me && !p.quiet)) return true;
   const to = m.reply_to_id && (messages.find((x) => x.id === m.reply_to_id) ?? quoted.get(m.reply_to_id));
   return to?.sender_kind === "human" && to.sender_user_id === me;
 }
@@ -4124,7 +4235,7 @@ function setConnectors(connectors) {
   }
 }
 const readWsName = async (ws) => must(await sb.from("workspaces").select("name").eq("id", ws))[0]?.name;
-const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name").eq("workspace_id", ws));
+const readPeople = async (ws) => must(await sb.from("workspace_members").select("user_id,role,display_name,created_at").eq("workspace_id", ws));
 // Removed from here meanwhile: the page opens again, in the usual workspace.
 function stillIn(people) {
   const am = (list) => list.some((p) => p.user_id === S.session.user.id);
@@ -4179,7 +4290,7 @@ async function loadWorkspace(had = {}) {
 // but no more than the latest 200, as many as the hub signs file links for at once.
 // Text may be stored encrypted: body_text gives it in the clear, to whoever may
 // read the message.
-const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
+const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,mentioned_people,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
 // `e2e` is there from 20261225200000_e2e_channels: a page that is published before goes on without.
 const messageColumns = () => S.channels.some((c) => "e2e" in c) ? `${MESSAGE},e2e` : MESSAGE;
 // Those written in one transaction have the same time: by id too, or two reads could give them in two orders and move
@@ -4972,10 +5083,12 @@ const tooMany = () => t("file.over", { n: S.files.length, over: S.files.length -
 // The box belongs to the channel that is open: what is in it must not go out in the
 // next one. Kept in memory only, so that signing out leaves nothing behind.
 const joined = (...texts) => texts.filter((x) => x.trim()).join("\n");
+// The same for a draft before another text, with the people both call.
+const joinedWith = ({ body, people = [] }, text, more) => [joined(body, text), [...(body.trim() ? people : []), ...(text.trim() ? shifted(more, body.trim() ? body.length + 1 : 0) : [])]];
 function keepDraft() {
   const body = $("body").value, { files, replyTo } = S;
-  if (body.trim() || files.length || replyTo) S.drafts.set(S.channelId, { body, files, replyTo });
-  $("body").value = ""; S.replyTo = null; S.files = [];
+  if (body.trim() || files.length || replyTo) S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });
+  fillBox(""); S.replyTo = null; S.files = [];
   renderReplyTo(); bodyChanged(); renderFiles();
 }
 // Puts the draft of this channel back in the box, before what was typed and added
@@ -4985,7 +5098,7 @@ function bringBack() {
   if (!was) return;
   S.drafts.delete(S.channelId);
   endReply(); // one message answers one: the one that failed keeps its own
-  box.value = joined(was.body, box.value);
+  fillBox(...joinedWith(was, box.value, inBox.people));
   S.replyTo = was.replyTo;
   S.files = [...was.files, ...S.files];
   renderReplyTo(); bodyChanged(); renderFiles();
@@ -4993,18 +5106,18 @@ function bringBack() {
 }
 function send(e) {
   e.preventDefault();
-  const body = halfWidthAt($("body").value).trim();
+  const typed = $("body").value, body = halfWidthAt(typed).trim(), people = shifted(inBox.people, typed.trimStart().length - typed.length);
   const files = S.files.slice(), { replyTo, channelId: channel_id } = S; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || isArchived(channel_id)) return;
   if (files.length > 10) { toast(tooMany()); return; }
   const locked = isLocked(channel_id);
   if (locked && !maySay(channel_id)) { toast(t("err.e2e.stopped")); S.secret?.openRoom(channel_id); return; } // the text stays in the box
   if (locked && files.length) { toast(t("err.e2e.notyet")); return; }
-  guide.sent = body;
-  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, files, replyTo, locked, at: new Date().toISOString(),
+  guide.sent = cutPlaces(body, people);
+  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(), body, people, files, replyTo, locked, at: new Date().toISOString(),
     uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
   S.outbox.push(out);
-  $("body").value = ""; S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
+  fillBox(""); S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   if (S.at) { S.at = null; refreshSoon(); } // the new message is among the latest
   arriving.set(outId(out), { start: 0, li: null, moves: [] });
   renderMessages.first = true; // your own message: always scroll down to it
@@ -5017,7 +5130,10 @@ function send(e) {
 // the database takes it only once, and a read tells by it that the real one is there.
 // tried: it may have arrived although no answer came.
 const outId = (out) => `out-${out.key}`;
-const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
+const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, mentioned_people: signPlaces(out), created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
+// As the hub will note them.
+const signPlaces = ({ body, people = [] }) => [...people].sort((a, b) => a.at - b.at).filter((p, _, all) => new Set(all.slice(0, all.indexOf(p) + 1).map((x) => x.id)).size <= MOST_PEOPLE)
+  .map((p) => ({ id: p.id, at: [...body.slice(0, p.at)].length, len: [...body.slice(p.at, p.at + p.len)].length }));
 const outNow = (out) => out.state !== "sending" ? null : out.doing ? t("send.uploading", out.doing) : t("out.sending");
 const outFiles = (out) => out.files.length ? el("div", { class: "attachments" }, out.files.map((f) => kindOf(storedType(f), f.name) === "image"
   ? el("span", { class: "photo" }, el("img", { src: thumbUrl(f), alt: f.name }))
@@ -5062,7 +5178,9 @@ async function carry(out) {
     }
     if (out.doing) { out.doing = null; renderMessages(); }
     const insert = async () => {
-      const text = out.locked || isLocked(out.channel_id) ? await sealed(out) : { body: out.body, ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
+      const locked = out.locked || isLocked(out.channel_id);
+      if (!locked) await onlyReaders(out);
+      const text = locked ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
       if (!waits(out)) return {};
       out.tried = true;
       return within(30000, sb.from("messages").insert({ workspace_id: S.workspace.id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
@@ -5440,7 +5558,7 @@ async function greet(channelId, handle) {
   closeMenu();
   connectDone();
   await openChannel(channelId);
-  $("body").value = joined(t("add.greeting", { handle }), $("body").value); bodyChanged(); // there can be a draft
+  fillBox(...joinedWith({ body: t("add.greeting", { handle }) }, $("body").value, inBox.people)); bodyChanged(); // there can be a draft
   $("body").focus();
 }
 // Copy that works on phones too: the Clipboard API where allowed, otherwise
@@ -5642,11 +5760,11 @@ function guideAt() {
     .sort((x, y) => here.includes(y) - here.includes(x) || new Date(liveConnector(y.id).paired_at) - new Date(liveConnector(x.id).paired_at));
   // Asking a bot: written, sent, or stuck because the bot isn't running.
   const asking = (a) => {
-    const asked = S.messages.findLastIndex((m) => m.sender_kind === "human" && m.sender_user_id === S.session.user.id && names(m.body ?? "", a.handle));
+    const asked = S.messages.findLastIndex((m) => m.sender_kind === "human" && m.sender_user_id === S.session.user.id && names(wordsOf(m), a.handle));
     const c = liveConnector(a.id);
     if (c && fixFor(c, a.handle)) return "stuck";
-    if (names($("body").value, a.handle)) return "written";
-    if (names(guide.sent, a.handle) && !S.messages.some((m) => m.body === guide.sent)) return "sent";
+    if (names(boxWords(), a.handle)) return "written";
+    if (names(guide.sent, a.handle) && !S.messages.some((m) => wordsOf(m) === guide.sent)) return "sent";
     return asked >= 0 && !S.messages.slice(asked).some((m) => m.sender_agent_id === a.id) ? "sent" : "ask";
   };
   guide.by ??= own.find(said)?.id ?? null;
@@ -5675,17 +5793,17 @@ function memberAt() {
   const everyone = [...S.agents, ...S.goneAgents];
   // An answer says what it answers; without that, it is the next thing said by a bot they called.
   const answered = everyone.find((a) => mine.some((m) => stepOf(m, a) === "replied"
-    || S.messages.some((r) => r.sender_agent_id === a.id && (r.reply_to_id ? r.reply_to_id === m.id : sentAt(r) > sentAt(m) && names(m.body ?? "", a.handle)))));
+    || S.messages.some((r) => r.sender_agent_id === a.id && (r.reply_to_id ? r.reply_to_id === m.id : sentAt(r) > sentAt(m) && names(wordsOf(m), a.handle)))));
   const at = (how, bot) => ({ how, bot, bots, answered, when: bot && can.includes(bot) && slow(bot) ? "slow." : "" });
   if (!S.channelId) return at("nochannel");
   if (channelById()?.paused_at) return at("paused");
   if (isLocked(S.channelId)) return at(maySay(S.channelId) ? "sealed" : "locked");
   if (!here.length) return at("none");
   const called = (text) => can.find((a) => names(text ?? "", a.handle));
-  const written = called($("body").value), sending = !mine.some((m) => m.body === guide.sent) && called(guide.sent);
+  const written = called(boxWords()), sending = !mine.some((m) => wordsOf(m) === guide.sent) && called(guide.sent);
   if (written) return at("written", written);
   if (sending) return at("sent", sending);
-  const last = mine.findLast((m) => here.some((a) => names(m.body ?? "", a.handle))), asked = last && here.find((a) => names(last.body, a.handle));
+  const last = mine.findLast((m) => here.some((a) => names(wordsOf(m), a.handle))), asked = last && here.find((a) => names(wordsOf(last), a.handle));
   if (asked && stepOf(last, asked) === "failed") return at("failed", asked);
   if (asked && can.includes(asked)) return at("sent", asked);
   return can.length ? at("ask", can[0]) : at(here.some(hears) ? "asleep" : "owner.only");
@@ -5772,7 +5890,7 @@ async function guideAsk(a, key) {
       if (!ch) { $("channel-gear").click(); return; } // in no channel: put it in this one
       await openChannel(ch);
     }
-    $("body").value = joined(t(key, { handle: a.handle }), $("body").value); bodyChanged(); $("body").focus();
+    fillBox(...joinedWith({ body: t(key, { handle: a.handle }) }, $("body").value, inBox.people)); bodyChanged(); $("body").focus();
   } catch (err) { toast(t("load.failed", { why: friendly(err) })); }
 }
 // A new code for a bot that has a name but never came.
@@ -5797,7 +5915,7 @@ function rememberWorkspace(id) {
 }
 // With what loadWorkspace() starts with, in the same answer: asked for one after the other, a phone waits twice.
 // early.js asks in the same words.
-const WHOLE = `*,channels(*),agents(*,icon,connectors(${CONNECTOR})),people:workspace_members(user_id,role,display_name)`;
+const WHOLE = `*,channels(*),agents(*,icon,connectors(${CONNECTOR})),people:workspace_members(user_id,role,display_name,created_at)`;
 const inOrder = (q, at = "") => q.order("name", { referencedTable: `${at}channels` }).order("handle", { referencedTable: `${at}agents` });
 function unpack(row, manages) {
   const { channels, agents, people, ...workspace } = row;
@@ -5822,7 +5940,7 @@ async function pickWorkspace(id) {
 // Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
 function openAgain(id, said, channel = null) {
   keepDraft(); forgetRemoved();
-  const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
+  const texts = [...S.drafts, ...S.outbox.filter((o) => o.state === "failed").map((o) => [o.channel_id, o])].map(([ch, x]) => { const body = withoutAt(x); return [ch, body, shifted(x.people ?? [], body.length - x.body.length)]; }).filter(([, body]) => body.trim());
   try {
     sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, texts }));
     if (said) sessionStorage.setItem(SAID, said);
@@ -5840,7 +5958,10 @@ function takeAlong() {
     kept = JSON.parse(sessionStorage.getItem(DRAFTS)); said = sessionStorage.getItem(SAID);
     sessionStorage.removeItem(DRAFTS); sessionStorage.removeItem(SAID);
   } catch { /* storage may be blocked */ }
-  if (kept?.user === S.session.user.id) for (const [ch, body] of kept.texts) S.drafts.set(ch, { body: joined(S.drafts.get(ch)?.body ?? "", body), files: [], replyTo: null });
+  if (kept?.user === S.session.user.id) for (const [ch, text, called = []] of kept.texts) {
+    const [body, people] = joinedWith(S.drafts.get(ch) ?? { body: "" }, text, called);
+    S.drafts.set(ch, { body, people, files: [], replyTo: null });
+  }
   if (said) toast(said, 8000);
 }
 let going = 0;
@@ -6221,7 +6342,7 @@ document.addEventListener("botdle:reload", (e) => {
     || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
   if (!asked) no ||= picking || removed.length > 0 || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
-    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body })); } catch { no = !!body; }
+    try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body, people: inBox.people })); } catch { no = !!body; }
   }
   if (!no) return;
   e.preventDefault();
@@ -6233,7 +6354,7 @@ function resume() {
     sessionStorage.removeItem(RESUME);
     if (was?.user !== S.session.user.id || !was.channel) return;
     S.channelId = was.channel; // loadWorkspace opens another one if it is gone
-    if (was.body) S.drafts.set(was.channel, { body: was.body, files: [], replyTo: null });
+    if (was.body) S.drafts.set(was.channel, { body: was.body, people: was.people, files: [], replyTo: null });
   } catch { /* storage may be blocked */ }
 }
 function clearTyped() { for (const n of document.querySelectorAll("input:not([type=checkbox], [type=radio]), textarea")) n.value = ""; }
@@ -6395,7 +6516,7 @@ function signedOut() {
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
-  S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); $("body").value = "";
+  S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
@@ -6688,7 +6809,7 @@ $("undo-btn").addEventListener("click", putBack);
 for (const [type, on] of [["pointerenter", true], ["pointerleave", false]]) $("undo").addEventListener(type, (e) => { if (e.pointerType === "mouse") rest("mouse", on); });
 for (const [type, on] of [["focusin", true], ["focusout", false]]) $("undo").addEventListener(type, () => rest("focus", on));
 // Enter held down a moment too long on × goes on here, and from here in the text box: it may neither undo nor send.
-$("undo-btn").addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault(); });
+$("undo-btn").addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
 $("undo-btn").addEventListener("mousedown", (e) => e.preventDefault()); // a mouse or a finger leaves the focus where it is
 $("attach-input").addEventListener("click", () => { picking = true; });
 $("attach-input").addEventListener("cancel", () => { picking = false; });

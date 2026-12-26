@@ -1312,6 +1312,20 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`ment
   }
 });
 
+// The letters that are in sight, by their own places: what CSS cuts off is still in the text.
+const rowsSeen = (list) => list.evaluate((n) => [...n.children].map((row) => {
+  const lines = [...row.querySelectorAll(".who > *")].map((part) => {
+    const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT); let text = "";
+    for (let t; (t = walk.nextNode());) {
+      const box = t.parentElement, edge = box.getBoundingClientRect(), cut = box.scrollWidth > box.clientWidth, end = Math.min(edge.right, row.querySelector(".who").getBoundingClientRect().right) - (cut ? parseFloat(getComputedStyle(box).fontSize) : 0);
+      for (let i = 0; i < t.length; i++) { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const at = r.getBoundingClientRect(); if (at.right <= end + 1) text += t.data[i]; }
+      if (cut) text += "…";
+    }
+    return text;
+  });
+  const r = row.getBoundingClientRect(), inside = [...row.querySelectorAll("*")].every((x) => { const y = x.getBoundingClientRect(); return !y.height || x.closest(".face") || y.top >= r.top && y.bottom <= r.bottom && y.right <= r.right; });
+  return { lines, high: r.height, inside };
+}));
 // Names that start alike, on the narrowest phone: what is in sight tells them apart, and each row is as high as ever.
 await part("mentions, names alike", { ...PHONE, viewport: { width: 320, height: 568 } }, async (b) => {
   const { page, $, p } = b, list = $("#mention-list");
@@ -1324,26 +1338,93 @@ await part("mentions, names alike", { ...PHONE, viewport: { width: 320, height: 
   }
   await onPhone(b);
   await $("#body").fill("@"); await list.waitFor();
-  // The letters that are in sight, by their own places: what CSS cuts off is still in the text.
-  const seen = () => list.evaluate((n) => [...n.children].map((row) => {
-    const lines = [...row.querySelectorAll(".who > *")].map((part) => {
-      const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT); let text = "";
-      for (let t; (t = walk.nextNode());) {
-        const box = t.parentElement, edge = box.getBoundingClientRect(), cut = box.scrollWidth > box.clientWidth, end = Math.min(edge.right, row.querySelector(".who").getBoundingClientRect().right) - (cut ? parseFloat(getComputedStyle(box).fontSize) : 0);
-        for (let i = 0; i < t.length; i++) { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const at = r.getBoundingClientRect(); if (at.right <= end + 1) text += t.data[i]; }
-        if (cut) text += "…";
-      }
-      return text;
-    });
-    const r = row.getBoundingClientRect(), inside = [...row.querySelectorAll("*")].every((x) => { const y = x.getBoundingClientRect(); return !y.height || x.closest(".face") || y.top >= r.top && y.bottom <= r.bottom && y.right <= r.right; });
-    return { lines, high: r.height, inside };
-  }));
   for (const [lang, name] of [["zh", "Chinese"], ["en", "English"]]) {
     if (lang === "en") { await page.evaluate(() => localStorage.setItem("botdle.lang", "en")); await page.reload(); await $("#channel-faces .face").first().waitFor(); await $("#body").fill("@"); await list.waitFor(); }
-    const rows = await seen(), of = (k) => rows.map((r) => r.lines[k]).filter(Boolean);
+    const rows = await rowsSeen(list), of = (k) => rows.map((r) => r.lines[k]).filter(Boolean);
     check(`mentions, names alike, ${name}: no two bots have the same name in sight, nor the same handle`, rows.length === 11 && [0, 1].every((k) => new Set(of(k)).size === of(k).length), rows.map((r) => r.lines));
     check(`mentions, names alike, ${name}: every row is 44 high, with all of it inside`, rows.every((r) => Math.abs(r.high - 44) < .1 && r.inside), rows);
     await shot(b, `mentions-alike-${lang}`);
+  }
+});
+
+// ---- people to mention, after the bots ----
+// Two of the same name who came on different days, one with a long name, and 阿明 (busy), who is not in this channel. The hub
+// answers with the places of the names, as in these messages.
+const LONGEST = "Wilhelmina-Featherstonehaugh-Montgomery-of-the-Northern-Office";
+function peopled(p) {
+  const { workspace_members: people, channel_members: inside, messages } = p.tables;
+  for (const [user_id, role, display_name, day] of [["p1", "member", "小美", "2026-03-04"], ["p2", "admin", "小美", "2026-07-19"], ["p3", "member", LONGEST, "2026-05-06"], ["p4", "member", "Ben", "2026-05-07"]]) {
+    people.push({ user_id, workspace_id: WS, role, display_name, created_at: `${day}T04:00:00Z` });
+    if (role === "member") inside.push({ id: `g-${user_id}`, kind: "human", user_id, agent_id: null, channel_id: CH, workspace_id: WS, permission: "post" });
+  }
+  const say = (id, ago, body, mentioned_people, more) => messages.push({ ...messages[0], id, body, mentioned_people, created_at: iso(ago), sender_kind: "human", sender_agent_id: null, sender_user_id: "p4", hop: 0, ...more });
+  say("w1", 9, "👋 @小安 週六可以嗎？", [{ id: U, at: 2, len: 3 }]); // code points: the hand is one
+  say("w2", 8, `@${LONGEST} 跟 @小美 一起去`, [{ id: "p3", at: 0, len: LONGEST.length + 1 }, { id: "p1", at: LONGEST.length + 4, len: 3 }]);
+  say("w3", 7, "@Ben 收到", [{ id: "p4", at: 0, len: 4 }], { sender_user_id: U });
+}
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`mention people, ${size}`, options, async (b) => {
+  const { page, $, p, call } = b, phone = size === "phone", what = `mention people, ${size}`, list = $("#mention-list"), press = (n) => phone ? n.tap() : n.click();
+  peopled(p); await onPhone(b);
+  // In the conversation.
+  const drawnAt = await $("#messages").evaluate((box) => [...box.querySelectorAll(".at-person")].map((n) => {
+    const s = getComputedStyle(n), text = n.closest(".text"), room = (text.closest(".bubble") ?? text).getBoundingClientRect();
+    return { id: n.closest(".msg").dataset.id, says: n.textContent, me: n.classList.contains("at-me"), filled: s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== getComputedStyle(text).backgroundColor, inside: [...n.getClientRects()].every((r) => r.left >= room.left - .5 && r.right <= room.right + .5), lines: n.getClientRects().length };
+  }));
+  check(`${what}: each name is marked where it stands, and only you are "@你", on a ground of its own`, drawnAt.map((x) => `${x.id} ${x.says} ${x.me} ${x.filled}`).join("|") === `w1 @你 true true|w2 @${LONGEST} false false|w2 @小美 false false|w3 @Ben false false`, drawnAt);
+  check(`${what}: the words around a name stay`, await $('[data-id="w1"] .text').innerText() === "👋 @你 週六可以嗎？", await $('[data-id="w1"] .text').innerText());
+  check(`${what}: a long name stays in its message${phone ? ", on more lines than one" : ""}, and the page is no wider`, drawnAt.every((x) => x.inside) && (!phone || drawnAt[1].lines > 1) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("#messages").scrollWidth <= document.querySelector("#messages").clientWidth), drawnAt);
+  // The list.
+  await press($("#body")); if (phone) await $("#at-btn").tap(); else await page.keyboard.type("@");
+  await list.waitFor();
+  const rows = await list.evaluate((n) => [...n.children].map((x) => ({ id: x.dataset.id, person: x.querySelector(".person")?.textContent ?? null, face: !!x.querySelector(".face"), how: x.querySelector(".how").textContent, says: x.innerText.replace(/\s+/g, " ") }))), seen = await rowsSeen(list);
+  const at = rows.findIndex((r) => r.person !== null), people = rows.slice(at);
+  check(`${what}: @all, the bots, then who can read this channel, without you`, rows[0].id === "all" && at === 5 && rows.slice(1, at).every((r) => r.face) && people.map((r) => r.id).sort().join() === "person:p1,person:p2,person:p3,person:p4", rows);
+  check(`${what}: a person has a letter for a face, and a word says that it is a person`, people.every((r) => r.person.length === 1 && !r.face && /^人・(成員|管理員)$/.test(r.how)) && rows.slice(0, at).every((r) => !r.how.includes("人・")), rows);
+  check(`${what}: every row is 44 high, with all of it inside`, seen.every((r) => Math.abs(r.high - 44) < .1 && r.inside), seen);
+  const twins = seen.filter((_, i) => /person:p[12]/.test(rows[i].id)).map((r) => r.lines.join(" "));
+  check(`${what}: two of the same name have different words in sight`, twins.length === 2 && twins[0] !== twins[1] && twins.every((x) => x.startsWith("小美") && !x.includes("…")), twins);
+  await list.locator('[data-id="person:p1"]').scrollIntoViewIfNeeded(); await shot(b, `people-${size}`);
+  // With a click or a finger, then with the keys.
+  await press(list.locator('[data-id="person:p1"]'));
+  const note = () => $("#all-note").innerText();
+  check(`${what}: a pick puts the name in the box, which keeps the focus, and the note says who is told, and which of the two`, await $("#body").inputValue() === "@小美 " && await list.isHidden() && await page.evaluate(() => document.activeElement.id === "body") && /^會通知 小美（.*3月4日.*）。$/.test(await note()), [await $("#body").inputValue(), await note()]);
+  await page.keyboard.type("@be"); await list.waitFor(); await page.keyboard.press("Enter");
+  await page.keyboard.type("@"); await list.waitFor(); await page.keyboard.press("ArrowUp");
+  const last = rows.at(-1).id.slice(7), name = last === "p3" ? LONGEST : "小美";
+  await page.keyboard.press("Enter"); await page.keyboard.type("好嗎");
+  check(`${what}: the keys pick too`, await $("#body").inputValue() === `@小美 @Ben @${name} 好嗎`, await $("#body").inputValue());
+  const box = await $("#all-note").evaluate((n) => ({ over: n.scrollWidth > n.clientWidth, right: n.getBoundingClientRect().right, wide: innerWidth, page: document.documentElement.scrollWidth, says: n.innerText }));
+  check(`${what}: the note names all three, inside the page`, ["小美", "Ben", name].every((x) => box.says.includes(x)) && !box.over && box.right <= box.wide && box.page <= box.wide, box);
+  await shot(b, `people-${size}-note`);
+  await press($("#send-btn"));
+  const sent = () => call("POST", "/rest/v1/messages");
+  await until(() => sent().length);
+  check(`${what}: what is sent calls each by the id, once`, sent().length === 1 && sent()[0].postDataJSON().body === `<@p1> <@p4> <@${last}> 好嗎`, sent().map((r) => r.postDataJSON()));
+  check(`${what}: then the box and the note are empty`, await $("#body").inputValue() === "" && await $("#all-note").isHidden());
+});
+// The narrowest phone, both languages: English has the longer words.
+await part("mention people, 320 wide", { ...PHONE, viewport: { width: 320, height: 568 } }, async (b) => {
+  const { page, $, p } = b, list = $("#mention-list");
+  peopled(p); await onPhone(b);
+  for (const [lang, name] of [["zh", "Chinese"], ["en", "English"]]) {
+    if (lang === "en") { await page.evaluate(() => localStorage.setItem("botdle.lang", "en")); await page.reload(); await $("#channel-faces .face").first().waitFor(); }
+    await $("#body").fill("@"); await list.waitFor();
+    const seen = await rowsSeen(list), ids = await list.locator("[role=option]").evaluateAll((all) => all.map((n) => n.dataset.id)), of = (id) => seen[ids.indexOf(`person:${id}`)].lines.join(" ");
+    const over = await page.evaluate(() => ["html", "#messages", "#mention-list", "#composer"].filter((s) => { const n = document.querySelector(s); return n.scrollWidth > n.clientWidth; }));
+    check(`mention people, 320 wide, ${name}: nothing is wider than its place`, !over.length, over);
+    check(`mention people, 320 wide, ${name}: every row is 44 high, with all of it inside`, seen.length === 9 && seen.every((r) => Math.abs(r.high - 44) < .1 && r.inside), seen);
+    check(`mention people, 320 wide, ${name}: two of the same name have different words in sight`, of("p1") !== of("p2"), [of("p1"), of("p2")]);
+    await list.locator('[data-id="person:p1"]').scrollIntoViewIfNeeded(); await shot(b, `people-320-${lang}`);
+    const came = p.tables.workspace_members.filter((m) => ["p1", "p2"].includes(m.user_id)), was = came.map((m) => m.created_at);
+    came.forEach((m, i) => { m.created_at = `2026-03-04T0${i + 1}:05:00+00:00`; });
+    await page.reload(); await $("#channel-faces .face").first().waitFor(); await $("#body").fill("@"); await list.waitFor();
+    const day = await rowsSeen(list), at = await list.locator("[role=option]").evaluateAll((all) => all.map((n) => n.dataset.id)), [one, two] = ["p1", "p2"].map((id) => day[at.indexOf(`person:${id}`)].lines.join(" "));
+    check(`mention people, 320 wide, ${name}: also when both came on the same day`, one !== two, [one, two]);
+    came.forEach((m, i) => { m.created_at = was[i]; });
+    await page.reload(); await $("#channel-faces .face").first().waitFor(); await $("#body").fill("@"); await list.waitFor();
+    await list.locator('[data-id="person:p3"]').tap();
+    const note = await $("#all-note").evaluate((n) => ({ says: n.innerText, over: n.scrollWidth > n.clientWidth || document.documentElement.scrollWidth > innerWidth }));
+    check(`mention people, 320 wide, ${name}: the note about a long name is no wider either`, note.says.includes(LONGEST) && !note.over, note);
   }
 });
 
@@ -2461,6 +2542,8 @@ async function tour({ page, $, p }, sweep) {
   p.tables.connectors.push({ ...coder, id: "k6", agent_id: "a6", capabilities: ["mcp"], last_heartbeat_at: iso(900), last_poll_at: iso(900) }); // Newcomer comes by now and then
   coder.self_status = "busy"; ada.self_status = "model_auth_failed"; Object.assign(planner, { last_heartbeat_at: iso(150), last_poll_at: iso(150) });
   p.tables.channel_briefs = []; p.tables.channels = deletable(p.tables.channels);
+  p.tables.channel_members.push({ id: "g-u2", kind: "human", user_id: "u2", agent_id: null, channel_id: CH, workspace_id: WS, permission: "post" });
+  for (const [id, sender_user_id, ago] of [["w1", "u2", 86], ["w2", U, 85]]) p.tables.messages.push({ ...p.tables.messages[0], id, sender_kind: "human", sender_agent_id: null, sender_user_id, hop: 0, body: "@小安 和 @阿明 一起去", created_at: iso(ago), mentioned_people: [{ id: U, at: 0, len: 3 }, { id: "u2", at: 6, len: 3 }] });
   await enter({ page, $ }); await $("#channel-faces .face").first().waitFor();
   for (const [id, state] of [["m14", "done"], ["m16", "failed"]]) { await $(`[data-id="${id}"] .point button`).click(); await $(`.point.${state}`).waitFor(); }
   p.down = true;
@@ -2468,7 +2551,7 @@ async function tour({ page, $, p }, sweep) {
   p.down = false;
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .msg:has(.reply-btn)").last().hover(); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
   await unfold("#messages");
-  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".chain .eyes > summary", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]"]);
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".chain .eyes > summary", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-list .person", ".msg:not(.me) .at-me", ".msg:not(.me) .at-person:not(.at-me)", ".msg.me .at-me", ".msg.me .at-person:not(.at-me)"]);
   await $("#body").fill(""); await holdUndo(page); await $("#attach-list .x").last().click(); await page.mouse.move(0, 0);
   await sweep("a file taken out", "#undo", ["#undo-said", "#undo-btn"], undefined, "button"); await $("#undo-btn").hover(); await sweep("a file taken out, the mouse on undo", "#undo", ["#undo-btn"]); await $("#undo-btn").click(); await page.evaluate(() => window.runUndo());
   await drawer();
