@@ -6,6 +6,7 @@
   3. two people subscribe the same browser: one row, of the later one
   4. two browsers become the 20th of one person: 20 stay
   5. two calls save a key pair: the first one stays
+  6. a device signs out while something is noted for it and for others: the others still get it
 
 Two sessions need committed rows, so this makes a throwaway workspace and deletes it at the
 end. Notifications are switched on meanwhile with made-up keys; what was set before is put
@@ -151,6 +152,19 @@ def main(people):
     a, b, waited = together(subscribe("ann", "x1"), subscribe("ann", "x2"))
     after = need(f"select count(*) from private.push_subscriptions where user_id = '{ann}'")
     check("two more at 19: 20 stay", (before, after, waited) == ("19", "20", True) and a == b == '{"ok": true}', (before, after, waited, a, b))
+
+    # 6. Signing out, not committed yet.
+    second.run("reset role")
+    first.run("reset role")
+    message = need(f"select id from public.messages where channel_id = '{gen}' and sender_agent_id = '{bot}' limit 1")
+    need(f"delete from private.push_deliveries where message_id = '{message}'")
+    first.run("begin")
+    first.run(f"delete from auth.sessions where id = '{logins['ann']}'")
+    second.run("set lock_timeout = '3s'")
+    b = second.run(f"select private.push_queue('approval', '{message}', '{gen}', '{bot}', array['{ann}', '{ben}']::uuid[])")
+    first.run("commit")
+    got = need(f"select string_agg(distinct user_id::text, ' ') from private.push_deliveries where message_id = '{message}'")
+    check("a device that is signing out: not waited for, and the other person still gets theirs", b == "" and got == ben, (b, got))
 
 
 setup = json.loads(need("select to_jsonb(c) from private.push_setup c"))
