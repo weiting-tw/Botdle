@@ -662,10 +662,10 @@ function showRow() {
 // The plan is read later, "More" opens, a phone is turned: the list got lower, and the row stays in sight unless the person scrolled.
 if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && $("channels-rows").scrollTop === showRow.top) { showRow.at = null; showRow(); } }).observe($("channels-rows"));
 // ---- pausing, archiving and deleting a channel ----
-// They stand together, in the menu of a channel's row and at the top of its
+// The first two are in the menu of a channel's row and near the end of its
 // settings, each with the sentence that tells it apart ("option.<id>.what"); the
-// question before it says the same. Here people only see what they may do: the
-// hub and the database decide.
+// question before it says the same. Deleting is only at the very end of the
+// settings. Here people only see what they may do: the hub and the database decide.
 const runsWorkspace = () => S.workspace.owner_id === S.session.user.id || ["owner", "admin"].includes(person(S.session.user.id)?.role);
 // Without `archived_at` the database is one from before 20261225090000_channel_archive.
 const mayArchive = (c) => "archived_at" in c && (runsWorkspace() || S.manages.has(c.id)); // as private.channel_to_manage
@@ -675,9 +675,9 @@ function channelOptions(c) {
   return [
     c.archived_at || !runsWorkspace() ? null : c.paused_at ? { id: "resume", run: () => savePause(c, false) } : { id: "pause", run: () => pauseChannel(c) },
     !manage ? null : c.archived_at ? { id: "restore", run: () => restoreChannel(c) } : { id: "archive", run: () => archiveChannel(c) },
-    manage && mayDelete(c) && { id: "delete", danger: true, run: () => openDelete(c) },
   ].filter(Boolean);
 }
+const deleteOption = (c) => mayDelete(c) && !c.is_default ? [{ id: "delete", danger: true, run: () => openDelete(c) }] : [];
 const mustStay = (c) => mayArchive(c) && c.is_default;
 async function pauseChannel(c) {
   if (await ask(t("option.pause.ask", { channel: c.name }), [t("option.pause.what"), t("limits.pause.help")], t("option.pause"), false)) await savePause(c, true);
@@ -754,7 +754,7 @@ function openChannelMenu(id) {
 const menuSays = (c) => JSON.stringify([lang, c.name, channelOptions(c).map((o) => o.id), mustStay(c)]);
 function drawChannelMenu() {
   const c = channelById(channelMenu.id), box = $("channel-menu");
-  const item = (id, run, ...kids) => el("button", { type: "button", role: "menuitem", tabindex: "-1", "data-do": id, class: id === "delete" ? "danger" : "", "aria-labelledby": `menu-${id}`, "aria-describedby": kids.length > 1 && `menu-${id}-what`,
+  const item = (id, run, ...kids) => el("button", { type: "button", role: "menuitem", tabindex: "-1", "data-do": id, "aria-labelledby": `menu-${id}`, "aria-describedby": kids.length > 1 && `menu-${id}-what`,
     onclick: () => { closeChannelMenu(true); run(); } }, kids);
   channelMenu.drawn = menuSays(c);
   box.setAttribute("aria-label", t("channel.more", { channel: c.name }));
@@ -853,7 +853,7 @@ function botHealth(a) {
 const waitingFor = (c) => S.deliveries.filter((d) => d.connector_id === c.id && d.state === "dispatched").length;
 function unstyled(row) {
   const copy = row.cloneNode(true);
-  copy.querySelector(".face")?.removeAttribute("style");
+  for (const f of copy.querySelectorAll(".face")) f.removeAttribute("style");
   return copy;
 }
 // Where the eyes look and how far an animation is (the face's style) make no other
@@ -1407,19 +1407,13 @@ function guardSection(a) {
     here.map(([c, what]) => el("p", { class: "help" }, t("guard.channels", { channel: c.name, what: what.join(t("list.comma")) }), pausedPill(c))),
     el("p", { class: "help" }, t("guard.both")), guardNote());
 }
-// The same for the channel whose settings are open, one line per bot.
+// The same for the channel whose settings are open: each bot has its own switches
+// under its name (renderChannelBots), and here is what goes for all of them.
 function renderChannelGuard() {
-  const box = $("channel-guard"), ch = channelById();
-  const open = new Set([...box.querySelectorAll("details[open]")].map((x) => x.dataset.agent));
-  const bots = S.agents.filter((a) => S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId));
-  if (!S.guard || !ch || ch.archived_at || !bots.length || isLocked(ch.id)) return box.replaceChildren();
-  if (S.guard.failed) return box.replaceChildren(el("h3", {}, t("guard.channel.title")), guardFailed());
-  box.replaceChildren(el("h3", {}, t("guard.channel.title")), ...bots.map((a) => {
-    const no = GUARDED.filter((x) => cannot(a, x, ch.id));
-    return el("details", { "data-agent": a.id, open: open.has(a.id) },
-      el("summary", {}, el("b", {}, `@${a.handle}`), " ", no.length ? t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }) : t("guard.all")),
-      guardToggles(a, "workspace", ch.id, isAdmin()));
-  }), ...guardNote());
+  const ch = channelById(), some = S.guard && ch && !ch.archived_at && !isLocked(ch.id) && botsHere().length > 0;
+  renderChannelBots(ch);
+  fill($("channel-guard"), !some ? [] : S.guard.failed ? [el("h3", {}, t("guard.channel.title")), guardFailed()]
+    : [el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardNote()))]);
 }
 // The newest connector for install.sh, git and a fresh download is the one on
 // main. If it can't be read, they get no update hint.
@@ -1648,9 +1642,7 @@ function renderChannelHead() {
   $("channel-gear").hidden = !ch;
   renderReadOnly(ch); renderPaused(ch);
   renderChannelGuard();
-  // Don't rebuild the settings under someone's finger (typing a hop limit).
-  const busy = $("channel-panel").contains(document.activeElement) && document.activeElement.matches("input");
-  if (!busy || ch?.archived_at) renderChannelPanel(ch, inIds, inBots);
+  renderChannelPanel(ch);
   renderMentionChips(inBots);
   renderLocked();
 }
@@ -1660,14 +1652,15 @@ const BRIEF = { goal: 500, scope: 1000, done_when: 1000, notes: 2000 }; // the h
 function renderBrief(ch) {
   const box = $("channel-brief"), about = aboutHere();
   if (ch && box.querySelector("form")?.dataset.channel === ch.id) return; // someone is writing
-  box.replaceChildren();
-  if (!ch || !about) return;
-  const b = about.brief, written = Object.keys(BRIEF).filter((k) => b?.[k]);
-  box.append(el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
-    written.length ? el("dl", { class: "brief" }, written.flatMap((k) => [el("dt", {}, t(`brief.${k}`)), el("dd", {}, b[k])]))
-      : el("p", { class: "muted small" }, t("brief.none")));
-  if (b) box.append(el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) })));
-  if (about.admin && !ch.archived_at) box.append(el("button", { type: "button", id: "brief-edit", onclick: () => editBrief(ch, b) }, t("brief.edit")));
+  if (!ch || !about) return fill(box, []);
+  const b = about.brief, written = Object.keys(BRIEF).filter((k) => b?.[k]), may = about.admin && !ch.archived_at;
+  const by = b && el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) }));
+  fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
+    !written.length && el("p", { class: "muted small" }, t("brief.none")), !written.length && by,
+    (written.length > 0 || may) && el("div", { class: "rows" },
+      written.length > 0 && foldRow("brief", el("span", { class: "row-text" }, el("b", {}, t(`brief.${written[0]}`)), el("span", { class: "one-line" }, b[written[0]])),
+        el("dl", { class: "brief" }, written.flatMap((k) => [el("dt", {}, t(`brief.${k}`)), el("dd", {}, b[k])])), by),
+      may && el("button", { type: "button", id: "brief-edit", "data-row": "edit", onclick: () => editBrief(ch, aboutHere()?.brief) }, t("brief.edit")))]);
 }
 function editBrief(ch, b) {
   let version = b?.version ?? 0;
@@ -1675,7 +1668,7 @@ function editBrief(ch, b) {
   const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")),
     Object.entries(BRIEF).map(([k, max]) => { const box = el("textarea", { name: k, rows: k === "goal" ? 2 : 3, maxlength: max }); box.value = b?.[k] ?? "";
       return el("label", {}, t(`brief.${k}`), box); }),
-    msg, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBrief(ch); } }, t("cancel")), save));
+    msg, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBrief(ch); $("brief-edit")?.focus(); } }, t("cancel")), save));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     save.disabled = true; msg.textContent = "";
@@ -1683,7 +1676,9 @@ function editBrief(ch, b) {
       const text = Object.fromEntries(Object.keys(BRIEF).map((k) => [k, form.querySelector(`[name="${k}"]`).value]));
       await hub(`/owner/channels/${ch.id}/brief`, { ...text, version });
       await loadAbout();
+      const had = form.contains(document.activeElement) || document.activeElement === document.body;
       form.remove(); renderChannelHead();
+      if (had) $("brief-edit")?.focus();
       toast(t("brief.saved", { channel: ch.name }));
     } catch (err) {
       const newer = /at version (\d+)/.exec(err.message)?.[1]; // what they wrote stays; saving again is then on purpose
@@ -1726,60 +1721,103 @@ function memberMore(a, m) {
     about.admin && !isArchived() ? dutyInput(a, m.duty, a.duty ? t("duty.default", { duty: a.duty }) : t("duty.hint"), `/owner/channels/${S.channelId}/bots/${a.id}/duty`)
       : r.duty ? dutyText(r.duty.text) : null) : null;
 }
-function renderChannelPanel(ch, inIds, inBots) {
+// ---- the channel's settings ----
+// Drawn again in place, as the news comes in: what says the same, and a row that
+// is being typed in, stays the very element it was; a row that was opened stays
+// open, and the keyboard stays where it is.
+const typingIn = (n) => n.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]), textarea");
+function asItStands(n) { // what it says, with what is ticked and filled in
+  const copy = unstyled(n), now = n.querySelectorAll("input");
+  copy.querySelectorAll("input").forEach((x, i) => { if (x.type === "checkbox") x.toggleAttribute("checked", now[i].checked); else x.setAttribute("value", now[i].value); });
+  return copy;
+}
+const spotOf = (n) => n.id || n.dataset.guard || [n.closest("[data-row]")?.dataset.row, n.tagName, n.className, n.getAttribute("aria-label")].join();
+function fill(box, kids) {
+  const at = box.contains(document.activeElement) ? document.activeElement : null, spot = at && spotOf(at), row = at?.closest("[data-row]")?.dataset.row;
+  const next = kids.filter(Boolean).map((kid, i) => {
+    const was = kid.dataset.row ? [...box.children].find((x) => x.dataset.row === kid.dataset.row) : box.children[i];
+    if (was?.tagName !== kid.tagName || was.dataset.row !== kid.dataset.row) return kid;
+    if (kid.matches(".rows, #channel-limits") && was.className === kid.className) { fill(was, [...kid.children]); return was; }
+    if (was.open) kid.open = true;
+    return (typingIn(was) && !isArchived()) || asItStands(was).isEqualNode(asItStands(kid)) ? was : kid;
+  });
+  const stays = new Set(next);
+  for (const x of [...box.children]) if (!stays.has(x)) x.remove();
+  next.forEach((x, i) => { if (box.children[i] !== x) box.insertBefore(x, box.children[i] ?? null); });
+  if (!at || at.isConnected) return;
+  const all = [...box.querySelectorAll("summary, button, input")].filter((x) => !x.disabled);
+  (all.find((x) => spotOf(x) === spot) ?? all.find((x) => row && x.closest("[data-row]")?.dataset.row === row) ?? all.findLast((x) => x.matches("summary, .rows > button")) ?? $("channel-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
+}
+const foldRow = (key, head, ...body) => el("details", { "data-row": key }, el("summary", {}, head), el("div", { class: "fold-body" }, body.flat()));
+let aboutWhy = null; // why the brief and the roster could not be read
+// Each bot is one row. What keeps it from working stands on the row itself, in
+// words; what it is for, what it may do and taking it out are under it.
+function renderChannelBots(ch) {
+  const box = $("channel-bots");
+  if (!ch || isLocked(ch.id)) return fill(box, []); // there it is who has the key: #channel-people
+  const manages = managesChannel() && !ch.archived_at, inBots = botsHere(), others = manages ? S.agents.filter((a) => !inBots.includes(a)) : [], paused = isPaused(ch);
+  const guard = !ch.archived_at && S.guard && !S.guard.failed;
+  const who = (a, ...more) => { const h = botHealth(a); return [face(a.handle, h), el("span", { class: "row-text" },
+    el("span", {}, el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`)), ...more.map((x) => x(h)))]; };
+  const row = (a) => {
+    const m = S.members.find((x) => x.agent_id === a.id && x.channel_id === S.channelId) ?? S.members.find((x) => x.agent_id === a.id), duty = m?.duty || a.duty;
+    const no = guard ? GUARDED.filter((x) => cannot(a, x, ch.id)) : [];
+    const flags = [a.human_only && el("span", { class: "pill only" }, t("bot.humanonly")), planPill(a),
+      no.length > 0 && el("span", { class: "pill warn" }, t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }))].filter(Boolean);
+    const more = [m && memberMore(a, m), guard && el("div", { class: "row-guard" }, el("h4", {}, t("guard.channel.title")), guardToggles(a, "workspace", ch.id, isAdmin())),
+      manages && el("button", { type: "button", class: "small-btn remove-bot", "data-seat": m?.id, "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove"))].filter(Boolean);
+    return foldRow(a.id, who(a, (h) => el("span", { class: "row-sub" }, el("span", { class: h.cls === "bad" ? "bad" : "" }, h.label), " · ", duty || t("botcard.none")), () => flags.length > 0 && el("span", { class: "flags" }, flags)),
+      more.length ? more : el("p", { class: "muted small" }, aboutWhy ? t("about.failed", { why: friendly(aboutWhy) }) : t("loading")));
+  };
+  const add = (a) => el("div", { class: "member" }, who(a, (h) => el("span", { class: "row-sub" }, h.label)),
+    el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), disabled: paused, "aria-describedby": paused && "others-paused", onclick: () => addBot(a.id) }, t("members.add")));
+  fill(box, [el("h3", {}, t("members.in")), !inBots.length && el("p", { class: "muted small" }, t("members.none")),
+    inBots.length + others.length > 0 && el("div", { class: "rows" }, inBots.map(row), others.length > 0 && foldRow("add", [el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("members.join")),
+      el("span", { class: "muted small" }, paused ? t("limits.paused") : t("members.join.n", { n: others.length }))],
+    paused && el("p", { class: "help", id: "others-paused" }, t("paused.nobots")), others.map(add)))]);
+}
+function renderChannelPanel(ch) {
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
-  if (!ch) { $("channel-bots").replaceChildren(); $("channel-settings").replaceChildren(); return; }
-  $("channel-sheet-title").replaceChildren(...hashName(ch));
-  const line = (a, button, more) => { const h = botHealth(a); return el("div", {}, el("div", { class: "member" }, face(a.handle, h),
-    el("div", { class: "bot-text" }, el("b", {}, a.display_name), el("span", {}, `@${a.handle} · ${h.label}`)), button), more); };
-  const manages = managesChannel() && !ch.archived_at;
-  const others = manages ? S.agents.filter((a) => !inIds.has(a.id)) : [];
-  if (isLocked(ch.id)) $("channel-bots").replaceChildren(...(S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, t("e2e.bar.none"))]));
-  else $("channel-bots").replaceChildren(el("h3", {}, t("members.in")),
-    ...(inBots.length ? [] : [el("p", { class: "muted small" }, t("members.none"))]),
-    ...inBots.map((a) => {
-      const m = S.members.find((m) => m.agent_id === a.id && m.channel_id === S.channelId) ?? S.members.find((m) => m.agent_id === a.id);
-      return line(a, manages && el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("members.remove.label", { handle: a.handle }), onclick: () => removeBot(m, a) }, t("members.remove")), m && memberMore(a, m));
-    }),
-    ...(others.length ? [el("h3", {}, t("members.others")), isPaused(ch) && el("p", { class: "help", id: "others-paused" }, t("paused.nobots")), ...others.map((a) =>
-      line(a, el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), disabled: isPaused(ch), "aria-describedby": isPaused(ch) && "others-paused", onclick: () => addBot(a.id) }, t("members.add"))))].filter(Boolean) : []));
-  if (ch.archived_at) { $("channel-settings").replaceChildren(); return; }
-  const inp = el("input", { type: "number", min: "1", max: "20", inputmode: "numeric", value: String(ch.hop_limit ?? 10), class: "hop-limit", "aria-label": t("hops.label") });
+  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, t("e2e.bar.none"))] : []);
+  if (ch) $("channel-sheet-title").replaceChildren(...hashName(ch));
+  if (!ch || ch.archived_at) return fill($("channel-settings"), []);
+  const manages = managesChannel(), hops = ch.hop_limit ?? 10;
+  const inp = el("input", { type: "number", min: "1", max: "20", inputmode: "numeric", value: String(hops), class: "hop-limit", id: "channel-hops", "aria-label": t("hops.label") });
   inp.addEventListener("change", () => saveHopLimit(ch, inp));
   const step = (by) => () => { const n = Number(inp.value) + by; if (n >= 1 && n <= 20) { inp.value = String(n); saveHopLimit(ch, inp); } };
-  $("channel-settings").replaceChildren(el("h3", {}, t("hops.title")),
-    el("p", { class: "help" }, t("hops.help")),
-    !manages ? el("p", {}, `${ch.hop_limit ?? 10} ${t("hops.unit")}`) : el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`),
-    el("div", { id: "channel-limits" }));
-  renderLimits(ch);
+  fill($("channel-settings"), [el("h3", {}, t("limits.title")), el("div", { class: "rows" },
+    el("div", { class: "limit", "data-row": "hops" }, el("label", { for: manages && "channel-hops" }, el("b", {}, t("hops.title")), el("span", { class: "help" }, t("hops.help"))),
+      !manages ? el("span", {}, `${hops} ${t("hops.unit")}`) : el("div", { class: "stepper" }, el("button", { type: "button", "aria-label": t("hops.less"), onclick: step(-1) }, "−"), inp, el("button", { type: "button", "aria-label": t("hops.more"), onclick: step(1) }, "＋"), ` ${t("hops.unit")}`)),
+    limitRow(ch))]);
 }
-// What can be done with the channel as a whole. Everyone sees that it is paused.
+// What can be done with the channel as a whole, and at the very end, apart from
+// the rest, deleting it. That it is paused stands on top, for everyone.
 function renderOptions(ch) {
-  const all = ch ? channelOptions(ch) : [], pausing = all.some((o) => ["pause", "resume"].includes(o.id)), paused = ch?.paused_at && !ch.archived_at;
-  $("channel-options").replaceChildren(...[
-    paused && el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
-    all.length > 0 && el("div", { class: "options" }, all.map((o) => el("button", { type: "button", id: `channel-${o.id === "resume" ? "pause" : o.id}`, class: o.danger ? "danger" : "", onclick: o.run }, el("b", {}, t(`option.${o.id}`)), el("small", {}, t(`option.${o.id}.what`))))),
-    (pausing || paused) && el("p", { class: "help" }, t("limits.pause.help")),
-    ch && mustStay(ch) && el("p", { class: "help", id: "channel-stays" }, t("option.default")),
-  ].filter(Boolean));
+  const all = ch ? channelOptions(ch) : [], pausing = all.some((o) => ["pause", "resume"].includes(o.id)), paused = ch?.paused_at && !ch.archived_at, stays = ch && mustStay(ch);
+  const list = (options) => el("div", { class: "options" }, options.map((o) => el("button", { type: "button", id: `channel-${o.id === "resume" ? "pause" : o.id}`, class: o.danger ? "danger" : "", onclick: o.run }, el("b", {}, t(`option.${o.id}`)), el("small", {}, t(`option.${o.id}.what`)))));
+  fill($("channel-state"), paused ? [el("p", { id: "channel-paused" }, el("span", { class: "pill warn" }, t("limits.paused")), " ", t("limits.paused.since", { ago: ago(ch.paused_at) })),
+    !pausing && el("p", { class: "help" }, t("limits.pause.help"))] : []);
+  fill($("channel-options"), !all.length && !stays ? [] : [el("h3", {}, t("channel.manage")), all.length > 0 && list(all),
+    pausing && el("p", { class: "help" }, t("limits.pause.help")),
+    stays && el("p", { class: "help", id: "channel-stays" }, t("option.default"))]);
+  fill($("channel-end"), ch && deleteOption(ch).length ? [list(deleteOption(ch))] : []);
 }
 // How many messages the channel's bots may send a day. The hub enforces it, as
 // it does a pause, and takes a change only from an owner or admin of the
 // workspace; everyone sees how it stands.
-function renderLimits(ch) {
+function limitRow(ch) {
   const about = aboutHere(), used = about?.usage?.bot_messages_today, max = ch.daily_message_budget;
   const inp = about?.admin && el("input", { type: "number", min: "1", max: "100000", inputmode: "numeric", id: "channel-budget", value: max ?? "", placeholder: t("limits.none"), "aria-label": t("limits.label") });
   inp?.addEventListener?.("change", () => saveBudget(ch, inp));
-  $("channel-limits").replaceChildren(...[
-    el("h3", {}, t("limits.budget.title")), el("p", { class: "help" }, t("limits.budget.help")),
-    inp && el("label", { class: "budget" }, inp, ` ${t("limits.unit")}`),
+  return el("div", { id: "channel-limits", "data-row": "budget" },
+    el("div", { class: "limit", "data-row": "budget box" }, el("label", { for: inp && "channel-budget" }, el("b", {}, t("limits.budget.title")), el("span", { class: "help" }, t("limits.budget.help"))),
+      inp && el("div", { class: "budget" }, inp, ` ${t("limits.unit")}`)),
     el("p", { id: "channel-used" }, used == null ? (max ? t("limits.max", { max }) : t("limits.none"))
       : max ? t("limits.used.of", { n: used, max }) : t("limits.used", { n: used }),
       used >= max && max ? [" ", el("span", { class: "pill bad" }, t("limits.full"))] : null),
     about?.usage?.starts_over_at && el("p", { class: "help" }, t("limits.zone", { at: time(about.usage.starts_over_at) })),
-    about && !about.admin && el("p", { class: "help" }, t("limits.admins")),
-  ].filter(Boolean));
+    about && !about.admin && el("p", { class: "help" }, t("limits.admins")));
 }
 function renderMentionChips(inBots) {
   const chips = $("mention-chips"), rows = [];
@@ -1920,6 +1958,7 @@ function pickerKey(e) {
   return true;
 }
 async function saveHopLimit(ch, inp) {
+  ch = channelById(ch.id) ?? ch; // read again since, maybe
   const n = Math.round(Number(inp.value));
   if (!Number.isFinite(n) || n < 1 || n > 20) {
     toast(t("hops.range"));
@@ -1937,30 +1976,29 @@ async function saveHopLimit(ch, inp) {
   }
 }
 async function saveLimits(ch, change, said) {
-  const had = document.activeElement?.id;
+  let done = false;
   try {
     const [row] = must(await sb.from("channels").update(change).eq("id", ch.id).select("id, paused_at, daily_message_budget"));
     if (!row) throw new Error("no right to change this channel");
     ch = channelById(ch.id) ?? ch; // read again since, maybe
     Object.assign(ch, row);
-    toast(said);
+    done = true; toast(said);
   } catch (e) { toast(t("save.failed", { why: friendly(e) })); }
   renderAll(); // the list on the left and where a bot is added say it too
-  if (ch.id !== S.channelId) return;
-  renderLimits(ch); // also with the keyboard still in the box
-  if (["channel-pause", "channel-budget"].includes(had)) $(had)?.focus();
-  refreshSoon(true);
+  if (ch.id === S.channelId) refreshSoon(true);
+  return done;
 }
 const savePause = (ch, on) => saveLimits(ch, { paused_at: on ? new Date().toISOString() : null },
   t(on ? "limits.paused.done" : "limits.resumed.done", { channel: ch.name }));
-function saveBudget(ch, inp) {
+async function saveBudget(ch, inp) {
+  ch = channelById(ch.id) ?? ch;
   const n = inp.value.trim() === "" && !inp.validity?.badInput ? null : Number(inp.value || NaN);
   if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100000)) {
     toast(t("limits.range"));
     inp.value = ch.daily_message_budget ?? "";
     return;
   }
-  return saveLimits(ch, { daily_message_budget: n }, n ? t("limits.saved", { channel: ch.name, n }) : t("limits.saved.none", { channel: ch.name }));
+  if (!await saveLimits(ch, { daily_message_budget: n }, n ? t("limits.saved", { channel: ch.name, n }) : t("limits.saved.none", { channel: ch.name }))) inp.value = channelById(ch.id)?.daily_message_budget ?? "";
 }
 // ---- cards for task requests, task results and approval requests ----
 const CARDS = ["task_request", "task_result", "approval_request"];
@@ -5756,8 +5794,11 @@ $("connect-other").addEventListener("click", forgetConnect);
 $("connect-cancel").addEventListener("click", () => { const a = S.agents.find((x) => x.handle === S.connect?.handle); if (a) deleteBot(a); });
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
 $("channel-gear").addEventListener("click", async () => {
-  renderChannelHead(); openSheet("channel-sheet"); $("channel-panel").scrollTop = 0; loadGuard(); // what can be done with the channel comes first
-  try { await loadAbout(); renderChannelHead(); } catch (err) { toast(t("about.failed", { why: friendly(err) })); }
+  for (const x of $("channel-panel").querySelectorAll("details")) x.open = false;
+  aboutWhy = null;
+  renderChannelHead(); openSheet("channel-sheet"); $("channel-panel").scrollTop = 0; loadGuard();
+  try { await loadAbout(); } catch (err) { aboutWhy = err; toast(t("about.failed", { why: friendly(err) })); }
+  renderChannelHead();
 });
 $("audit-open").addEventListener("click", openAudit);
 $("ws-open").addEventListener("click", openWs);

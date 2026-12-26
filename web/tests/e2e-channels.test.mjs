@@ -175,7 +175,7 @@ check("not one request carried the text", !JSON.stringify(wire).includes(SECRET)
 
 // --- adding a bot
 $("channel-gear").click(); await wait(200);
-await press("加人或 bot", $("channel-bots")); await until(() => $("e2e-body").textContent.includes("@google"));
+await press("加人或 bot", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
 const google = [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@google"));
 check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("進不來") && !google.querySelector("button"), google?.textContent);
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@helper")).querySelector("button").click();
@@ -240,8 +240,19 @@ check("and nothing is sent there", !sentHere().length); $("body").value = "";
 w.localStorage.setItem("botdle.e2e", known); delete T.channels[1].archived_at; await read(true);
 check("restored: one can write again", !$("composer").hidden && $("archived-note").hidden);
 
+// --- who has the key, in the settings
+$("channel-gear").click(); await wait(200);
+const keyRow = (who) => [...$("channel-people").querySelectorAll(".rows > *")].find((x) => x.textContent.includes(who));
+check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1, $("channel-people").innerHTML.slice(0, 400));
+check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("channel-guard").children.length && !$("channel-brief").children.length);
+keyRow("helper").querySelector(".remove-bot").click(); await wait();
+check("taking one out asks first", $("ask").open && $("ask-title").textContent.includes("helper"), $("ask-title").textContent); $("ask-no").click(); await wait();
+await press("頻道代碼", $("channel-people")); await until(() => $("e2e-body").querySelector(".e2e-code code")?.textContent);
+check("the channel's code is one press away, with its copy button", $("e2e-body").querySelector(".e2e-code code")?.textContent.startsWith("bdc1_") && !!$("e2e-body").querySelector(".e2e-code button"), $("e2e-body").textContent.slice(0, 200)); $("e2e-sheet").close();
+$("channel-sheet").close();
+
 // --- a person, who may read back
-$("channel-gear").click(); await wait(200); await press("加人或 bot", $("channel-bots")); await until(() => $("e2e-body").textContent.includes("Ann"));
+$("channel-gear").click(); await wait(200); await press("加人或 bot", $("channel-people")); await until(() => $("e2e-body").textContent.includes("Ann"));
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ann")).querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
 $("e2e-body").querySelector("input[type=checkbox]").checked = true; server.dropAnswer = true;
 await press("一樣，加入頻道"); await wait(300);
