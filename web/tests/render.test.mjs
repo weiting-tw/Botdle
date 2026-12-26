@@ -312,7 +312,7 @@ check("closing once it is connected starts over next time", d.getElementById("co
   const $ = (id) => d.getElementById(id), text = (id) => $(id)?.textContent ?? "(not there)", tick = (ms = 30) => new Promise((r) => setTimeout(r, ms)), realNow = Date.now, clipboard = globalThis.navigator.clipboard;
   const ZH = "請設一個排程，每小時用 Botdle 的 get_new_messages 看一次有沒有找你的訊息，有就用 reply 回覆，沒有就安靜結束。";
   const EN = "Please set up a schedule: every hour, use get_new_messages of Botdle to check for messages to you. If there are any, answer with reply. If not, finish quietly.";
-  const says = (code) => { const s = d.querySelector("#settings-sheet [data-lang]"); s.value = code; s.dispatchEvent(new w.Event("change")); };
+  const says = (code) => { const s = d.querySelector("#account-menu [data-lang]"); s.value = code; s.dispatchEvent(new w.Event("change")); };
   let copied = null, later = 0;
   globalThis.navigator.clipboard = { writeText: async (x) => { copied = x; } };
   Date.now = () => realNow() + later;
