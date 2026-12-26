@@ -172,7 +172,7 @@ async function needed(sb) {
 }
 
 // ---- the list in the account settings ----
-// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), me(), stillIn }
+// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), me(), stillIn, added() }
 export function openPasskeys(what) {
   const { sb, el, ask, ago, friendly, toast, stillIn } = what, box = $("passkeys");
   let got = null, bad = null, run = 0, renaming = null, busy = false;
@@ -220,7 +220,7 @@ export function openPasskeys(what) {
     const typing = box.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
     box.replaceChildren(head,
       ...(got.length ? [el("ul", { class: "set-list" }, got.map(row)), el("p", { class: "help" }, t("passkeys.help"))] : [el("p", { class: "help" }, t("passkeys.none"))]),
-      el("button", { type: "button", id: "passkeys-add", onclick: add, disabled: busy }, t(busy ? "passkeys.adding" : "passkeys.add")),
+      el("button", { type: "button", id: "passkeys-add", onclick: () => add(), disabled: busy }, t(busy ? "passkeys.adding" : "passkeys.add")),
       el("p", { id: "passkeys-msg", class: "error", role: "alert" }));
     if (typing) box.querySelector("form input")?.focus();
   }
@@ -229,7 +229,8 @@ export function openPasskeys(what) {
   function stopRenaming(id) { renaming = null; draw(); focusRow(id, ".rename"); }
 
   // Confirm first when it is asked for, then the browser's own window, without starting over.
-  async function add() {
+  // at: where it says why it did not work.
+  async function add(at = "passkeys-msg") {
     if (busy) return;
     busy = true; draw();
     let error = null, made = null, closed = false;
@@ -250,13 +251,13 @@ export function openPasskeys(what) {
       // Auth names it after the app that keeps it, when it knows that one.
       const own = deviceName(navigator.userAgent);
       if (nameOf(made) === "Passkey" && own !== t("devices.unknown")) await sb.auth.passkey.update({ passkeyId: made.id, friendlyName: own }).catch(() => { /* it is called Passkey then */ });
-      toast(t("passkeys.added"));
+      what.added(); toast(t("passkeys.added"));
       await load();
     } else {
       draw();
       if (error) {
         if (error.code === "session_not_found") stillIn();
-        say($("passkeys-msg"), () => why(error, "add", friendly) || "");
+        say($(at), () => why(error, "add", friendly) || "");
       }
     }
     if (visible()) $("passkeys-add")?.focus();
@@ -283,5 +284,19 @@ export function openPasskeys(what) {
     await load();
     if (visible()) ($("passkeys-add") ?? $("set-heading")).focus();
   }
-  return { load, draw, any: () => !!got?.length };
+  // ---- the line above the messages, for an account that has none yet ----
+  const go = $("passkey-tip-go"), no = $("passkey-tip-no");
+  go.addEventListener("click", async () => {
+    go.disabled = no.disabled = true; say(go, () => t("passkeys.adding")); say($("passkey-tip-msg"), () => "");
+    await add("passkey-tip-msg");
+    go.disabled = no.disabled = false; say(go, () => t("passkeys.add"));
+    if (!$("passkey-tip").hidden) go.focus();
+  });
+  // Only where one press adds it: not when a code would be asked for first, nor when any of it can't be told.
+  async function offer(may) {
+    await load();
+    if (got?.length !== 0 || await needed(sb) !== false || !may()) return;
+    say($("passkey-tip-msg"), () => ""); $("passkey-tip").hidden = false;
+  }
+  return { load, draw, offer, any: () => !!got?.length };
 }

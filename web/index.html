@@ -152,6 +152,13 @@
     <div id="e2e-note" role="status" hidden></div>
     <div id="push-note" role="status" hidden></div>
     <section id="guide" data-i18n-label="guide.open" hidden></section>
+    <!-- passkeys.js, once, after signing in by mail -->
+    <div id="passkey-tip" role="status" hidden>
+      <p data-i18n="passkeys.tip"></p>
+      <button type="button" id="passkey-tip-go" data-i18n="passkeys.add"></button>
+      <button type="button" id="passkey-tip-no" data-i18n="passkeys.tip.no"></button>
+      <p id="passkey-tip-msg" class="error" role="alert"></p>
+    </div>
     <ol id="messages"></ol>
     <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
     <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>

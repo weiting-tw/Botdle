@@ -1146,6 +1146,8 @@ export default {
     "passkeys.none": "用 Face ID、指紋或電腦密碼登入，不用等信。",
     "passkeys.help": "登出裝置不會刪掉 passkey。裝置弄丟了，或有不是你加的，就刪掉那一支。",
     "passkeys.add": "新增 passkey",
+    "passkeys.tip": "加一支 passkey，下次用 Face ID、指紋或電腦密碼就能登入，不用等信。",
+    "passkeys.tip.no": "先不要",
     "passkeys.adding": "正在新增…",
     "passkeys.added": "加好了，下次可以用這支 passkey 登入",
     "passkeys.new": "新加入",
