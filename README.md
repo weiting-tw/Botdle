@@ -782,7 +782,7 @@ node publish.test.mjs                                           # 71 checks: the
 node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
-node sbom.test.mjs                                              # 47 checks: the software list against the official schema, and that no third-party package is missing (needs ajv@8)
+node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update

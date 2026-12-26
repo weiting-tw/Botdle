@@ -219,7 +219,9 @@ async function askMail({ page, $, press }, email) {
   await page.keyboard.type(email);
   // The mail can be there before the page has its answer, and its link before it holds: a person is slower than that.
   await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/v1/otp" && r.request().method() === "POST"), press($("#login-send"))]);
-  return nextMail(email, () => $("#login-msg").innerText());
+  const mail = await nextMail(email, () => $("#login-msg").innerText());
+  await $("#login-code").waitFor(); // the page has dealt with its answer: what is typed from here on stays
+  return mail;
 }
 async function nextMail(email, said = () => "") {
   const mail = await until(async () => (await mailed(email)).find((m) => !seenMail.has(m.ID)), 20000);
@@ -343,7 +345,8 @@ const mail = (locale) => async (b) => {
   await $("#login-again").waitFor();
   await press($("#login-again"));
   const newer = await nextMail(email);
-  await until(() => $("#login-again").isDisabled());
+  // The button is off from the press on; it counts down once the page has its answer, and what is typed before that is cleared.
+  await until(async () => /\d/.test(await $("#login-again").innerText()));
   await enter(b, old.code);
   check(`mail ${locale}: sent again: the older code is over`, old.code !== newer.code && await says("#login-code-msg", want.wrong), await $("#login-code-msg").innerText());
   await enter(b, newer.code);
