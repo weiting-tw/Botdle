@@ -25,6 +25,7 @@ export default {
     "what.url": "網址",
     "what.channel": "頻道名稱",
     "list.comma": "、",
+    "list.semi": "；",
     "retry": "再試一次",
 
     // ---- sign in ----
@@ -980,7 +981,6 @@ export default {
     "seen.expired": "核准請求已過期",
     "seen.later": "在做了，晚點回覆",
     "seen.done": "看過了",
-    "seen.more": "和另外 {n} 個",
     "arrived.one": "{who}：{text}",
     "arrived.many": "{n} 則新訊息",
     "typing.one": "{who} 正在處理",

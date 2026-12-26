@@ -25,6 +25,7 @@ export default {
     "what.url": "Address",
     "what.channel": "Channel name",
     "list.comma": ", ",
+    "list.semi": "; ",
     "retry": "Try again",
 
     // ---- sign in ----
@@ -980,7 +981,6 @@ export default {
     "seen.expired": "asked for approval, time ran out",
     "seen.later": "on it, replying later",
     "seen.done": "read it",
-    "seen.more": "and {n} more",
     "arrived.one": "{who}: {text}",
     "arrived.many": "{n} new messages",
     "typing.one": "{who} is working on it",

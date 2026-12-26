@@ -100,8 +100,8 @@ const $ = (id) => w.document.getElementById(id);
 const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const li = (id) => $("messages").querySelector(`[data-id="${id}"]`);
-const chips = (id) => [...li(id).querySelectorAll(".reaction")].map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
-const chip = (id, emoji) => [...li(id).querySelectorAll(".reaction")].find((b) => b.textContent.startsWith(emoji));
+const chips = (id) => [...li(id).querySelectorAll(".reaction:not(.eyes)")].map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
+const chip = (id, emoji) => [...li(id).querySelectorAll(".reaction:not(.eyes)")].find((b) => b.textContent.startsWith(emoji));
 const open = (id) => li(id).querySelector(".react-btn").click();
 const pick = async (emoji) => { [...$("emoji-pick").children].find((b) => b.textContent === emoji).click(); await wait(60); };
 const key = (k) => w.document.activeElement.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
@@ -111,8 +111,21 @@ check("a bot's emoji shows on the message, with its name", chips("q1").join() ==
 check("everyone who gave the same one is named, in one chip", chips("r1")[0] === "👍成員、@orca", chips("r1").join("|"));
 check("what is stored goes in as text, never as HTML", chips("r1")[1]?.startsWith(EVIL) && !li("r1").querySelector("img"));
 check("one from another channel isn't mixed in", !$("messages").textContent.includes("🎉"));
-check("the chain says that the bot has seen it, and opened, that it answered with an emoji", li("q1").querySelector(".chain summary").textContent === "👀@orca 看過了" && li("q1").querySelector(".chain .hint").textContent.includes("按了 👌，沒有另外回覆"), li("q1").querySelector(".chain")?.textContent);
+check("the chain says that the bot has seen it, and opened, that it answered with an emoji", li("q1").querySelector(".eyes").getAttribute("aria-label") === "👀：@orca 看過了" && li("q1").querySelector(".eyes-all .hint").textContent.includes("按了 👌，沒有另外回覆"), li("q1").textContent);
 check("every message has the button, a notice has not", li("q1").querySelector(".react-btn") && li("r1").querySelector(".react-btn") && !$("messages").querySelector(".notice-line .react-btn"));
+
+// ---- 👀 of the bots is no emoji to press; one's own is ----
+{
+  const eyes = () => li("q1").querySelector(".eyes"), yours = () => writes.filter((x) => JSON.stringify(x).includes("👀"));
+  eyes().click(); await wait(60);
+  check("pressing the bots' 👀 shows how they are doing, and stores nothing", !writes.length && !li("q1").querySelector(".eyes-all").hidden && eyes().textContent === "👀@orca", JSON.stringify(writes));
+  eyes().click();
+  open("q1"); await pick("👀"); await wait(400);
+  check("one's own 👀 still goes on, beside theirs", yours().length === 1 && chips("q1").join() === "👌@orca,👀你*" && eyes().textContent === "👀@orca", [JSON.stringify(writes), chips("q1")]);
+  chip("q1", "👀").click(); await wait(400);
+  check("and off again, and theirs stays", writes.map(([x]) => x).join() === "insert,delete" && chips("q1").join() === "👌@orca" && !!eyes(), [JSON.stringify(writes), chips("q1")]);
+  writes.length = 0;
+}
 
 // ---- adding and taking back ----
 open("r1");

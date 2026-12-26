@@ -579,6 +579,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .reply-btn .i { width: 16px; height: 16px; }
 .msg.me .msg-head { align-items: center; } .msg.me .acts > * { margin: 0; } .msg.me .msg-head .acts { margin-right: -8px; }
 /* Emoji on a message, in one row with the buttons that answer it. */
+.i-clock { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2%22/%3E%3C/svg%3E"); }
 .i-smile { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14c.8 1.300 2 2 3.500 2s2.700-.7 3.500-2M9 9.500v.5M15 9.500v.5%22/%3E%3C/svg%3E"); }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .acts:empty { display: none; }
 .acts > .reaction + .reply-btn { margin-left: 2px; } .msg:not(.me) > .acts > * { margin-top: 0; } .msg:not(.me) > .acts { margin-top: 2px; }
@@ -600,6 +601,19 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .reaction .emoji { font-size: 16px; line-height: 1.2; }
 .reaction[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .reaction:disabled { opacity: 1; }
+/* 👀, with the bots that have the message: it opens how each one is doing. What it says of that lies over the corner of the
+   emoji and takes no room: three dots as in the side bar while one is at work, a clock while one answers later. */
+.eyes .emoji { position: relative; }
+.eyes .badge { position: absolute; right: -5px; bottom: -4px; display: flex; align-items: center; justify-content: center; gap: 1.5px; height: 9px; border: 1.5px solid var(--paper); border-radius: 99px; box-sizing: content-box; }
+.eyes .busy { width: 14px; background: var(--busy); }
+.eyes .busy span { width: 2.5px; height: 2.5px; border-radius: 99px; background: var(--on-busy); animation: hopdot 1.5s ease-in-out infinite; }
+.eyes .busy span:nth-child(2) { animation-delay: 150ms; } .eyes .busy span:nth-child(3) { animation-delay: 300ms; }
+.eyes .later { width: 9px; background: var(--muted); }
+.eyes .later::before { content: ""; width: 9px; height: 9px; background: var(--paper); -webkit-mask: var(--hands) center / contain no-repeat; mask: var(--hands) center / contain no-repeat; --hands: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%223.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 5.5V13h5%22/%3E%3C/svg%3E"); }
+.eyes-all { width: fit-content; max-width: min(100%, 560px); margin-top: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); color: var(--muted); font-size: 13px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
+.eyes-all b { color: var(--text); } .eyes-all > div + div { margin-top: 8px; }
+.msg.me > .eyes-all { max-width: min(86%, 560px); }
+@media (forced-colors: active) { .eyes .badge, .eyes::after { forced-color-adjust: none; --paper: ButtonFace; --busy: ButtonText; --on-busy: ButtonFace; --muted: ButtonText; } }
 #emoji-pick { position: fixed; z-index: 4; display: flex; gap: 2px; width: min(362px, calc(100vw - 16px)); padding: 5px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); box-shadow: var(--shadow-md); }
 #emoji-pick[hidden] { display: none; }
 #emoji-pick button { flex: 0 1 42px; min-width: 0; height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 23px; line-height: 1; }
@@ -681,21 +695,21 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain .target { max-width: 100%; }
 .chain summary { overflow-wrap: anywhere; list-style: none; display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 3px 4px; border-radius: 8px; }
 .chain summary::-webkit-details-marker { display: none; }
-.chain summary::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
-.chain details[open] > summary::after { transform: rotate(-90deg); }
+.chain summary::after, .eyes::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
+.chain details[open] > summary::after, .eyes[aria-expanded="true"]::after { transform: rotate(-90deg); }
 .chain .all > .chain { margin-top: 6px; }
 .msg.me .chain .all > summary { justify-content: flex-end; }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
-.chain .seen .icon, .chain .eyes > summary .icon { width: 1.4em; } .chain .eyes .target .icon { display: none; }
+.chain .i.icon { width: 16px; height: 16px; }
 .chain .now .icon { width: 8px; height: 8px; margin: 0 4px; border-radius: 9px; background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }
-.chain .steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; }
-.chain .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
-.chain .step.fail { background: var(--bad-soft); color: var(--bad); }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; } .eyes-all .steps { padding: 4px 0 0; }
+.steps .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
+.steps .step.fail { background: var(--bad-soft); color: var(--bad); }
 .chain .hint { color: var(--muted); padding: 0 4px; overflow-wrap: anywhere; }
 .chain :is(.stuck, .fail) .body { width: 560px; max-width: 100%; margin-top: 4px; padding: 8px 12px; border-radius: var(--r); background: var(--warn-soft); text-align: left; }
 .chain .fail .body { background: var(--bad-soft); }
-.chain .stuck summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
+.chain :is(.stuck, .asks) summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
 .chain .hint .cmd { margin: 8px 0; }
 .chain .fail .small-btn { margin-top: 8px; display: block; }
@@ -1166,7 +1180,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* ---- phones ---- */
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .help, .small, .notice-line, .chain, .day { font-size: 14px; }
+  .help, .small, .notice-line, .chain, .eyes-all, .day { font-size: 14px; }
   #login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { display: none; }
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: 0 1 44%; }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
@@ -1175,7 +1189,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .msg:not(.me) > .text, .point[tabindex] { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */
   .msg:not(.me, .talk) > .msg-head { align-self: center; margin-bottom: 0; }
-  .msg:not(.me) > :is(.card, .attachments, .chain) { grid-column: 1 / -1; }
+  .msg:not(.me) > :is(.card, .attachments, .chain, .eyes-all) { grid-column: 1 / -1; }
   .msg:not(.me) > :is(.card, .attachments) { margin-top: 6px; }
   #composer { padding: 4px 12px max(12px, env(safe-area-inset-bottom)); }
   .sheet { width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 24px 24px 0 0; }

@@ -92,9 +92,11 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   tasks still get words. An emoji wakes no bot and uses up no round; a bot sees
   what you put on its messages the next time it is woken. An emoji approves
   nothing: a request for approval is decided with the buttons on its card.
-- 👀 under your message says which of the bots you mentioned have it: at work, on it
-  and answering later, waiting for an approval, or seen with nothing to add. It goes once
-  the bot has answered, and gives way to the reason when the bot can't answer anymore.
+- 👀 with names, among the emoji under a message, says which of the bots you mentioned
+  have it. Three small dots on it: one is at work. A small clock: one answers later.
+  Neither: they have seen it and have nothing to add. Tap it for each bot's steps and times.
+  It goes once the bot has answered. A bot that waits for an approval, or can't answer
+  anymore, has a line in words instead. Your own 👀 is an emoji of its own beside it.
 - Typing `@` in the message box lists this channel's bots and `@all`, with how each
   one is and how many `@all` wakes; type on to narrow it down, then tap a name or pick
   it with the arrows and Enter. A phone has an `@` button that opens the same list.

@@ -1454,10 +1454,77 @@ const misplaced = ($) => $("#messages").evaluate((box) => {
   const all = [...box.querySelectorAll(".msg")].filter((li) => li.querySelector(".reply-btn")), at = (n) => n.getBoundingClientRect(), room = at(box);
   const on = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
   return [...(box.scrollWidth > box.clientWidth ? ["the list is wider than its box"] : []), ...all.flatMap((li) => {
-    const buttons = [...li.querySelectorAll(".reply-btn, .react-btn")].map(at), rest = [...li.querySelectorAll(".text, .quote, .reaction, .attachments > *, .card, .point, .chain, .when, .who")].filter((n) => n.checkVisibility()).map(at);
+    const buttons = [...li.querySelectorAll(".reply-btn, .react-btn")].map(at), rest = [...li.querySelectorAll(".text, .quote, .reaction, .attachments > *, .card, .point, .chain, .eyes-all, .when, .who")].filter((n) => n.checkVisibility()).map(at);
     return [buttons.some((r) => r.left < room.left || r.right > room.right || r.width < 30 || r.height < 30) && "off the screen, or squeezed", buttons.some((r, i) => buttons.some((o, j) => j > i && on(r, o))) && "on each other", buttons.some((r) => rest.some((o) => on(r, o))) && "on something else"].filter(Boolean).map((x) => `${li.dataset.id}: ${x}`);
   })];
 });
+// ---- 👀: the bots that have a message, as one emoji among the others ----
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) await part(`👀, ${size}, ${locale}`, { ...options, locale, reducedMotion: "no-preference" }, async (b) => {
+  const { page, $, p } = b, say = (what, ...rest) => check(`👀, ${size}, ${locale}: ${what}`, ...rest), zh = locale === "zh-TW", T = p.tables;
+  T.agents.push({ ...T.agents[1], id: "a3", handle: "writer", display_name: "Writer" });
+  T.connectors.push({ ...T.connectors[1], id: "k3", agent_id: "a3", last_heartbeat_at: iso(9000), last_poll_at: iso(9000) });
+  T.channel_members.push({ ...T.channel_members[1], id: "g-a3", agent_id: "a3" });
+  const base = { ...T.messages[0], attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 }, more = (id, ago, x) => T.messages.push({ ...base, id, body: "@scout @coder @writer 看一下", created_at: iso(ago), ...x });
+  T.messages = T.messages.filter((m) => m.id === "m1");
+  more("mine", 60); more("theirs", 50, { sender_user_id: "u2" }); more("still", 40);
+  T.message_state_log = [];
+  const step = (message_id, connector_id, state, x) => T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(30), ...x });
+  for (const id of ["mine", "theirs"]) {
+    for (const k of ["k1", "k2"]) step(id, k, "dispatched");
+    step(id, "k1", "processing"); step(id, "k2", "replied", { detail: { no_reply: true } }); step(id, "k3", "failed", { reason_code: "model_auth_failed" });
+    for (const [emoji, agent_id] of [["🎉", "a1"], ["👌", "a2"], ["👍", "a1"], ["👍", "a2"]]) T.message_reactions.push({ message_id: id, channel_id: CH, emoji, agent_id, user_id: null, created_at: iso() });
+  }
+  step("still", "k1", "dispatched");
+  await enter(b); await settled($);
+  const row = (id) => $(`#messages [data-id="${id}"]`), eyes = (id) => row(id).locator(".acts > .eyes"), about = (id) => row(id).locator(".eyes-all");
+  const looks = (id) => row(id).locator(":scope > .acts").evaluate((n) => [...n.querySelectorAll(".reaction")].map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return { eyes: x.matches(".eyes"), top: r.top, high: r.height, same: [c.fontSize, c.fontWeight, c.color, c.backgroundColor, c.border, c.borderRadius, c.padding].join(), name: x.lastElementChild.getBoundingClientRect().left - r.left }; }));
+  for (const id of ["mine", "theirs"]) {
+    const [first, second, ...others] = await looks(id);
+    say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && (size === "wide" ? first.top === second.top : second.top - first.top === first.high + 10) && first.high === second.high && first.same === second.same && first.name === second.name, [first, second]);
+  }
+  say("nothing is off the screen or lies on something", !(await misplaced($)).length, await misplaced($));
+  say("the one that failed keeps its line, with the reason", /@writer .*(模型認證失敗|model)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
+  const name = zh ? "👀：@scout 處理中；@coder 看過了" : "👀: @scout working on it; @coder read it";
+  say("its name says who does what, and that it opens", await row("mine").getByRole("button", { name, exact: true, expanded: false }).count() === 1, await eyes("mine").getAttribute("aria-label"));
+
+  // At work: a badge with three dots that move, unless someone wants no motion. The shape stays, also in forced colours.
+  const badge = () => eyes("mine").locator(".badge.busy").evaluate((n) => { const r = n.getBoundingClientRect(), c = getComputedStyle(n), dots = [...n.children].map((x) => getComputedStyle(x)); return { wide: r.width, high: r.height, dots: dots.map((d) => d.width).join(), moves: dots.map((d) => d.animationName).join(), apart: new Set([c.backgroundColor, dots[0].backgroundColor, getComputedStyle(n.closest("button")).backgroundColor]).size }; });
+  const moving = await badge(); await page.emulateMedia({ reducedMotion: "reduce" }); const calm = await badge();
+  say("at work it has a badge with three dots that move", moving.wide > moving.high && moving.high > 8 && moving.dots.split(",").length === 3 && moving.moves === "hopdot,hopdot,hopdot" && moving.apart >= 2, moving);
+  say("with less motion they stand still, and the badge stays", calm.moves === "none,none,none" && calm.wide === moving.wide && calm.high === moving.high && calm.dots === moving.dots, calm);
+  if (engine !== "webkit") { await page.emulateMedia({ forcedColors: "active" }); const forced = await badge(); await page.emulateMedia({ forcedColors: "none" }); say("in forced colours the badge and its dots can be told from the button", forced.apart === 2, forced); }
+  await shot(b, `eyes-${size}-${locale}`);
+
+  // Pressed, it opens; it never adds or takes back an emoji.
+  const sent = () => p.calls.filter((r) => r.method() !== "GET" && r.url().includes("/rest/v1/message_reactions"));
+  await eyes("mine").click();
+  const says = (await about("mine").innerText()).replace(/\s+/g, " ");
+  say("pressed, it shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已派送 [\d:]+ 處理中 [\d:]+ @coder 看過了 已派送 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
+    && await row("mine").evaluate((n) => { const [acts, all, chain] = [":scope > .acts", ".eyes-all", ".chain"].map((s) => n.querySelector(s).getBoundingClientRect()); return acts.bottom <= all.top && all.bottom <= chain.top && all.left >= 0 && all.right <= innerWidth; }), says);
+  await shot(b, `eyes-${size}-${locale}-open`);
+  await page.waitForTimeout(500);
+  say("and sends nothing", !sent().length && await eyes("mine").getAttribute("aria-pressed") === null, sent().map((r) => r.method()));
+  const pick = async () => { await row("mine").hover(); await row("mine").locator(".react-btn").click(); await $("#emoji-pick button", { hasText: "👀" }).click(); };
+  await pick();
+  const own = row("mine").locator(".reaction:not(.eyes)", { hasText: "👀" });
+  say("a person's own 👀 goes on, as an emoji of its own beside it", await until(() => sent().length === 1) && sent()[0].method() === "POST" && await own.getAttribute("aria-pressed") === "true" && await eyes("mine").count() === 1 && !await misplaced($).then((x) => x.length), [sent().length, await row("mine").locator(".reaction").allInnerTexts()]);
+  await own.click(); say("and off again", await until(() => sent().length === 2) && sent()[1].method() === "DELETE" && await until(async () => !await own.count()) && await eyes("mine").count() === 1, sent().map((r) => r.method()));
+
+  // Drawn anew: it stays open, and the keyboard stays on it. All have seen it: no badge, and nothing in it moves.
+  await eyes("mine").focus(); const [was] = await looks("mine");
+  step("mine", "k1", "replied", { detail: { no_reply: true } }); tell(p, "UPDATE", "mine");
+  const calmed = await until(async () => !await eyes("mine").locator(".badge").count()), [now] = await looks("mine");
+  say("seen by all: the badge is gone, and the names and the height stay", calmed && now.high === was.high && now.name === was.name, [was, now]);
+  say("drawn anew, it is still open, with the keyboard on it", await about("mine").isVisible() && await eyes("mine").evaluate((n) => n === document.activeElement && n.getAttribute("aria-expanded") === "true"));
+  await page.keyboard.press("Enter"); say("the keyboard closes it", await about("mine").isHidden());
+  // A line gives way to it, and it gives way to a line.
+  const high = () => row("still").evaluate((n) => n.getBoundingClientRect().height), line = await high();
+  step("still", "k1", "processing"); tell(p, "UPDATE", "still"); await eyes("still").waitFor(); const chip = await high();
+  await eyes("still").focus(); step("still", "k1", "replied"); tell(p, "UPDATE", "still"); await row("still").locator(".chain .ok").waitFor();
+  say("when it comes and goes, the message grows by a few pixels at most", chip - line <= 8 && !await eyes("still").count(), [line, chip, await high()]);
+  say("once it is gone, the keyboard is at what came in its place", await row("still").locator(".chain summary").evaluate((n) => n === document.activeElement));
+});
+
 for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {
   const { page, $ } = b, name = `message buttons, ${size}${third ? ", a third one" : ""}`;
   await crowded(b, third);
@@ -1708,15 +1775,15 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
   await $("#toast").evaluate((n) => { n.hidden = true; }); // it goes by itself, and lies over what is measured here
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#paste-btn", "#at-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction:not(.eyes)", ".eyes", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#paste-btn", "#at-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
   // What holds a bot up is one line, until a tap or the keyboard opens it.
   const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
   const told = async () => (await page.context().newCDPSession(page).then((c) => c.send("Accessibility.getFullAXTree"))).nodes.find((n) => n.name?.value?.includes("沒在線上") && n.properties.some((x) => x.name === "expanded"))?.properties.find((x) => x.name === "expanded").value.value;
   const chromium = page.context().browser().browserType().name() === "chromium";
   const seen = $("#messages [data-id=m5]");
-  check("touch: the bots that have the message are one 👀 line, and a bot's own 👀 is not there twice", (await seen.locator(".chain > .eyes > summary").innerText()).replace(/\s+/g, " ").trim() === "👀 @coder 在做了，晚點回覆 · @scout 看過了" && !(await seen.locator(".reaction").allInnerTexts()).join().includes("👀"), await seen.innerText());
-  if (chromium) check("touch: a screen reader hears who has it and what they do, without the sign", (await page.context().newCDPSession(page).then((c) => c.send("Accessibility.getFullAXTree"))).nodes.some((n) => n.role?.value === "DisclosureTriangle" && n.name?.value?.trim() === "@coder 在做了，晚點回覆 · @scout 看過了"));
+  check("touch: the bots that have the message are one 👀 chip, a bot's own 👀 is not there twice, and nothing is left as a line", (await seen.locator(".acts > .reaction").allInnerTexts()).map((x) => x.replace(/\s+/g, "")).join() === "👀@coder、@scout,👍@scout" && !await seen.locator(".chain").count(), await seen.innerText());
+  check("touch: a screen reader hears who has it, what they do, and that it opens", await seen.getByRole("button", { name: "👀：@coder 在做了，晚點回覆；@scout 看過了", exact: true, expanded: false }).count() === 1, await seen.locator(".eyes").getAttribute("aria-label"));
   // A long reason may take two lines, by the width of the letters: what counts is that the line is all there is.
   const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
   check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
@@ -1734,7 +1801,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const near = await overlaps(page, "#messages", ".point button");
   check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
   await $('[data-id="m16"] .point button').click(); await $(".point.failed").waitFor();
-  await open($(".chain details")); await open($(".card details"));
+  await open($(".chain details")); await open($(".card details")); await seen.locator(".eyes").tap();
   await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await $("#to-latest").waitFor({ state: "hidden" }); // it lies over the last ones until the page hears that it is at the end
   await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]", ".point.failed button");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
@@ -2426,8 +2493,8 @@ async function tour({ page, $, p }, sweep) {
   await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
   p.down = false;
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .msg:has(.reply-btn)").last().hover(); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
-  await unfold("#messages");
-  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".chain .eyes > summary", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]"]);
+  await unfold("#messages"); await $(".eyes").evaluateAll((all) => all.forEach((n) => n.click()));
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".eyes", ".eyes .badge", ".eyes-all .step", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]"]);
   await $("#body").fill(""); await drawer();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");
   await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#signout"], undefined, "button"); await page.keyboard.press("Escape");
