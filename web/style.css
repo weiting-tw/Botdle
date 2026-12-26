@@ -939,6 +939,7 @@ label.duty-line { display: grid; gap: 6px; }
 .set-row:has(> [hidden]:last-child) { display: none; }
 .set-row > .btn { min-height: 44px; font-weight: 600; border: 1px solid var(--line); background: none; color: inherit; } .set-row > .btn:hover { background: var(--mist); }
 .sheet-body form.set-row { display: flex; flex-wrap: wrap; } form.set-row > :first-child { flex: 1 1 220px; } .set-do { flex: 1 1 260px; max-width: 340px; display: flex; gap: 8px; } .set-do input { flex: 1; min-width: 0; } .set-do button { flex: none; } form.set-row > .error { flex-basis: 100%; margin: 0; } form.set-row > .error:empty { display: none; }
+.set-list { margin: 0; padding: 0; list-style: none; } .set-row > button { min-height: 44px; } #devices .help { margin: 0 0 12px; } #devices .set-list + .help { margin-top: 4px; }
 .set-value { min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--muted); }
 #set-look > .help { margin: 16px 0 0; }
 #settings-sheet .member { min-height: 60px; border-top: 1px solid var(--line); } #ws-people details .member { border-top: 0; } #ws-people details { border-top: 1px solid var(--line); } #ws-mine > .link-btn { justify-self: start; min-height: 44px; }

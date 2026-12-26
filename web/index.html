@@ -347,7 +347,7 @@
   <div id="set-main">
     <div class="sheet-head"><button id="set-back" type="button" class="icon-btn" data-i18n-label="set.back" data-i18n-title="set.back"><span class="i i-back"></span></button><h2 id="set-heading" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
     <div id="set-body" class="sheet-body">
-      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登出 -->
+      <!-- 在這個工作區的名字、登入的信箱、🔒 頻道的鑰匙（secret.js）、登入中的裝置：這台先，其餘和 AI 助理由 devices.js 畫 -->
       <section id="set-me" hidden>
         <form id="me-form" class="set-row">
           <label for="me-input"><span data-i18n="me.label"></span><small data-i18n="me.help"></small></label>
@@ -355,7 +355,9 @@
           <p id="me-msg" class="error" role="alert"></p>
         </form>
         <div id="me-account" class="set-row"><span data-i18n="me.mail"></span><span id="me-mail" class="set-value"></span></div>
-        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
+        <h3 data-i18n="devices.title"></h3>
+        <div id="me-out" class="set-row"><span><span data-i18n="me.device"></span><small id="me-this" hidden></small><small id="signout-help" data-i18n="signout.help"></small></span><button id="signout" type="button" class="danger" data-i18n="side.signout" aria-describedby="signout-help" hidden></button></div>
+        <div id="devices"></div>
       </section>
       <!-- 只影響這台裝置：深淺和主色（theme.js）、語言、音效（sound.js）、安裝（phone.js） -->
       <section id="set-look" hidden>

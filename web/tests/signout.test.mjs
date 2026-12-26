@@ -39,8 +39,8 @@ const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
 let leaving = false; // the page is on its way out
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
 // One tab: its storage and the page in it now.
-function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
-  const T = { pages: 0, sent: [], errors: [], hold: null, session };
+function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, set = {} } = {}) {
+  const T = { pages: 0, sent: [], errors: [], hold: null, session, asked: 0, ...set };
   T.open = (address, local, tabOnly, values) => {
     T.pages++; leaving = false;
     const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
@@ -70,7 +70,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
       T.options = options;
       const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
       return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
+        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => { T.atStart?.(); f("INITIAL_SESSION", T.session); }); }, getUser: async (token) => { if (token) { T.asked++; T.token = token; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), signOut: async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null })) } };
     };
     const fetch = async (address, { headers = {}, body } = {}) => {
       const who = headers.Authorization?.split(" ")[1], p = String(address);
@@ -87,7 +87,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "" } = {}) {
     Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
     new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
   };
-  T.open("http://localhost:3000/" + query, Object.entries({ "botdle.lang": "en" }), Object.entries(stored), Object.entries(typed));
+  T.open("http://localhost:3000/" + query, Object.entries({ "botdle.lang": "en", ...local }), Object.entries(stored), Object.entries(typed));
   return T;
 }
 // All of the page, shown or not, that is the first person's.
@@ -157,6 +157,42 @@ for (const [way, go] of [
   check("the button in a mail, by someone who is signed in already: they stay, are told, and the link is not used", !T.$("app").hidden && !/bobs/.test(T.w.location.href) && /already signed in/.test(T.$("toast").textContent), T.$("toast")?.textContent);
   T.$("toast").textContent = ""; T.w.location.hash = "token_hash=bobs"; await wait(20);
   check("the same in the tab they have open", !T.$("app").hidden && !/bobs/.test(T.w.location.href) && /already signed in/.test(T.$("toast").textContent), T.$("toast").textContent);
+}
+
+// ---- signed out from another device, or run out ----
+{
+  const says = (T) => T.$("login-msg").textContent, KEY = "sb-x-auth-token", why = /signed out.*another device.*Sign in again/;
+  const T = await busyAlice();
+  check("the page asks once, when it opens, whether its sign-in is still there, with its token", T.asked === 1 && T.token === "alice", `${T.asked} ${T.token}`);
+  T.w.dispatchEvent(new T.w.Event("focus")); await wait();
+  check("coming right back doesn't ask again", T.asked === 1, T.asked);
+  const real = Date.now; Date.now = () => real() + 61000;
+  T.offline = true; T.w.dispatchEvent(new T.w.Event("focus")); await wait();
+  check("a minute later it does; no answer changes nothing", T.asked === 2 && T.pages === 1 && !T.$("app").hidden, `${T.asked} ${T.pages}`);
+  Date.now = () => real() + 130000;
+  T.gone = true; T.w.dispatchEvent(new T.w.Event("focus")); Date.now = real; await wait(150);
+  check("signed out from another device while it was open: the sign-in page, and why", T.pages === 2 && !T.$("login").hidden && T.$("app").hidden && why.test(says(T)), `${T.pages} ${says(T)}`);
+  check("nothing they had typed is left", !left(T), left(T));
+  T.gone = false; const again = T.pages; T.w.location.hash = ""; T.auth("SIGNED_OUT", null); await wait();
+  check("said once, and still there when supabase-js says it twice", T.pages === again && why.test(says(T)) && !T.w.sessionStorage.getItem("botdle.out"), says(T));
+
+  const drop = (t) => t.w.localStorage.removeItem(KEY);
+  const D = tab({ local: { [KEY]: "{}" }, set: { atStart: () => drop(D) } }); await wait();
+  check("opened later, when it was over already: why, as well", !D.$("login").hidden && why.test(says(D)), says(D));
+  const O = tab({ local: { [KEY]: "{}" } }); await wait();
+  check("it could not be checked and is still kept: nothing is claimed", !says(O), says(O));
+  const N = tab(); await wait();
+  check("nobody was signed in: nothing is said", !says(N), says(N));
+  const L = tab({ local: { [KEY]: "{}" }, query: "#token_hash=abc", set: { atStart: () => drop(L) } }); await wait();
+  check("opened with the button of a mail: that is what the page is about", !says(L) && !L.$("login-link").hidden, says(L));
+
+  const P = await busyAlice(); P.$("signout").click(); await wait(150);
+  check("their own press: no reason", P.pages === 2 && P.mark && !P.$("login").hidden && !says(P), says(P));
+  const A = tab({ session: ALICE }); await wait();
+  A.w.localStorage.setItem("botdle.left", Date.now()); A.auth("SIGNED_OUT", null); await wait(150);
+  check("nor in the other tabs of this browser", A.pages === 2 && !A.$("login").hidden && !says(A), says(A));
+  const F = tab({ session: ALICE }); await wait(); F.failing = true; F.$("signout").click(); await wait();
+  check("signing out failed: it doesn't count as their press", F.mark && !F.w.localStorage.getItem("botdle.left"));
 }
 
 // ---- answers that come late ----
