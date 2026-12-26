@@ -1448,6 +1448,7 @@ export default {
     "err.server": "The server has a problem right now. Try again in a moment",
     "err.files": "Files can't be sent right now. Tell whoever runs this Botdle",
     "err.task.taken": "Somebody has it already: {who}",
+    "err.task.limit": { one: "The {plan} plan has room for {n} task at a time. Finish it to add another", other: "The {plan} plan has room for {n} tasks at a time. Finish one to add another" },
     "err.task.e2e": "A 🔒 channel can't have tasks yet: their titles would be stored unencrypted",
     "err.task.notyours": "Only who added the task, who checks it, or a workspace owner or admin can do this",
     "err.task.has": "This bot is on this task already",

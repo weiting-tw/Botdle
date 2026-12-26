@@ -497,6 +497,10 @@ function sender(s: any) {
 // A tool result can carry its own MCP content (an image) under this key.
 const CONTENT = Symbol("content");
 
+// A task that found the task list full (private.plans.tasks_at_once): said in words, as only the hub knows why.
+const notListed = (m: any) => m?.task_listed === false
+  ? { task_listed: false, task_note: "This task is not on the task list, which is full on the plan of the workspace's owner. Nothing else is different: the work goes on, and a reply is its result." } : {};
+
 async function callTool(token: string, name: string, args: any): Promise<any> {
   switch (name) {
     case "list_channels": {
@@ -529,6 +533,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
           text: ev.message?.body,
           ...(ev.message?.approval ? { approval: ev.message.approval } : {}),
           ...(ev.message?.task ? { task: ev.message.task } : {}),
+          ...notListed(ev.message),
           attachments: ev.message?.attachments ?? [],
           ...(ev.message?.reply_to ? { replying_to: { from: who(ev.message.reply_to.sender), sender: sender(ev.message.reply_to.sender), hop: ev.message.reply_to.hop, text: ev.message.reply_to.body,
             ...(ev.message.reply_to.attachments?.length ? { attachments: ev.message.reply_to.attachments } : {}) } } : {}),
@@ -575,7 +580,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
       const messages = await rpc("hub_bot_read", { p_token: token, p_channel_id: id, p_limit: limit });
       await withAttachments(messages ?? []);
       // The function in the database calls every person "owner" in `from`.
-      for (const m of messages ?? []) m.from = who(m.sender);
+      for (const m of messages ?? []) Object.assign(m, { from: who(m.sender) }, notListed(m));
       return { channel: String(args.channel).replace(/^#/, ""), channel_context: channel_context ?? null, messages };
     }
     case "post_message": {

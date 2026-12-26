@@ -262,6 +262,8 @@ function friendly(err) {
   if (limit) return t("err.toobig", { n: limit[1] });
   const taken = raw.match(/^task_taken: (@\S+)/);
   if (taken) return t("err.task.taken", { who: taken[1] });
+  const full = raw.match(/^task_limit: at most (\d+) .*?, on the plan (.+)$/); // of whose workspace it is
+  if (full) return t("err.task.limit", { n: Number(full[1]), plan: full[2] });
   const cant = raw.match(/^(\w+): this bot can't be given the task/); // why it can't, as under a message
   if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
   const known = ERRORS.find(([re]) => re.test(raw));

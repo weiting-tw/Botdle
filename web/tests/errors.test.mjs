@@ -145,6 +145,8 @@ for (const lang of LANGS) {
   };
   let x = await said("task_taken: @orca has this task already");
   check(`${lang}: a task somebody has: who`, x === text["err.task.taken"].replace("{who}", "@orca"), x);
+  x = await said("task_limit: at most 5 unfinished tasks at a time, on the plan Small team");
+  check(`${lang}: a task list that is full: how many, on which plan`, x === (lang === "en" ? "The Small team plan has room for 5 tasks at a time. Finish one to add another" : "Small team 方案同時最多 5 個任務，完成一個就能再加"), x);
   for (const [raw, key] of [["channel_paused", "why.channel_paused"], ["bot_audience", "why.bot_audience"], ["not_in_channel", "why.not_in_channel"], ["nobody_knows", "err.task.cant"]]) {
     x = await said(`${raw}: this bot can't be given the task now`);
     check(`${lang}: a bot that can't be given a task, ${raw}: why`, !!text[key] && x === text[key], x);

@@ -1448,6 +1448,7 @@ export default {
     "err.server": "伺服器現在有問題，等一下再試",
     "err.files": "現在不能傳檔案，請通知管理這個 Botdle 的人",
     "err.task.taken": "已經有人認領了：{who}",
+    "err.task.limit": "{plan} 方案同時最多 {n} 個任務，完成一個就能再加",
     "err.task.e2e": "🔒 頻道還不能加任務，因為標題會存成沒有加密的文字",
     "err.task.notyours": "只有加入任務的人、確認的人、工作區的擁有者和管理員能做這件事",
     "err.task.has": "這個 bot 已經在做這個任務了",
