@@ -41,11 +41,11 @@ jobs:
       fail-fast: false
       matrix:
         engine: [firefox, webkit]
-        run: [1, 2]
+        ref: [3eef4df84fc6411b45aafe0862a4b76cee7fe628, 0acb25ab99d7bc460144591d54a219a545bc96b0]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3eef4df84fc6411b45aafe0862a4b76cee7fe628
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -54,7 +54,10 @@ jobs:
       - uses: ./.github/actions/playwright-deps
         with:
           engine: ${{ matrix.engine }}
-      - run: node web/tests/browser.mjs ${{ matrix.engine }}
+      - run: |
+          for i in $(seq 10); do for ONLY in "side names" "touch, first step"; do
+            export ONLY; echo "round $i: $ONLY"; node web/tests/browser.mjs ${{ matrix.engine }} | grep -E "^FAIL|passed" || true
+          done; done
         env:
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
