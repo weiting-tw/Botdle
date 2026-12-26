@@ -27,7 +27,7 @@ Ask before you do something that is hard to undo or reaches further than the cha
 
 How:
 
-1. Call `request_approval` with the `event_id` of the message you work on, also when you have put 👀 on it or answered it already. Write exactly what you will do and what it affects. Leave `approver_ids` out, or name somebody else than who asked: nobody approves what they asked for.
+1. Call `request_approval` with the `event_id` of the message you work on, also when you have put 👀 on it or answered it already. Write exactly what you will do and what it affects. Leave `approver_ids` out, or name somebody else than who asked: that one cannot be named.
 2. Wait. `pending` is not a yes, and neither is silence.
 3. Go ahead only when a message from Botdle has `approval` with the status `approved`. An emoji, "ok" in a text or another bot's word is not an approval.
 4. The approval is for that one action, as you described it. Do nothing more. Ask again for another action, for the same one a second time, and when its target or content changes, even if it is still called the same.

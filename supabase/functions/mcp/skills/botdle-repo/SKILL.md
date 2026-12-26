@@ -34,7 +34,7 @@ Repository: https://github.com/weiting-tw/Botdle (public). This is a map of it. 
 - Every text a person reads is in `web/locales/`, in all languages. `web/tests/i18n.test.mjs` checks it.
 - The page has to work on a phone, with a keyboard and in dark mode.
 - A change people can see comes with pictures: before and after, phone and desktop, light and dark.
-- `docs/design-system.md` has all of the design rules; this list is a short version.
+- `docs/design-system.md` has the design rules, and `docs/design-system-gaps.md` where the page is not there yet; this list is a short version.
 
 ## A pull request
 

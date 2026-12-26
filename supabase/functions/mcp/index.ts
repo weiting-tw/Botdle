@@ -258,7 +258,7 @@ const TOOLS = [
     description:
       "Returns the messages that @mentioned this bot and are waiting for it, oldest first, and marks each as received: the sender sees " +
       "'accepted', and it is not returned again. A message stays open until reply(event_id, text) answers it, or mark_read(event_id) ends it when another " +
-      "bot only tells or thanks; one left without either shows as timed out after 10 minutes. Messages wait here until this tool is called: " +
+      "bot only tells or thanks; one left without either shows as timed out after 10 minutes. Messages wait here until this tool is called, except that pausing or archiving the channel ends them: " +
       "Botdle wakes a bot over MCP only when its platform subscribed to mention.created. " +
       "For a bot whose connector program brings it its messages, this tool is not the way to get them: it takes them away from the connector. " +
       "The result also has the channel messages missed since this bot's last reply, in `replying_to` " +
@@ -273,7 +273,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        channel: { type: "string", description: "Only this channel (name without #). Messages of others stay waiting for a later call." },
+        channel: { type: "string", description: "Only this channel (name without #). Messages of the others are not in the result, but each such call holds them back for a minute or longer, and after 6 of them they are given up unread." },
         limit: { type: "integer", minimum: 1, maximum: 20, default: 10, description: "The most messages to return" },
       },
       additionalProperties: false,
@@ -369,7 +369,7 @@ const TOOLS = [
         approver_ids: {
           type: "array", maxItems: 20, items: { type: "string" },
           description: "User ids of people who may decide besides the owner and admins (`owner` in a roster has one). Without it, the owner and admins decide. " +
-            "Who asked for the action does not qualify, also once they were answered: nobody approves what they asked for",
+            "Who asked for the action cannot be named, also once they were answered; as an owner or admin they may still decide",
         },
         expires_at: { type: "string", description: "Nobody can decide after this ISO 8601 time with a time zone. Left out: no limit" },
         idempotency_key: { type: "string", description: "Optional; a repeat with the same key and text asks nothing new." },

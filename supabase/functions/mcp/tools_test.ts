@@ -66,6 +66,11 @@ Deno.test("the hints are the ones decided for each tool", async () => {
 
 Deno.test("names and arguments are the ones connected bots use", async () => {
   const { tools } = await ask(LEGACY, "tools/list");
+  const type = (p: any): unknown => p.type === "array" ? [type(p.items), p.maxItems] : p.type === "object" ? Object.fromEntries(Object.entries<any>(p.properties).map(([k, x]) => [k, type(x)])) : p.type;
+  const limits = Object.fromEntries(tools.flatMap((t: any) => Object.entries<any>(t.inputSchema.properties).filter(([, p]) => p.minimum ?? p.maximum ?? p.default).map(([k, p]) => [`${t.name}.${k}`, [p.minimum, p.maximum, p.default]])));
+  equal(limits, { "get_new_messages.limit": [1, 20, 10], "read_channel.limit": [1, 50, 20] }, "limits");
+  const file = [{ path: "string", name: "string", mime: "string", size: "integer" }, 10], TYPES: Record<string, unknown> = { event_id: "integer", limit: "integer", size: "integer", attachments: file, approver_ids: ["string", 20] };
+  for (const t of tools) for (const [k, p] of Object.entries<any>(t.inputSchema.properties)) equal(type(p), TYPES[k] ?? "string", `${t.name}.${k}`);
   equal(Object.fromEntries(tools.map((t: any) => [t.name, [Object.keys(t.inputSchema.properties), t.inputSchema.required ?? []]])), {
     list_channels: [[], []],
     get_new_messages: [["channel", "limit"], []],
@@ -90,6 +95,13 @@ Deno.test("texts state facts: they give the model no orders", async () => {
     texts.push([t.name, t.description]);
     for (const [k, p] of Object.entries<any>(t.inputSchema.properties)) texts.push([`${t.name}.${k}`, p.description ?? ""]);
   }
-  const order = /\b(you must|always|never call|don't|do not|when you connect|whenever you|when you run|make sure)\b/i;
+  const order = /\b(you must|you should|always|never (call|skip|use)|don't|do not|call this|(before|after) any other tool|on every run|when you connect|whenever you|when you run|make sure)\b/i;
   equal(texts.filter(([, text]) => order.test(text)).map(([where, text]) => `${where}: ${text.match(order)![0]}`), []);
+});
+
+// Each keeps a message from being lost or answered twice.
+Deno.test("what a bot has to know to miss no message is still said", async () => {
+  const { tools } = await ask(LEGACY, "tools/list"), text = Object.fromEntries(tools.map((t: any) => [t.name, JSON.stringify(t)]));
+  equal([[/it is not returned again/, /stays open until reply/, /takes them away from the connector/, /given up unread/], [/never posts twice/], [/still brings the result later/], [/is not an approval/, /stays open until a reply after it/]]
+    .map((list, i) => list.map((x) => x.test(text[["get_new_messages", "reply", "mark_read", "request_approval"][i]]))), [[true, true, true, true], [true], [true], [true, true]]);
 });
