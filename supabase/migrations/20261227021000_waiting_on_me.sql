@@ -1,9 +1,9 @@
 -- What waits for the signed-in person besides their tasks, over all the channels of a workspace: approval
 -- requests they may decide, and messages in which they asked a bot by @ and a bot failed or timed out in the
 -- last 2 days. Read only, worked out from messages, delivery events, their log and approvals.
--- A message that is a task (20261226180000_tasks) is left out: public.task_list has it, with its state.
+-- A message that is a task (20261227020000_tasks) is left out: public.task_list has it, with its state.
 --
--- Changes no data and no function that exists, and adds no index. Needs 20261226180000_tasks. To take it back:
+-- Changes no data and no function that exists, and adds no index. Needs 20261227020000_tasks. To take it back:
 --   drop function public.waiting_on_me(uuid);
 --   drop function private.waiting_on_me(uuid);
 --

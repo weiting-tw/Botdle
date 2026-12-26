@@ -14,6 +14,8 @@ import { fileURLToPath } from "url";
 const VENDOR = "web/vendor", DATA = "scripts/components", PINS = "connector/requirements-e2e.txt";
 const UPDATE = "run node scripts/components.mjs update";
 const IF_THERE = ["keyring"]; // what botdle.py uses only when the person has installed it
+// Where someone read the files of a package of the functions, and its package.json is not the whole truth: [license, note].
+const READ = { "@supabase/storage-js@2.7.1": ["MIT AND Apache-2.0", "Its package.json says MIT, and the license file in the package is Apache-2.0."] };
 const no = (what, how) => { throw new Error(`${what}: ${how}`); };
 const read = (root, file) => fs.readFileSync(path.join(root, file), "utf8");
 const data = (root, file) => { try { return JSON.parse(read(root, `${DATA}/${file}`)); } catch (e) { return no(`${DATA}/${file}`, `can't be read (${e.message}); ${UPDATE}`); } };
@@ -32,6 +34,8 @@ function purl(url, name, version, where = name) {
   const at = (type, n = name) => `pkg:${type}/${n.replace("@", "%40")}@${version}`;
   if (url === `https://registry.npmjs.org/${name}/-/${name.split("/").at(-1)}-${version}.tgz`) return at("npm");
   if (url === `https://static.crates.io/crates/${name}/${name}-${version}.crate`) return at("cargo");
+  const [, own, file] = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/files\/\d+\/([\w.-]+)$/.exec(url) ?? []; // a file of a release
+  if (file?.includes(version)) return `pkg:github/${own.toLowerCase()}@${version}`;
   const [, repo, ref, sub] = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:tree|blob)\/([\w.-]+)(?:\/(.+))?$/.exec(url) ?? no(where, `${url} is not the npm tarball or crate of ${name} ${version}, nor a place on GitHub`);
   // A place that has it in some version of its own, such as the fonts in the repository of PDF.js.
   if (!ref.includes(version)) return at("generic", name.toLowerCase().replace(/[^a-z0-9.]+/g, "-"));
@@ -66,6 +70,26 @@ const SIGNS = [
   [/\/registry\/src\/[^/\s]+\/([\w-]+?)-(\d+\.\d+\.\d+[\w.+-]*)\//g, (m) => [m[1], m[2]]],
   [/\x0cwasm-bindgen[\x01-\x1f](\d+\.\d+\.\d+)/g, (m) => ["wasm-bindgen", m[1]]],
 ];
+// What a font says about itself, in its table "name": https://learn.microsoft.com/typography/opentype/spec/name
+// -> { 5: the versions, 13: the licenses }, as the texts of all its languages
+function fontNames(font, where) {
+  const tables = font.length > 12 ? font.readUInt16BE(4) : 0, at = Array.from({ length: tables }, (_, i) => 12 + 16 * i).find((i) => font.toString("latin1", i, i + 4) === "name"), found = { 5: new Set(), 13: new Set() };
+  if (!at) no(where, "it is no font with names in it");
+  const start = font.readUInt32BE(at + 8), texts = start + font.readUInt16BE(start + 4);
+  for (let i = start + 6, end = i + 12 * font.readUInt16BE(start + 2); i < end; i += 12) {
+    const from = texts + font.readUInt16BE(i + 10), bytes = font.subarray(from, from + font.readUInt16BE(i + 8));
+    found[font.readUInt16BE(i + 6)]?.add(font.readUInt16BE(i) === 1 ? bytes.toString("latin1") : Buffer.from(bytes).swap16().toString("utf16le")); // 1: from old Macs, one byte for a letter
+  }
+  return found;
+}
+// How the licenses are called in there. Another one has to be read by someone, and then added here.
+const IN_FONTS = [[/^Licensed under the SIL Open Font License, Version 1\.1$/, "OFL-1.1"]];
+function sameInFont(c, font, file) {
+  const { 5: versions, 13: licenses } = fontNames(font, file);
+  if (!licenses.size) no(file, `the font names no license, and the table says ${c.license}`);
+  for (const l of licenses) if (IN_FONTS.find(([says]) => says.test(l))?.[1] !== c.license) no(file, `the font itself says "${l}", and the table says ${c.license}`);
+  if (![...versions].some((v) => v === `Version ${c.version}`)) no(file, `the font itself says "${[...versions].join('", "')}", and the table says ${c.version}`);
+}
 function rowsOf(root) {
   const file = `${VENDOR}/README.md`, text = read(root, file);
   const packages = table(text, PACKAGES, file).map((r) => ({ name: r.Package, version: r.Version, license: r.License, url: r["npm tarball"], hash: quoted(r["npm integrity"])[0] ?? "", inside: null, listed: quoted(r.Files), dir: `${r.Package.split("/").at(-1)}-${r.Version}` }));
@@ -111,6 +135,7 @@ function readWeb(root) {
   for (const f of there) {
     if (LICENSE.test(f) && !read1.has(f)) no(`${VENDOR}/${f}`, `no component in ${table} has it as its license`);
     if (!LICENSE.test(f) && !claimed.has(f)) no(`${VENDOR}/${f}`, `it belongs to no component in ${table}`);
+    if (/\.(ttf|otf)$/.test(f)) for (const c of all) if (c.files.includes(f)) sameInFont(c, fs.readFileSync(path.join(root, VENDOR, f)), `${VENDOR}/${f}`);
     if (!/\.(m?js|wasm)$/.test(f)) continue;
     const text = fs.readFileSync(path.join(root, VENDOR, f), "latin1");
     for (const [sign, what] of SIGNS) for (const m of text.matchAll(sign)) {
@@ -166,11 +191,13 @@ function readFunctions(root, web) {
   for (const d of direct) take(d.name, d.version, d.from);
   const extra = packages.find((p) => !used.has(p));
   if (extra) no(`${id(extra)} in ${file}`, `nothing uses it any more; ${UPDATE}`);
+  const old = Object.keys(READ).find((x) => !packages.some((p) => id(p) === x));
+  if (old) no(old, "nothing uses it any more; take it out of READ in scripts/components.mjs");
   return packages.map((p) => {
-    const where = `${id(p)} in ${file}`, ranges = [...new Set(used.get(p))], same = web.find((c) => c.purl === `pkg:npm/${p.name.replace("@", "%40")}@${p.version}`), notes = same && same.license !== p.license ? [same.note] : [];
+    const where = `${id(p)} in ${file}`, ranges = [...new Set(used.get(p))], same = web.find((c) => c.purl === `pkg:npm/${p.name.replace("@", "%40")}@${p.version}`), [seen, why] = READ[id(p)] ?? [], notes = seen ? [why] : same && same.license !== p.license ? [same.note] : [];
     if (!p.code) notes.push("Only type declarations: nothing of it runs.");
     if (!ranges.includes(p.version)) notes.push(`Not pinned: it is asked for as ${ranges.join(" and ")}, and ${p.version} is what npm had for that on ${taken}. The version in use is the one npm had when the functions were deployed.`);
-    return { name: p.name, version: p.version, license: same?.license ?? license(root, p.license, where), url: p.url, purl: purl(p.url, p.name, p.version, where), hashes: [hash(p.integrity, where)], inside: null, ...(notes.length && { note: notes.join(" ") }), scope: p.code ? "required" : "optional", needs: Object.keys(p.needs).sort(compare) };
+    return { name: p.name, version: p.version, license: license(root, seen ?? same?.license ?? p.license, where), url: p.url, purl: purl(p.url, p.name, p.version, where), hashes: [hash(p.integrity, where)], inside: null, ...(notes.length && { note: notes.join(" ") }), scope: p.code ? "required" : "optional", needs: Object.keys(p.needs).sort(compare) };
   }).sort((a, b) => compare(id(a), id(b)));
 }
 

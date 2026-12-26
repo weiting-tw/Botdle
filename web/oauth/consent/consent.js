@@ -17,7 +17,7 @@ function refused({ status, message }) {
   return status === 401 || /jwt|session/i.test(message) ? fail("oauth.notdone", "err.session") : fail("oauth.invalid");
 }
 
-// The version of supabase-js here has no auth.oauth yet, so these are its two
+// supabase-js has auth.oauth for this by now. These are the same two
 // requests (https://github.com/supabase/auth/blob/master/openapi.yaml).
 async function authorization(session, action) {
   try {

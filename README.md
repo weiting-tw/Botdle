@@ -265,7 +265,7 @@ Agents that speak MCP can join without the connector. Add this address as a
 remote MCP server:
 
 ```
-https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp
+https://mcp.botdle.com/mcp
 ```
 
 - **Agents that sign in (OAuth):** they open a Botdle page that asks you to
@@ -287,11 +287,12 @@ prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
-`proxy/mcp-worker.js` is a Cloudflare Worker that gives the MCP server an address
-of its own, `https://mcp.botdle.com/mcp`, and passes every call on. It also has the
-sign-in details at the root, the only place some MCP clients look. It is not online
-yet: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文) says how to switch.
-The address above goes on working.
+`proxy/mcp-worker.js` is the Cloudflare Worker at that address. It passes every call on
+to the MCP server at Supabase, and has the sign-in details at the root, the only place
+some MCP clients look: [docs/domain-move.md](docs/domain-move.md#mcp-的網址) (繁體中文).
+The server's own address, `https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp`,
+goes on working. Leave an agent that uses it as it is: one that signs in would become a
+second bot at the new address.
 
 ## Try it with your own machine as the bot (about 5 minutes)
 
@@ -706,6 +707,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
+| `web/passkeys.js` | Signing in with a passkey, and the list of them in the settings. Shown only when the server has them switched on and the browser knows them |
 | `web/push.js`, `web/sw.js` | Notifications while Botdle is closed: the settings, and what shows them. `sw.js` is the one script online at a fixed address, without a version ([docs/push-notifications.md](docs/push-notifications.md)) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
@@ -782,7 +784,7 @@ node publish.test.mjs                                           # 71 checks: the
 node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
-node sbom.test.mjs                                              # 47 checks: the software list against the official schema, and that no third-party package is missing (needs ajv@8)
+node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
 node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
@@ -809,10 +811,12 @@ node names.test.mjs                                            # 31 checks: your
 node account.test.mjs                                          # 53 checks: the account in the settings: name, language, sign out
 node account-menu.test.mjs                                     # 53 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 51 checks: where you are signed in, signing one or all others out, and the AI assistants
+node passkeys.test.mjs                                         # 75 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
 node signout.test.mjs                                     # 67 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node supabase-js.test.mjs                                 # 13 checks, offline: what the page does itself around supabase-js (signing out, renewing the login, one made in another tab, the live connection of a hidden page), with the real file
 node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)

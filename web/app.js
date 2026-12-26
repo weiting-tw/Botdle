@@ -17,9 +17,13 @@ async function askedEarly(url, { headers } = {}) {
 let signingIn = /[#&]access_token=/.test(location.hash); // back from Supabase, or the code or the button of the mail was used
 const hasLogin = () => { try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { return false; } }; // storage may be blocked
 const hadLogin = hasLogin(); // before supabase-js looks at it: it takes away one that has ended
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetch: async (...args) => {
+// db.retry: a read that failed says so at once. The page has its own ways to try again, and supabase-js would first try for 7 s.
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { db: { retry: false }, global: { fetch: async (...args) => {
+  await asThem(...args);
+  if (signOut.told && String(args[0]).includes("/auth/v1/logout")) return new Response(null, { status: 204 }); // the server knows already
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
+  if (/\/auth\/v1\/passkeys\/authentication\/verify$/.test(args[0])) passkeyLogin?.picked();
   const r = await askedEarly(...args) ?? await fetch(...args);
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
@@ -31,6 +35,21 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { fetc
   if (!S.session && String(args[0]).includes("/rest/v1/")) return new Promise(() => {});
   return r;
 } } });
+// After a token could not be renewed, as without a network, supabase-js doesn't try again for a minute, and meanwhile
+// reads with the key of the page, which may read nothing. Someone who is signed in doesn't wait for that minute:
+// the next read tries, and goes out as them. There is no other way to end the minute than to take away its note.
+const renewNow = () => { sb.auth.lastRefreshFailure = null; };
+async function asThem(url, { headers } = {}) {
+  // The address first: back from the mail, supabase-js asks Auth before there is an S.
+  if (!String(url).includes("/rest/v1/") || !S.session || headers?.get?.("authorization") !== `Bearer ${SUPABASE_PUBLISHABLE_KEY}`) return;
+  // It failed just now, for this very read: half a minute of trying is over, so it says so instead of starting again.
+  if (sb.auth.lastRefreshFailure?.expiresAt > Date.now() + 59_000) return;
+  renewNow();
+  const { data } = await sb.auth.getSession();
+  // Someone signed in in another tab: that is known here a moment before what the tab stored can be read (WebKit). Until then, by what it told.
+  const own = data.session ?? (S.session?.expires_at > Date.now() / 1000 ? S.session : null);
+  if (own) headers.set("Authorization", `Bearer ${own.access_token}`);
+}
 const $ = (id) => document.getElementById(id);
 drawStill(); liven();
 const S = {
@@ -154,6 +173,7 @@ const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while 
 // person can do about them, in their language.
 const ERRORS = [
   [/^signed_out/, "err.signedout"],
+  [/^confirm_first/, "err.confirmfirst"],
   [/^e2e_stopped/, "err.e2e.stopped"],
   [/^e2e_dedicated/, "err.e2e.dedicated"],
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
@@ -268,6 +288,7 @@ function friendly(err) {
   if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
   const known = ERRORS.find(([re]) => re.test(raw));
   if (known) return t(known[1]);
+  if (err?.name === "AuthRetryableFetchError" && err.status >= 500) return t("err.server"); // of Auth, in whatever words
   // Never shown as it came, in any language: what it says is for whoever helps.
   const e = Object(err);
   if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
@@ -430,8 +451,11 @@ function chainFor(msg) {
     const ended = reached.get("replied"), after = ended?.detail?.no_reply ? cameBack(msg, g.agentId, ended.at) : null;
     const asks = after?.asked === "pending";
     if (after?.answer && !asks) reached.set("replied", { state: "replied", at: after.answer.created_at });
+    // A person sent the task back, or gave it to the same bot once more: a new message has it now, and nothing failed.
+    const again = terminal?.reason_code === "reassigned" && !!terminal.detail?.agent_id && terminal.detail.agent_id === terminal.detail.to_agent_id;
     let cls, icon, summary, hint = "", seen = null; // seen: one of SEEN, for a bot that has the message and has not answered it in words
-    if (terminal) {
+    if (again) { cls = "ok"; icon = "↻"; summary = t("chain.again"); }
+    else if (terminal) {
       const sealed = terminal.detail?.e2e;
       const code = sealed && terminal.reason_code === "other" ? (Object.hasOwn(SEALED, sealed) ? SEALED[sealed] : "e2e_check")
         : REASONS.includes(terminal.reason_code) ? terminal.reason_code : "other";
@@ -472,7 +496,8 @@ function chainFor(msg) {
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
-    if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
+    if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
+    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
     const key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
       const alone = `${key}|alone`; // open and in sight
@@ -483,7 +508,7 @@ function chainFor(msg) {
       el("div", { class: "body" }, hint ? el("div", { class: "hint" }, hint) : null, steps));
     if (S.openSteps.has(key)) more.open = true;
     const stuck = cls === "fail" || cls === "now stuck";
-    const state = cls === "now stuck" ? t("chain.held") : terminal ? stepLabel(terminal.state)
+    const state = cls === "now stuck" ? t("chain.held") : again ? t("step.again") : terminal ? stepLabel(terminal.state)
       : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? "step.over" : "step.read") : stepLabel(current ?? "dispatched");
     bots.push({ key, who, stuck, seen: left ? null : seen, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
@@ -1571,7 +1596,7 @@ function showSet(id, into = true) {
 }
 const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
-  me: () => readDevices(),
+  me: () => { readDevices(); readPasskeys(); },
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
   push: () => S.push?.open(),
@@ -1590,12 +1615,29 @@ function renderSetNav() {
   put("plan-name", planNow() ? planName(S.plan.plan) : "");
   if (setOpen("audit", "plan") && $(`${openSet.at}-open`).hidden) showSet("me", $("settings-sheet").classList.contains("in"));
 }
+// passkeys.js, where the browser knows passkeys and the owner has switched them on; null everywhere else. Asked once.
+let keysPart = null;
+const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
+  : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
+let passkeyLogin = null, passkeys = null;
+async function offerPasskey() {
+  const m = await passkeysPart();
+  if (!m || S.session || $("login").hidden) return;
+  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
+  passkeyLogin.show();
+}
+async function readPasskeys() {
+  const m = await passkeysPart();
+  if (!m || !S.session) return;
+  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn });
+  await passkeys.load();
+}
 // Where this person is signed in, and the AI assistants that use their account: devices.js.
 let devices = null;
 async function readDevices() {
   try {
     devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
-      lifetime: () => S.session?.expires_in ?? 3600, renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
+      lifetime: () => S.session?.expires_in ?? 3600, passkeys: () => !!passkeys?.any(), renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
   } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
   await devices.load();
 }
@@ -2473,15 +2515,14 @@ const notUsedPill = () => [t("task.unused"), "bad"];
 function taskStatus(m, agentId) {
   const a = assignment(m.id, agentId);
   if (a?.state === "done") {
-    // A person may end a task that the bot has not answered: then no result is in, and the log says so. An answer has no agent_id there, only its connector.
-    const steps = S.log.filter((l) => l.message_id === m.id && (l.detail?.agent_id ?? S.connectors.find((c) => c.id === l.connector_id)?.agent_id) === agentId);
-    const over = steps.some((l) => l.detail?.task_done), answered = steps.some((l) => l.state === "replied" && !l.detail?.task_done) || S.messages.some((r) => r.reply_to_id === m.id && r.sender_agent_id === agentId && ["text", "task_result"].includes(r.type));
-    return taskPill(over && !answered ? "over" : "result");
+    // A person may end a task without a result: then the log says so. Handed in with the tools there is no message either, and no such note.
+    const over = S.log.some((l) => l.message_id === m.id && l.detail?.task_done && l.detail.agent_id === agentId);
+    return taskPill(over && !a.result_message_id ? "over" : "result");
   }
   if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
     const to = S.assignments.find((x) => x.id === a.reassigned_to);
-    return [to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
+    return [to?.agent_id === agentId ? t("task.again") : to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
   }
   if (S.messages.some((r) => r.type === "task_result" && r.reply_to_id === m.id && r.sender_agent_id === agentId)) return taskPill("result");
   const perConnector = new Map();
@@ -3958,7 +3999,7 @@ async function readChannel() {
     sb.from("message_state_log").select(LOG)
       .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
     sb.from("delivery_events").select(DELIVERY).eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
-    sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to")
+    sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to,result_message_id")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
     readReactions(ch, messages),
     asks.length ? sb.from("approvals")
@@ -4325,7 +4366,7 @@ function subscribe() {
   // Join as the person who is signed in. The first time supabase-js still holds the key
   // of the page, with which nobody may read these tables, and after a sleep a token that
   // has run out; this gets the one of now. Without one it is tried all the same.
-  Promise.resolve().then(() => sb.realtime.setAuth()).catch((e) => console.warn("realtime:", e)).then(() => {
+  Promise.resolve().then(() => { renewNow(); return sb.realtime.setAuth(); }).catch((e) => console.warn("realtime:", e)).then(() => {
     if (S.realtime !== sub) return; // replaced meanwhile
     sub.subscribe((status) => {
       if (S.realtime !== sub) return;
@@ -4336,8 +4377,10 @@ function subscribe() {
 // Every 5 seconds while the page is visible: let health go stale on time (a
 // bot that stops sends nothing), read everything once a minute for what is not
 // pushed (every 15 seconds while the live connection is down), and start over
-// when it stays down.
+// when it stays down. Hidden, only the live connection is kept: a sound has to tell of a message then, and
+// supabase-js doesn't connect again by itself while the page is hidden.
 function tick() {
+  if (document.hidden && S.session && S.downSince) { renewNow(); sb.realtime.connect(); } // as the person, not with the key of the page
   if (!S.session || !S.workspace || document.hidden) return;
   stillSignedIn(300000);
   if (Date.now() - S.planAt >= 300000) loadPlan(); else { renderPlan(); renderPlanSheet(); } // an introductory price may have ended
@@ -4806,7 +4849,7 @@ function openNewChannel() {
   openSheet("new-sheet");
 }
 function mayPickLocked() {
-  const secret = S.secret, may = secret?.vault.state === "ready" && S.channels.some((c) => "e2e" in c);
+  const secret = S.secret, may = !!secret?.vault.rooms && S.channels.some((c) => "e2e" in c);
   $("new-channel-kind").hidden = !secret;
   $("new-kind-locked").disabled = !may;
   $("new-kind-keys").hidden = may;
@@ -5190,7 +5233,7 @@ async function markGuide(mark) {
   const key = guideKey(), name = guide.member ? "guide_member" : "guide";
   try { if (mark === "off") localStorage.setItem(key, mark); else localStorage.removeItem(key); } catch { /* storage may be blocked */ }
   try {
-    const { error } = await sb.auth.updateUser({ data: { [name]: mark } }); // the server leaves the other keys alone
+    const { error } = await (markGuide.now = sb.auth.updateUser({ data: { [name]: mark } })); // the server leaves the other keys alone
     if (!error && mark === "off") localStorage.removeItem(key);
   } catch { /* "off" is sent again when the page is loaded the next time */ }
 }
@@ -5219,8 +5262,7 @@ async function whatISaid() {
     return { last: mine.length ? sentAt(mine[0]) : 0, answered: answers.length > 0 };
   } catch (e) { console.error(e); return null; }
 }
-// Signing in doesn't wait for this: supabase-js calls back while it holds its lock,
-// which the calls here need too.
+// Signing in doesn't wait for this.
 async function startGuide() {
   Object.assign(guide, { member: onlyMember(), since: 0 });
   const current = guideRun(), key = guideKey(), name = guide.member ? "guide_member" : "guide";
@@ -5887,7 +5929,7 @@ function clearTyped() { for (const n of document.querySelectorAll("input:not([ty
 async function stillSignedIn(gap = 0) {
   if (!S.session || Date.now() - (stillSignedIn.at ?? 0) < gap) return;
   stillSignedIn.at = Date.now();
-  // Given the token, getUser() waits for no lock: it can be asked from inside another request. Nobody waits longer than 20 s for it.
+  // Given the token, getUser() waits for nothing else: it can be asked from inside another request. Nobody waits longer than 20 s for it.
   const ask = async () => { try { await Promise.race([sb.auth.getUser(S.session.access_token), new Promise((ok) => setTimeout(ok, 20000))]); } catch { /* asked again later */ } };
   await (stillSignedIn.now ??= ask().finally(() => { stillSignedIn.now = null; }));
 }
@@ -5909,7 +5951,7 @@ async function signedIn(session) {
   leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume(); useLink();
-  showHome(false);
+  showHome(false); passkeyLogin?.stop();
   setMailed(null); clearTimeout(waiting);
   dropByPassword();
   if (mailLink) alreadyIn();
@@ -5971,7 +6013,7 @@ async function loadSecret(session) {
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
+      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }
@@ -6039,7 +6081,7 @@ function signedOut() {
   showLogin();
   keepLink();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
-  syncLayout(); showHome(true);
+  syncLayout(); showHome(true); offerPasskey();
   offerLeftKeys();
   // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
   try { if (!Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) dropPush(); } catch { /* storage may be blocked */ }
@@ -6292,12 +6334,23 @@ async function signOut() {
   // From the search, or once the menu made room for the question about the keys, neither button is in sight.
   const busy = !$("settings-sheet").open && !accountOpen() && t("signout.busy");
   if (busy) toast(busy, 60_000);
-  leftHere(true);
+  leftHere(true); signOut.told = false;
   try {
     if (S.push || pushKept()) hadPush = await dropPush(hub); // first: afterwards nobody may tell the server
-    // Only here: without a scope every device of this person is signed out.
-    const { error } = await sb.auth.signOut({ scope: "local" });
+    await markGuide.now?.catch(() => {}); // its answer would put the session back
+    // The server first. supabase-js forgets the session before it asks, and the page is loaded again at that: the
+    // request could be cut off, or fail, and this device would stay signed in there with nobody told.
+    renewNow();
+    const { data, error } = await sb.auth.getSession();
     if (error) throw error;
+    if (data.session) {
+      const { error: kept } = await sb.auth.admin.signOut(data.session.access_token, "local");
+      // Over there already: these, and what supabase-js makes of "session_not_found" (its status is 400 then).
+      if (kept && kept.name !== "AuthSessionMissingError" && ![401, 403, 404].includes(kept.status)) throw kept;
+    }
+    signOut.told = true;
+    // Only here: without a scope every device of this person is signed out.
+    await sb.auth.signOut({ scope: "local" });
   } catch (err) {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
     if (S.session) leftHere(false);
@@ -6428,8 +6481,8 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
 $("bot-sheet").addEventListener("close", () => {
   // The channel's settings may have been drawn anew under it.
   if (botFrom.settings && $("channel-sheet").open) $("channel-bots").querySelector(`[data-duty="${S.botId}"]`)?.focus();
-  // So may its row in the list, which the browser then no longer finds to go back to.
-  else if ($("bot-sheet").contains(document.activeElement)) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
+  // So may its row in the list, which the browser then no longer finds to go back to: the keyboard is still in here, or nowhere.
+  else if ($("bot-sheet").contains(document.activeElement) || document.activeElement === document.body) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
   S.botId = null;
 });
 for (const x of BOT_TABS) $(`bot-tab-${x}`).addEventListener("click", () => showBotTab(x));
@@ -6630,7 +6683,7 @@ onLang(() => {
   renderConnectPreview();
   showConnect();
   S.secret?.redraw();
-  devices?.draw();
+  devices?.draw(); passkeys?.draw();
   if (deleting) renderDelete();
 });
 

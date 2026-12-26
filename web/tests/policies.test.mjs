@@ -30,6 +30,7 @@ check("filled in, nothing is pending, and what was there is kept", !pending(FULL
 
 // ---- what publish-web.mjs builds ----
 const SITES = JSON.parse(fs.readFileSync(path.join(root, "scripts/sites.json"), "utf8")), { old: { url: OLD }, app: { url: APP }, www: { url: WWW } } = SITES;
+SITES.mcp.shown = false; // the other switch, which changes files too: mcp-address.test.mjs
 function build(values, kind, sites = SITES, from = root) {
   const out = path.join(tmp, `out${++n}`);
   put(tmp, { [`values${n}.json`]: values, [`sites${n}.json`]: JSON.stringify(sites) });
