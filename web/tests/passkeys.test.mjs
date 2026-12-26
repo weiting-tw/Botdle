@@ -54,7 +54,7 @@ check("then it is, and the browser may suggest one for the address", !$("login-p
 check("sending the mail comes first", $("login-send").compareDocumentPosition($("login-passkey")) & 4 && $("login-send").classList.contains("primary") && !$("login-passkey").classList.contains("primary"));
 const press = async (error) => { answers.push(error); told = []; logins = []; $("login-passkey").click(); await wait(); return told.at(-1); };
 for (const [name, error, text] of [
-  ["cancelled, too late, or none here", denied(), /沒有用 passkey 登入.*再試一次.*還沒加過.*先用信登入.*「設定 › 帳號」新增 passkey/], ["deleted", fail("webauthn_verification_failed"), /可能已經刪除。請用信登入/], ["deleted, as Auth may say it one day", fail("webauthn_credential_not_found"), /可能已經刪除/],
+  ["cancelled, too late, or none here", denied(), /沒有用 passkey 登入.*再試一次，或用信登入.*還沒加過.*登入後到「設定 › 帳號」新增/], ["deleted", fail("webauthn_verification_failed"), /可能已經刪除。請用信登入/], ["deleted, as Auth may say it one day", fail("webauthn_credential_not_found"), /可能已經刪除/],
   ["took over 5 minutes", fail("webauthn_challenge_expired"), /等太久了/], ["asked twice", fail("webauthn_challenge_not_found"), /等太久了/], ["switched off meanwhile", fail("passkey_disabled", { status: 404 }), /現在不能用 passkey，請用信登入/],
   ["an address the passkeys are not for", fail("ERROR_INVALID_RP_ID"), /現在不能用 passkey/], ["no network", fail(undefined, { message: "Failed to fetch", status: 0 }), /^\(Failed to fetch\)$/],
 ]) { const got = await press(error); check(`${name}: said, in words of its own`, got?.[1] && text.test(got[0]) && !$("login-passkey").disabled && document.activeElement === $("login-passkey"), got); }

@@ -1154,7 +1154,7 @@ export default {
     "passkeys.gone": "This passkey is already gone",
     "passkeys.failed": "Couldn't read your passkeys: {why}",
     "passkeys.login": "Sign in with a passkey",
-    "passkeys.login.stopped": "Not signed in with a passkey. You can try again. No passkey yet? Sign in by email first, then add one in Settings › Account.",
+    "passkeys.login.stopped": "Not signed in with a passkey. Try again, or sign in by email. No passkey yet? Add one in Settings › Account after you sign in.",
     "passkeys.login.gone": "This passkey doesn't work any more. It may have been deleted. Please sign in by email.",
     "passkeys.add.stopped": "Not added. It was cancelled or took too long. Press the button to start again.",
     "passkeys.add.already": "This device already has your passkey. There's nothing to add.",
