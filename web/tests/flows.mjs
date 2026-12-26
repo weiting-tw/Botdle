@@ -20,13 +20,13 @@ const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
-  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", ";"],
-  "draft-follows": ["drafts", "app.js", '$("body").value = ""; S.replyTo = null; S.files = [];', ""],
-  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, files, replyTo });", '{ S.drafts.set(S.channelId, { body, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
+  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", ";"],
+  "draft-follows": ["drafts", "app.js", 'fillBox(""); S.replyTo = null; S.files = [];', ""],
+  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
   "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
   // ... and without that reload, what was not cleared.
-  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); $("body").value = "";', "renderFiles();", "location.reload();\n    return true;", "return false;"],
+  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); fillBox("");', "renderFiles();", "location.reload();\n    return true;", "return false;"],
   "tap-does-not-open": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { closeMenu(); Promise.resolve()"],
   "drawer-stays": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { openChannel(c.id)"],
   "file-not-attached": ["phone", "app.js", "? { attachments", "&& 0 ? { attachments"],

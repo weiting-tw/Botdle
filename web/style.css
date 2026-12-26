@@ -540,6 +540,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg .text :not(pre) > code { background: var(--mist); padding: 2px 5px; border-radius: 6px; }
 .msg .text a { color: var(--accent-text); }
 .msg .text .at-bot { color: var(--accent-text); font-weight: 550; }
+.msg .text .at-person { color: var(--accent-text); font-weight: 550; }
+/* You: a filled label, so that it is not the colour alone that says it. */
+.msg .text .at-me { padding: 1px 5px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 650; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .at-bot[role] { cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; }
 /* What bots and other people say: a light frame that fits the words. Cards and
    files bring their own frame, so they stay outside this one. */
@@ -752,7 +755,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 /* ---- composer ---- */
 #composer { flex: none; padding: 8px max(28px, calc((100% - 800px) / 2)) max(16px, env(safe-area-inset-bottom)); }
-#all-note { padding: 0 8px 8px; } #all-note.warn { color: var(--warn); }
+#all-note { padding: 0 8px 8px; white-space: pre-line; } #all-note.warn { color: var(--warn); }
 #reply-to { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding-left: 14px; border-radius: var(--r); background: var(--mist); color: var(--muted); font-size: 14px; line-height: 1.4; }
 #reply-to > div { flex: 1; min-width: 0; padding: 6px 0; }
 #reply-to b, #reply-to span:not(.i) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -768,6 +771,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #mention-list > div { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border-radius: 12px; font-size: 14px; line-height: 1.35; cursor: pointer; -webkit-user-select: none; user-select: none; }
 #mention-list > [aria-selected="true"] { background: var(--accent-soft); }
 #mention-list .face, #mention-list .everyone { --s: 28px; flex: none; }
+#mention-list .person { width: 28px; height: 28px; font-size: 12px; }
 #mention-list .everyone { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 650; }
 /* Without room for the @handle beside the name it goes below it, and a row stays 44px high. A name or handle that is still
    too long is cut before the end that is its own (ownEnd in app.js). */
