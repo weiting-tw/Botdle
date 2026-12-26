@@ -750,7 +750,7 @@ begin
 
   perform pg_temp.subscribes('ann', 'phone');
   perform pg_temp.says('codex', pg_temp.says('ann'));
-  insert into private.push_presence values (gen_random_uuid(), a, (select gen from t), now() - interval '61 minutes');
+  insert into private.push_presence values (pg_temp.login('ann'), a, (select gen from t), now() - interval '61 minutes');
   update private.push_deliveries set state = 'sent', created_at = now() - interval '25 hours';
   insert into private.push_tests values (a, now() - interval '61 minutes');
   perform private.push_tick();
