@@ -266,7 +266,7 @@ export function start(artEl, cardEl) {
 export function stop() {
   if (!on) return;
   on = false; run++; clearTimeout(timer); listen(false);
-  for (const el of props) el.remove();
+  for (const el of art.querySelectorAll(".prop")) el.remove(); // also what is fading out, which is not in props any more
   props.clear(); art.classList.remove("live");
   for (const b of bots) { b.el.style.translate = b.el.style.zIndex = ""; lookAhead(b); b.el.classList.remove("doze"); }
 }
