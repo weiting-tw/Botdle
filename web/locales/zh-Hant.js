@@ -3,8 +3,7 @@
 export default {
   name: "繁體中文",
   matches: /^(zh|yue|cmn)\b/i, // also 简体, which this page has no translation for, and 粵語 (yue-Hant-HK on an iPhone)
-  dates: () => "zh-TW",
-  hour: "2-digit",
+  dates: () => "zh-TW-u-hc-h23", // 24 hours: 00:28, not 上午12:28
   text: {
     "lang.label": "語言",
     "lang.auto": "跟著裝置",
@@ -25,7 +24,6 @@ export default {
     "what.prompt": "給 agent 的話",
     "what.url": "網址",
     "list.comma": "、",
-    "aside": "（{text}）",
     "retry": "再試一次",
 
     // ---- sign in ----
@@ -290,7 +288,6 @@ export default {
     "login.out": "這台裝置已經登出了。可能是你從別台裝置把它登出，或登入過期了。請重新登入。",
     "signout.here": "登出這台裝置",
     "signout.busy": "登出中…",
-    "signout.help": "其他裝置會維持登入。",
     // The pages made from docs/policies/ (scripts/policies.mjs)
     "policy.label": "政策和支援",
     "policy.privacy": "隱私權政策",
@@ -422,6 +419,8 @@ export default {
     "archived.pill": "已封存",
     "archived.empty": "這個頻道沒有訊息。",
     "live.lost": "即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。",
+    "unread.title": "讀不到這個頻道的訊息",
+    "unread.help": "會自動再試，也可以現在就試。",
     "stale.note": "讀不到最新內容，畫面上的可能是舊的。會自動再試。",
     "latest": "回到最新訊息",
     "attach": "附加檔案",
@@ -434,6 +433,7 @@ export default {
     "drop.note": "放開就附加到 #{channel}",
     "body.label": "訊息",
     "body.placeholder": "輸入訊息，用 @ 叫 bot",
+    "body.placeholder.short": "輸入訊息",
     "send": "送出",
     "send.uploading": "上傳 {i}/{n}…",
     "send.failed": "沒送出：{why}",
@@ -566,6 +566,7 @@ export default {
     "icon.badtype": "這種檔案不能當圖示，請選 PNG、JPEG、WebP 或 GIF",
     "icon.unreadable": "這個瀏覽器打不開這張圖片，換成 PNG 或 JPEG 再試一次",
     "me.menu": "帳號選單",
+    "me.menu.go": "打開帳號選單",
     "me.none": "設定你的名字",
     "me.mail": "登入信箱",
     "me.label": "名字",
@@ -1106,10 +1107,14 @@ export default {
     "devices.title": "登入中的裝置",
     "devices.unknown": "不明裝置",
     "devices.mac": "Mac 或 iPad",
-    "devices.since": "{day}登入",
-    "devices.times": "{day}登入 · 最近使用：{ago}",
+    "devices.now": "使用中",
+    "devices.here": "要登出這台，按左下角你的名字。",
+    "devices.signed": "{day}登入",
+    "devices.used": "最近使用：{ago}",
+    "devices.which": "{name}，{day}登入",
     "devices.help": "最近使用的時間大約每 {time}更新一次。",
     "devices.only": "只有這台裝置登入。",
+    "devices.old": "超過 {days} 天沒用的裝置（{n} 台）",
     "devices.failed": "讀不到登入中的裝置：{why}",
     "devices.others": "有不認得或弄丟的裝置？",
     "devices.others.help": "只留這台登入。AI 助理和 bot 不受影響。",
@@ -1123,7 +1128,7 @@ export default {
     "devices.others.done": "登出了 {n} 個登入",
     "devices.done": "「{name}」登出了",
     "devices.already": "「{name}」已經不在登入中了",
-    "devices.assistants": "用你帳號登入的 AI 助理",
+    "devices.assistants": "用你帳號登入的 AI 助理（{n} 個）",
     "devices.assistants.help": "它們以 bot 的身分在頻道裡工作。登出其他裝置不會影響它們，要停用就按「撤銷」。",
     "devices.assistants.unknown": "不明的助理",
     "devices.assistants.unused": "登入了，還沒有 bot",
@@ -1188,6 +1193,7 @@ export default {
     "look.purple": "紫",
     "look.amber": "暖橘",
     "look.help": "只影響這台裝置。",
+    "look.lang": "要換語言，按左下角你的名字。",
     // 手機和電腦的通知（push.js）。sw.js 自己帶「有新訊息」那幾個字
     "push.title": "通知",
     "push.lead": "網頁關著時，有人或 bot 回覆你，或有請求等你核准，這台裝置會跳通知。點一下就打開那個頻道。",

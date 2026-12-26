@@ -113,7 +113,7 @@ check("also for a bot that has left the channel", buttons("not-here").length ===
 check("a waiting one says until when", /\d/.test(li("open").querySelector(".card").textContent.split("期限")[1] ?? ""), li("open").textContent);
 // Its line under the card's head, in gray, with the reader's own clock.
 const ended = (id = "late") => [...li(id).querySelectorAll(".card > .muted.small:not(.card-route)")].map((x) => x.textContent).join("|");
-const lateAt = (locale) => new Date(T.approvals.find((a) => a.id === "id-late").expires_at).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+const lateAt = (locale) => new Date(T.approvals.find((a) => a.id === "id-late").expires_at).toLocaleString(locale, { dateStyle: "short", timeStyle: "short", ...(locale !== "en" && { hourCycle: "h23" }) });
 check("one whose time has passed says when", pill("late") === "已過期" && ended() === `已於 ${lateAt("zh-Hant")} 過期`, ended());
 T.approvals.find((a) => a.id === "id-late").status = "expired";
 for (const id of ["id-done", "id-gone"]) T.approvals.find((a) => a.id === id).expires_at = iso(0.5);

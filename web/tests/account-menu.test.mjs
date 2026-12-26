@@ -111,29 +111,28 @@ check("closing them gives the focus back to the account", at() === "me", at());
 
 // --- what is in it
 press("me");
-check("with a name: the name, the address, the language, signing out", inside("#account-name, #account-set-name, #account-mail, #account-lang, #account-out") === "account-name,account-mail,account-lang,account-out" && $("account-name").textContent === "weiting" && $("account-mail").textContent === MAIL, inside("[id]"));
-check("and nothing else to press", inside("a, button, input, select, textarea, summary, [tabindex]") === "account-lang,account-out", inside("*"));
+check("with a name: the name, the address, the language, signing out", inside("#account-name, #account-set-name, #account-mail, #account-lang, #signout") === "account-name,account-mail,account-lang,signout" && $("account-name").textContent === "weiting" && $("account-mail").textContent === MAIL, inside("[id]"));
+check("and nothing else to press", inside("a, button, input, select, textarea, summary, [tabindex]") === "account-lang,signout", inside("*"));
 check("the language has its word and shows the choice", $("account-lang")?.closest("label")?.textContent.includes("語言") && $("account-lang").matches("select[data-lang]") && [...$("account-lang").options].map((o) => o.value).join() === ",zh-Hant,en" && $("account-lang").value === "", $("account-lang")?.outerHTML);
-check("signing out says that it is this device", $("account-out")?.textContent.trim() === "登出這台裝置", $("account-out")?.textContent);
+check("signing out says that it is this device", $("signout")?.textContent.trim() === "登出這台裝置", $("signout")?.textContent);
 
 // --- the language
-const inSettings = () => $("set-look").querySelector("select[data-lang]");
 $("account-lang")?.focus(); change($("account-lang"), "en"); await wait();
-check("another language: the page changes at once and the menu stays", d.documentElement.lang === "en" && isOpen() && $("account-out").textContent.trim() === "Sign out on this device" && at() === "account-lang", `${d.documentElement.lang} ${state()}`);
+check("another language: the page changes at once and the menu stays", d.documentElement.lang === "en" && isOpen() && $("signout").textContent.trim() === "Sign out on this device" && at() === "account-lang", `${d.documentElement.lang} ${state()}`);
 check("also the names of both buttons and of the menu", $("me").textContent.includes("Account menu") && attr("set-open", "aria-label") === "Settings" && attr("account-menu", "aria-label") === "Account menu", $("side-foot").innerHTML);
-check("it is kept on this device, and the settings show the same", w.localStorage.getItem("botdle.lang") === "en" && inSettings().value === "en", inSettings().value);
-change(inSettings(), "zh-Hant"); await wait();
-check("one picked in the settings shows in the menu", $("account-lang")?.value === "zh-Hant" && $("account-out").textContent.trim() === "登出這台裝置", $("account-lang")?.value);
+check("it is kept on this device", w.localStorage.getItem("botdle.lang") === "en");
+change($("account-lang"), "zh-Hant"); await wait();
+check("and back again", $("account-lang")?.value === "zh-Hant" && $("signout").textContent.trim() === "登出這台裝置", $("account-lang")?.value);
 
 // --- the keyboard
 press("me"); again(); key("ArrowDown");
 const down = at(); press("me"); again(); key("ArrowUp");
-check("just opened, the down arrow goes to the language and the up arrow to signing out", down === "account-lang" && at() === "account-out", `${down} ${at()}`);
-$("account-out")?.focus(); key("Home");
-const first = at(); $("account-out")?.focus(); key("ArrowUp");
+check("just opened, the down arrow goes to the language and the up arrow to signing out", down === "account-lang" && at() === "signout", `${down} ${at()}`);
+$("signout")?.focus(); key("Home");
+const first = at(); $("signout")?.focus(); key("ArrowUp");
 check("Home and the up arrow go from signing out to the language", first === "account-lang" && at() === "account-lang", `${first} ${at()}`);
 key("End");
-check("End goes to signing out, and picks no language", at() === "account-out" && $("account-lang")?.value === "zh-Hant", at());
+check("End goes to signing out, and picks no language", at() === "signout" && $("account-lang")?.value === "zh-Hant", at());
 key("Tab");
 check("Tab past the last one closes it and goes on from the account button", isShut() && at() === "me", state());
 again(); $("account-lang")?.focus(); key("Tab", { shiftKey: true });
@@ -175,23 +174,40 @@ $("menu").click(); await wait(); again(); key("Escape"); key("Escape");
 check("and a second Esc closes the drawer too", !drawer() && isShut(), `drawer ${drawer()}, ${state()}`);
 await resize(1400);
 
+// --- from the settings, where people may look for the language and for signing out
+const fromSettings = async (what) => {
+  $("look-open").click(); // as the search does it: the side may be put away
+  const go = $("set-look").querySelector(".to-account");
+  check(`${what}: the settings are open, the menu is not`, $("settings-sheet").open && isShut(), state());
+  go?.focus(); go?.click(); await wait();
+  check(`${what}: the line there closes the settings and opens the menu, with the focus in it`, !$("settings-sheet").open && isOpen() && at() === "account-menu", state());
+};
+await fromSettings("from the settings");
+key("Escape");
+$("menu-close").click(); await wait();
+check("the side is put away", d.body.classList.contains("side-off"), d.body.className);
+await fromSettings("with the side put away");
+check("with the side put away: it is back", !d.body.classList.contains("side-off"), d.body.className);
+key("Escape"); await resize(390);
+check("on a phone the drawer is shut", !drawer());
+await fromSettings("on a phone");
+check("on a phone: the drawer is open", drawer(), d.body.className);
+key("Escape"); $("menu-close").click(); await resize(1400);
+
 // --- signing out
 let go;
-for (const by of ["account-out", "signout"]) {
-  again(); $("toast").hidden = true; outs.length = 0;
-  if (by === "signout") press("set-open");
-  signOutAnswer = () => new Promise((r) => { go = () => r({ error: new Error("Failed to fetch") }); });
-  $(by)?.focus(); press(by); press("account-out"); press("signout"); await wait();
-  check(`${by}: signs out once, of this device only`, outs.length === 1 && outs[0]?.scope === "local", JSON.stringify(outs));
-  check(`${by}: meanwhile neither can be pressed, and both say why`, ["account-out", "signout"].every((id) => $(id)?.disabled && $(id).textContent.trim() === "登出中…"), `${$("account-out")?.outerHTML} ${$("signout").outerHTML}`);
-  if (by === "account-out") check(`${by}: the menu stays meanwhile`, isOpen(), state());
-  $(by)?.blur(); go?.(); await wait(); // a browser takes the focus from a disabled button, jsdom doesn't
-  check(`${by}: when it fails it says so, and both can be pressed again`, !$("toast").hidden && $("toast").textContent === "登出失敗：連不到伺服器，檢查網路後再試一次" && !$("signout").disabled && $("signout").textContent === "登出" && !$("account-out")?.disabled && $("account-out")?.textContent.trim() === "登出這台裝置", `${$("toast").textContent} ${$("signout").textContent} ${$("account-out")?.textContent}`);
-  check(`${by}: the focus is back on the one that was pressed`, at() === by && !$("app").hidden, state());
-}
-closeSettings(); again();
+again(); $("toast").hidden = true;
+signOutAnswer = () => new Promise((r) => { go = () => r({ error: new Error("Failed to fetch") }); });
+$("signout").focus(); press("signout"); press("signout"); await wait();
+check("signs out once, of this device only", outs.length === 1 && outs[0]?.scope === "local", JSON.stringify(outs));
+check("meanwhile it can't be pressed, and says why", $("signout").disabled && $("signout").textContent.trim() === "登出中…", $("signout").outerHTML);
+check("the menu stays meanwhile", isOpen(), state());
+$("signout").blur(); go(); await wait(); // a browser takes the focus from a disabled button, jsdom doesn't
+check("when it fails it says so, and it can be pressed again", !$("toast").hidden && $("toast").textContent === "登出失敗：連不到伺服器，檢查網路後再試一次" && !$("signout").disabled && $("signout").textContent.trim() === "登出這台裝置", `${$("toast").textContent} ${$("signout").textContent}`);
+check("the focus is back on it", at() === "signout" && !$("app").hidden, state());
+again();
 signOutAnswer = async () => { authCb("SIGNED_OUT", null); return { error: null }; };
-press("account-out"); await wait();
+press("signout"); await wait();
 check("signed out: the menu is closed and the login page is there", isShut() && !$("login").hidden && $("app").hidden, state());
 check("and the address and the name are nowhere on the page", ["me-line", "me-name", "me-face", "account-name", "account-mail", "me-mail"].every((id) => $(id)?.textContent === "") && !d.body.textContent.includes(MAIL), [...d.querySelectorAll("body *")].filter((n) => !n.children.length && n.textContent.includes(MAIL)).map((n) => n.id).join());
 

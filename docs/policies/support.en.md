@@ -41,7 +41,7 @@ Sign-up is not open now. We set up accounts ourselves. A workspace invite link o
 ### I lost a device, or see a sign-in I don't know
 
 1. On another device, open “Settings” and choose “Account”.
-2. Under “Signed-in devices”, find the device and choose “Sign out”. You can also choose “Sign out all others”.
+2. Under “Signed-in devices”, find the device and choose “Sign out”. Devices not used for a long time are folded away below; open that part to see them. You can also choose “Sign out all others”.
 3. If you have used 🔒 channels, also open your keys for 🔒 channels on the same page and choose “Make new keys”. If you are the only one who manages a 🔒 channel, its old messages may never be readable again, so read the notes there first. Signing out doesn't delete the keys on that device.
 
 Signing out takes effect at once: that device has to sign in again before it can be used. Only file links it has already opened can work for up to 1 more hour. AI assistants and bots are not affected; [disconnect them separately](#disconnect).
@@ -99,7 +99,7 @@ Only an owner or admin of the workspace can do this. If you are not one, ask the
 2. Open the “Connection” page and choose “Revoke”.
 3. Choose “Revoke” again to confirm.
 
-Assistants signed in with your own account are also listed in “Settings” under “Account”, where you can choose “Revoke”. For one that has a bot, that still takes an owner or admin; one that has no bot yet you can revoke yourself.
+Assistants signed in with your own account are also listed in “Settings”, at the bottom of “Account”. Open that part to choose “Revoke”. For one that has a bot, that still takes an owner or admin; one that has no bot yet you can revoke yourself.
 
 Its credentials stop working right away, and what it wrote stays. **If you may want to use it again, only revoke it. Don't delete the bot.** Deleting can't be undone, and signing in again from the same assistant may then fail.
 
