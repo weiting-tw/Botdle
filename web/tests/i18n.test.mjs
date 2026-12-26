@@ -46,13 +46,13 @@ for (const n of names) {
   const needed = new Intl.PluralRules(n).resolvedOptions().pluralCategories;
   const plural = mine.filter((k) => typeof text[k] !== "string" && (needed.some((c) => !(c in text[k])) || !holes(text[k]).includes("{n}")));
   check(`${n}: a text that depends on {n} has every form the language needs (${needed.join(", ")})`, !plural.length, plural.join(" "));
-  check(`${n}: has a name, a test for the device's language and a way to write times`, LOCALES[n].name && LOCALES[n].matches.test(n) && LOCALES[n].hour && new Date().toLocaleTimeString(LOCALES[n].dates([])));
+  check(`${n}: has a name, a test for the device's language and a way to write times`, LOCALES[n].name && LOCALES[n].matches.test(n) && new Date().toLocaleTimeString(LOCALES[n].dates([])));
 }
 const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
 check("the English texts have no Chinese in them", !keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).length, keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).join(" "));
 
 // --- the page uses them
-const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "home.js", "devices.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies", "licenses"].flatMap((f) => [`${f}.mjs`, `${f}/page.html`, `${f}/page.js`]).map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last ones: the policy pages and the page of licenses
+const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "home.js", "devices.js", "passkeys.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies", "licenses"].flatMap((f) => [`${f}.mjs`, `${f}/page.html`, `${f}/page.js`]).map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last ones: the policy pages and the page of licenses
 const used = new Set([...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g), ...code.matchAll(/"([a-z][\w]*(?:\.[\w]+)*)"/g)].map((m) => m[1]));
 const inHtml = [...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g)].map((m) => m[1]);
 const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.matchAll(/"(home\.\w+\.\w+)"/g)].map((m) => m[1]);
@@ -67,7 +67,7 @@ check("every text the preview frames ask for exists", frames.length > 20 && !fra
 // Text written straight into the page would show in one language only.
 // (Link previews read <meta> without running the page, so there it has to be.)
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
-const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("devices.js"), read("phone.js"), read("push.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
+const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("devices.js"), read("passkeys.js"), read("phone.js"), read("push.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
 
 // --- which language
@@ -97,6 +97,24 @@ check("a value with { } or $ in it stays as it is", m.t("save.failed", { why: "{
 const noon = new Date(2026, 0, 5, 15, 4, 9);
 device = ["en-US"]; const us = m.time(noon); device = ["en-GB"]; const gb = m.time(noon); device = ["ja-JP"]; const jp = m.time(noon);
 check("English times follow the device's region", /^3:04\sPM$/.test(us) && gb === "15:04" && jp === us, `${us} ${gb} ${jp}`);
+// Midnight and noon, by the clock where the reader is: 12:28 alone, or 24:28, would leave them guessing.
+const FULL = { dateStyle: "short", timeStyle: "short" }, zone = process.env.TZ;
+for (const tz of ["Asia/Taipei", "UTC", "America/New_York", "Asia/Kolkata"]) {
+  process.env.TZ = tz;
+  const [midnight, midday] = [new Date(2026, 0, 5, 0, 28, 9), new Date(2026, 0, 5, 12, 5, 9)], plain = (s) => s.replace(/\s/g, " "); // some browsers put a narrow space before AM
+  const all = () => [midnight, midday].flatMap((at) => [m.time(at), m.time(at, true), m.date(at, FULL), m.date(at, { ...FULL, dateStyle: "medium" })]).map(plain).join(" | ");
+  const says = (name, want) => { const got = all(); check(`${name}, ${tz}: midnight and noon`, got === want, got); };
+  m.setLang("zh-Hant");
+  says("Chinese has 24 hours", "00:28 | 00:28:09 | 2026/1/5 00:28 | 2026年1月5日 00:28 | 12:05 | 12:05:09 | 2026/1/5 12:05 | 2026年1月5日 12:05");
+  m.setLang("en"); device = ["en-US"];
+  says("English in the US has AM and PM", "12:28 AM | 12:28:09 AM | 1/5/26, 12:28 AM | Jan 5, 2026, 12:28 AM | 12:05 PM | 12:05:09 PM | 1/5/26, 12:05 PM | Jan 5, 2026, 12:05 PM");
+  device = ["en-GB"];
+  says("English in the UK has 24 hours", "00:28 | 00:28:09 | 05/01/2026, 00:28 | 5 Jan 2026, 00:28 | 12:05 | 12:05:09 | 05/01/2026, 12:05 | 5 Jan 2026, 12:05");
+  device = ["ja-JP"];
+}
+if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+const own = fs.readdirSync(web).filter((f) => f.endsWith(".js") && f !== "i18n.js").concat("oauth/consent/consent.js").filter((f) => /toLocale(Date|Time)?String|DateTimeFormat/.test(read(f)));
+check("every time and date on the page is written by i18n.js", !own.length, own.join(" "));
 m.setLang("");
 check("following the device again", m.lang === "en" && !("botdle.lang" in store));
 

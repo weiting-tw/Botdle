@@ -58,23 +58,15 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [firefox]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install ${{ matrix.engine }}
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install firefox
         working-directory: web/tests
       - uses: ./.github/actions/playwright-deps
         with:
-          engine: ${{ matrix.engine }}
+          engine: firefox
       - run: |
-          node web/tests/probe.mjs
-          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q pulseaudio pulseaudio-utils > /dev/null
-          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink; pactl info | grep -i "default sink"
-          echo "== with a sound card"; node web/tests/probe.mjs
-          ONLY="sound and faces" node web/tests/browser.mjs firefox || true
+          for i in 1 2 3 4 5; do for p in "account menu" "side bar, phone" "side names, phone" "waiting for" files; do ONLY="$p" node web/tests/probe.mjs firefox || true; done; done
