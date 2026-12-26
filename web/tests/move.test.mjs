@@ -7,6 +7,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readRedirects } from "./redirects.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."), script = path.join(root, "scripts/publish-web.mjs");
 const results = [];
@@ -50,9 +51,13 @@ const llms = bytes(app, "llms.txt");
 check("llms.txt names the app, and the host that serves install.sh", llms.includes(`The web page is ${APP} `) && llms.includes(`curl -fsSL ${WWW}install.sh`) && llms.includes("reach `botdle.com`"));
 check("app: the installed app is one of the new address", JSON.parse(bytes(app, "icons/site.webmanifest")).id === "/");
 check("app: the page about Botdle and the one of licenses are on the other host", bytes(app, "about/index.html") === null && bytes(app, "licenses/index.html") === null && bytes(app, "v81/licenses/sbom.json") === null
-  && bytes(app, "_redirects") === `/about ${WWW} 302\n/about/* ${WWW} 302\n/licenses/sbom.json ${WWW}licenses/sbom.json 302\n/licenses ${WWW}licenses/ 302\n/licenses/* ${WWW}licenses/ 302\n`, bytes(app, "_redirects"));
-const from = bytes(app, "_redirects").trim().split("\n").map((l) => l.split(" ")[0]), away = (f) => from.some((p) => p.endsWith("/*") ? `/${f}`.startsWith(p.slice(0, -1)) : p === `/${f}`);
-check("app: no file is where people are sent away, which Cloudflare would never show", from.length === 5 && !files(app).some(away), files(app).filter(away).join(" "));
+  && bytes(app, "_redirects") === `/about ${WWW} 302\n/licenses/sbom.json ${WWW}licenses/sbom.json 302\n/licenses ${WWW}licenses/ 302\n/about/* ${WWW} 302\n/licenses/* ${WWW}licenses/ 302\n`, bytes(app, "_redirects"));
+const { late, sent } = readRedirects(bytes(app, "_redirects")), away = (f) => sent(`/${f}`);
+const GOES = { "/about": WWW, "/about/": WWW, "/about/x": WWW, "/licenses": `${WWW}licenses/`, "/licenses/": `${WWW}licenses/`, "/licenses/x": `${WWW}licenses/`, "/licenses/sbom.json": `${WWW}licenses/sbom.json`, "/": undefined };
+const astray = Object.keys(GOES).filter((at) => sent(at) !== GOES[at]).map((at) => `${at} -> ${sent(at)}`);
+check("app: each address there is sent to the same one at www, the list of licenses to the file itself", !astray.length, astray.join(", "));
+check("app: no plain line comes after one with a *, where Cloudflare takes it for a pattern", !late.length, late.join(" "));
+check("app: no file is where people are sent away, which Cloudflare would never show", !files(app).some(away), files(app).filter(away).join(" "));
 check("www: has no sign-in, so that nobody's keys end up there", bytes(www, "oauth/consent/index.html") === null && !/app\.js/.test(bytes(www, "index.html")));
 
 // Every address in the page about Botdle, now one folder up: there, or another site.

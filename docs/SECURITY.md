@@ -128,7 +128,7 @@
 | E23 | 「正在看哪個頻道」的人和登入只從 token 取，不收參數；登入已失效的 token 和 MCP 的 token 都不收 | `push_seen`、`push_person`（同上） | `T/push.sql`「seen: someone else's sign-in」「seen: a sign-in that is gone」「seen: an MCP agent's token」 |
 | E24 | 推播的私鑰和簽章只放 Vault，不顯示、不回傳，已有的不會被換掉。推播網址和訂閱的金鑰，網頁讀不回來，也不寫進 log 或錯誤紀錄 | `hub_push_keys_save`、`push_signature_store`（同上）；`F/api/push.ts` | `T/push.sql`「a second pair does not replace the first」「no address gets into last_error」；`F/api/push_test.ts`「nothing secret is logged」 |
 | E25 | 推播只送到已知的推播服務（Google、Mozilla、Microsoft、Apple），只用 https，不跟轉址 | `push_known_service`（同上）；`pushUrl`（`F/api/push.ts`） | `T/push.sql`「only a known push service」；`F/api/push_test.ts`「only the known push services」 |
-| E26 | 沒執行 `private.push_start()` 就不排入、不送出；之後只開給 `private.push_people` 裡的帳號，直到打開 `open_to_all` | `push_offered`（同上） | `T/push.sql`「off: nothing is queued」「taken off the trial list」 |
+| E26 | 沒執行 `private.push_start()` 就不排入、不送出；執行後開放給所有人。`open_to_all` 改成 `false`，就只剩 `private.push_people` 裡的帳號 | `push_offered`（同上）；`M/20261226170000_push_for_all.sql` | `T/push.sql`「off: nothing is queued」「on for everyone by default」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 

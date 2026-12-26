@@ -376,6 +376,28 @@ for (const [name, what, said] of [
   r = await publish({ preload: QUICK });
   check(`a site that ${name}, to a browser, fails the publish, and it says so`, r.status > 0 && online() === ++at && said.test(r.text) && new RegExp(`Version ${at} is online`).test(r.text) && !/Published version/.test(r.text), r.text);
 }
+
+// Cloudflare may still give a browser the page from before for a moment, after the check of the files saw the new one.
+let looks = 0, earlier = tree(head()).get("index.html");
+fault = (res) => ++looks <= 2 && !!res.end(earlier);
+at++;
+r = await publish();
+check("a browser that still gets the page from before is asked again, until it has the new one", r.status === 0 && looks === 3 && new RegExp(`Published version ${at}\\b`).test(r.text), `${looks} ${r.text}`);
+looks = 0; earlier = tree(head()).get("index.html");
+fault = (res) => ++looks && !!res.end(earlier);
+at++;
+r = await publish({ wait: 5 });
+check("but not for ever: then it fails, and says it is the page from before", r.status > 0 && looks > 1 && online() === at && /after 5 s a browser still gets the page from before/.test(r.text) && !/Something on the way|Published version/.test(r.text), `${looks} ${r.text}`);
+looks = 0; earlier = String(tree(head()).get("index.html")).replace(/<\/body>|$/, (end) => BEACON + end);
+at++;
+r = await publish();
+check("the page from before with a script added stops it at once", r.status > 0 && looks === 1 && online() === at && r.text.includes(`with this added: ${BEACON.slice(0, -9)}\n`), `${looks} ${r.text}`);
+looks = 0;
+fault = () => { looks++; };
+addIn = (page) => page.replace(/<\/body>|$/, (end) => BEACON + end);
+at++;
+r = await publish();
+check("and so does the new page with one", r.status > 0 && looks === 1 && online() === at && r.text.includes(BEACON.slice(0, -9)), `${looks} ${r.text}`);
 fault = null;
 server.close();
 server.closeAllConnections();

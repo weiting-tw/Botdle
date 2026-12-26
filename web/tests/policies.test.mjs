@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { NAMES, addPolicies, pending, sample } from "../../scripts/policies.mjs";
+import { readRedirects } from "./redirects.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."), DOCS = path.join(root, "docs/policies"), TEMPLATES = path.join(root, "scripts/policies"), LANGS = ["zh-Hant", "en"];
 const results = [];
@@ -77,8 +78,8 @@ check("www: the page about Botdle has the links, and what they name is there", n
 const top = (dir, p, home) => { const d = doc(text(dir, `${p}/index.html`), `${home}${p}/`); return [d.querySelector(".ab-brand").href, d.querySelector(".ab-signin").href].join(" "); };
 check("signing in is at the app, and the name leads to the page about Botdle", NAMES.every((p) => top(plain, p, OLD) === `${OLD}about/ ${OLD}` && top(www, p, WWW) === `${WWW} ${APP}` && top(one, p, WWW) === `${WWW}about/ ${WWW}`), top(www, "privacy", WWW));
 check("www: they are no app to install", NAMES.every((p) => !/manifest"/.test(text(www, `${p}/index.html`))));
-const redirects = text(app, "_redirects").trim().split("\n");
-check("app: has none of the pages and sends each to www, and no file is where it sends people away", !NAMES.some((p) => fs.existsSync(path.join(app, p))) && redirects.length === 13 && NAMES.every((p) => redirects.includes(`/${p} ${WWW}${p}/ 302`) && redirects.includes(`/${p}/* ${WWW}${p}/ 302`)) && nav(app, "index.html").length === 2, redirects.join(" | "));
+const { late, sent } = readRedirects(text(app, "_redirects"));
+check("app: has none of the pages and sends each to www, and no file is where it sends people away", !NAMES.some((p) => fs.existsSync(path.join(app, p))) && NAMES.every((p) => [`/${p}`, `/${p}/`, `/${p}/x`].every((at) => sent(at) === `${WWW}${p}/`)) && !late.length && !files(app).some((f) => sent(`/${f}`)) && nav(app, "index.html").length === 2, `${NAMES.map((p) => sent(`/${p}`)).join(" ")}; plain after a *: ${late.join(" ")}`);
 check("with one address nothing is sent away", text(one, "_redirects") === null);
 check("the old address after the move: each page sends people to the same one at www, the others as before", NAMES.every((p) => text(gone, `${p}/index.html`).includes(`<a id="go" href="${WWW}${p}/">`)) && text(gone, "oauth/consent/index.html").includes(`href="${APP}oauth/consent/"`) && !NAMES.some((p) => lost(gone, `${p}/index.html`, OLD).length));
 check("nothing at the new addresses names the old one", [app, www].every((dir) => !files(dir).some((f) => /\.(html|css|js|txt)$/.test(f) && text(dir, f).includes("weiting-tw.github.io"))));
