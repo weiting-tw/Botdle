@@ -2156,6 +2156,7 @@ function limitRow(ch) {
 }
 // Typing @ on a phone takes a second keyboard, so there is a button for it, where the box keeps room to write.
 function renderAtBtn() {
+  if (S.channelId && S.shown !== S.channelId) return; // its bots aren't read yet: as it was, so that the box doesn't jump
   const btn = $("at-btn"), box = $("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere().length > 0, says = on ? "body.placeholder.short" : "body.placeholder";
   btn.hidden = !on;
   box.setAttribute("data-i18n-placeholder", says); box.placeholder = t(says); // the words about @ have no room beside it
@@ -2196,14 +2197,19 @@ function mention(handle) {
   box.focus();
 }
 const gapBefore = (box, at) => /\S$/.test(box.value.slice(0, at)) ? " " : "";
-// The @ button: opens the list as typing @ does. Pressed again it closes it, and takes back an @ with nothing after it.
+// The @ button: opens the list as typing @ does. Pressed again it closes it, and takes back what it put in itself, if
+// nothing was typed since. What someone typed stays.
 function pressAt() {
-  const box = $("body"), at = box.selectionEnd, half = halfName(box);
+  const box = $("body"), at = box.selectionEnd, half = halfName(box), put = picker.put;
   box.focus();
-  if (picker.half && picker.half.text) { shutPicker(); return; }
-  if (picker.half) box.setRangeText("", half.start, half.end, "end");
-  else if (half) picker.closed = null; // closed before: open it again
-  else box.setRangeText(`${gapBefore(box, at)}@`, at, at, "end");
+  if (picker.half) {
+    if (put?.now !== box.value || put.end !== at) return shutPicker();
+    box.setRangeText("", put.start, put.end, "end");
+  } else if (half && (!half.text || candidates(half.text).length)) picker.closed = null; // closed before: open it again
+  else {
+    box.setRangeText(`${gapBefore(box, at)}@`, at, at, "end");
+    picker.put = { start: at, end: box.selectionEnd, now: box.value };
+  }
   bodyChanged();
 }
 // ---- the list that opens on typing @ ----
@@ -2235,8 +2241,20 @@ function candidates(text) {
     .filter((c) => starts(c) || (c.name && (c.handle.toLowerCase().includes(text) || c.name.toLowerCase().includes(text))))
     .sort((a, b) => starts(b) - starts(a));
 }
-const picker = { half: null, found: [], on: 0, closed: null };
-function closePicker() { picker.half = null; $("mention-list").hidden = true; $("at-btn").setAttribute("aria-expanded", "false"); $("body").removeAttribute("aria-activedescendant"); }
+const picker = { half: null, found: [], on: 0, closed: null, put: null }; // put: the @ that came from the button
+// Where names start alike, their ends tell them apart: the shortest end no other has, from the start of a word if it can be.
+// Without room for the whole name, style.css cuts what comes before it ("Claude Work…01").
+function ownEnd(text, others) {
+  const all = signsOf(text), like = others.filter((x) => x !== text && x.startsWith(all.slice(0, 6).join("")));
+  if (!like.length) return "";
+  let at = all.length - 1;
+  while (at > 0 && like.some((x) => x.endsWith(all.slice(at).join("")))) at--;
+  let word = at;
+  while (word > 0 && /[\p{L}\p{N}]/u.test(all[word - 1])) word--;
+  return all.slice(word >= 6 ? word : at).join("");
+}
+const cuttable = (text, others) => { const end = ownEnd(text, others); return [el("span", {}, text.slice(0, text.length - end.length)), end ? el("span", {}, end) : null]; };
+function closePicker() { picker.half = picker.put = null; $("mention-list").hidden = true; $("at-btn").setAttribute("aria-expanded", "false"); $("body").removeAttribute("aria-activedescendant"); }
 const shutPicker = () => { picker.closed = picker.half.start; closePicker(); }; // for this @
 function renderPicker() {
   const box = $("body"), half = document.activeElement === box ? halfName(box) : null;
@@ -2247,12 +2265,12 @@ function renderPicker() {
   const was = same ? picker.found[picker.on]?.handle : null;
   Object.assign(picker, { half, found, on: Math.max(0, found.findIndex((c) => c.handle === was)) });
   // A row stays the same element while it says the same, so that a refresh can't take it away as it is being tapped.
-  const list = $("mention-list");
-  putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `mention-${c.handle}`, "data-id": c.handle, "aria-selected": String(i === picker.on), onclick: () => insertMention(c.handle, picker.half) },
+  const list = $("mention-list"), here = botsHere(), named = here.map((a) => a.display_name), handles = here.map((a) => `@${a.handle}`);
+  putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `mention-row-${c.handle}`, "data-id": c.handle, "aria-selected": String(i === picker.on), onclick: () => insertMention(c.handle, picker.half) },
     c.h ? face(c.handle, c.h) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
-    el("span", { class: "who" }, el("b", {}, c.name ?? "@all"), c.h ? el("span", { class: "muted" }, `@${c.handle}`) : null),
-    c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
-    el("span", { class: "muted" }, c.h ? c.h.label : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes }))))));
+    el("span", { class: "who" }, el("b", {}, cuttable(c.name ?? "@all", named)), c.h ? el("span", { class: "muted" }, cuttable(`@${c.handle}`, handles)) : null),
+    el("span", { class: "how" }, c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
+      el("span", { class: "muted" }, c.h ? c.h.label : isPaused() ? t("limits.paused") : t("mention.all", { n: c.wakes })))))));
   list.hidden = false; $("at-btn").setAttribute("aria-expanded", "true");
   pickRow(picker.on, !same); // someone may have scrolled it since
 }

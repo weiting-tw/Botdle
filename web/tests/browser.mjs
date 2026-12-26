@@ -1290,6 +1290,62 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`ment
   }
 });
 
+// Names that start alike, on the narrowest phone: what is in sight tells them apart, and each row is as high as ever.
+await part("mentions, names alike", { ...PHONE, viewport: { width: 320, height: 568 } }, async (b) => {
+  const { page, $, p } = b, list = $("#mention-list");
+  const alike = [["claude-workstation-taipei-01", "Claude Workstation Taipei 01"], ["claude-workstation-taipei-02", "Claude Workstation Taipei 02"],
+    ["claude-workstation-01-taipei-main-office", "Claude Workstation 01 Taipei Main Office"], ["claude-workstation-02-taipei-main-office", "Claude Workstation 02 Taipei Main Office"],
+    ["studio-1", "台北辦公室的共用工作站第一號機"], ["studio-2", "台北辦公室的共用工作站第二號機"]];
+  for (const [i, [handle, display_name]] of alike.entries()) {
+    p.tables.agents.push({ ...p.tables.agents[1], id: `n${i}`, handle, display_name, human_only: i === 1 });
+    p.tables.channel_members.push({ ...p.tables.channel_members[1], id: `g-n${i}`, agent_id: `n${i}` });
+  }
+  await onPhone(b);
+  await $("#body").fill("@"); await list.waitFor();
+  // The letters that are in sight, by their own places: what CSS cuts off is still in the text.
+  const seen = () => list.evaluate((n) => [...n.children].map((row) => {
+    const lines = [...row.querySelectorAll(".who > *")].map((part) => {
+      const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT); let text = "";
+      for (let t; (t = walk.nextNode());) {
+        const box = t.parentElement, edge = box.getBoundingClientRect(), cut = box.scrollWidth > box.clientWidth, end = Math.min(edge.right, row.querySelector(".who").getBoundingClientRect().right) - (cut ? parseFloat(getComputedStyle(box).fontSize) : 0);
+        for (let i = 0; i < t.length; i++) { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const at = r.getBoundingClientRect(); if (at.right <= end + 1) text += t.data[i]; }
+        if (cut) text += "…";
+      }
+      return text;
+    });
+    const r = row.getBoundingClientRect(), inside = [...row.querySelectorAll("*")].every((x) => { const y = x.getBoundingClientRect(); return !y.height || x.closest(".face") || y.top >= r.top && y.bottom <= r.bottom && y.right <= r.right; });
+    return { lines, high: r.height, inside };
+  }));
+  for (const [lang, name] of [["zh", "Chinese"], ["en", "English"]]) {
+    if (lang === "en") { await page.evaluate(() => localStorage.setItem("botdle.lang", "en")); await page.reload(); await $("#channel-faces .face").first().waitFor(); await $("#body").fill("@"); await list.waitFor(); }
+    const rows = await seen(), of = (k) => rows.map((r) => r.lines[k]).filter(Boolean);
+    check(`mentions, names alike, ${name}: no two bots have the same name in sight, nor the same handle`, rows.length === 11 && [0, 1].every((k) => new Set(of(k)).size === of(k).length), rows.map((r) => r.lines));
+    check(`mentions, names alike, ${name}: every row is 44 high, with all of it inside`, rows.every((r) => Math.abs(r.high - 44) < .1 && r.inside), rows);
+    await shot(b, `mentions-alike-${lang}`);
+  }
+});
+
+// In Safari the browser's own file button is as large as ever, whatever the size of the input: it lay over the buttons beside it.
+await part("mentions, the buttons of a phone", PHONE, async (b) => {
+  const { page, $ } = b, asked = [];
+  await onPhone(b);
+  page.on("filechooser", () => asked.push(at));
+  await page.evaluate(() => { // pasting would ask the browser for what was copied: only where the tap lands counts here
+    document.querySelector("#paste-btn").hidden = false;
+    addEventListener("click", (e) => { if (e.target.closest("#paste-btn")) { e.stopPropagation(); e.preventDefault(); } }, true);
+  });
+  let at;
+  for (const id of ["at-btn", "paste-btn"]) for (const [x, y] of [[0, 0], [-15, 0], [0, 15], [-15, 15]]) {
+    at = `${id} ${x},${y}`;
+    const r = await $(`#${id}`).boundingBox();
+    await page.touchscreen.tap(r.x + r.width / 2 + x, r.y + r.height / 2 + y);
+  }
+  at = "attach-btn";
+  const chosen = page.waitForEvent("filechooser"); await $("#attach-btn").tap(); await chosen; // the last one: any before it are here by now
+  check("mentions, the buttons of a phone: only the paperclip asks for a file", asked.join() === "attach-btn", asked);
+  check("mentions, the buttons of a phone: what is in the paperclip is cut to nothing", await $("#attach-input").evaluate((n) => getComputedStyle(n).clipPath) === "inset(50%)");
+});
+
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const { page, $, p } = b, open = (all) => all.evaluateAll((list) => list.forEach((n) => { n.open = true; }));

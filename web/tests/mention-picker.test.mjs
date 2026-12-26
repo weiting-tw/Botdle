@@ -205,6 +205,20 @@ type("@or"); at.click();
 check("a half-typed name stays when it closes the list", now() === "@or|" && shut(), now());
 at.click();
 check("and pressed once more it opens again, without another @", now() === "@or|" && open() && shown() === "orca,or-2", now());
+type("hello"); at.click();
+check("after a word it puts a space first", now() === "hello @|" && open(), now());
+at.click();
+check("and takes that back too: the text is as it was", now() === "hello|" && shut(), now());
+type("看 @zzz"); at.click();
+check("after a name nobody has, a new @", now() === "看 @zzz @|" && open(), now());
+at.click();
+check("which goes again, and the name stays", now() === "看 @zzz|" && shut(), now());
+type("@|scout"); at.click();
+check("an @ someone typed is never taken away", now() === "@|scout" && shut(), now());
+at.click();
+check("and the list for it opens again", now() === "@|scout" && open(), now());
+type("@"); at.click();
+check("nor one typed alone", now() === "@|" && shut(), now());
 key("Escape"); check("Esc says so on the button", shut());
 wide(320); check("on the narrowest phones the box needs the room: no button, and the hint about @", at.hidden && box.placeholder.includes("@"), box.placeholder);
 wide(390); check("turned on its side it is there again", !at.hidden && box.placeholder === "輸入訊息");
@@ -219,10 +233,26 @@ type("＠all 早安"); await wait(20);
 check("typing on does not have it read out again", !$("all-note").hidden && !told, told);
 
 // ---- other channels ----
-type(""); await go("solo"); type("@");
+type("");
+const looks = new Set([`${at.hidden} ${box.placeholder}`]), blink = new w.MutationObserver(() => looks.add(`${at.hidden} ${box.placeholder}`));
+blink.observe(at, { attributes: true, attributeFilter: ["hidden"] }); blink.observe(box, { attributes: true, attributeFilter: ["placeholder"] });
+await go("solo"); blink.disconnect();
+check("while a channel's bots are read the button stays, and the box beside it", !at.hidden && looks.size === 1, [...looks].join(" / "));
+type("@");
 check("one bot: no need for all", shown() === "orca", shown());
 type(""); await go("empty"); type("@");
 check("no bot: no list, and no button", list.hidden && at.hidden);
+
+// ---- any handle there can be ----
+const odd = ["list", "row", "row-list", "all-note"].map((handle, i) => ({ id: `o${i}`, handle, display_name: `Odd ${i}`, workspace_id: WS }));
+T.agents.push(...odd); T.channel_members.push(...odd.map((a) => ({ id: `mo${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch3" })));
+type(""); w.dispatchEvent(new w.Event("online")); await wait(600); type("@");
+check("a bot called list, or anything else, is in the list as the others are", shown() === "all,list,row,row-list,all-note" && !list.hidden, shown());
+const ids = [...w.document.querySelectorAll("[id]")].map((n) => n.id), twice = ids.filter((x, i) => ids.indexOf(x) !== i);
+check("and no two things on the page have the same id", !twice.length, twice.join());
+key("ArrowDown");
+check("the box points at its row", w.document.getElementById(box.getAttribute("aria-activedescendant")) === options()[1] && picked() === "list", box.getAttribute("aria-activedescendant"));
+key("Enter"); check("and it is picked", now() === "@list |", now());
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

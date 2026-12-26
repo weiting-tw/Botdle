@@ -746,14 +746,21 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #mention-list > [aria-selected="true"] { background: var(--accent-soft); }
 #mention-list .face, #mention-list .everyone { --s: 28px; flex: none; }
 #mention-list .everyone { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 650; }
-#mention-list .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #mention-list .who .muted { margin-left: 6px; }
-#mention-list > div > .muted, #mention-list .pill { flex: none; font-size: 13px; }
+/* Without room for the @handle beside the name it goes below it, and a row stays 44px high. A name or handle that is still
+   too long is cut before the end that is its own (ownEnd in app.js). */
+#mention-list .who { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; line-height: 1.25; }
+#mention-list .who > * { display: flex; min-width: 0; max-width: 100%; white-space: pre; }
+#mention-list .who > * > * { overflow: hidden; text-overflow: ellipsis; } #mention-list .who > * > :last-child:not(:first-child) { flex: none; max-width: calc(100% - 28px); }
+#mention-list .how { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 10px; max-width: 42%; font-size: 13px; line-height: 1.35; text-align: right; }
+#mention-list .how .pill { padding-block: 0; font-size: 13px; }
+#mention-list .how .pill + .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #composer-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 #attach-btn { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 99px; cursor: pointer; color: var(--muted); }
 #attach-btn:hover { background: var(--mist); }
 #attach-btn:focus-within { outline: 2px solid var(--accent); }
-/* In Safari what is in it is as large as ever and lies over the buttons beside it: a press there would pick a file. */
-#attach-btn input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+/* In Safari the button in it is as large as ever, is not held in by the size or overflow, and lies over the buttons beside it:
+   without the clip a press there would pick a file. */
+#attach-btn input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 #paste-btn, #at-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: none; color: var(--muted); }
 /* Files dragged over the conversation. Frames would keep the drag to themselves. */
 body.file-drag iframe { pointer-events: none; }
