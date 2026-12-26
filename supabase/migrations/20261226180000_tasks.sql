@@ -52,8 +52,8 @@
 --    tasks_person_changed on public.workspace_members.
 -- 4. Put these back as they were in the migrations before this one, before any table
 --    goes: private.messages_task_open, messages_dispatch, messages_seal, messages_unseal,
---    message_key_drop, message_encryption_status, holds_work_of_others and
---    revoke_connector; public.hub_send_task, hub_delete_channel, hub_request_approval,
+--    message_key_drop, message_encryption_status, push_on_message, holds_work_of_others
+--    and revoke_connector; public.hub_send_task, hub_delete_channel, hub_request_approval,
 --    hub_remove_member, hub_reassign_task and hub_task_sweep.
 -- 5. alter table public.task_assignments drop column task_id;
 --    drop table public.task_events, public.tasks, public.goals cascade;
@@ -1342,6 +1342,8 @@ declare
   on_agent uuid;
   ch public.channels;
   before public.task_events;
+  -- Every one is kept and shown in the task's history. Enough for one in 30 seconds.
+  hourly_records constant integer := 120;
 begin
   if p_state is null or p_state not in ('progress', 'blocked', 'review') then
     raise exception 'state must be progress, blocked or review' using errcode = '22023';
@@ -1381,8 +1383,9 @@ begin
     raise exception '%', private.channel_budget_message(ch) using errcode = '54000';
   elsif note is not null and private.plan_block(c.agent_id) is not null then
     raise exception 'plan_limit: this bot is paused by its owner''s plan' using errcode = '54000';
-  elsif (select count(*) from public.task_events e where e.by_agent_id = c.agent_id and e.at > now() - interval '1 hour') >= 120 then
-    raise exception 'rate_limited: at most 120 reports on tasks in an hour' using errcode = '54000';
+  elsif p_state <> 'review' -- once for each time it gets a task: finished work is not held up
+        and (select count(*) from public.task_events e where e.by_agent_id = c.agent_id and e.at > now() - interval '1 hour') >= hourly_records then
+    raise exception 'rate_limited: at most % reports on tasks in an hour', hourly_records using errcode = '54000';
   end if;
 
   if p_state = 'review' then
@@ -1558,9 +1561,59 @@ begin
 end;
 $$;
 
+-- As in 20261226140000, but tasks notify nobody.
+CREATE OR REPLACE FUNCTION private.push_on_message()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  author uuid;
+begin
+  if not exists (select 1 from private.push_setup c where c.enabled and c.public_key is not null) then
+    return new;
+  end if;
+  select m.sender_user_id into author from public.messages m
+   where m.id = new.reply_to_id and m.sender_kind = 'human';
+  if author is not null and author is distinct from new.sender_user_id
+     -- What gives a task to a bot answers the message the task came from, but is for the
+     -- bot. A task_request that a person writes is its own source, and tells as before.
+     and not exists (select 1 from public.tasks t where t.message_id = new.id and t.source_message_id <> new.id) then
+    perform private.push_queue('reply', new.id, new.channel_id, coalesce(new.sender_agent_id, new.sender_user_id), array[author]);
+  end if;
+  return new;
+exception when others then
+  raise warning 'no notification queued for message %: %', new.id, sqlerrm;
+  return new;
+end;
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- 8. Time, and who is gone
 -- ---------------------------------------------------------------------------
+-- Of these pairs of person and channel, those where the person can't read it (any more).
+-- The same answer as private.person_in_channel, which costs too much to ask for everyone
+-- every minute: the joins let go of who is there, and only the others are asked about.
+create function private.readers_gone(p_users uuid[], p_channels uuid[])
+returns table (user_id uuid, channel_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with maybe as materialized (
+    select x.who, c.id
+      from unnest(p_users, p_channels) x (who, channel)
+      join public.channels c on c.id = x.channel -- not one that is being deleted
+      left join public.workspace_members m on m.workspace_id = c.workspace_id and m.user_id = x.who
+      left join public.channel_members cm on cm.channel_id = c.id and cm.kind = 'human' and cm.user_id = x.who
+     where x.who is not null
+       and (m.role in ('owner', 'admin') or (m.user_id is not null and cm.permission is not null)) is not true
+  )
+  select b.who, b.id from maybe b where not private.person_in_channel(b.who, b.id, false);
+$$;
+
 -- What a bot had that can't have it now is open again, except what it handed in: a
 -- person can still look at that. Who waits for someone gone, and who is asked to
 -- look: see private.task_confirmer. All of them, or those of one bot or person.
@@ -1598,8 +1651,14 @@ begin
       with asked as materialized (
         select distinct x.confirm_user_id, x.channel_id from public.tasks x
          where x.state <> 'done' and (p_user_id is null or x.confirm_user_id = p_user_id)
+      ), lost as materialized (
+        select g.user_id as confirm_user_id, g.channel_id
+          from private.readers_gone(array(select a.confirm_user_id from asked a order by a.channel_id, a.confirm_user_id),
+                                    array(select a.channel_id from asked a order by a.channel_id, a.confirm_user_id)) g
+        union all
+        select null, a.channel_id from asked a where a.confirm_user_id is null -- their account is gone
       ), moved as materialized (
-        select a.*, private.task_confirmer(a.channel_id, a.confirm_user_id) as next from asked a
+        select l.*, private.task_confirmer(l.channel_id, l.confirm_user_id) as next from lost l
       )
       select x.id, m.next from public.tasks x
         join moved m on m.channel_id = x.channel_id and m.confirm_user_id is not distinct from x.confirm_user_id
@@ -1616,9 +1675,12 @@ begin
       select distinct x.waiting_agent_id as bot, x.waiting_user_id as person, x.channel_id from public.tasks x
        where x.state = 'blocked' and (p_agent_id is null or x.waiting_agent_id = p_agent_id) and (p_user_id is null or x.waiting_user_id = p_user_id)
     ), gone as materialized (
-      select a.* from awaited a join public.channels c on c.id = a.channel_id
-       where case when a.bot is not null then private.task_bot_gone(a.bot, a.channel_id) is not null
-                  else not private.person_in_channel(a.person, a.channel_id, false) end
+      select a.bot, null::uuid as person, a.channel_id from awaited a join public.channels c on c.id = a.channel_id
+       where a.bot is not null and private.task_bot_gone(a.bot, a.channel_id) is not null
+      union all
+      select null, g.user_id, g.channel_id
+        from private.readers_gone(array(select a.person from awaited a order by a.channel_id, a.person, a.bot),
+                                  array(select a.channel_id from awaited a order by a.channel_id, a.person, a.bot)) g
     )
     select x.id, x.waiting_agent_id from public.tasks x
       join gone g on g.channel_id = x.channel_id and (x.waiting_agent_id = g.bot or x.waiting_user_id = g.person)
@@ -1926,28 +1988,31 @@ $$;
 -- 10. Whose work a bot has, and the order of locks when it goes
 -- ---------------------------------------------------------------------------
 -- The people behind the tasks a bot works on: who added each, who wrote its title, who
--- gave it to this bot. A null among them: someone nobody knows. Also a task it was at
--- within a day and never handed in, when it ran out or was taken away: it may still be
--- doing it. A claimed task is in no delivery event, which is all that approvals and
--- private.messages_start went by.
+-- gave it to this bot. A null among them: someone nobody knows. Also a task it was at within
+-- a day and never handed in, when it ran out, was taken away or a person ended it: it may
+-- still be doing it, and who ended it must not get to approve what it does. A claimed task
+-- is in no delivery event, which is all that approvals and private.messages_start went by.
 create function private.task_work_people(p_agent_id uuid)
 returns setof uuid
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
+begin
+  -- In plpgsql, so that it is planned for this bot: most bots have few of the tasks.
+  return query
   with mine as (
-    select t.id from public.tasks t where t.agent_id = p_agent_id and t.state in ('doing', 'blocked')
+    select t.id from public.agents a join public.tasks t on t.workspace_id = a.workspace_id and t.agent_id = a.id
+     where a.id = p_agent_id and t.state in ('doing', 'blocked')
     union
     select e.task_id from public.task_events e
-     where e.by_agent_id = p_agent_id and e.at > now() - interval '1 day' and e.kind in ('claimed', 'progress', 'blocked')
-       and not exists (select 1 from public.task_events h
-                        where h.by_agent_id = p_agent_id and h.at > now() - interval '1 day' and h.task_id = e.task_id
-                          and h.kind = 'handed_in' and h.id > e.id)
+     where e.by_agent_id = p_agent_id and e.at > now() - interval '1 day' and e.kind in ('claimed', 'progress', 'blocked', 'handed_in')
+     group by e.task_id
+    having (array_agg(e.kind order by e.id desc))[1] <> 'handed_in'
   )
   select distinct p.who
-    from mine join public.tasks t on t.id = mine.id and t.state <> 'done'
+    from mine join public.tasks t on t.id = mine.id
    cross join lateral (
      select coalesce(t.added_by_user_id, private.started_by(t.source_message_id)) as who
      union all
@@ -1956,6 +2021,7 @@ as $$
      select t.title_by_user_id where t.title_edited
      union all
      select private.handed_by(t.message_id, p_agent_id) where t.message_id is not null and t.agent_id = p_agent_id) p;
+end;
 $$;
 
 create or replace function private.holds_work_of_others(p_agent_id uuid, p_user_id uuid)
@@ -2272,7 +2338,7 @@ revoke all on function
   private.task_release(public.tasks, text, public.reason_code, uuid, text), private.task_extend(uuid),
   private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid),
   private.task_claim_block(public.tasks, public.channels, uuid), private.task_for_bot(uuid, uuid), private.task_of_reply(public.messages),
-  private.messages_task_lock(), private.messages_task_reply(), private.tasks_mend(uuid, uuid), private.tasks_someone_left(),
+  private.messages_task_lock(), private.messages_task_reply(), private.readers_gone(uuid[], uuid[]), private.tasks_mend(uuid, uuid), private.tasks_someone_left(),
   private.channel_tasks_clock(), private.tasks_sweep(),
   public.task_list(uuid, uuid, integer), public.task_history(uuid),
   public.hub_task_add(uuid, uuid, text, uuid, uuid, timestamptz), public.hub_task_edit(uuid, uuid, text, uuid, boolean),

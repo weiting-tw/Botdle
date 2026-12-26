@@ -69,7 +69,7 @@ project's migration history.
 | `20261226120000_files_r2` | Files can be encrypted by Botdle and kept in Cloudflare R2, **off** until a key is in use (see "Files in R2"): `private.file_keys`, `private.files`, `private.files_move`; `private.attachments_check` and `hub_set_icon` ask `private.file_stored` instead of `storage.objects`; `agents.icon` starts with `r2/` for a picture there. Apply it before deploying `api` and `mcp` |
 | `20261226130000_devices` | A person sees where their account is signed in and signs other devices out: `my_sign_ins`, `sign_out_device`, `sign_out_other_devices`, called by the signed-in page directly. They answer for the person of the token only, refuse OAuth clients and a device that is itself signed out, and give no IP address; `auth.sessions` stays closed. AI assistants are listed apart and are not among "the others"; one whose bot is connected is stopped with `hub_revoke_connector`, as before. `private.end_sign_ins` is the one place that ends sign-ins, `private.signed_in_now` says which sign-in is asking. Changes no data. Apply it before publishing the web page; no function needs a deploy |
 | `20261226140000_push_notifications` | Web Push for replies to you and approvals you can decide: subscriptions, queue, retries, mutes, clean-up. **Off** until `select private.push_start();`, then only for `private.push_people` (see "Notifications"). Apply it before deploying `api` |
-| `20261226180000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member` and the functions for message keys, which now take the texts of tasks along. Stops after 3 seconds without its locks (`lock_timeout`): run it again. To go back, take `20261226190000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
+| `20261226180000_tasks` | The task list: `goals`, `tasks`, `task_events`; `hub_task_*` and `hub_goal_save` for people and bots, `task_list` and `task_history` for the signed-in page. Every new `task_request` is a task of the first bot it names; older ones are not brought over. `task_assignments` gets `task_id` and stays the record of who was given what. See "Tasks". Edits `hub_reassign_task`, `hub_task_sweep`, `hub_send_task`, `hub_delete_channel`, `messages_dispatch`, `hub_request_approval`, `holds_work_of_others`, `revoke_connector`, `hub_remove_member`, `push_on_message` and the functions for message keys, which now take the texts of tasks along. Stops after 3 seconds without its locks (`lock_timeout`): run it again. To go back, take `20261226190000` back first. Apply it before deploying `api` or `mcp` or publishing a page that uses it |
 | `20261226190000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261226180000_tasks`; apply it before publishing the web page that calls it |
 
 ## Functions kept in full
@@ -441,6 +441,8 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   speaks (`holds_work_of_others`). A claimed task is in no delivery event, so both also ask
   `private.task_work_people`. Something new that puts words of a person into a task must
   go in there, and into `private.task_claim_block`.
+  A task counts until the bot hands it in, or for a day after it last worked on it: also
+  when a person has ended it.
 - Adding a `task_request` from before the list, while a bot is still at it, makes it that
   bot's task (`private.task_of_request`); its answer hands it in.
 - No time passes while the channel is paused or archived. Progress gives at least the
@@ -450,6 +452,8 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   that moment follows within a minute. The triggers for this run at the end of the
   transaction: in a test that rolls back, `set constraints … immediate`.
 - The order of locks is at the top of `20261226180000_tasks`. Keep to it.
+- The message that gives a task to a bot answers the message the task came from, but sends
+  its author no notification (`private.push_on_message`).
 - 🔒 channels have no tasks (`task_e2e`): the title would be readable to the server.
 
 ## Main points of long messages

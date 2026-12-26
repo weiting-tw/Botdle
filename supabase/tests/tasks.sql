@@ -84,6 +84,13 @@ create function pg_temp.new(p_ch uuid, p_user uuid, p_body text) returns uuid la
 -- A bot asks this person to approve something.
 create function pg_temp.ask(p_token text, p_ch uuid, p_who uuid) returns text language sql as $$
   select pg_temp.hub('select public.hub_request_approval(%L, null, %L, null, ''may I'', array[%L]::uuid[], null, null)', p_token, p_ch::text, p_who::text) $$;
+-- All that happened to this task was so much earlier.
+create function pg_temp.earlier(p_task uuid, p_by interval) returns void language plpgsql as $$
+begin
+  set local session_replication_role = replica;
+  update public.task_events set at = at - p_by where task_id = p_task;
+  set local session_replication_role = origin;
+end $$;
 -- As a task_request was before the migration: assignments, and no task.
 create function pg_temp.before(p_msg uuid) returns uuid language plpgsql as $$
 begin
@@ -815,11 +822,13 @@ begin
   r := pg_temp.ask(k1, gen, q);
   perform pg_temp.ok('nor who wrote its title', r like 'ERROR 22023%', r);
   perform pg_temp.decide(u, t, 'done');
+  perform pg_temp.earlier(t, interval '25 hours');
   -- A bot's task: whose work it was; not known: no member at all.
   t := (pg_temp.of((pg_temp.hub('select public.hub_send_task(%L, %L, ''@one from two'', ''w1'', null, ''[]'', null)->>''message_id''', k2, gen::text))::uuid)).id;
   perform pg_temp.answer(k1, one, t, 'status');  -- the message is answered, the task goes on
   r := pg_temp.ask(k1, gen, q);
   perform pg_temp.ok('nobody known to have started it: no member can be named', r like 'ERROR 22023%', r);
+  t2 := t;
   perform pg_temp.decide(u, t, 'done');
   -- Whom a bot speaks for.
   t := pg_temp.new(gen, p, 'p''s work');
@@ -827,9 +836,23 @@ begin
   update public.agents set audience = 'owner' where id = one;
   m := pg_temp.hub('select public.hub_send_message(%L, %L, ''@own please do it'', null, null, ''text'')->>''message_id''', k1, gen::text)::uuid;
   perform pg_temp.ok('a member''s task does not reach an owner-only bot by way of another', (pg_temp.ev(m, own)).id is null);
+  -- A person ends it while the bot may still be at it.
+  perform pg_temp.earlier(t2, interval '25 hours'); -- the one before
+  perform pg_temp.decide(p, t, 'done');
+  r := pg_temp.ask(k1, gen, p);
+  perform pg_temp.ok('p says done, the bot has not handed in: p still can''t be named', r like 'ERROR 22023%', r);
+  m := pg_temp.hub('select public.hub_send_message(%L, %L, ''@own please do it'', null, null, ''text'')->>''message_id''', k1, gen::text)::uuid;
+  perform pg_temp.ok('nor does the bot speak for its owner yet', (pg_temp.ev(m, own)).id is null);
+  perform pg_temp.earlier(t, interval '23 hours');
+  perform pg_temp.ok('for a day', pg_temp.ask(k1, gen, p) like 'ERROR 22023%');
+  perform pg_temp.earlier(t, interval '61 minutes');
+  perform pg_temp.ok('and not longer', pg_temp.ask(k1, gen, p) not like 'ERROR%', pg_temp.ask(k1, gen, p));
+  t := pg_temp.new(gen, p, 'p''s other work');
+  perform pg_temp.claim(k1, t);
+  perform pg_temp.report(k1, t, 'review');
   perform pg_temp.decide(p, t, 'done');
   m := pg_temp.hub('select public.hub_send_message(%L, %L, ''@own please do it'', null, null, ''text'')->>''message_id''', k1, gen::text)::uuid;
-  perform pg_temp.ok('without it the bot speaks for its owner again', (pg_temp.ev(m, own)).id is not null);
+  perform pg_temp.ok('handed in, the bot speaks for its owner again', (pg_temp.ev(m, own)).id is not null);
   update public.agents set audience = 'members' where id = one;
   -- The title is the owner's word only while the owner wrote it.
   t := pg_temp.new(gen, u, 'write the summary');
@@ -950,10 +973,27 @@ begin
   for i in 1..130 loop
     r := pg_temp.report(k1, t, 'progress', 'line ' || i);
   end loop;
-  select count(*) into n from public.task_events where by_agent_id = one;
+  select count(*) into n from public.task_events where by_agent_id = one and at > now() - interval '1 hour';
   perform pg_temp.ok('at most 120 records of a bot in an hour', r like 'ERROR 54000 rate_limited:%' and n = 120, n || ' ' || r);
+  perform pg_temp.ok('blocked counts too', pg_temp.report(k1, t, 'blocked', 'why', 'two') like 'ERROR 54000 rate_limited:%');
+  r := pg_temp.report(k1, t, 'review', 'all of it is there');
+  perform pg_temp.ok('it can still hand in what it has', pg_temp.j(r)->>'state' = 'review' and (pg_temp.last(t)).kind = 'handed_in', r);
   perform pg_temp.ok('another bot is not held up', pg_temp.j(pg_temp.claim(k2, pg_temp.new(gen, p, 'other bot')))->>'state' = 'doing');
   perform pg_temp.decide(p, t, 'done');
+
+  -- Asked about everyone every minute in one go: with the same answer as one by one.
+  m := gen_random_uuid(); m2 := gen_random_uuid(); -- one in no workspace; one who left, with a row in a channel left over
+  insert into auth.users (id, email, aud, role) select x, 'tasks-' || x || '@example.test', 'authenticated', 'authenticated' from unnest(array[m, m2]) x;
+  set local session_replication_role = replica;
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, gen, 'human', m2, 'post'), (ws, hidden, 'human', q, 'read');
+  set local session_replication_role = origin;
+  with pair as (select who, c.id as ch from unnest(array[u, v, p, q, m, m2]) who, public.channels c where c.workspace_id = ws),
+       one as (select who, ch from pair where not private.person_in_channel(who, ch, false)),
+       many as (select x.user_id, x.channel_id from private.readers_gone((select array_agg(who order by who, ch) from pair), (select array_agg(ch order by who, ch) from pair)) x)
+  select count(*), (select count(*) from pair) - count(*), string_agg(coalesce(one.who, many.user_id)::text, ' ') filter (where one.who is null or many.user_id is null)
+    into n, i, r from one full join many on many.user_id = one.who and many.channel_id = one.ch;
+  perform pg_temp.ok('who can''t read a channel, for many at once', n >= 5 and i >= 7 and r is null, concat_ws(' ', n, i, r));
+  delete from auth.users where id in (m, m2);
 
   -- 20. Sent before there was a task list -----------------------------------------------------
   update public.connectors set status = 'connected' where agent_id = two;

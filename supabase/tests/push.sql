@@ -349,6 +349,46 @@ begin
 end;
 $$;
 
+-- ---- 5b. The message that gives a task tells nobody -------------------------------
+do $$
+declare
+  a uuid := pg_temp.u('ann'); o uuid := pg_temp.u('owner'); w uuid; g uuid; one uuid; two uuid; q uuid; task uuid; given uuid; m uuid;
+begin
+  select ws, gen into w, g from t;
+  insert into public.agents (workspace_id, handle, display_name, created_by, audience) values (w, 'one', 'One', o, 'members') returning id into one;
+  insert into public.agents (workspace_id, handle, display_name, created_by, audience) values (w, 'two', 'Two', o, 'members') returning id into two;
+  insert into public.connectors (workspace_id, agent_id, mode, status) values (w, one, 'polling', 'connected'), (w, two, 'polling', 'connected');
+  insert into public.channel_members (workspace_id, channel_id, kind, agent_id) values (w, g, 'agent', one), (w, g, 'agent', two) on conflict do nothing;
+  q := pg_temp.says('ann');
+  perform pg_temp.clear();
+  perform pg_temp.says('codex', q);
+  perform pg_temp.want('a reply to her message tells her', pg_temp.num('private.push_deliveries'), '1');
+  perform pg_temp.clear();
+
+  task := (public.hub_task_add(o, q, null, null, one, null)->>'task_id')::uuid;
+  select message_id into given from public.tasks where id = task;
+  perform pg_temp.want('given to a bot: a message that answers hers', (select (reply_to_id = q)::text || ' ' || type from public.messages where id = given), 'true task_request');
+  perform pg_temp.want('... and tells nobody', pg_temp.num('private.push_deliveries'), '0');
+  perform public.hub_task_give(o, task, two, 'please', null);
+  perform pg_temp.want('given to another bot: nobody', pg_temp.num('private.push_deliveries'), '0');
+  perform public.hub_task_decide(o, task, 'done', null);
+  perform public.hub_task_decide(o, task, 'return', 'not yet');
+  perform pg_temp.want('sent back: nobody', (select (message_id <> given)::text from public.tasks where id = task) || pg_temp.num('private.push_deliveries'), 'true0');
+
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body, reply_to_id)
+  values (w, g, 'human', o, 'task_request', '@one do this', q) returning id into m;
+  perform pg_temp.want('a task_request that a person writes as a reply tells her, as before', (select count(*) from public.tasks where message_id = m)
+    || pg_temp.num('private.push_deliveries'), '11');
+  perform pg_temp.clear();
+  task := (public.hub_task_add(a, pg_temp.says('ann'), null, null, one, null)->>'task_id')::uuid;
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_agent_id, body, reply_to_id)
+  select w, g, 'agent', one, 'done', x.message_id from public.tasks x where x.id = task;
+  perform pg_temp.want('the bot''s answer tells who gave it the task', pg_temp.num('private.push_deliveries'), '1');
+  delete from public.channel_members where agent_id in (one, two);
+  perform pg_temp.clear();
+end;
+$$;
+
 -- ---- 6. Who is told of an approval -------------------------------------------------
 do $$
 declare
