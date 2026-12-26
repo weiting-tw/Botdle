@@ -317,6 +317,10 @@ check("what happened to it: who, what, why, and the word that was added", asked.
 check("whom it was given to as well, and one press to give it to the one that answered", /也派給了@muse .*改交給 @muse.*@scout/.test(tidy($("task-also"))) && $("task-also").querySelectorAll("button").length === 1, tidy($("task-also")));
 await until(() => $("task-bot").options.length > 1);
 check("it can be given to another bot of this channel, not to the one that has it", !options("task-bot").includes("orca") && options("task-bot").includes("@scout") && $("task-give-go").disabled, options("task-bot"));
+const readOnly = { id: "m4", kind: "agent", agent_id: "a4", channel_id: "ch1", permission: "read" }; T.channel_members.push(readOnly);
+$("task-sheet").close(); press("full", "more"); await until(() => $("task-bot").options.length > 1);
+check("nor to one that may only read here", options("task-bot").includes("@scout") && !options("task-bot").includes("coder"), options("task-bot"));
+T.channel_members.splice(T.channel_members.indexOf(readOnly), 1);
 set("task-note", "再找一家"); set("task-name", "比價（改");
 await show([{ ...FULL, handed_in: "reply" }]);
 check("what is typed stays when the task changes under it", $("task-note").value === "再找一家" && $("task-name").value === "比價（改" && tidy($("task-now")).includes("回覆了，請看是不是做完"));
@@ -331,7 +335,7 @@ hub.length = 0; hubSays = () => { TASKS = [{ ...TASKS[0], agent_id: "a3", agent_
 check("given to the bot that was picked", hub[0][0] === "/owner/tasks/full/give" && hub[0][1].agent_id === "a3", hub);
 $("task-sheet").close();
 await show([task("over", "done", { also: [{ agent_id: "a2", agent_handle: "muse", state: "open", replied: false }, { agent_id: "a3", agent_handle: "scout", state: "done", replied: false }] })]); press("over", "more"); await wait(60);
-check("done: a bot that had not begun has nothing left to do, one that only read it says so, and it can be sent back but not given", /@muse 任務已完成，不用做了.*@scout 看過了，沒有回覆/.test(tidy($("task-also"))) && tidy($("task-acts")) === "退回" && $("task-give").hidden, [tidy($("task-also")), tidy($("task-acts"))]); $("task-sheet").close();
+check("done: a bot that had not begun is told as under the message, one that only read it says so, and it can be sent back but not given", /@muse 任務已完成.*@scout 看過了，沒有回覆/.test(tidy($("task-also"))) && tidy($("task-acts")) === "退回" && $("task-give").hidden, [tidy($("task-also")), tidy($("task-acts"))]); $("task-sheet").close();
 await show([task("theirs", "review", { confirm_user_id: "u2", added_by_user_id: "u2" })]); press("theirs", "more"); await wait(60);
 check("not mine: no buttons but why, and the title can only be read", $("task-acts").hidden && $("task-give").hidden && $("task-note-row").hidden && tidy($("task-only")).startsWith("只有加入任務的人") && $("task-name").readOnly, tidy($("task-only")));
 says.task_history = () => ({ data: null, error: { message: "task not found" } }); await quietly(async () => { heard(); await until(() => !sheet("task-sheet")); });

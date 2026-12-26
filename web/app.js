@@ -4827,7 +4827,7 @@ function putIn(id, ...kids) {
   box.replaceChildren(...next.childNodes);
   if (on) (box.querySelector(`[data-do="${on}"]`) ?? $("task-sheet").querySelector(".sheet-close")).focus({ preventScroll: true });
 }
-// One that has not begun when the task is done has nothing left to do: in the words of the line under the message.
+// One that has not begun when a person ends the task may still have the message: in the words of the line under the message.
 const alsoSays = (o, x) => t(o.replied ? "task.replied" : o.state === "done" ? "step.read" : o.state === "open" && x.state === "done" ? "chain.over" : `task.${{ timeout: "timeout", plan_paused: "plan_paused", reassigned: "reassigned" }[o.state] ?? "waiting"}`);
 function drawTask() {
   const { x } = task;
