@@ -1030,6 +1030,7 @@ await part("looks", {}, async (b) => {
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
+const TINY = { ...PHONE, viewport: { width: 360, height: 640 } }, WIDE = { viewport: { width: 1280, height: 800 } };
 
 // Programs are refused as they are picked: only those, and nothing that was typed or picked with them is lost.
 for (const [what, options, no] of [["wide", {}, (n) => `不能傳執行檔（${n}）`], ["phone", PHONE, (n) => `不能傳執行檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
@@ -1836,7 +1837,7 @@ part("touch, bots and channels", PHONE, async (b) => {
   await fits(b, "a new channel", "#new-sheet", "#new-channel-bots input", "#new-channel-submit"); await shut("new-sheet");
   await menu(); await $("#add-open").click();
   await fits(b, "adding a bot", "#add-sheet", ".choice", "#pick-pair");
-  await $("#pick-mcp").click(); await fits(b, "adding a bot, MCP", "#add-sheet", "#add-back", "#mcp-url", "#mcp-copy"); await $("#add-back").click();
+  await $("#pick-mcp").click(); await fits(b, "adding a bot, MCP", "#add-sheet", "#add-back", "#mcp-url", "#mcp-copy", "#mcp-schedule-text", "#mcp-schedule-copy"); await $("#add-back").click();
   await $("#pick-pair").click(); await $("#pair-code").fill("ABCD-EFGH"); await $("#pair-lookup button").click(); await $("#pair-review").waitFor();
   await fits(b, "adding a bot, a code", "#add-sheet", "#pair-code", "#pair-channels input", "#pair-approve"); await $("#add-back").click();
   await $("#pick-code").click(); await $("#connect-name").fill("Newcomer");
@@ -1854,6 +1855,34 @@ part("touch, bots and channels", PHONE, async (b) => {
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-long", name: "a-channel-with-quite-a-long-name-that-has-to-be-cut" }); await page.reload(); await $("#paused-resume").waitFor(); await menu();
   check("phone: next to a long name that word is whole", await $("#channels .pill.paused").evaluateAll((all) => all.length === 2 && all.every((n) => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= n.closest("li").querySelector(".channel-more").getBoundingClientRect().left)));
 }),
+// A bot on MCP has just connected (at 360 x 740, 360 x 640 and 1280 x 800): what to paste to it, so that it looks on a schedule.
+...[["phone", PHONE], ["phone, in English", { ...PHONE, locale: "en-US" }], ["small phone", TINY], ["small phone, in English", { ...TINY, locale: "en-US" }], ["wide", WIDE], ["wide, in English", { ...WIDE, locale: "en-US" }]].map(([size, options]) => part(`a bot on MCP, ${size}`, options, async (b) => {
+  const { page, $, p } = b, handle = "a-bot-with-the-longest-handle-there-may-"; // 40 characters: no handle is longer
+  const inside = (id) => page.evaluate((id) => { const box = document.querySelector("#add-sheet .sheet-body"), n = document.getElementById(id), a = n?.getBoundingClientRect(), o = box.getBoundingClientRect(); return !!a?.width && a.left >= o.left && a.right <= o.right && n.scrollWidth <= n.clientWidth && box.scrollWidth <= box.clientWidth && document.documentElement.scrollWidth <= innerWidth; }, id);
+  p.hub["/owner/connect"] = () => ({ agent: { handle, display_name: "Mia" }, connect_code: "bdd_sample", expires_at: iso(-1800) });
+  p.rpc.channel_roster = [{ agent_id: "mia", connection: { kind: "mcp" } }];
+  await enter(b); if (options.hasTouch) await $("#menu").click();
+  await $("#add-open").click(); await $("#pick-mcp").click();
+  check(`a bot on MCP, ${size}: the sentence fits before it is connected`, await inside("mcp-schedule-text") && await inside("mcp-schedule-copy"));
+  await $("#add-back").click(); await $("#pick-code").click(); await $("#connect-name").fill("Mia"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
+  p.tables.agents.push({ ...p.tables.agents[1], id: "mia", handle, display_name: "Mia" });
+  p.tables.connectors.push({ ...p.tables.connectors[1], id: "k-mia", agent_id: "mia", capabilities: ["mcp"], paired_at: iso(), last_poll_at: iso() });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await $("#connect-schedule-copy").waitFor();
+  check(`a bot on MCP, ${size}: the sentence fits once it is`, await inside("connect-schedule-text") && await inside("connect-schedule-copy") && await inside("connect-status"));
+  if (size === "phone") await fits(b, "a bot that connected with MCP", "#add-sheet", "#connect-schedule-text", "#connect-schedule-copy", "#connect-status .wide", "#connect-done");
+  // What is on top at the middle and just inside each edge of it: itself, not cut off by the sheet or the window, and under nothing.
+  const seen = (id) => page.evaluate((id) => { const n = document.getElementById(id), a = n.getBoundingClientRect(), x = a.left + a.width / 2; return a.height > 0 && [a.top + 2, a.top + a.height / 2, a.bottom - 2].every((y) => n.contains(document.elementFromPoint(x, y))); }, id);
+  const scrolled = (to) => $("#add-sheet .sheet-body").evaluate((n, to) => { n.scrollTop = to; return n.scrollTop; }, to);
+  await scrolled(0);
+  check(`a bot on MCP, ${size}: “done” is in view without scrolling`, await seen("connect-done"), await $("#connect-done").boundingBox());
+  await scrolled(1e6);
+  check(`a bot on MCP, ${size}: at the end it covers none of the text above it`, await seen("connect-done") && await page.evaluate(() => document.querySelector("#connect-schedule .help:last-child").getBoundingClientRect().bottom <= document.getElementById("connect-done").getBoundingClientRect().top));
+  await scrolled(0); await $("#connect-status .wide").focus(); await page.keyboard.press("Tab"); if (await page.evaluate(() => document.activeElement.id) !== "connect-schedule-copy") await page.keyboard.press("Tab"); // the text above it can scroll, and then takes the focus too
+  check(`a bot on MCP, ${size}: with the keyboard, the copy button is not under it`, await page.evaluate(() => document.activeElement.id) === "connect-schedule-copy" && await seen("connect-schedule-copy"), [await page.evaluate(() => document.activeElement.id), await $("#connect-schedule-copy").boundingBox(), await $("#connect-done").boundingBox()]);
+  await $("#connect-schedule-copy").click();
+  check(`a bot on MCP, ${size}: the button says that it copied`, await until(() => $("#connect-schedule-copy.done").count()));
+})),
 part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" }, async (b) => { // an iPhone has no install button of its own
   const { page, $, p } = b, free = { ...PLAN, plan: "free", source: "default", plans: [{ ...PLAN.plans[0], bots: 1 }, PLAN.plans[1]], choice: { plan: "free", units: 1, from: null, made: true, bots: p.tables.agents.map((a, i) => ({ agent_id: a.id, handle: a.handle, display_name: a.display_name, units: 1, kept: !i })) } };
   await onPhone(b);
@@ -2275,10 +2304,19 @@ await part("a picked language", { signedIn: false, locale: "zh-TW" }, async ({ p
 
 // ---- buttons that are only a picture ----
 // Each says what it does to a screen reader and on hover, takes 44 by 44 with a mouse as with a finger, and takes
-// nothing of its neighbour. reaches() sees only what is on top, so the overlap is counted from each box and its ::before.
+// nothing of its neighbour. reaches() sees only what is on top, so the overlap is counted from each box and its ::before,
+// as far as they are not cut off: what is scrolled away under a sheet's title is not there to press.
 function overlaps(page, within, of) { return page.evaluate(([pressed, within, of]) => {
   const all = [...document.querySelector(within).querySelectorAll(pressed)].filter((n) => n.checkVisibility({ visibilityProperty: true }));
   const area = (n) => {
+    let { left, right, top, bottom } = whole(n);
+    for (let p = n.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== "visible") {
+      const r = p.getBoundingClientRect();
+      left = Math.max(left, r.left); right = Math.min(right, r.right); top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
+    }
+    return { left, right, top, bottom };
+  };
+  const whole = (n) => {
     const r = n.getBoundingClientRect(), s = getComputedStyle(n, "::before");
     if (s.content === "none" || s.position !== "absolute" || getComputedStyle(n).position === "static") return r;
     return { left: Math.min(r.left, r.left + parseFloat(s.left)), right: Math.max(r.right, r.right - parseFloat(s.right)), top: Math.min(r.top, r.top + parseFloat(s.top)), bottom: Math.max(r.bottom, r.bottom - parseFloat(s.bottom)) };
@@ -2767,6 +2805,14 @@ await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   await page.goto(home); await $("#login").waitFor(); await until(() => about().length);
   await page.waitForTimeout(200);
   check("passkeys: switched off at the server: one question, and nothing of them at the sign-in page", about().join() === "/auth/v1/settings" && await $("#login-passkey").isHidden() && !await $("#login-msg").innerText(), about());
+  // Switched on while somebody is signed in: loading the page again is enough to find them in the settings.
+  const settings = async () => { await $("#set-open").click(); await $("#devices-others").waitFor(); };
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();
+  await settings(); await page.waitForTimeout(200);
+  check("passkeys: switched off: nothing of them in the settings", await $("#passkeys").isHidden());
+  p.passkeys = []; await page.reload(); await $("#app").waitFor(); await settings();
+  check("passkeys: switched on meanwhile: there after loading the page again, with the button to add one", await until(() => $("#passkeys-add").isVisible()));
+  await page.evaluate(() => localStorage.clear());
   await context.addInitScript(knowsPasskeys, [false]); p.passkeys = PASSKEYS; p.calls.length = 0;
   await page.goto("about:blank"); await page.goto(home); await $("#login").waitFor(); await page.waitForTimeout(200);
   check("passkeys: a browser that knows none: not even that question", !about().length && await $("#login-passkey").isHidden(), about());
@@ -2776,6 +2822,72 @@ await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   await $("#devices li button[aria-label]").first().click(); await $("#ask").waitFor();
   check("passkeys: nor in the question before signing out", !/passkey/i.test(await $("#ask").innerText()), await $("#ask").innerText());
 });
+// Asked once whether to add one, right after signing in by mail. account: what Auth has of the person; amr: how they signed in.
+const asksOnce = () => {
+  const it = { account: {}, method: "otp", ago: 5 };
+  const who = () => ({ ...user, user_metadata: it.account });
+  const made = () => ({ ...session, user: who(), access_token: `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: U, role: "authenticated", exp: expires_at, amr: [{ method: it.method, timestamp: Math.floor(Date.now() / 1000) - it.ago }] })}.c2FtcGxl` });
+  it.answers = (p, req) => {
+    const path = new URL(req.url()).pathname;
+    if (path === "/auth/v1/user") { if (req.method() === "PUT") Object.assign(it.account, req.postDataJSON().data); return [200, who()]; }
+    return path === "/auth/v1/verify" || path === "/auth/v1/token" ? [200, made()] : answer(p, req);
+  };
+  return it;
+};
+const byCode = async ({ $ }) => { await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").fill("123456"); await $("#login-code-go").click(); };
+{
+  // Signs in, waits until the page has asked all it asks, and says whether the line is there.
+  const seen = async (b, { passkeys = [], must = false } = {}) => {
+    b.p.passkeys = passkeys; b.p.rpc.must_confirm = must;
+    await b.context.addInitScript(knowsPasskeys, [true]);
+    await b.page.goto(b.to ?? home); await $in(b); return b.$("#passkey-tip").isVisible();
+  };
+  const $in = async (b) => { await b.$("#login").waitFor(); await byCode(b); await b.$("#app").waitFor(); await b.page.waitForTimeout(500); };
+  const tip = asksOnce();
+  await part("passkey tip, once", { signedIn: false, answers: tip.answers }, async (b) => {
+    const { page, $, call, p } = b;
+    check("passkey tip: signed in by mail, none yet: asked", await seen(b));
+    check("passkey tip: it doesn't stand in the way: the channel is there and can be typed in", await $("#body").isEditable() && !await page.locator("dialog[open]").count());
+    await page.reload(); check("passkey tip: not answered: still there after loading the page again", await until(() => $("#passkey-tip").isVisible()));
+    await $("#passkey-tip-no").click();
+    check("passkey tip: not now: gone, and the account keeps that", await $("#passkey-tip").isHidden() && await until(() => tip.account.passkey_tip === "off") && await until(() => page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith("botdle.passkey-tip")))), tip.account);
+    p.calls.length = 0; await page.reload(); await $("#app").waitFor(); await page.waitForTimeout(500);
+    check("passkey tip: not again, and nothing is asked for it", await $("#passkey-tip").isHidden() && !call("GET", "/auth/v1/passkeys").length);
+  });
+  await part("passkey tip, on another device", { signedIn: false, answers: tip.answers }, async (b) => { check("passkey tip: answered on one device, not asked on another", !await seen(b)); });
+  for (const [name, of, set, more = {}] of [
+    ["signed in with a passkey", {}, { method: "webauthn" }], ["signed in with a password", {}, { method: "password" }], ["signed in by mail an hour ago", {}, { ago: 3600 }],
+    ["has a passkey", { passkeys: PASSKEYS }, {}], ["the server has none", { passkeys: null }, {}], ["a code would be asked for first", { must: true }, {}],
+    ["the first steps are shown", {}, {}, { guide: null }],
+  ]) await part(`passkey tip, not where: ${name}`, { signedIn: false, answers: Object.assign(asksOnce(), set).answers, ...more }, async (b) => {
+    if (more.guide === null) { b.p.tables.messages.length = 0; b.p.tables.connectors[0].capabilities = ["hosted"]; b.p.tables.connectors.pop(); } // their own bot never came
+    check(`passkey tip: ${name}: not asked`, !await seen(b, of));
+    if (more.guide === null) check("passkey tip: those are there instead", await b.$("#guide").isVisible());
+  });
+  await part("passkey tip, a link to a channel", { signedIn: false, answers: asksOnce().answers }, async (b) => {
+    b.p.tables.channels.push({ ...b.p.tables.channels[0], id: "22222222-2222-4222-8222-222222222222", name: "plans" }); b.to = `${home}#c=22222222-2222-4222-8222-222222222222`;
+    check("passkey tip: in the channel they were going to", await seen(b) && (await b.$("#channel-title").innerText()).includes("plans"), await b.$("#channel-title").innerText());
+  });
+  await part("passkey tip, an assistant waits", { signedIn: false, answers: asksOnce().answers }, async (b) => {
+    b.p.passkeys = []; b.p.rpc.must_confirm = false;
+    await b.context.addInitScript(knowsPasskeys, [true]); await b.page.goto(home); await b.$("#login").waitFor();
+    await b.page.evaluate(() => localStorage.setItem("botdle.oauth", "auth1"));
+    await byCode(b); await b.page.waitForURL(/oauth\/consent/);
+    check("passkey tip: on to the assistant's page, nothing asked on the way", !b.call("GET", "/auth/v1/passkeys").length);
+    await b.page.waitForTimeout(300);
+  });
+  for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
+    const what = `passkey tip, ${size}, ${locale}`;
+    await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2, answers: asksOnce().answers }, async (b) => {
+      const { page, $ } = b;
+      check(`${what}: there`, await seen(b));
+      for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `passkey-tip-${size}-${locale}-${colorScheme}`); }
+      if (options.hasTouch) await fits(b, what, "#channel", "#passkey-tip-go", "#passkey-tip-no");
+      check(`${what}: the text box stays in view`, await $("#body").evaluate((n) => n.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
+      await sweeper(b, what, ["light", "dark"])("the line", "#passkey-tip", ["#passkey-tip-go", "#passkey-tip-no"], undefined, "button");
+    });
+  }
+}
 for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
   const what = `passkeys, ${size}, ${locale}`;
   await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
@@ -2786,6 +2898,13 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
     await page.goto(home); await $("#login-passkey").waitFor(); await pictures("login");
     if (options.hasTouch) await fits(b, `${what}: the sign-in page`, "#login", "#email", "#login-send", "#login-passkey");
     await sweep("the sign-in page with passkeys", "#login-card", ["#login-send", "#login-passkey"], undefined, "button");
+    // Someone who never added one sees the button, presses it, and the browser says only that nothing came of it.
+    await page.evaluate(() => { navigator.credentials.get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
+    await $("#login-passkey").click(); await until(async () => await $("#login-msg").innerText());
+    const [how, sets, account] = await page.evaluate(() => ["#login-msg", '[data-i18n="set.title"]', '[data-i18n="set.me"]'].map((s) => document.querySelector(s).textContent));
+    check(`${what}: no passkey yet: it says to sign in by email first, and where to add one, by the names that are there`, /email|信/.test(how) && how.includes(`${sets} › ${account}`), how);
+    check(`${what}: and all of it is in view`, await $("#login-msg").evaluate((n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; }));
+    await pictures("login-stopped");
     await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-digits").waitFor();
     check(`${what}: not beside the code, when the mail is on its way`, await $("#login-passkey").isHidden());
     await $("#login-digits").fill("123456"); await $("#login-code-go").click(); await $("#app").waitFor();

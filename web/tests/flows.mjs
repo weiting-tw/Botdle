@@ -1184,6 +1184,19 @@ async function passkeys(b) {
   const said = (what, where = "#login-msg") => until(async () => (await text(where)).includes(what));
   const { uid, lab } = await ready(b, email);
 
+  // --- asked once whether to add one, and one press adds it
+  const tip = $("#passkey-tip"), off = () => sql(`select raw_user_meta_data->>'passkey_tip' from auth.users where id = '${uid}'`) === "off";
+  check("passkeys: not asked beside the first steps", await $("#guide").isVisible() && !await tip.isVisible());
+  await loadAgain(b); await tip.waitFor();
+  await shots("tip");
+  await press($("#passkey-tip-no"));
+  check("passkeys: asked after signing in by mail; not now is kept with the account", !await tip.isVisible() && await until(off));
+  sql(`update auth.users set raw_user_meta_data = raw_user_meta_data - 'passkey_tip' where id = '${uid}'`);
+  await signOut(); later(email, 5); await signIn(b, email); await tip.waitFor();
+  await touching(async () => { await press($("#passkey-tip-go")); await until(async () => !await tip.isVisible()); });
+  check("passkeys: one press there adds it, without a code, and it is not asked again", inAuth() === "1" && await holds() === 1 && !await $("#confirm-sheet").isVisible() && await until(off), [inAuth(), await holds()]);
+  sql(`delete from auth.webauthn_credentials where user_id = '${uid}'`); await swap(); await loadAgain(b);
+
   // --- the first one, right after signing in by mail
   await settings();
   check("passkeys: without any, one line says what they are for, and there is one button", await rows.count() === 0 && (await text("#passkeys")).includes("不用等信") && await $("#passkeys button").count() === 1, await text("#passkeys"));
