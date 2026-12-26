@@ -113,7 +113,7 @@ order by has_keys desc, u.email;
 
 | | 舊網址 | `old.html` | `app.botdle.com` |
 |---|---|---|---|
-| 推播 | 沒有入口、沒有 `sw.js`，瀏覽器裡也沒有註冊 | 一樣沒有，名單上的人也看不到 | 有，照試用名單開放 |
+| 推播 | 沒有入口、沒有 `sw.js`，瀏覽器裡也沒有註冊 | 一樣沒有，誰都看不到 | 有，每個人都能用 |
 | 登入中的裝置 | 直接轉走，看不到 | 可以用 | 可以用 |
 
 - **舊網址不會有留下來收通知的 service worker。** `gh-pages` 從頭到尾沒有發佈過 `sw.js`，發佈程式也只放進新網址那一份。退回時，在新網址開的通知照常收，點了開新網址。
@@ -152,7 +152,7 @@ Cloudflare 有幾個預設功能會改寫網頁，或擋掉安裝指令和 agent
 | [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)、[擋 AI 爬蟲](https://developers.cloudflare.com/bots/additional-configurations/block-ai-bots/)（agent 要讀 `llms.txt`） | 關 | `PUT /zones/{zone}/bot_management` |
 | [Web Analytics 自動插入](https://developers.cloudflare.com/speed/observatory/rum-beacon/)（**做完步驟 3 再關**，見下面） | 關 | `PATCH /zones/{zone}/settings/rum` `{"value":"off"}`，再 `POST /accounts/{account}/rum/site_info` `{"zone_tag":"{zone}","auto_install":false}` |
 
-Web Analytics 要等網域有第一筆 DNS 紀錄才會開始插入程式，之前在清單上查不到這個網域。用 `curl` 也看不到，因為它只改瀏覽器收到的網頁。現在每次發佈的最後，指令會用瀏覽器的 User-Agent 再抓一次首頁，和發佈的不一樣就失敗。
+Web Analytics 要等網域有第一筆 DNS 紀錄才會開始插入程式，之前在清單上查不到這個網域。用 `curl` 也看不到，因為它只改瀏覽器收到的網頁。現在每次發佈的最後，指令會用瀏覽器的 User-Agent 再抓一次首頁，和發佈的不一樣就失敗。拿到的如果就是上一版的首頁，會等一下再看，最多 5 分鐘。
 
 - 主人自己按：Cloudflare → botdle.com → **Security → Settings**、**SSL/TLS → Edge Certificates**、**Web Analytics**。
 - API 權限：Zone Settings Write、Bot Management Write、Account Settings Write。

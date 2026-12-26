@@ -167,10 +167,11 @@ def main():
         st, r = call("POST", f"{API}/internal/push/{route}", {}, owner)
         check(f"/internal/push/{route}: not a person's token either", st == 401, (st, r))
 
+    sql("update private.push_setup set open_to_all = false where only_row")
     st, r = push("subscribe", owner, **good, vapid_key=public)
     check("not open to this person yet: 403 push_off", st == 403 and r["message"].startswith("push_off"), (st, r))
-    sql(f"insert into private.push_people (user_id) values ('{uid}')")
-    check("now it is, and the page gets the public key", state(owner).get("public_key") == public, state(owner))
+    sql("update private.push_setup set open_to_all = true where only_row")
+    check("open to all, with nobody on the list, and the page gets the public key", state(owner).get("public_key") == public, state(owner))
     for name, change, status, code in (("an unknown push service", {"endpoint": "https://example.com/x"}, 400, "push_host"),
                                        ("the stand-in, which only the function knows", {"endpoint": f"https://{HOST}/x"}, 400, "push_host"),
                                        ("another site", {"origin": "https://example.com"}, 400, "push_site"),
@@ -270,8 +271,8 @@ def main():
         f"select m.workspace_id, m.channel_id, 'agent', 'text', 'after signing out', c.agent_id, c.id, m.id from public.messages m "
         f"join public.agents a on a.workspace_id = m.workspace_id and a.handle = 'codex' join public.connectors c on c.agent_id = a.id "
         f"where m.channel_id = '{general}' and m.sender_user_id = '{uid}' and m.type = 'text' order by m.created_at desc limit 1")
-    call("POST", API + "/internal/push/send", {}, secret("botdle_push_key"))
-    check("and nothing is sent to that device", len(got) == n and not [g for g in got if g["path"] == "/signed-out"])
+    st, r = call("POST", API + "/internal/push/send", {}, secret("botdle_push_key"))
+    check("and nothing is sent to that device", (st, r) == (200, {"claimed": 0}) and len(got) == n and not [g for g in got if g["path"] == "/signed-out"], (st, r))
 
     # --- where secrets end up ------------------------------------------------------------
     header = h["authorization"].split("t=")[1].split(",")[0]

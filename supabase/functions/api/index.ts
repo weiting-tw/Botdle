@@ -676,7 +676,16 @@ async function route(req: Request): Promise<Response> {
   if (m === "POST" && path === "/internal/files/move") {
     return json(await move(admin, rpc, bearer(req), (await body(req)).to));
   }
-  if (m === "POST" && path === "/internal/push/send") return json(await sendDue(pushRpc, bearer(req)));
+  if (m === "POST" && path === "/internal/push/send") {
+    const key = bearer(req);
+    const again = async () => {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/api/internal/push/send`, { method: "POST", headers: { Authorization: `Bearer ${key}` } });
+      await r.body?.cancel();
+      if (!r.ok) throw new Error(`push: http_${r.status}`);
+    };
+    // @ts-ignore EdgeRuntime is there where this runs; Deno's own types don't know it.
+    return json(await sendDue(pushRpc, key, (work) => EdgeRuntime.waitUntil(work), again));
+  }
   if (m === "POST" && path === "/internal/push/keys") return json(await makeKeys(pushRpc, bearer(req)));
 
   // ---- owner routes ----

@@ -753,8 +753,8 @@ becomes a member, their bots leave the channels they are not in themselves.
 ### Notifications on a device (Web Push)
 
 Answers to a person's messages and requests they can decide, sent to a device
-while the page is closed. Off until the hub's owner turns it on, and then only for
-who it is open to; `rpc/push_state` tells the page. What it is and why:
+while the page is closed. Off until the hub's owner turns it on, and then for
+everyone, unless the owner limits it to a list; `rpc/push_state` tells the page. What it is and why:
 [push-notifications.md](push-notifications.md). The person and the sign-in come
 from the access token, never from the body.
 
@@ -770,7 +770,8 @@ As elsewhere, the reason is the start of `message` (`push_off: …`). All answer
 `push_session` when the sign-in has ended, except `unsubscribe`.
 
 The database calls `/internal/push/send` (send what is due) and
-`/internal/push/keys` (make the hub's key pair, once) with a key of its own.
+`/internal/push/keys` (make the hub's key pair, once) with a key of its own. The
+first answers `{claimed}` as soon as it knows what is due, and sends after that.
 
 ### Workspace invite links
 
