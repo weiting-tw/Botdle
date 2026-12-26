@@ -208,6 +208,14 @@ hub.length = 0; press("mine", "done"); press("mine", "done"); await wait(30);
 check("pressed twice it is sent once, and says that it can't be pressed now", hub.length === 1 && hub[0][0] === "/owner/tasks/mine/decide" && hub[0][1].decision === "done" && li("mine").querySelector('[data-do="done"]').getAttribute("aria-disabled") === "true", hub);
 TASKS = [{ ...ORIGIN[0], state: "done" }, ...ORIGIN.slice(1)]; hold({ ...ORIGIN[0], state: "done" }); await until(() => !li("mine")?.querySelector(".work-acts"));
 check("done: it goes to what is done of its goal, and the number is one less", heads().includes("春遊") && doneIds(1) === "mine" && count() === "4", { heads: heads(), n: count() });
+{ const had = TASKS, id = "00000000-0000-4000-8000-0000000000ab"; await show([task("asks", "blocked", { title: `問 <@${id}>`, reason: `等 <@${id}> 給帳號`, waiting_user_id: U })]);
+  check("a person that a bot names in its reason is a name, not an id", tidy(li("asks")).includes("等 @成員 給帳號") && tidy(li("asks")).includes("問 @成員") && !tidy(li("asks")).includes(id), tidy(li("asks"))); await show(had); }
+{ const at = (id, x, y) => li(id).querySelector('[data-do="done"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1, clientX: x, clientY: y })), had = TASKS, two = [task("one", "review"), task("two", "review")];
+  await show(two); hub.length = 0; let late = 900; hubSays = async (to) => { await wait(late); late = 0; return { ...two.find((x) => to.includes(x.task_id)), state: "done" }; }; // slow: the row leaves long after the first press
+  const first = [...$("work-groups").querySelectorAll("li")].map((n) => n.dataset.id).find((id) => id === "one" || id === "two"), next = first === "one" ? "two" : "one";
+  at(first, 50, 50); await wait(1050); at(next, 52, 51); at(next, 52, 51); await wait(30);
+  check("the row left and the next came under the finger: the second of two presses is not for that one", hub.length === 1 && hub[0][0].includes(`/${first}/`), hub);
+  at(next, 52, 120); await wait(30); check("pressed somewhere else it is", hub.length === 2 && hub[1][0].includes(`/${next}/`), hub); await show(had); }
 hub.length = 0; hubSays = () => ({ ...ORIGIN[2], agent_id: "a2", agent_handle: "muse", reason_code: null }); press("fail", "give"); await wait(60);
 check("one press gives it to the other bot", JSON.stringify(hub[0]?.slice(0, 2)) === '["/owner/tasks/fail/give",{"agent_id":"a2"}]', hub);
 for (const [error, says] of [["task_taken: @scout has this task already", "已經有人認領了：@scout"], ["task_not_yours: only who added it", "只有加入任務的人"], ["task_state: this task is done", "先退回才能再改"], ["permission_denied: you may not post in this channel", "你"], ["hop_limit: this bot can't be given the task now", "沒有成功："]]) {
@@ -336,6 +344,9 @@ check("sent back with the word, which is used up; the state follows", hub[0][1].
 check("the button that was pressed is gone, the keyboard is not", $("task-sheet").contains(w.document.activeElement));
 hub.length = 0; hubSays = () => { TASKS = [{ ...TASKS[0], title: "比價（改" }]; return TASKS[0]; }; submit("task-edit"); await until(() => toastSays() === "存好了");
 check("only what was changed is sent", JSON.stringify(hub[0]) === JSON.stringify(["/owner/tasks/full/edit", { title: "比價（改" }, "POST"]) && $("task-title").textContent === "比價（改" && $("task-save").disabled, hub);
+{ const was = structuredClone(TASKS[0]); hub.length = 0; hubSays = (at) => { if (at === "/owner/goals") return new Promise((ok) => { setTimeout(() => ok({ goal_id: "g77", name: "新的" }), 40); }); TASKS = [{ ...TASKS[0], goal_id: "g77", goal_name: "新的" }]; return TASKS[0]; };
+  set("task-goal", "new", "change"); set("task-goal-name", "新的"); submit("task-edit"); const off = $("task-save").disabled; submit("task-edit"); await until(() => hub.some(([at]) => at.endsWith("/edit"))); await wait(60);
+  check("saved twice with a new goal: the goal is made once, and the task changed once", off && hub.map(([at]) => at).join() === "/owner/goals,/owner/tasks/full/edit", { off, hub }); await show([was]); }
 hub.length = 0; hubSays = () => { TASKS = [{ ...TASKS[0], goal_id: null, goal_name: null }]; return TASKS[0]; }; set("task-goal", "", "change"); $("task-edit").dispatchEvent(new w.Event("input", { bubbles: true })); submit("task-edit"); await until(() => hub.length); await wait(30);
 check("the goal can be taken away", JSON.stringify(hub[0]?.[1]) === '{"goal_id":null}', hub);
 hub.length = 0; hubSays = () => { TASKS = [{ ...TASKS[0], agent_id: "a3", agent_handle: "scout" }]; return TASKS[0]; }; set("task-bot", "a3", "change"); submit("task-give"); await until(() => tidy($("task-now")).includes("scout"));
