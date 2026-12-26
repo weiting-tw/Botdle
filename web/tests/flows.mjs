@@ -472,12 +472,14 @@ async function drafts(b) {
   };
   let words = await both("one");
   check("drafts: unsent drafts are in no storage", !(await holding(page, words)).length, await holding(page, words));
+  const at = page.url();
   await loadAgain(b);
-  await here("general");
+  await here("lab");
+  check("drafts: after a reload the channel that was open is open again", page.url() === at && inChannel(at), page.url());
   let open = await box();
-  check("drafts: after a reload the open box is empty", empty(open), open);
-  await go("lab"); open = await box(); await go("general");
-  check("drafts: and so is the other channel's", empty(open) && empty(await box()), [open, await box()]);
+  check("drafts: and its box is empty", empty(open), open);
+  await go("general"); open = await box();
+  check("drafts: and so is the other channel's", empty(open), open);
   check("drafts: and the storages do not have them", !(await holding(page, words)).length, await holding(page, words));
 
   words = await both("two");
@@ -986,7 +988,10 @@ async function rename(b) {
     const m = await ready(member, `flows-member-${run}@example.test`);
     const { token: link } = await api(f.token, "POST", "/functions/v1/api/owner/workspace-invites/create", { workspace_id: f.ws, role: "member", channel_ids: [f.general], max_uses: 1, valid_days: 1 });
     await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token: link });
-    await member.page.evaluate(([uid, ws]) => localStorage.setItem(`botdle.workspace.${uid}`, ws), [m.uid, f.ws]);
+    await member.page.evaluate(([uid, ws]) => {
+      localStorage.setItem(`botdle.workspace.${uid}`, ws);
+      history.replaceState(null, "", location.pathname); // the address is of a channel in their own workspace, and counts more
+    }, [m.uid, f.ws]);
     await loadAgain(member);
     // What only a real server shows: that someone invited, who said nothing here, is welcomed, and that the account keeps it.
     const welcome = await until(async () => (await member.$("#guide").isVisible()) && member.$("#guide").innerText(), 10000);
