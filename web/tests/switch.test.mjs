@@ -47,7 +47,6 @@ let authCb, still = false; const subs = [], moves = [], grown = [];
 w.Element.prototype.animate = function (frames, options) { moves.push({ node: this, frames, options }); return { cancel() {} }; };
 w.matchMedia = globalThis.matchMedia = (q) => ({ matches: still && q.includes("reduce"), addEventListener() {}, removeEventListener() {} });
 globalThis.ResizeObserver = w.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(node, o) { if (!o) grown.push([node, this.cb]); } unobserve() {} disconnect() {} };
-globalThis.requestAnimationFrame ??= (fn) => setTimeout(fn);
 w.HTMLElement.prototype.getBoundingClientRect = function () { const i = [...w.document.querySelectorAll("#channels li > :first-child")].indexOf(this); return { top: i < 0 ? 0 : 100 + i * 44, height: i < 0 ? 0 : 44, bottom: 0, left: 0, width: 0 }; };
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
@@ -62,6 +61,7 @@ fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf
   .replace("setInterval(", "(() => {})(") + "\nexport { S, tick, signedOut, kept, goTo };");
 localStorage.setItem("botdle.lang", "zh-Hant");
 const { S, tick, signedOut, kept, goTo } = await import(path.join(tmp, "app.mjs"));
+globalThis.requestAnimationFrame ??= (fn) => setTimeout(fn); // after it: with this one faces.js takes the page for a real browser
 const $ = (id) => w.document.getElementById(id), results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const click = (name) => [...w.document.querySelectorAll("#channels button")].find((b) => b.textContent.includes(name)).click();
