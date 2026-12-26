@@ -786,7 +786,7 @@ node devices.test.mjs                                          # 45 checks: wher
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
-node signout.test.mjs                                     # 55 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
+node signout.test.mjs                                     # 58 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
