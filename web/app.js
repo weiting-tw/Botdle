@@ -937,6 +937,12 @@ function openAccountMenu() {
   placeAccountMenu();
   $("account-menu").focus({ preventScroll: true });
 }
+// From the settings, where people may look for the language and for signing out: the side may be put away.
+function toAccountMenu() {
+  closeSheet("settings-sheet");
+  if (!(isDrawer() ? layout.drawer : layout.side)) setMenu(true);
+  openAccountMenu();
+}
 function placeAccountMenu() { if (accountOpen()) placeMenu($("account-menu"), $("me")); }
 function closeAccountMenu(back = false) {
   if (!accountOpen()) return;
@@ -6499,14 +6505,13 @@ $("login-link-no").addEventListener("click", () => {
   say($("login-msg"), () => ""); if (mailed) saySent();
   showLogin();
 });
-// Pressed in the settings, in the account's menu, or found by the search.
-const outButtons = { signout: "side.signout", "account-out": "signout.here" };
+// Pressed in the account's menu, or found by the search.
 async function signOut() {
   if (S.secret && !await S.secret.leave()) return;
   let hadPush = false;
-  for (const id in outButtons) { $(id).disabled = true; say($(id), () => t("signout.busy")); } // offline this can take half a minute
-  // From the search, or once the menu made room for the question about the keys, neither button is in sight.
-  const busy = !$("settings-sheet").open && !accountOpen() && t("signout.busy");
+  $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
+  // From the search, or once the menu made room for the question about the keys, the button is not in sight.
+  const busy = !accountOpen() && t("signout.busy");
   if (busy) toast(busy, 60_000);
   leftHere(true); signOut.told = false;
   try {
@@ -6533,12 +6538,10 @@ async function signOut() {
     if (S.session && hadPush) toast(`${t("signout.failed", { why: friendly(err) })} ${t("push.signout.failed")}`, 8000); // instead of the one above
   }
   if (busy && $("toast").textContent === busy) $("toast").hidden = true;
-  for (const id in outButtons) { $(id).disabled = false; say($(id), () => t(outButtons[id])); }
-  if (document.activeElement !== document.body) return;
-  if ($("settings-sheet").open) $("signout").focus(); // a disabled button loses it
-  else if (accountOpen()) $("account-out").focus();
+  $("signout").disabled = false; say($("signout"), () => t("signout.here"));
+  if (document.activeElement === document.body && accountOpen()) $("signout").focus(); // a disabled button loses it
 }
-for (const id in outButtons) $(id).addEventListener("click", signOut);
+$("signout").addEventListener("click", signOut);
 $("composer").addEventListener("submit", send);
 $("attach-input").addEventListener("click", () => { picking = true; });
 $("attach-input").addEventListener("cancel", () => { picking = false; });
@@ -6633,6 +6636,7 @@ $("add-open").addEventListener("click", openAdd);
 $("set-open").addEventListener("click", () => openSet());
 $("me").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else openAccountMenu(); });
 $("account-menu").addEventListener("keydown", accountMenuKey);
+$("settings-sheet").addEventListener("click", (e) => { if (e.target.closest(".to-account")) toAccountMenu(); });
 $("account-set-name").addEventListener("click", () => { closeAccountMenu(true); openSet("me"); $("me-input").focus(); });
 // The press that closes it goes on to take the focus away, unless it is on something that takes it. A press that turns into a scroll has no "mouseup".
 let pressedOutside = false;
