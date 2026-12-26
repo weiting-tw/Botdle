@@ -732,7 +732,7 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
-python3 connector/tests/test_language.py                  # 475 checks, offline (Chinese or English, everything said)
+python3 connector/tests/test_language.py                  # 479 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised

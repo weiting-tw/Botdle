@@ -378,6 +378,8 @@ def everything(tag, locale):
     for what, cmd in (("the botdle command", [home2 / ".local/bin/botdle", "pair", "--finish"]), ("the run script", ["sh", home2 / ".botdle" / "run-echo.sh"])):
         said = run(cmd, bare)
         check(f"[{tag}] {what} without a locale keeps the language", said.strip() and bool(CJK.search(said)) == locale.startswith("zh"), said)
+        said = run(cmd, dict(bare, LANG="C.UTF-8"))
+        check(f"[{tag}] {what} with C.UTF-8, which is no language, keeps it too", said.strip() and bool(CJK.search(said)) == locale.startswith("zh"), said)
         other = "en_US.UTF-8" if locale.startswith("zh") else "zh_TW.UTF-8"
         said = run(cmd, dict(bare, LANG=other))
         check(f"[{tag}] {what}: a locale that is set decides", said.strip() and bool(CJK.search(said)) == other.startswith("zh"), said)
