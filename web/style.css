@@ -621,7 +621,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .eyes-all { width: fit-content; max-width: min(100%, 560px); margin-top: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); color: var(--muted); font-size: 13px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
 .eyes-all b { color: var(--text); } .eyes-all > div + div { margin-top: 8px; }
 .msg.me > .eyes-all { max-width: min(86%, 560px); }
-@media (forced-colors: active) { .eyes { border-color: ButtonBorder; } .eyes .badge, .eyes-open::after { forced-color-adjust: none; --paper: ButtonFace; --busy: ButtonText; --on-busy: ButtonFace; --muted: ButtonText; } }
+@media (forced-colors: active) { .eyes { border-color: ButtonBorder; } .eyes > button { background: Canvas; color: CanvasText; } .eyes > button:disabled { color: GrayText; } .eyes .badge, .eyes-open::after { forced-color-adjust: none; --paper: Canvas; --busy: CanvasText; --on-busy: Canvas; --muted: CanvasText; } }
 #emoji-pick { position: fixed; z-index: 4; display: flex; gap: 2px; width: min(362px, calc(100vw - 16px)); padding: 5px; border: 1px solid var(--line); border-radius: 99px; background: var(--paper); box-shadow: var(--shadow-md); }
 #emoji-pick[hidden] { display: none; }
 #emoji-pick button { flex: 0 1 42px; min-width: 0; height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 23px; line-height: 1; }
