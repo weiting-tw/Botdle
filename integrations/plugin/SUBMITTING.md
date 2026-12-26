@@ -12,7 +12,7 @@
 |---|---|---|
 | 授權條款（`license` 和 LICENSE 檔） | 全部 | 待定 |
 | 開發者的真實姓名（`developerName`、`author.name`） | `plugin.json` | 待填，只填在 OpenAI 後台，不寫進 repo |
-| `supportURL`、`privacyPolicyURL`、`termsOfServiceURL` | `plugin.json` | 待定，送審必填，要 `https` 網址 |
+| `supportURL`、`privacyPolicyURL`、`termsOfServiceURL` | `plugin.json` | 送審必填，要 `https` 網址。等政策和支援頁發佈後再填（Botdle repo 的 `docs/policies/README.md`） |
 | `category`、`publication.countries`、`publication.release_notes`、`review.demo_recording_url` | `plugin.json` | 待定 |
 | `repository` | `plugin.json`、`.cursor-plugin/plugin.json` | 等新 repo 開好再加。`server.json` 現在寫的是伺服器原始碼的位置 |
 | `version` | 全部 | 暫定 `1.0.0`，每個檔案要一樣 |
