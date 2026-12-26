@@ -4992,9 +4992,11 @@ function workGroups() {
     ...[...by.values()].sort((a, b) => (a.key === "none") - (b.key === "none"))];
 }
 // ---- its words ----
+// What a bot wrote of a task calls a person by the id: here by the name.
+const sayNames = (text) => (text ?? "").replace(/<@([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})>/gi, (_, id) => `@${personName(id.toLowerCase())}`);
 // The first line that says something, without the names it starts with and without marks: what a message is about.
 function firstLine({ body, files = [] }) {
-  const text = body === UNREADABLE ? "" : unmarked((body ?? "").replace(/^\s*```.*$/gm, ""));
+  const text = body === UNREADABLE ? "" : unmarked(sayNames(body).replace(/^\s*```.*$/gm, ""));
   const known = new Set(["all", ...[...S.agents, ...S.goneAgents].map((a) => a.handle?.toLowerCase())]);
   let rest = text;
   for (let m; (m = /^\s*[@\uFF20]([A-Za-z0-9][A-Za-z0-9_-]*)(?!['\u2019])[\s,\uFF0C\u3001:\uFF1A]*/.exec(rest)) && known.has(m[1].toLowerCase());) rest = rest.slice(m[0].length);
@@ -5010,7 +5012,7 @@ const taskBot = (x) => !x.agent_id ? null : S.agents.some((a) => a.id === x.agen
 const whyOf = (code) => t(`why.${REASONS.includes(code) ? code : "other"}`);
 // Why it does not go on, or null. In the words of the line under a message.
 function taskWhy(x) {
-  if (x.state === "blocked") return { cls: "fail", say: [x.reason, " · ", isMe(x.waiting_user_id) ? t("work.waits.you") : t("work.waits", { who: x.waiting_agent_id ? botName(x.waiting_agent_id) : personName(x.waiting_user_id) })] };
+  if (x.state === "blocked") return { cls: "fail", say: [sayNames(x.reason), " · ", isMe(x.waiting_user_id) ? t("work.waits.you") : t("work.waits", { who: x.waiting_agent_id ? botName(x.waiting_agent_id) : personName(x.waiting_user_id) })] };
   if (x.state === "review") return x.handed_in === "reply" ? { cls: "", say: t("work.replied") } : null;
   if (taskFailed(x)) return { cls: "fail", say: ["✗ ", x.state === "open" ? t("work.returned", { why: whyOf(x.reason_code) }) : t("chain.failed", { state: stepLabel(x.reason_code === "processing_timeout" ? "timeout" : "failed"), why: whyOf(x.reason_code) })] };
   return null;
@@ -5065,6 +5067,11 @@ function workRow(item, was) {
 async function workPressed(e) {
   const button = e.target.closest("[data-do]"), id = button?.closest("li").dataset.id, item = id && workItems().find((i) => i.id === id);
   if (!item || button.getAttribute("aria-disabled") === "true") return;
+  // Once it is done its row leaves, and the next one comes under the finger: the second of two presses is not for that one.
+  if (e.detail && ["done", "return", "give"].includes(button.dataset.do)) {
+    const was = workPressed.last, now = workPressed.last = { id, at: performance.now(), x: e.clientX, y: e.clientY };
+    if (was && was.id !== id && now.at - was.at < 1000 && Math.hypot(now.x - was.x, now.y - was.y) < 24) { workPressed.last = was; return; }
+  }
   const { x, kind } = item;
   const run = { go: () => goToWork(item), more: () => openTask(x), pick: () => openTask(x, "task-bot"), answer: () => openTask(x, "task-note"),
     add: () => openAddTask({ id: x.message_id, channel_id: x.channel_id, body: x.body, attachments: (x.files ?? []).map((name) => ({ name })) }),
@@ -5324,7 +5331,7 @@ function drawTask() {
     fillGoals("task", x.channel_id, task.was.goal);
   }
   $("task-name").readOnly = !mine;
-  $("task-save").disabled = going || !taskEdited();
+  $("task-save").disabled = going || task.saving === x.task_id || !taskEdited();
   putIn("task-log", !task.log ? el("li", { class: "help" }, task.why ? t("load.failed", { why: friendly(task.why) }) : t("loading")) : task.log.map(logRow));
 }
 const taskEdited = () => $("task-name").value.trim() !== task.was?.title || $("task-goal").value !== task.was?.goal;
@@ -5335,7 +5342,7 @@ function logRow(e) {
   const why = e.reason_code ? whyOf(e.reason_code) : null;
   return el("li", {}, el("time", { datetime: e.at, class: "muted small" }, date(e.at, { dateStyle: "medium", timeStyle: "short" })),
     el("p", {}, parts(`work.log.${key}`, { who: el("b", {}, who), bot: el("b", {}, bot ?? "bot") })),
-    why ? el("p", { class: "help" }, why) : null, e.note ? el("p", { class: "task-said" }, e.note) : null);
+    why ? el("p", { class: "help" }, why) : null, e.note ? el("p", { class: "task-said" }, sayNames(e.note)) : null);
 }
 async function taskPressed(e) {
   const button = e.target.closest("[data-do]"), what = button?.dataset.do, { x } = task;
@@ -5361,11 +5368,13 @@ async function giveTask(e) {
 async function saveTask(e) {
   e.preventDefault();
   const { x } = task, title = $("task-name").value.trim(), msg = $("task-msg");
-  if (!taskEdited() || work.going.has(x.task_id)) return;
+  if (!taskEdited() || work.going.has(x.task_id) || task.saving === x.task_id) return;
   msg.textContent = "";
   if (!title) { msg.textContent = t("work.name.need"); $("task-name").focus(); return; }
   let goal_id;
+  task.saving = x.task_id; $("task-save").disabled = true; // from here on: a new goal is made first, and must be made once
   try { goal_id = $("task-goal").value === task.was.goal ? undefined : await pickedGoal("task", x.channel_id); } catch (err) { msg.textContent = err.says ?? t("work.failed", { why: friendly(err) }); return; }
+  finally { task.saving = null; $("task-save").disabled = !taskEdited(); }
   const now = await changeTask(x, "edit", { ...(title !== task.was.title ? { title } : {}), ...(goal_id !== undefined ? { goal_id } : {}) });
   if (!now || task.x?.task_id !== x.task_id) return;
   task.at = null; drawTask(); $("task-name").focus(); taskChanged(now); toast(t("work.saved"));
@@ -7452,7 +7461,7 @@ $("task-body").addEventListener("click", taskPressed);
 $("task-bot").addEventListener("change", drawTask);
 $("task-give").addEventListener("submit", giveTask);
 $("task-edit").addEventListener("submit", saveTask);
-$("task-edit").addEventListener("input", () => { $("task-save").disabled = !taskEdited(); });
+$("task-edit").addEventListener("input", () => { $("task-save").disabled = task.saving === task.x?.task_id || !taskEdited(); });
 $("task-goal").addEventListener("change", () => goalPicked("task"));
 $("task-sheet").addEventListener("close", () => { const { x } = task; task.x = null; focusBack(x?.task_id, x?.source_message_id); });
 const byHover = globalThis.matchMedia?.("(hover: hover) and (pointer: fine)");
