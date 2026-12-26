@@ -27,7 +27,7 @@ const T = {
   agents: [{ id: OLD, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("c1", OLD)],
   workspace_members: [], channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
-  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
+  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], channel_briefs: [],
 };
 const reads = []; let slow = 0, hang = false, broken = false;
 function from(t) {
@@ -49,7 +49,7 @@ function from(t) {
 const subs = [];
 let authCb;
 globalThis.__mock = { createClient: () => ({
-  from,
+  from, rpc: async () => ({ data: [], error: null }),
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: (name) => { const c = { name, on: (_, f, fn) => { c.h.push([f, fn]); return c; }, h: [], subscribe: (cb) => { c.status = cb; return c; } }; subs.push(c); return c; },
   removeChannel: (c) => { c.removed = true; },

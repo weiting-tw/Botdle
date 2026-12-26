@@ -94,7 +94,7 @@ $("connect-other").click(); $("add-sheet").close?.(); $("add-sheet").open = fals
 await add("jobs"); $("connect-done").click(); await wait();
 listed("jobs").querySelector("button").click(); await wait(100);
 const del = () => [...$("bot-body").querySelectorAll("button")].filter((b) => b.textContent === "刪除這個 bot");
-check("the card of one that never connected has the button at the bottom, once", del().length === 1 && !!del()[0].closest(".danger-zone") && del()[0].closest(".danger-zone") === $("bot-body").lastElementChild, $("bot-body").textContent);
+check("the card of one that never connected has the button at the bottom, once", del().length === 1 && !!del()[0].closest(".danger-zone") && del()[0].closest(".danger-zone") === $("bot-page-link").lastElementChild, $("bot-body").textContent);
 del()[0].click(); await wait(); $("ask-yes").click(); await until(() => !listed("jobs") && !$("bot-sheet").open);
 check("deleting it there forgets its code too", !listed("jobs") && !$("bot-sheet").open && !sessionStorage.getItem("botdle.connect"), $("bots").textContent);
 listed("echo").querySelector("button").click(); await wait(100);

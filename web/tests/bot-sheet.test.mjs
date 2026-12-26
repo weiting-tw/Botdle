@@ -78,7 +78,7 @@ const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " :
 const sheet = $("bot-body"), head = d.querySelector("#bot-sheet > .sheet-head");
 const settle = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400); };
 const open = async (handle) => { $("bot-sheet").open = false; [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`)).click(); await wait(50); };
-const q = (s) => sheet.querySelector(s), group = () => q(".hero-acts"), del = () => [...sheet.querySelectorAll("button.danger")].filter((b) => /刪除這個 bot|Delete this bot/.test(b.textContent));
+const q = (s) => sheet.querySelector(s), page = (x) => $(`bot-page-${x}`), tab = (x) => $(`bot-tab-${x}`), group = () => q(".set-rows"), del = () => [...sheet.querySelectorAll("button.danger")].filter((b) => /刪除這個 bot|Delete this bot/.test(b.textContent));
 const css = fs.readFileSync(dir + "style.css", "utf8");
 
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
@@ -88,21 +88,58 @@ await open("coder");
 check("the face, the name and the close button share the title row", head.querySelector("#bot-face .face") && head.querySelector("#bot-title")?.textContent === "CODER" && head.querySelector(".sheet-close") && !q(".face"), head.innerHTML);
 check("the face the bot's page greets with is found there", $("bot-sheet").querySelector(".bot-hero .face") === head.querySelector(".face"));
 check("the state and the @handle are on one row", [...$("bot-state").children].map((x) => x.textContent).join("|") === "在線|@coder", $("bot-state").textContent);
-check("the buttons are one group, first in the page", group() === sheet.firstElementChild && [...group().children].map((b) => `${b.tagName}.${b.className}`).join() === "BUTTON.rename,BUTTON.dress-open", group()?.outerHTML);
-check("then one line of facts", group().nextElementSibling.matches(".muted.small") && group().nextElementSibling.textContent.includes("最後回應"), group().nextElementSibling.outerHTML);
-check("each a third or half of one rounded box, 44px high", /\.hero-acts \{[^}]*border-radius: 14px/.test(css) && /\.hero-acts button \{[^}]*flex: 1 1 0;[^}]*min-height: 44px/.test(css));
-check("a connected bot has its connection, and no deleting", q(".manage .conn") && !q(".danger-zone") && !del().length, sheet.textContent);
+check("the buttons are one group, first in the settings", group() === page("set").firstElementChild && [...group().children].map((b) => `${b.tagName}.${b.className}`).join() === "BUTTON.rename,BUTTON.dress-open,BUTTON.write-duty", group()?.outerHTML);
+check("the first page has the facts", page("state").querySelector(".facts").textContent.includes("最後回應"), page("state").textContent);
+check("each a row of one rounded box, 52px high", /\.set-rows \{[^}]*border-radius: 14px/.test(css) && /\.set-rows button \{[^}]*min-height: 52px/.test(css));
+check("a connected bot has its connection, and no deleting", q(".manage .conn") && !del().length, sheet.textContent);
 await settle();
 check("drawn again: still one face, in the title row", $("bot-sheet").querySelectorAll(".face").length === 1 && head.querySelectorAll(".face").length === 1);
 q(".rename").click();
-check("renaming: the form comes first and the group is hidden", sheet.firstElementChild.matches("form") && /#bot-body:has\(form\) \.hero-acts \{ display: none; \}/.test(css));
+check("renaming: the form comes first and the group is hidden", page("set").firstElementChild.matches("form") && /#bot-page-set:has\(form\) > :not\(form\) \{ display: none; \}/.test(css));
 q("form .row button").click();
 
+check("revoking is at the very bottom of the connection, in a box of its own", q(".danger-zone") === page("link").lastElementChild && q(".danger-zone .revoke")?.textContent === "撤銷" && !q(".manage button"), page("link").innerHTML);
+
+// --- its four pages
+const shown = () => ["state", "set", "rights", "link"].filter((x) => !page(x).hidden).join(), key = (k) => { const e = new w.Event("keydown", { bubbles: true, cancelable: true }); e.key = k; d.activeElement.dispatchEvent(e); return e.defaultPrevented; };
+const picked = () => [...$("bot-tabs").querySelectorAll('[role=tab][aria-selected="true"]')].map((x) => x.id).join();
+await open("coder");
+check("it opens on how the bot is", shown() === "state" && picked() === "bot-tab-state");
+check("tabs as a screen reader knows them: each names its page, and Tab stops at one", $("bot-tabs").getAttribute("role") === "tablist" && $("bot-tabs").getAttribute("aria-label") && [...$("bot-tabs").children].every((x) => $(x.getAttribute("aria-controls"))?.getAttribute("aria-labelledby") === x.id && x.tabIndex === (x.id === "bot-tab-state" ? 0 : -1)));
+tab("set").focus(); tab("set").click();
+check("pressing one shows its page only", shown() === "set" && picked() === "bot-tab-set");
+check("the arrows go on to the next, and around", key("ArrowRight") && shown() === "rights" && d.activeElement === tab("rights") && key("ArrowRight") && key("ArrowRight") && shown() === "state" && key("ArrowLeft") && shown() === "link" && picked() === "bot-tab-link", shown());
+check("Home and End to the first and last", key("Home") && shown() === "state" && key("End") && shown() === "link" && d.activeElement === tab("link"));
+q(".danger-zone .revoke").focus(); T.connectors[0].version = "botdle-py/0.11.0"; await settle();
+check("news: it stays on that page, drawn anew, with the keyboard where it was", shown() === "link" && page("link").textContent.includes("0.11.0") && d.activeElement === q(".danger-zone .revoke"), d.activeElement.outerHTML);
+tab("set").click(); q(".rename").focus(); T.agents[1].display_name = "CODER2"; await settle();
+check("also on a row that says something new", shown() === "set" && q(".rename").textContent.includes("CODER2") && d.activeElement === q(".rename"), d.activeElement.outerHTML);
+q(".rename").click(); q(".rename-form input").value = "half"; tab("state").click(); T.agents[1].display_name = "CODER"; T.connectors[0].self_status = "busy"; await settle();
+check("while a name is half-written the other pages go on", head.querySelector("#bot-title").textContent === "CODER" && $("bot-state").textContent.includes("忙碌"), $("bot-state").textContent);
+tab("set").click();
+check("and it is still there on coming back", q(".rename-form input")?.value === "half");
+q(".rename-form .row button").click();
+check("cancel gives the keyboard back to what opened it", !q("form") && d.activeElement === q(".rename"), d.activeElement.outerHTML);
+T.connectors[0].self_status = null;
+q(".rename").click(); q(".rename-form input").value = "half"; await open("quiet");
+check("a half-written name does not follow to the next bot", !q("form") && $("bot-title").textContent === "QUIET", page("set").innerHTML);
+// Paired anew while the page slept: it reads the old connection gone and the new one there at once.
+await open("coder"); tab("link").click();
+T.connectors.splice(0, 1, conn("k9", "a2", { last_poll_at: iso(1), version: T.connectors[0].version }), { ...T.connectors[0], status: "revoked" }); await settle();
+hubCalls.length = 0; q(".danger-zone .revoke").click(); await wait(50); $("ask-yes").click(); await wait(100);
+check("a new connection: revoking takes that one, not the one from before", hubCalls.some(([p]) => p === "/owner/connectors/k9/revoke") && !hubCalls.some(([p]) => p.includes("/k2/")), JSON.stringify(hubCalls));
+T.connectors.splice(0, 2, { ...T.connectors[1], status: "online" }); await settle(); hubCalls.length = 0;
+
 T.workspace_members[0].role = "member"; await settle(); // so far an admin
+await open("coder");
+check("a plain member's own bot: settings, but no page for its connection", !tab("set").hidden && tab("link").hidden && !q(".conn"));
+tab("rights").focus(); tab("rights").click();
+check("the arrows leave out what is hidden", key("ArrowRight") && shown() === "state" && key("ArrowLeft") && shown() === "rights", shown());
 await open("gone");
 check("a plain member's own bot: nothing about deleting, which the hub refuses", !q(".danger-zone") && !del().length, sheet.textContent);
 await open("scout");
 check("someone else's bot, as a plain member: no group", !group() && !q(".rename"), sheet.textContent);
+check("and only the pages with something on them", ["state", "set", "rights", "link"].filter((x) => !tab(x).hidden).join() === "state,rights");
 check("that it takes people only is on the state row too", $("bot-state").querySelector(".pill.only")?.textContent === "只聽真人");
 T.workspace_members[0].role = "admin"; await settle();
 
@@ -114,7 +151,7 @@ check("its model key stopped working: that one stays yellow", q(".fix") && !q(".
 
 await open("gone");
 const zone = () => q(".danger-zone");
-check("revoked: deleting is in the last part of the page, once", zone() === sheet.lastElementChild && del().length === 1 && zone().contains(del()[0]), sheet.innerHTML);
+check("revoked: deleting is in the last part of the page, once", zone() === page("link").lastElementChild && del().length === 1 && zone().contains(del()[0]), sheet.innerHTML);
 check("under its title, with what it does", zone().querySelector("h3").textContent === "危險區" && zone().textContent.includes("它會離開所有頻道"));
 check("no connection part, and the box only says how to bring it back", !q(".manage") && q(".fix.quiet").textContent === "要再用它，到「新增 bot」用同一個 @名字 拿新的連線碼。", sheet.textContent);
 del()[0].click(); await wait(50);
@@ -131,7 +168,7 @@ check("the short words in English", q(".fix.quiet").firstElementChild.textConten
 
 T.agents.push(agent("a6", "never", { created_by: ME })); await settle();
 await open("never");
-check("never connected: what to send it, and deleting at the bottom", q(".fix.quiet").textContent === "Send it the message from “Add a bot” to connect it." && zone() === sheet.lastElementChild && del().length === 1, sheet.textContent);
+check("never connected: what to send it, and deleting at the bottom", q(".fix.quiet").textContent === "Send it the message from “Add a bot” to connect it." && zone() === page("link").lastElementChild && del().length === 1, sheet.textContent);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
