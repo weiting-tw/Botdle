@@ -77,6 +77,9 @@ function after(changes) {
   return said;
 }
 const add = (line) => (t) => `${line}\n${t}`, V = "web/vendor/", S = `${V}supabase-js-2.49.4/`, P = `${V}pdfjs-dist-5.4.530/`, T = `${V}README.md`, F = "supabase/functions/", API = `${F}api/index.ts`, MCP = `${F}mcp/index.ts`, BOT = "connector/botdle.py";
+// The names in a font are there with one byte for a letter and with two. The new one has to be as long.
+const wide = (x) => x.replace(/./g, "\0$&"), inFont = (a, b) => (t) => { if (a.length !== b.length) throw new Error(`"${b}" is not as long as "${a}"`); return t.replaceAll(a, b).replaceAll(wide(a), wide(b)); };
+const LS = `${P}standard_fonts/LiberationSans-Bold.ttf`, noLicense = (t) => t.replace(/(\0\x01\0\0\0\0|\0\x03\0\x01\x04\x09)\0\x0d/g, "$1\0\x13"); // a name of another kind
 const cases = [
   ["a new folder in web/vendor/", { [`${V}lib-1.0.0/index.js`]: "x" }, /lib-1\.0\.0/],
   ["a package updated in the table only", { [T]: (t) => t.replaceAll("hpke | 1.1.10", "hpke | 1.1.11") }, /hpke-1\.1\.10/],
@@ -88,6 +91,10 @@ const cases = [
   ["a new license file in PDF.js", { [`${P}wasm/LICENSE_JBIG2`]: "MIT" }, /LICENSE_JBIG2/],
   ["a license file that is gone", { [T]: (t) => t.replace("`iccs/LICENSE`", "`iccs/LICENSE_ICC`") }, /CGATS001Compat.*LICENSE_ICC/],
   ["a new font", { [`${P}standard_fonts/Other.ttf`]: "x" }, /Other\.ttf/],
+  ["a font that names another license", { [LS]: inFont("SIL Open Font License, Version 1.1", "Liberation Fonts license, see http") }, /LiberationSans-Bold\.ttf.*itself says "Licensed under the Liberation Fonts license.*OFL-1\.1/],
+  ["a font of another version", { [LS]: inFont("Version 2.1.5", "Version 2.1.4") }, /LiberationSans-Bold\.ttf.*"Version 2\.1\.4".*2\.1\.5/],
+  ["another license in the table than in the fonts", { [T]: (t) => t.replace(/^(\| Liberation fonts .*)\| OFL-1\.1 \|/m, "$1| GPL-2.0-only |") }, /LiberationSans-\w+\.ttf.*SIL Open Font License.*GPL-2\.0-only/],
+  ["a font that names no license", { [LS]: noLicense }, /LiberationSans-Bold\.ttf.*names no license/],
   ["a new file in a package", { [`${S}591.supabase.js`]: "x" }, /591\.supabase\.js/],
   ["another core-js built into PDF.js", { [`${P}legacy/build/pdf.min.mjs`]: (t) => t.replace('version:"3.47.0",mode', 'version:"3.48.0",mode') }, /core-js@3\.48\.0/],
   ["another crate built into a decoder", { [`${P}wasm/qcms_bg.wasm`]: (t) => t.replace("qcms-0.3.0/", "qcms-0.3.1/") }, /qcms@0\.3\.1/],
