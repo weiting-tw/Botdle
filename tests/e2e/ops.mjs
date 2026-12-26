@@ -4,6 +4,7 @@ import * as HPKE from '../../web/vendor/hpke-1.1.10/index.js'
 import * as e2e from '../../web/e2e/e2e.js'
 
 const hex = (s) => Uint8Array.from(s.match(/../g) ?? [], (x) => parseInt(x, 16))
+const bytesOf = (text) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
 const toHex = (bytes) => Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, '0')).join('')
 
 // Where an error was made. The names differ between browsers.
@@ -18,6 +19,12 @@ export function carried(error, path = '', found = { trace: '' }) {
     else if (value !== undefined) found[path + name] = String(value)
   }
   return found
+}
+
+/** What a passkey gave, as prf.js hands it on: only 32 bytes become a key. The rest goes in as it is, to be refused. */
+async function prfKey(text) {
+  const bytes = typeof text === 'string' ? bytesOf(text) : text
+  return bytes?.length === 32 ? crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveBits']) : bytes
 }
 
 export function createOps(identity = null) {
@@ -53,6 +60,12 @@ export function createOps(identity = null) {
     create_backup: ({ id, secret }) => e2e.createBackup(id, secret),
     async restore({ id, code, backup }) {
       const made = await e2e.restoreBackup(id, code, backup)
+      me = made.identity
+      return { contact: me.contact, secret: made.secret }
+    },
+    create_passkey_backup: async ({ id, passkey, prf, secret }) => e2e.createPasskeyBackup(id, passkey, await prfKey(prf), secret),
+    async restore_passkey({ id, passkey, prf, backup }) {
+      const made = await e2e.restorePasskeyBackup(id, passkey, await prfKey(prf), backup)
       me = made.identity
       return { contact: me.contact, secret: made.secret }
     },

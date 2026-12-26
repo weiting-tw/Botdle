@@ -2,7 +2,7 @@
 // Supabase. Every answer a browser or Auth can give that is hard to bring about for real is here.
 //   cd web/tests && npm install jsdom@25 && node passkeys.test.mjs
 // The real thing, with Auth, its mails and a virtual authenticator: ONLY=passkeys in flows.mjs. Where the browser or
-// the server has none: ONLY=passkey in browser.mjs.
+// the server has none: ONLY=passkey in browser.mjs. What a passkey gives for 🔒 channels: prf.test.mjs.
 import { JSDOM } from "jsdom";
 import fs from "fs";
 import { fileURLToPath } from "url";
@@ -18,7 +18,7 @@ const w = new JSDOM(fs.readFileSync(dir + "index.html", "utf8").replace(/<script
 for (const k of ["document", "location", "history", "localStorage", "Node", "AbortController"]) globalThis[k] = w[k];
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["zh-TW"], userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" } });
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "devices.js", "passkeys.js", "config.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "devices.js", "passkeys.js", "config.js", "locales", "e2e"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 fs.writeFileSync(path.join(tmp, "supabase.js"), "export const createClient = (...x) => globalThis.beside(...x);");
 let settings = { passkeys_enabled: true }, fetched = [];
 globalThis.fetch = async (url, o) => { fetched.push([String(url), o]); if (settings instanceof Error) throw settings; return new Response(JSON.stringify(settings), { status: String(url).includes("/logout") ? 200 : settings.status ?? 200 }); };
@@ -29,7 +29,11 @@ const { offered, openLogin, openPasskeys } = await import(path.join(tmp, "passke
 const { setLang, onLang } = await import(path.join(tmp, "i18n.js"));
 const $ = (id) => document.getElementById(id);
 const fail = (code, more = {}) => Object.assign(new Error(more.message ?? code), { code, status: 400, ...more });
-const denied = (code = "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY") => fail(code, { cause: { name: "NotAllowedError" }, status: undefined });
+// What the browser itself says, by the name of its error; everything else is what Auth says.
+const browser = (name) => new DOMException("from the browser", name), denied = () => browser("NotAllowedError"), fromBrowser = (e) => e instanceof DOMException;
+const atStart = (e) => !!e && !fromBrowser(e) && (e.status === 0 || e.code === "passkey_disabled"); // before the device is asked
+const bytes = new Uint8Array(4).buffer, credential = { id: "AAAAAA", rawId: bytes, type: "public-key", response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, attestationObject: null }, getClientExtensionResults: () => ({}) };
+const options = { challenge: "AAAA", rpId: "localhost", rp: { id: "localhost", name: "Botdle" }, user: { id: "AAAA", name: "me", displayName: "me" }, pubKeyCredParams: [] };
 const friendly = (e) => `(${e.message})`;
 
 // ---- whether there are any at all ----
@@ -40,12 +44,18 @@ settings = {};
 
 // ---- the sign-in page ----
 let logins = [], answers = [], suggested = [], told = [], pick = null;
-const auth = { signInWithPasskey: (o) => { logins.push(o?.options ?? {}); return new Promise((done) => {
-  o?.options?.signal?.addEventListener("abort", () => done({ data: null, error: fail("ERROR_CEREMONY_ABORTED") }));
-  if (o?.options?.mediation) pick = (error) => done({ data: null, error });
-  const quiet = o?.options?.mediation, got = quiet ? suggested.shift() : answers.shift();
-  if (!quiet || got) done({ data: null, error: got ?? null }); // one that is suggested waits until it is picked
-}); } };
+let verdict = null; // what Auth says of the one that comes
+navigator.credentials = { get: (o) => new Promise((done, no) => {
+  Object.assign(logins.at(-1), o);
+  o.signal.addEventListener("abort", () => no(browser("AbortError")));
+  const say = (error) => { if (fromBrowser(error)) no(error); else { verdict = error; done(credential); } };
+  if (o.mediation) pick = say; // one that is suggested waits until it is picked
+  if (!o.mediation || logins.at(-1).error) say(logins.at(-1).error);
+}) };
+const auth = { passkey: {
+  startAuthentication: async () => { const quiet = !answers.length, error = (quiet ? suggested : answers).shift() ?? null; logins.push({ error }); return atStart(error) ? { data: null, error } : { data: { challenge_id: "ch", options }, error: null }; },
+  verifyAuthentication: async () => ({ data: null, error: verdict }),
+} };
 $("login").hidden = false;
 const login = openLogin({ sb: { auth }, friendly, tell: (words, bad) => told.push([words(), !!bad]) });
 check("the button is not there until it is known that it works", $("login-passkey").hidden && !logins.length);
@@ -56,7 +66,7 @@ const press = async (error) => { answers.push(error); told = []; logins = []; $(
 for (const [name, error, text] of [
   ["cancelled, too late, or none here", denied(), /沒有用 passkey 登入。.*用信登入/], ["deleted", fail("webauthn_verification_failed"), /可能已經刪除。請用信登入/], ["deleted, as Auth may say it one day", fail("webauthn_credential_not_found"), /可能已經刪除/],
   ["took over 5 minutes", fail("webauthn_challenge_expired"), /等太久了/], ["asked twice", fail("webauthn_challenge_not_found"), /等太久了/], ["switched off meanwhile", fail("passkey_disabled", { status: 404 }), /現在不能用 passkey，請用信登入/],
-  ["an address the passkeys are not for", fail("ERROR_INVALID_RP_ID"), /現在不能用 passkey/], ["no network", fail(undefined, { message: "Failed to fetch", status: 0 }), /^\(Failed to fetch\)$/],
+  ["an address the passkeys are not for", browser("SecurityError"), /現在不能用 passkey/], ["no network", fail(undefined, { message: "Failed to fetch", status: 0 }), /^\(Failed to fetch\)$/],
 ]) { const got = await press(error); check(`${name}: said, in words of its own`, got?.[1] && text.test(got[0]) && !$("login-passkey").disabled && document.activeElement === $("login-passkey"), got); }
 check("one ceremony at a time: the waiting one is let go before, and waits again after", logins.length === 2 && !logins[0].mediation && logins[1].mediation === "conditional" && !logins[1].signal.aborted, logins);
 await press(null);
@@ -94,14 +104,19 @@ login.stop(); $("login").hidden = true;
 // ---- the settings ----
 const DAY = 86400000, iso = (ms) => new Date(Date.now() - ms).toISOString();
 let list = [], calls = [], toasts = [], asked = [], yes = true, must = false, registered = [], still = 0, updates = null;
+let refused = null; // why the next one is not added
+navigator.credentials.create = async () => { if (fromBrowser(refused)) throw refused; return { ...credential, response: { clientDataJSON: bytes, attestationObject: bytes } }; };
 const passkey = {
   list: async () => list instanceof Error ? { data: null, error: list } : { data: structuredClone(list), error: null },
   update: async (x) => { calls.push(["update", x]); if (updates) return { data: null, error: updates }; list.find((y) => y.id === x.passkeyId).friendly_name = x.friendlyName; return { data: {}, error: null }; },
+  startRegistration: async () => { calls.push(["register"]); refused = registered.shift() ?? null; return atStart(refused) ? { data: null, error: refused } : { data: { challenge_id: "ch", options }, error: null }; },
+  verifyRegistration: async () => { if (refused) return { data: null, error: refused }; const made = { id: `new${calls.length}`, friendly_name: "Passkey", created_at: iso(0) }; list.push(made); return { data: made, error: null }; },
   delete: async (x) => { calls.push(["delete", x]); if (updates) return { data: null, error: updates }; list = list.filter((y) => y.id !== x.passkeyId); return { data: null, error: null }; },
 };
 const sb = { rpc: async (name, args) => { calls.push([name, args]); return must instanceof Error ? { data: null, error: must } : { data: typeof must === "function" ? must() : must, error: null }; },
-  auth: { passkey, registerPasskey: async () => { calls.push(["register"]); const e = registered.shift(); if (e) return { data: null, error: e }; const made = { id: `new${calls.length}`, friendly_name: "Passkey", created_at: iso(0) }; list.push(made); return { data: made, error: null }; },
+  auth: { passkey,
     signInWithOtp: async (x) => { calls.push(["mail", x]); await slow; return { error: mailing }; } } };
+let opening = null, changed = 0;
 let slow = null, who = "ann", mailing = null, codes = [], made = [];
 globalThis.beside = (url, key, o) => { made.push(o); return { auth: { verifyOtp: async (x) => { calls.push(["verify", x]); const e = codes.shift(); return e ? { data: {}, error: e } : { data: { session: { access_token: "aside", user: { id: who } } }, error: null }; } } }; };
 const el = (tag, attrs = {}, ...kids) => {
@@ -114,7 +129,7 @@ const openSheet = (id) => { $(id).open = true; }, closeSheet = (id) => { $(id).o
 let mine = "ann@example.test";
 const box = $("passkeys"), sheet = $("confirm-sheet"), rows = () => [...box.querySelectorAll("li")], names = () => calls.map(([n]) => n).join(" ");
 $("settings-sheet").open = true; $("set-me").hidden = false;
-const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++,
+const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++, opens: () => opening, changed: () => { changed++; },
   ask: async (title, text, go) => { asked.push([title, [text].flat().join("|"), go]); return yes; } });
 onLang(() => part.draw());
 const go = async (f) => { calls = []; toasts = []; asked = []; fetched = []; f(); await wait(); };
@@ -190,8 +205,8 @@ check("a database that can't be asked: tried, the trigger decides", names() === 
 
 // ---- why not ----
 must = false;
-for (const [name, error, text] of [["cancelled or too late", denied(), /取消了或等太久.*再按一次/], ["this device has one", fail("ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED"), /已經加過/], ["as Auth says it", fail("webauthn_credential_exists", { status: 422 }), /已經加過/],
-  ["as many as there may be", fail("too_many_passkeys", { status: 422 }), /到上限了。先刪掉/], ["no screen lock", fail("ERROR_AUTHENTICATOR_MISSING_USER_VERIFICATION_SUPPORT"), /螢幕鎖/], ["over 5 minutes", fail("webauthn_challenge_expired"), /等太久了/],
+for (const [name, error, text] of [["cancelled or too late", denied(), /取消了或等太久.*再按一次/], ["this device has one", browser("InvalidStateError"), /已經加過/], ["as Auth says it", fail("webauthn_credential_exists", { status: 422 }), /已經加過/],
+  ["as many as there may be", fail("too_many_passkeys", { status: 422 }), /到上限了。先刪掉/], ["no screen lock", browser("ConstraintError"), /螢幕鎖/], ["over 5 minutes", fail("webauthn_challenge_expired"), /等太久了/],
   ["what came could not be read", fail("webauthn_verification_failed"), /請再試一次/], ["no network", fail(undefined, { message: "Failed to fetch", status: 0 }), /^\(Failed to fetch\)$/], ["the database is ill", fail("unexpected_failure", { status: 500, message: "ill" }), /^\(ill\)$/]]) {
   registered = [error]; const had = rows().length; await add();
   check(`${name}: said`, text.test($("passkeys-msg").textContent) && rows().length === had && !$("passkeys-add").disabled, $("passkeys-msg").textContent);
@@ -218,6 +233,23 @@ updates = fail("validation_failed", { status: 404 }); list = list.filter((x) => 
 check("gone already, as from another device: said, and the list is right", /已經不在了/.test(toasts[0]) && !row("a"), toasts);
 updates = null; await go(() => row("b").querySelector(".danger").click());
 check("deleted", names() === "delete" && !row("b") && toasts[0].includes("刪掉了"), names());
+// ---- which of them open 🔒 channels ----
+list = [{ id: "a", friendly_name: "Mac", created_at: iso(DAY) }, { id: "b", friendly_name: "iPhone", created_at: iso(2 * DAY) }];
+await part.load(); changed = 0;
+check("an account that has no 🔒: not a word of it", !box.textContent.includes("🔒"), box.textContent);
+opening = new Set(["b"]); part.draw();
+check("one that opens 🔒 channels too says so, the others don't", /也能打開 🔒 頻道/.test(row("b").textContent) && !row("a").textContent.includes("🔒"), box.textContent);
+setLang("en"); check("in English too", /Also opens 🔒 channels/.test(row("b").textContent), row("b").textContent); setLang("zh-Hant");
+await go(() => row("a").querySelector(".danger").click());
+check("one that doesn't is deleted as before", !asked[0][1].includes("🔒") && !changed && !row("a"), asked);
+yes = false; await go(() => row("b").querySelector(".danger").click());
+check("before deleting one that does: what goes with it, and that the recovery code stays", /打開 🔒 頻道用的備份也會一起刪掉。救援碼照常可以用/.test(asked[0][1]) && !changed, asked);
+yes = true; updates = fail(undefined, { message: "Failed to fetch", status: 0 }); await go(() => row("b").querySelector(".danger").click());
+check("it could not be deleted: nothing has changed", !changed && row("b")); updates = null;
+await go(() => row("b").querySelector(".danger").click());
+check("deleted: the 🔒 window hears of it", changed === 1 && !row("b"), changed);
+opening = null;
+
 list = new Error("ill"); await part.load();
 check("can't be read: said, with a button to try again", /讀不到 passkey：\(ill\)/.test(box.textContent) && box.querySelectorAll("button").length === 1 && !part.any(), box.textContent);
 list = []; await go(() => box.querySelector("button").click());

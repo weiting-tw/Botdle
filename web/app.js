@@ -1703,6 +1703,12 @@ let keysPart = null;
 const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
   : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
 let passkeyLogin = null, passkeys = null;
+// What a passkey they signed in with brought along to open 🔒 channels. It waits here for loadSecret(), and nowhere else.
+let withPasskey = null;
+function takeHeld() {
+  const before = withPasskey; // still there when loading is tried again
+  if (passkeyLogin) withPasskey = passkeysPart().then((m) => m?.takeHeld() ?? before);
+}
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
@@ -1712,7 +1718,8 @@ async function offerPasskey() {
 async function readPasskeys() {
   const m = await passkeysPart();
   if (!m || !S.session) return;
-  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn });
+  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn,
+    opens: () => S.secret?.opens() ?? null, changed: () => S.secret?.lookCopies() });
   await passkeys.load();
 }
 // Where this person is signed in, and the AI assistants that use their account: devices.js.
@@ -6125,6 +6132,7 @@ function sayOut() {
 const SAYS_MAIL = ["me-mail", "me-line", "account-mail"];
 async function signedIn(session) {
   S.session = session;
+  takeHeld();
   leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume(); useLink();
@@ -6187,15 +6195,16 @@ async function loadSecret(session) {
   try {
     if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
-    const { openSecret } = await import("./secret.js");
-    const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+    const { openSecret } = await import("./secret.js"), held = await withPasskey;
+    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
       around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
-    if (gone()) made.stop(); else S.secret = made;
+    if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
+  finally { if (!gone()) withPasskey = null; } // used, or not for this account. Another run that has begun still needs it
 }
 // Notifications (push.js), once the page is there: only where the server offers them, and only at the address they are
 // for. Everyone else loads none of it, but for taking away what somebody left in this browser.
@@ -6242,7 +6251,7 @@ async function offerLeftKeys() {
 }
 function signedOut() {
   pushRun++; S.push?.stop(); S.push = null; $("push-open").hidden = true;
-  secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
+  secretRun++; S.secret?.stop(); S.secret = S.secretReady = withPasskey = null; S.mayLock = false; unsealed.clear();
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
@@ -6505,9 +6514,33 @@ $("login-link-no").addEventListener("click", () => {
   say($("login-msg"), () => ""); if (mailed) saySent();
   showLogin();
 });
+// The keys of 🔒 channels go first. A passkey may be opening them just now, so this waits for that, but not for a
+// server that never answers. False when the person stays.
+async function leaveKeysHere() {
+  const { user } = S.session;
+  if (!S.secret && S.secretReady) {
+    $("signout").disabled = true; say($("signout"), () => t("signout.busy"));
+    let timer;
+    await Promise.race([S.secretReady, new Promise((ok) => { timer = setTimeout(ok, KEYS_WAIT); })]);
+    clearTimeout(timer); $("signout").disabled = false; say($("signout"), () => t("signout.here"));
+    if (S.session?.user.id !== user.id) return false;
+  }
+  if (S.secret) return S.secret.leave();
+  secretRun++; // what is still on its way opens nothing any more
+  if (!globalThis.indexedDB) return true;
+  try { if (!(await indexedDB.databases()).some((d) => d.name === "botdle-e2e")) { withPasskey = null; return true; } } catch { /* a browser that can't list them: look */ }
+  let gone = false;
+  try { gone = await (await import("./secret.js")).leaveKeys(user.id, { ask, toast, friendly }); } catch (e) { toast(t("e2e.out.failed", { why: friendly(e) }), 8000); }
+  if (gone) withPasskey = null; else if (S.session) S.secretReady = loadSecret(S.session);
+  return gone;
+}
+const KEYS_WAIT = 5000;
+let leavingKeys = false; // a second press, also from the search, waits for the first
 // Pressed in the account's menu, or found by the search.
 async function signOut() {
-  if (S.secret && !await S.secret.leave()) return;
+  if (leavingKeys) return;
+  leavingKeys = true;
+  try { if (!await leaveKeysHere()) return; } finally { leavingKeys = false; }
   let hadPush = false;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
   // From the search, or once the menu made room for the question about the keys, the button is not in sight.
@@ -6534,7 +6567,7 @@ async function signOut() {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
     if (S.session) leftHere(false);
     if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
-    S.secret?.reload(); // its keys are gone from here by now
+    if (S.secret) S.secret.reload(); else if (S.session) S.secretReady = loadSecret(S.session); // its keys are gone from here by now
     if (S.session && hadPush) toast(`${t("signout.failed", { why: friendly(err) })} ${t("push.signout.failed")}`, 8000); // instead of the one above
   }
   if (busy && $("toast").textContent === busy) $("toast").hidden = true;

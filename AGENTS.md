@@ -30,7 +30,7 @@
 | 瀏覽器 | `node web/tests/browser.mjs` | 2 分 |
 | 加密 | `tests/e2e/run.sh` | 15 秒 |
 | 加密加資料庫 | 見下方 | 15 秒，要 Docker |
-| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `mail`、`drafts`、`switch`、`phone`、`bots`、`rename`、`password`、`devices`、`passkeys`、`update`；`move` 是搬到 botdle.com） | 2 分，要 Docker |
+| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `mail`、`drafts`、`switch`、`phone`、`bots`、`rename`、`password`、`devices`、`passkeys`、`locked`、`update`；`move` 是搬到 botdle.com） | 2 分，要 Docker |
 | 走一遍 | `.claude/skills/verify/verify.sh`（說明見該資料夾的 `SKILL.md`） | 第一次 2 分，之後 30 秒，要 Docker。會留下截圖 |
 
 | 改了 | 跑 |
@@ -47,7 +47,7 @@
 | `scripts/licenses.mjs`、`scripts/licenses/`（第三方授權頁） | `node web/tests/licenses.test.mjs`、`node web/tests/policies.test.mjs`、`ONLY=licens node web/tests/browser.mjs` |
 | `web/vendor/` | 先看 `web/vendor/README.md`，再跑 `node web/tests/vendor.test.mjs` 和瀏覽器 |
 
-動到草稿、切換頻道、手機版面或多個 bot 的顯示、工作區名稱，再跑「流程」；其餘的由 GitHub 跑。只改文件不用在本機跑測試。
+動到草稿、切換頻道、手機版面或多個 bot 的顯示、工作區名稱、passkey 或 🔒 的鑰匙，再跑「流程」；其餘的由 GitHub 跑。只改文件不用在本機跑測試。
 
 加密加資料庫（先跑過一次 `tests/e2e/run.sh`，它會準備 Python 套件）。**它用的是本機預設的 `botdle` 資料庫，最後一行會把裡面的資料一起刪掉**；自己的電腦上已經有在用的，就不要跑，交給 GitHub：
 

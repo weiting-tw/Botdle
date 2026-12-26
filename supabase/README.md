@@ -75,6 +75,7 @@ project's migration history.
 | `20261226220000_must_confirm` | `must_confirm('passkey')`: the page asks before it adds a passkey whether the person has to confirm first, by the same rule as the trigger, so that it can ask for the code from a mail and go on. Only for who is signed in on the web page, about themselves. Changes no data; apply it before the page is published. Without it the page still adds passkeys to who signed in just now, and can't ask the others for a code |
 | `20261227000000_no_executables` | No programs or installers in messages, by the last extension of the name or the declared type: `private.attachment_blocked` and `private.attachment_type_blocked` hold the lists, `private.attachment_no_program` refuses with `22023` `file_blocked: ...`, asked by `private.attachment_slot` and `private.attachments_check`. Files already on messages stay. Changes no data. Apply it before publishing the web page and deploying `mcp`, which only says it in its tool description; `api` needs no deploy. To take it back: "Programs and installers" |
 | `20261227010000_password_sign_in` | Signing in with a password is only for the accounts on a list; everyone else signs in with a mail or a passkey. A function for Auth's Custom Access Token hook. Changes no data, and nothing until the hook is switched on: "Password sign-in", which also says why the function must never be dropped while it is |
+| `20261227050000_e2e_passkeys` | A passkey can open 🔒 channels on a new device, beside the recovery code: `e2e_passkey_backups` keeps the person's own keys, locked on their device with something only the passkey gives, at most 5 for each passkey and key pair; `e2e_add_passkey_backup` is the only way in. Still only for accounts in `private.e2e_people`. Copies go with the passkey, with the account and when the person makes new keys. Changes no data and leaves the recovery backups alone. Apply it before publishing the web page that uses it; no function needs a deploy. What to look at before and after, and how to take it back: "Opening 🔒 with a passkey" |
 
 ## Signing out at once
 
@@ -571,12 +572,69 @@ there stays readable for who has the key. A channel is 🔒 from the start or ne
 |---|---|---|
 | `e2e_enabled()` | person | may this account use it |
 | `e2e_set_identity`, `e2e_add_backup`, `e2e_save_state` | person | own public keys, with a locked backup; another backup; the signed state |
+| `e2e_add_passkey_backup` | person | own keys once more, locked for one of their own passkeys. With 5 for it, `p_replaces` has to name the oldest, which goes in the same step |
 | `e2e_create_channel`, `e2e_grant` | person who manages it | the first and every next roster; members follow in the same transaction |
 | `e2e_add_history` | the same | an older key for a person in the roster, never for a bot |
 | `e2e_outdated` | who can read the channel | who holds the key but left, or has other keys now. The manager confirms; nothing changes by itself |
 | `hub_e2e_key`, `hub_e2e_grants` | service role | a bot's computer registers its keys, and reads the rosters |
 
 Errors start with a code (`e2e_stale_epoch: ...`) and never quote what was sent.
+
+### Opening 🔒 with a passkey
+
+`e2e_passkey_backups` holds a person's own keys, locked with something that only their
+passkey gives and that never leaves their device. The server can't open a copy, nor tell
+whether one opens. Auth deletes a passkey and the foreign key takes its copies along; new
+keys (`e2e_set_identity`) take the copies of the ones before. `e2e_backups`, for the
+recovery code, is never touched.
+
+Look **before** applying `20261227050000_e2e_passkeys` (reads only). All five have to be `t`:
+
+```sql
+select has_table_privilege('postgres', 'auth.webauthn_credentials', 'references') as may_refer_to_passkeys,
+       has_table_privilege('postgres', 'auth.webauthn_credentials', 'select') as may_read_passkeys,
+       exists (select 1 from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+                where i.indrelid = 'auth.webauthn_credentials'::regclass and i.indisprimary and i.indnatts = 1
+                  and a.attname = 'id' and a.atttypid = 'uuid'::regtype) as passkeys_have_an_id,
+       to_regclass('public.e2e_backups') is not null as e2e_is_there,
+       to_regclass('public.e2e_passkey_backups') is null as not_applied_yet;
+select count(*) from public.e2e_backups; -- note it down
+```
+
+When one of the first three is `f`, Auth is not as expected: don't apply it. The migration
+would stop there and leave nothing behind, but it needs another way to delete the copies.
+
+Apply the whole file in one transaction, as `supabase db push` does. It locks two tables of
+Auth for a moment and gives up after 0.8 s (`lock timeout`) when one is busy: apply it again.
+
+Look **after** applying (reads only). The first gives `t`, `3`, `t`, `t`, `t`, `f`, `0`; the
+second at least the number from before, as people may have added one meanwhile:
+
+```sql
+select (select relrowsecurity from pg_class where oid = 'public.e2e_passkey_backups'::regclass) as rls,
+       (select count(*) from pg_constraint where conrelid = 'public.e2e_passkey_backups'::regclass and contype = 'f' and confdeltype = 'c') as goes_with,
+       (select count(*) = 2 from pg_policies where schemaname = 'public' and tablename = 'e2e_passkey_backups') as policies,
+       exists (select 1 from pg_trigger where tgrelid = 'public.e2e_identities'::regclass and tgname = 'e2e_identities_drop_passkey_backups' and tgenabled = 'O') as new_keys,
+       has_function_privilege('authenticated', 'public.e2e_add_passkey_backup(uuid, jsonb, uuid)', 'execute') as people_add,
+       has_table_privilege('authenticated', 'public.e2e_passkey_backups', 'insert, update, delete, truncate') as people_write,
+       (select count(*) from public.e2e_passkey_backups) as copies;
+select count(*) from public.e2e_backups;
+```
+
+To take it back, publish a page that doesn't use it first. This drops only what the migration
+added: the copies are gone, everybody opens 🔒 with the recovery code as before, and their
+passkeys still sign in. A `lock timeout` changes nothing: run it again.
+
+```sql
+begin;
+set local lock_timeout = '800ms';
+drop function public.e2e_add_passkey_backup(uuid, jsonb, uuid);
+drop trigger e2e_identities_drop_passkey_backups on public.e2e_identities;
+drop function private.e2e_drop_passkey_backups();
+drop table public.e2e_passkey_backups;
+delete from supabase_migrations.schema_migrations where version = '20261227050000';
+commit;
+```
 
 ## Hub functions
 
@@ -837,6 +895,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/e
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_summaries.sql           # rolled back; who gets a main point, limits, encryption, edits
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_passkeys.sql  # rolled back; who may keep a copy of their 🔒 keys for a passkey, how many, and what makes them go
 tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
@@ -876,6 +935,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_confirm_first.py      # a passkey is added only after a sign-in by mail, with the real Auth, its mails and real passkeys; a fault in the check stops nothing else. Set PSQL and MAILPIT_URL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_password_sign_in.py   # a password only for the accounts on the list; mails, passkeys, renewing and AI assistants go on, also when the check fails. Starts an Auth of its own with the hook; set PSQL (with the container of the database) and MAILPIT_URL
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_e2e_passkeys.py       # the same with the real Auth and real passkeys: deleting a passkey or the account takes its copies along, and two things at once. Set PSQL and MAILPIT_URL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

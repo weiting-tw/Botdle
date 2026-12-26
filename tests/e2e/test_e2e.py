@@ -13,11 +13,12 @@ import binascii
 import json
 import os
 import pathlib
+import re
 import sys
 import time
 import unittest
 
-from kit import (AESGCM, CODES, DAY, HERE, REFUSED, SENT, SENT_MS, SUITE, Actor, Refused, Worker, b64, canon,
+from kit import (AESGCM, CODES, DAY, HERE, PASSKEY, PRF, REFUSED, SENT, SENT_MS, SUITE, Actor, Refused, Worker, b64, canon,
                  channel_code, fingerprint, framed, hpke_seal, more_than_code, pad, pair_of, public_key, ref_of,
                  safety_number, sha256, uid, unb64, wrap)
 import base64
@@ -361,25 +362,20 @@ class Rules(Receiver):
             with self.subTest(code=text.replace(code[:-1], "…")):
                 pair.no("bad_recovery_code", "restore", id=self.bob.id, code=text, backup=backup)
 
-    def test_recovery_refusals(self):
-        pair = Pair(self, self.eve)
+    def refuses_like_a_backup(self, no, create, make, backup):
+        """2.3, and 2.6 the same: everything about the user, the lock and the content. `make` gives the backup, `create` asks for one."""
         bob = self.bob
-        code, backup = bob.recovery()
-
-        def no(expected, name, backup=backup, code=code, id=bob.id):
-            with self.subTest(backup=name):
-                pair.no(expected, "restore", id=id, code=code, backup=backup)
-
-        no("recovery_failed", "wrong code", code=("B" if code[0] == "A" else "A") + code[1:])
         no("recovery_failed", "somebody else's", id=uid("somebody"))
         no("recovery_failed", "outer user changed", {**backup, "user": uid("somebody")})
         no("recovery_failed", "outer user changed, same as asked", {**backup, "user": uid("somebody")}, id=uid("somebody"))
-        no("recovery_failed", "inner user is another", bob.recovery(user=uid("somebody"))[1])
+        no("recovery_failed", "inner user is another", make(user=uid("somebody")))
         for field in ("salt", "n", "ct"):
             no("recovery_failed", "changed " + field, {**backup, field: flip(backup[field])})
             no("malformed", "without " + field, {k: v for k, v in backup.items() if k != field})
             for name, text in bad_base64(backup[field]).items():
                 no("malformed", field + " " + name, {**backup, field: text})
+        no("recovery_failed", "changed tag", {**backup, "ct": flip(backup["ct"], -1)})
+        no("recovery_failed", "ct is empty", {**backup, "ct": ""})
         no("malformed", "salt too short", {**backup, "salt": b64(bytes(15))})
         no("malformed", "salt too long", {**backup, "salt": b64(bytes(17))})
         no("malformed", "nonce too short", {**backup, "n": b64(bytes(11))})
@@ -393,19 +389,19 @@ class Rules(Receiver):
             no("malformed", "v %r" % (x,), {**backup, "v": x})
         for use in ("enc", "sig"):
             half, eve = bob.secret[use], self.eve.secret[use]
-            no("recovery_failed", use + " pub of another d", bob.recovery(**{use: {**half, "pub": eve["pub"]}})[1])
-            no("recovery_failed", use + " d is zero", bob.recovery(**{use: {**half, "d": ZERO}})[1])
-            no("recovery_failed", use + " d too large", bob.recovery(**{use: {**half, "d": b64(b"\xff" * 32)}})[1])
+            no("recovery_failed", use + " pub of another d", make(**{use: {**half, "pub": eve["pub"]}}))
+            no("recovery_failed", use + " d is zero", make(**{use: {**half, "d": ZERO}}))
+            no("recovery_failed", use + " d too large", make(**{use: {**half, "d": b64(b"\xff" * 32)}}))
             for field, value in (("d", b64(bytes(31))), ("d", None), ("d", half["d"] + "="), ("pub", b64(b"\x06" + unb64(half["pub"])[1:])),
                                  ("pub", b64(unb64(half["pub"])[:33])), ("pub", None)):
-                no("malformed", "%s %s: %s" % (use, field, value), bob.recovery(**{use: {**half, field: value}})[1])
+                no("malformed", "%s %s: %s" % (use, field, value), make(**{use: {**half, field: value}}))
             for name, value in {"other order": dict(reversed(list(half.items()))), "extra": {**half, "x": 1}, "no pub": {"d": half["d"]},
                                 "null": None, "list": []}.items():
-                no("malformed", use + " " + name, bob.recovery(**{use: value})[1])
+                no("malformed", use + " " + name, make(**{use: value}))
             for name, value in {"no pub": {"d": half["d"]}, "d too short": {**half, "d": b64(bytes(31))},
                                 "pub too short": {**half, "pub": half["pub"][:44]}, "null": None}.items():
                 with self.subTest(create=use + " " + name):
-                    pair.no("malformed", "create_backup", id=bob.id, secret={**bob.secret, use: value})
+                    create("malformed", id=bob.id, secret={**bob.secret, use: value})
         # 2.3: such a backup could never be restored
         eve, order = self.eve.secret, 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
         for name, secret in {"enc of somebody else": {**bob.secret, "enc": {**bob.secret["enc"], "pub": eve["enc"]["pub"]}},
@@ -415,23 +411,102 @@ class Rules(Receiver):
                              "d is zero": {**bob.secret, "enc": {**bob.secret["enc"], "d": ZERO}},
                              "d too large": {**bob.secret, "sig": {**bob.secret["sig"], "d": b64(order.to_bytes(32, "big"))}}}.items():
             with self.subTest(create=name):
-                pair.no("bad_key", "create_backup", id=bob.id, secret=secret)
+                create("bad_key", id=bob.id, secret=secret)
         for name, secret in {"null": None, "extra": {**bob.secret, "x": 1}, "no sig": {"enc": bob.secret["enc"]}}.items():
             with self.subTest(create=name):
-                pair.no("malformed", "create_backup", id=bob.id, secret=secret)
+                create("malformed", id=bob.id, secret=secret)
         for user in ("x", None, bob.id.upper(), 1):
-            no("malformed", "inner user %r" % (user,), bob.recovery(user=user)[1])
+            no("malformed", "inner user %r" % (user,), make(user=user))
             no("malformed", "outer user %r" % (user,), {**backup, "user": user})
             with self.subTest(create=user):
-                pair.no("malformed", "create_backup", id=user, secret=bob.secret)
+                create("malformed", id=user, secret=bob.secret)
+        no("recovery_failed", "one key for both", make(sig=bob.secret["enc"]))
+        for name, change in other_spellings().items():
+            no("malformed", "content: " + name, make(raw=change))
+
+    def test_recovery_refusals(self):
+        pair = Pair(self, self.eve)
+        bob = self.bob
+        code, backup = bob.recovery()
+
+        def no(expected, name, backup=backup, code=code, id=bob.id):
+            with self.subTest(backup=name):
+                pair.no(expected, "restore", id=id, code=code, backup=backup)
+
+        self.refuses_like_a_backup(no, lambda expected, **args: pair.no(expected, "create_backup", **args),
+                                   lambda **changes: bob.recovery(**changes)[1], backup)
+        no("recovery_failed", "wrong code", code=("B" if code[0] == "A" else "A") + code[1:])
         # Made for another account, with bob's keys and name inside: only the outer name tells.
         no("recovery_failed", "outer user is another", self.eve.recovery(user=bob.id, enc=bob.secret["enc"], sig=bob.secret["sig"])[1])
         for x in (None, 5, [], ""):
             no("bad_recovery_code", "code %r" % (x,), code=x)
-        no("recovery_failed", "one key for both", bob.recovery(sig=bob.secret["enc"])[1])
-        for name, change in other_spellings().items():
-            no("malformed", "content: " + name, bob.recovery(raw=change)[1])
         pair.ok("restore", id=bob.id, code=code, backup=dict(reversed(list(backup.items()))))
+
+    # ==== 2.6 the copy for a passkey ====
+
+    def test_passkey_copy_opens(self):
+        """What the document describes opens in both, and what each makes opens in the other, with the shortest and longest id."""
+        pair, bob = Pair(self, self.eve), self.bob
+        want = {"contact": bob.contact, "secret": bob.secret}
+        for passkey in (PASSKEY, b64(b"\0"), b64(b"\xff" * 1023)):
+            with self.subTest(length=len(unb64(passkey))):
+                who = {"id": bob.id, "passkey": passkey, "prf": b64(PRF)}
+                copy = bob.passkey_copy(passkey=passkey)
+                pair.equal(want, "restore_passkey", **who, backup=copy)
+                pair.equal(want, "restore_passkey", **who, backup=dict(reversed(list(copy.items()))))
+                for made in pair.ok("create_passkey_backup", **who, secret=bob.secret):
+                    self.assertEqual([made["v"], made["user"], made["passkey"], list(made)],
+                                     [1, bob.id, passkey, ["v", "user", "passkey", "salt", "n", "ct"]])
+                    pair.equal(want, "restore_passkey", **who, backup=made)
+
+    def test_passkey_refusals(self):
+        pair, bob = Pair(self, self.eve), self.bob
+        copy, other = bob.passkey_copy(), b64(b"another passkey")
+        prf = b64(PRF)
+
+        def no(expected, name, backup=copy, id=bob.id, passkey=PASSKEY, prf=prf):
+            with self.subTest(copy=name):
+                pair.no(expected, "restore_passkey", id=id, passkey=passkey, prf=prf, backup=backup)
+
+        def create(expected, passkey=PASSKEY, prf=prf, **args):
+            pair.no(expected, "create_passkey_backup", passkey=passkey, prf=prf, **args)
+
+        self.refuses_like_a_backup(no, create, bob.passkey_copy, copy)
+        for at in (0, 31):
+            no("recovery_failed", "another PRF result, byte %d" % at, prf=flip(prf, at))
+        no("recovery_failed", "another passkey asked", passkey=other)
+        no("recovery_failed", "outer passkey changed", {**copy, "passkey": other})
+        no("recovery_failed", "outer passkey changed, same as asked", {**copy, "passkey": other}, passkey=other)
+        # Each opens with what it says itself: only the comparison with who and what was asked for tells.
+        no("recovery_failed", "outer user is another", self.eve.passkey_copy(user=bob.id, enc=bob.secret["enc"], sig=bob.secret["sig"]))
+        no("recovery_failed", "outer passkey is another", bob.passkey_copy(passkey=other))
+        no("malformed", "without passkey", {k: v for k, v in copy.items() if k != "passkey"})
+        long = b64(bytes(1024))
+        for name, text, expected in [("empty", "", "malformed"), ("too long", long, "too_large"), ("too long, no base64url", long[:-1] + "=", "malformed"),
+                                     *((name, text, "malformed") for name, text in bad_base64(PASSKEY).items())]:
+            no(expected, "passkey " + name, {**copy, "passkey": text}, passkey=text)
+            with self.subTest(create="passkey " + name):
+                create(expected, id=bob.id, secret=bob.secret, passkey=text)
+        for name, bad in {"31 byte": b64(PRF[:31]), "33 byte": b64(PRF + b"\0"), "64 byte": b64(PRF * 2), "nothing": "", "null": None, "number": 1}.items():
+            no("malformed", "PRF result of " + name, prf=bad)
+            with self.subTest(create="PRF result of " + name):
+                create("malformed", id=bob.id, secret=bob.secret, prf=bad)
+
+    def test_passkey_copy_and_recovery_backup_are_not_the_same(self):
+        """Neither opens as the other, also when the fields fit and the key comes from the same bytes."""
+        pair, bob = Pair(self, self.eve), self.bob
+        code, backup = bob.recovery()
+        copy, who = bob.passkey_copy(), {"id": bob.id, "passkey": PASSKEY, "prf": b64(PRF)}
+        pair.no("malformed", "restore_passkey", **who, backup=backup)
+        pair.no("malformed", "restore", id=bob.id, code=code, backup=copy)
+        pair.no("recovery_failed", "restore_passkey", **who, backup={**backup, "passkey": PASSKEY})
+        pair.no("recovery_failed", "restore", id=bob.id, code=code, backup={k: v for k, v in copy.items() if k != "passkey"})
+        for name, info in {"label of the recovery backup": framed("recovery", bob.id), "that label with the passkey": framed("recovery", bob.id, sha256(unb64(PASSKEY))),
+                           "no passkey": framed("passkey", bob.id), "no user": framed("passkey", sha256(unb64(PASSKEY))),
+                           "changed places": framed("passkey", sha256(unb64(PASSKEY)), bob.id), "id as text": framed("passkey", bob.id, PASSKEY),
+                           "id not hashed": framed("passkey", bob.id, unb64(PASSKEY)), "hash of the text": framed("passkey", bob.id, sha256(PASSKEY.encode()))}.items():
+            with self.subTest(key=name):
+                pair.no("recovery_failed", "restore_passkey", **who, backup=bob.passkey_copy(info=info))
 
     # ==== 7 a refusal is a code and nothing else ====
 
@@ -445,7 +520,8 @@ class Rules(Receiver):
         state = {**self.STATE, "pins": [{"ref": self.alice.ref, "fingerprint": self.alice.fp}]}
         d = {use: bob.secret[use]["d"] for use in ("enc", "sig")}
         key = b64(grant.key)
-        secrets = {"text": text, "fingerprint": self.alice.fp, "enc": d["enc"], "sig": d["sig"], "channel key": key, "recovery code": code}
+        secrets = {"text": text, "fingerprint": self.alice.fp, "enc": d["enc"], "sig": d["sig"], "channel key": key, "recovery code": code,
+                   "PRF result": b64(PRF)}
         needles = {name: unb64(x) if len(x) == 43 else x.encode() for name, x in secrets.items()}
         needles["recovery bytes"] = base64.b32decode(code.replace("-", ""))
 
@@ -493,6 +569,12 @@ class Rules(Receiver):
                 quiet("backup, %s, %s" % (use, name), "restore", id=bob.id, code=code, backup=bob.recovery(**{use: half})[1])
                 quiet("new backup, %s, %s" % (use, name), "create_backup", id=bob.id, secret={**bob.secret, use: half})
                 quiet("import, %s, %s" % (use, name), "import_identity", id=bob.id, kind="person", device=None, secret={**bob.secret, use: half})
+                asked = {"id": bob.id, "passkey": PASSKEY, "prf": b64(PRF)}
+                quiet("passkey copy, %s, %s" % (use, name), "restore_passkey", **asked, backup=bob.passkey_copy(**{use: half}))
+                quiet("new passkey copy, %s, %s" % (use, name), "create_passkey_backup", **asked, secret={**bob.secret, use: half})
+        for name, args in {"changed ct": {"backup": {**bob.passkey_copy(), "ct": flip(bob.passkey_copy()["ct"])}}, "other user": {"id": self.eve.id},
+                           "other passkey": {"passkey": b64(b"another passkey")}, "one byte more": {"prf": b64(PRF + b"\0")}}.items():
+            quiet("PRF result, " + name, "restore_passkey", **{**asked, "backup": bob.passkey_copy(), **args})
         for name, wrong in {"cut": code[:-1], "changed": flip(code), "no base32": code + "1", "not ASCII": code + "é",
                             "surrogate": code + "\ud800", "in a list": [code]}.items():
             quiet("recovery code, " + name, "restore", id=bob.id, code=wrong, backup=bob.recovery()[1])
@@ -528,6 +610,10 @@ class Rules(Receiver):
             for field in ("salt", "n", "ct"):
                 self.assertNotEqual(one["backup"][field], two["backup"][field])
             self.assertEqual((len(unb64(one["backup"]["salt"])), len(unb64(one["backup"]["n"]))), (16, 12))
+            one, two = [w.create_passkey_backup(id=self.bob.id, passkey=PASSKEY, prf=b64(PRF), secret=self.bob.secret) for _ in range(2)]
+            for field in ("salt", "n", "ct"):
+                self.assertNotEqual(one[field], two[field])
+            self.assertEqual((len(unb64(one["salt"])), len(unb64(one["n"]))), (16, 12))
 
     # ==== 2.4 state ====
 
@@ -721,6 +807,7 @@ class Rules(Receiver):
         """1.4: a newer version is reported as such, whatever else is in the object; and a wrong v is malformed."""
         pair = self.room(self.bot)
         code, backup = self.bot.recovery()
+        asked = {"id": self.bot.id, "passkey": PASSKEY, "prf": b64(PRF)}
         good_state = self.bot.state_blob({**self.STATE, "user": self.bot.id})
         old = self.alice.grant(self.roster)
         latest = self.alice.grant(self.roster, old)
@@ -742,10 +829,13 @@ class Rules(Receiver):
                 pair.no(expected, "open_state", blob=self.bot.state_blob(self.STATE, raw=raw))
             with self.subTest(object="recovery content"):
                 pair.no(expected, "restore", id=self.bot.id, code=code, backup=self.bot.recovery(raw=raw)[1])
+            with self.subTest(object="content of a passkey copy"):
+                pair.no(expected, "restore_passkey", **asked, backup=self.bot.passkey_copy(raw=raw))
             if "NaN" in v or "Inf" in v:
                 return
             for name, op, args, key, target in (
-                ("state", "open_state", {}, "blob", good_state), ("recovery", "restore", {"id": self.bot.id, "code": code}, "backup", backup)):
+                ("state", "open_state", {}, "blob", good_state), ("recovery", "restore", {"id": self.bot.id, "code": code}, "backup", backup),
+                ("passkey copy", "restore_passkey", asked, "backup", self.bot.passkey_copy())):
                 with self.subTest(object=name):
                     pair.no(expected, op, **args, **{key: {**({} if strange else target), "v": json.loads(v), **({"news": 1} if strange else {})}})
             with self.subTest(object="history"):
@@ -2733,11 +2823,12 @@ class Story:
         self.send(self.alice, content={"text": TEXT, "task": {"goal": goal, "done_when": TEXT}}, type="task_request", mentions=[self.bot.id])
         self.rotate(self.alice, self.roster, self.members)
         self.send(self.bob)
-        needles = {"text": TEXT.encode(), "goal": goal.encode()}
+        needles = {"text": TEXT.encode(), "goal": goal.encode(), "PRF result": PRF}
         for p in (self.alice, self.bob):
             made = p.create_backup(id=p.id, secret=p.secret)
             self.server["backups"] += [made["backup"], p.seal_state(state={
                 "version": 1, "pins": self.pins, "channels": [p.decode_code(text=p.code())]})]
+            self.server["backups"].append(p.create_passkey_backup(id=p.id, passkey=PASSKEY, prf=b64(PRF), secret=p.secret))
             needles["recovery code " + p.lang] = made["code"].encode()
             needles["recovery code without dashes " + p.lang] = made["code"].replace("-", "").encode()
             needles["recovery bytes " + p.lang] = base64.b32decode(made["code"].replace("-", ""))
@@ -2749,7 +2840,7 @@ class Story:
             key = self.alice.actor.channel_key({**upload, "w": upload["wraps"][self.alice.ref]})
             self.assertEqual(len(key), 32)
             needles["key %d" % json.loads(unb64(upload["h"]))["epoch"]] = key
-        self.assertEqual(len(needles), 2 + 6 + 6 + 2)
+        self.assertEqual(len(needles), 3 + 6 + 6 + 2)
         self.assertEqual(find_leaks(self.server, needles), set())
         for name, needle in needles.items():  # the search itself works, however it is hidden
             for hidden in (b64(needle), needle.hex(), {"x": b64(json.dumps({"k": b64(needle)}).encode())}, b64(b"abc" + needle)):
@@ -3010,16 +3101,19 @@ class Story:
                 self.reads(p, self.send(manager))
 
     def test_recovery_on_a_new_device(self):
-        """Recovery code → identity → state → the newest grant from the state → back through the past."""
+        """Recovery code or passkey → identity → state → the newest grant from the state → back through the past."""
         old, first = self.send(self.alice, "long ago"), self.server["grants"][0]
         second = self.rotate(self.alice, self.roster, self.members)
         for owner in (self.alice, self.bob):
             made = owner.create_backup(id=owner.id, secret=owner.secret)
             blob = owner.seal_state(state={"version": 5, "pins": self.pins, "channels": [owner.decode_code(text=owner.code())]})
-            for lang in ("js", "py"):
-                with self.subTest(backup=owner.lang, restore=lang):
+            asked = {"id": owner.id, "passkey": PASSKEY, "prf": b64(PRF)}
+            copy = owner.create_passkey_backup(**asked, secret=owner.secret)
+            for lang, way in (("js", "code"), ("py", "code"), ("js", "passkey"), ("py", "passkey")):
+                with self.subTest(backup=owner.lang, restore=lang, way=way):
                     fresh = Worker.lend(self, lang)
-                    self.assertEqual(fresh.restore(id=owner.id, code=made["code"], backup=made["backup"]),
+                    self.assertEqual(fresh.restore(id=owner.id, code=made["code"], backup=made["backup"]) if way == "code"
+                                     else fresh.restore_passkey(**asked, backup=copy),
                                      {"contact": owner.contact, "secret": owner.secret})
                     self.refused("rollback", fresh.open_state, blob=blob, known_version=6)
                     state = fresh.open_state(blob=blob)
@@ -3064,6 +3158,12 @@ class Vectors(Case):
     def test_known_answers(self):
         import make_vectors
         self.assertEqual(json.loads(json.dumps(make_vectors.known_answers())), self.FILE["known"])
+
+    def test_passkey_is_asked_with_the_documented_input(self):
+        """2.6: with another input every passkey would give another result, and no copy would open again."""
+        source = (HERE.parents[1] / "web/e2e/prf.js").read_text(encoding="utf-8")
+        asked = re.findall(r'"(botdle-e2e/[^"]*)"', source)
+        self.assertEqual(asked, [self.FILE["known"]["passkey"]["prf_input"]])
 
     def test_cases_in_both_languages(self):
         import make_vectors
