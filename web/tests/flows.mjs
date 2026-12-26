@@ -1281,7 +1281,8 @@ async function update(b) {
   // Ways of the new file that this one lacks don't matter here: the page is only signed in with it. As in Botdle, each
   // version has its own address: under one address, a browser that keeps files would go on with the old one.
   const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
-  site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address) : change(path, body);
+  site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address)
+    : path === "app.js" ? once(String(change(path, body)), "showHome(true); offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
   site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
   let was, uid;
   try {
