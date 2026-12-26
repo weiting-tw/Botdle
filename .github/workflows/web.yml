@@ -42,7 +42,9 @@ jobs:
       matrix:
         engine: [webkit]
         ref: [2cd083ebce4d3e0f007a521075bd3345eca7fac2, 652dba1e605d6f8500e810a3225a59ecbdacb0f3]
-        n: [1, 2]
+        n: [1, 2, 3, 4]
+        include:
+          - { engine: firefox, ref: 652dba1e605d6f8500e810a3225a59ecbdacb0f3, n: 1 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,10 +57,7 @@ jobs:
       - uses: ./.github/actions/playwright-deps
         with:
           engine: ${{ matrix.engine }}
-      - run: |
-          for i in $(seq 10); do for ONLY in "top of the conversation, wide" "contrast, phone"; do
-            export ONLY; echo "round $i: $ONLY"; node web/tests/browser.mjs ${{ matrix.engine }} | grep -E -A4 "^FAIL|passed" || true
-          done; done
+      - run: node web/tests/browser.mjs ${{ matrix.engine }}
         env:
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
