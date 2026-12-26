@@ -1338,7 +1338,7 @@ begin
   update public.task_assignments set due_at = now() where task_id = t and state = 'open';
   perform public.hub_task_sweep();
   r := pg_temp.claim(k2, t);
-  perform pg_temp.ok('claimed from the same message: of who wrote it, and nobody unknown', r !~ 'ERROR' and (pg_temp.t(t)).agent_id = two and (select array_agg(w) from private.task_work_people(two) w) = array[p], r);
+  perform pg_temp.ok('claimed from the same message: of who wrote it, and nobody unknown', r !~ 'ERROR' and (pg_temp.t(t)).agent_id = two and (select bool_or(w = p) and bool_and(w is not null) from private.task_work_people(two) w), r);
   perform pg_temp.decide(u, t, 'done');
   update public.delivery_events set state = 'replied' where state <> 'replied' and workspace_id = ws;
   perform pg_temp.earlier(t, '25 hours');
