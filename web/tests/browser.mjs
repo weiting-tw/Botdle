@@ -219,6 +219,9 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     const real = window.fetch.bind(window);
     let leaving = false;
     addEventListener("beforeunload", () => { leaving = true; });
+    // What the page still waits for when it is let go fails in Firefox and WebKit, and the page says so. Only that is left out.
+    const error = console.error.bind(console), cut = /Load failed|NetworkError|Failed to fetch/;
+    console.error = (...said) => { if (!leaving || !said.some((x) => cut.test(x?.message ?? x))) error(...said); };
     window.fetch = (to, ...more) => leaving && versions.includes(String(to)) ? new Promise(() => {}) : real(to, ...more);
   }, Object.keys(VERSIONS));
   await context.route((url) => url.origin !== origin && /^https?:$/.test(url.protocol), async (route) => {
@@ -534,7 +537,7 @@ await part("password, signing in", { signedIn: false, answers: passwords, fine: 
   check("password: it is kept nowhere", !kept.includes(SECRET));
 });
 for (const [what, got, words] of [["too many tries", [429, { code: "over_request_rate_limit", msg: "Request rate limit reached" }], "試太多次了"], ["the server is down", [503, { msg: "down" }], "沒有登入成功"], ["no network", null, "沒有登入成功"]]) {
-  await part(`password, ${what}`, { signedIn: false, fine: /status of (429|503)|ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/token" ? got : answer(p, req) }, async (b) => {
+  await part(`password, ${what}`, { signedIn: false, fine: /status of (429|503)|ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0|CORS request did not succeed/, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/token" ? got : answer(p, req) }, async (b) => {
     await b.page.goto(`${home}?${BY_PASSWORD}`); await b.$("#login-password").waitFor();
     await byPassword(b, RIGHT, SECRET);
     check(`password, ${what}: says that, and not that the password is wrong`, await until(async () => (await b.$("#password-msg").innerText()).includes(words)), await b.$("#password-msg").innerText());
@@ -1021,7 +1024,7 @@ for (const [name, options, to, words, frame, end] of [
   ["back from the mail, English, dark", { signedIn: false, ...PHONE, locale: "en-US", picked: "dark" }, LINK, "Signing you in…", true, "app"],
   ["an expired link", { signedIn: false, ...PHONE }, `${home}#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`, "這個登入連結已經失效", false, "login"],
   ["opened with the button in the mail", { signedIn: false, ...PHONE }, `${home}#token_hash=abc123`, "正在打開登入…", false, "login"],
-  ["the server can't be reached", { signedIn: false, ...PHONE, answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0/ }, LINK, "正在登入…", true, "login"],
+  ["the server can't be reached", { signedIn: false, ...PHONE, answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0|CORS request did not succeed/ }, LINK, "正在登入…", true, "login"],
   ["signed out", { signedIn: false }, home, "載入中…", false, "login"],
   ["signed out, English", { signedIn: false, ...PHONE, locale: "en-US" }, home, "Loading…", false, "login"],
   ["signed out, French", { signedIn: false, locale: "fr-FR" }, home, "Loading…", false, "login"],
@@ -2274,7 +2277,7 @@ for (const table of ["channels", "messages", "message_state_log"]) {
   });
 }
 // Such a read can also fail, cut off or refused. The page must not draw itself to say so.
-await part("sign-out during a read that fails", { fine: /Failed to load resource|Failed to fetch|Load failed|NetworkError/, answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
+await part("sign-out during a read that fails", { fine: /Failed to load resource|Failed to fetch|Load failed|NetworkError|CORS request did not succeed/, answers: (p, req) => req.url().includes("/auth/v1/logout") ? [204, ""] : answer(p, req) }, async (b) => {
   const { page, $ } = b;
   await enter(b);
   let open, held = 0;

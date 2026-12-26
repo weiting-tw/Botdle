@@ -55,3 +55,28 @@ jobs:
         env:
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install ${{ matrix.engine }}
+        working-directory: web/tests
+      - uses: ./.github/actions/playwright-deps
+        with:
+          engine: ${{ matrix.engine }}
+      - if: matrix.engine == 'webkit'
+        run: ONLY=touch node web/tests/probe.mjs webkit || true
+      - if: matrix.engine == 'firefox'
+        run: |
+          ONLY="sound and faces" node web/tests/browser.mjs firefox || true
+          sudo apt-get install -y -q pulseaudio > /dev/null
+          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink || true
+          echo "== with a sound card"; ONLY="sound and faces" node web/tests/browser.mjs firefox || true
