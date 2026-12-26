@@ -72,6 +72,7 @@ project's migration history.
 | `20261226150000_sign_out_now` | Signing a device out counts from its next request: a token whose sign-in is gone from `auth.sessions` is refused with 401 `signed_out`. PostgREST asks before every request (`pgrst.db_pre_request` = `public.check_sign_in`); Realtime and Storage ask through the policy `sign_in_not_ended`, on every table of the Realtime publication and on `storage.objects`. Requests without a sign-in, `service_role` and sign-ins that are still there, AI assistants' too, are not affected. When the check itself fails, the request is let through with a warning in the log. Off at once: `update private.sign_in_check set enabled = false;`. Changes no data. The web page may be published before or after; no function needs a deploy. How to verify it and take it back: "Signing out at once" |
 | `20261226170000_push_for_all` | Notifications are for everyone, without a list: `private.push_setup.open_to_all` is `true` by default and in the row that is there. Does not switch them on: that is still `select private.push_start();`. `private.push_people` stays, without effect while `open_to_all` is true. Needs no deploy |
 | `20261226200000_confirm_first_passkey` | Before a passkey is added, the person confirms that it is them: they signed in with a mail in the last 10 minutes. A trigger `confirm_first` on `auth.webauthn_credentials`, on INSERT only; Auth answers 403 `PT403` `confirm_first: ...`, and to supabase-js 500 `Database error creating passkey`. Signing in, mails, renewing, signing out and the other uses of a passkey don't pass it. When the question can't be answered, no passkey is added. Changes no data, and nothing has to be published or deployed with it. How to look at it and take it back: "Confirm first" |
+| `20261226230000_password_sign_in` | Signing in with a password is only for the accounts on a list; everyone else signs in with a mail or a passkey. A function for Auth's Custom Access Token hook. Changes no data, and nothing until the hook is switched on: "Password sign-in", which also says why the function must never be dropped while it is |
 
 ## Signing out at once
 
@@ -178,6 +179,52 @@ name, no passkey is added, until a migration follows it; `supabase/tests/confirm
 tries each of them. When Auth keeps passkeys in another table, the trigger does not see
 them: run `http_confirm_first.py` with each new version of the CLI, which brings a new
 Auth, and look again with the query above after Supabase has updated the project.
+
+## Password sign-in
+
+Signing in with a password is only for the accounts in `private.password_sign_in_allowed`,
+which is empty at first; everyone else signs in with a mail or a passkey. Auth asks
+`public.password_sign_in` each time it gives out a token, also when it renews one, and the
+function looks at how the sign-in began. The answer is the one for a wrong password.
+
+> **While the hook is on, never drop or rename `public.password_sign_in`.** Without it Auth
+> gives out no token at all: nobody can sign in, and nobody's sign-in is renewed. To take it
+> away, switch the hook off in the dashboard **first**, then drop the function. To change it,
+> use `create or replace`, never drop it first.
+
+An error inside the function locks nobody out: the token is given out as without the hook,
+with a warning in the Postgres log.
+
+Switch it on in this order:
+
+1. Apply the migration. This gives a row, `t` and `t`:
+
+   ```sql
+   select has_function_privilege('supabase_auth_admin', 'public.password_sign_in(jsonb)', 'execute'),
+          (select enabled from private.password_sign_in_check);
+   ```
+2. Publish the web page with supabase-js 2.121.0 or later. An older page signs people out
+   when the hook fails; this one keeps them signed in.
+3. Put the accounts that need a password on the list.
+4. Dashboard, **Authentication > Hooks > Add hook > Customize Access Token (JWT) Claims**: hook
+   type **Postgres**, schema **public**, function **password_sign_in**, enabled.
+5. Sign in with a mail at once. When that fails, switch the hook off again on the same page.
+
+A token that was given out before works until it runs out, at most an hour.
+
+An account on the list, and off it:
+
+```sql
+insert into private.password_sign_in_allowed (user_id, note)
+  select id, 'review of the MCP listing' from auth.users where email = '<address>';
+delete from private.password_sign_in_allowed where user_id = (select id from auth.users where email = '<address>');
+```
+
+Stop the check at once, and on again with `true`; the hook may stay on:
+
+```sql
+update private.password_sign_in_check set enabled = false;
+```
 
 ## Functions kept in full
 
@@ -704,6 +751,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/devices.sql                     # rolled back; who sees and ends which sign-in, AI assistants apart
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sign_out_now.sql                # rolled back; a token whose sign-in is gone is refused, every live table has the policy, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/confirm_first.sql               # rolled back; which sign-ins confirm who it is, that a change in Auth's tables ends in no passkey, the switch
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/password_sign_in.sql            # rolled back; what the hook answers, the list, the switch, who may ask it
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -786,6 +834,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_sign_out_now.py       # a signed-out device over HTTP, Realtime and Storage, while other devices and AI assistants go on; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_confirm_first.py      # a passkey is added only after a sign-in by mail, with the real Auth, its mails and real passkeys; a fault in the check stops nothing else. Set PSQL and MAILPIT_URL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_password_sign_in.py   # a password only for the accounts on the list; mails, passkeys, renewing and AI assistants go on, also when the check fails. Starts an Auth of its own with the hook; set PSQL (with the container of the database) and MAILPIT_URL
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
