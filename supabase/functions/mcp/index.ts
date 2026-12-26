@@ -410,7 +410,7 @@ const TOOLS = [
     description:
       "Uploads a file for post_message or reply, which show it when the returned `attachment` is in their " +
       "`attachments`; until then nobody in the channel sees it. png, jpeg, webp, gif up to 10 MB; video (mp4, webm, mov, 3gp, mkv) up to 50 MB; audio, PDF, text and any other file up to " +
-      "25 MB, except programs and installers (exe, msi, apk, dmg, ...). With " +
+      "25 MB. Programs and installers (exe, msi, bat, dll, dmg, app, apk, deb, jar, ...) are refused with file_blocked, every time. With " +
       "data_base64 (up to 10 MB) the file is uploaded at once; with size instead, the result has an upload_url that takes the " +
       "bytes in a PUT with the given Content-Type header (valid 2 hours).",
     inputSchema: {
