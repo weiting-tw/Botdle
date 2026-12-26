@@ -74,6 +74,7 @@ project's migration history.
 | `20261226200000_confirm_first_passkey` | Before a passkey is added, the person confirms that it is them: they signed in with a mail in the last 10 minutes. A trigger `confirm_first` on `auth.webauthn_credentials`, on INSERT only; Auth answers 403 `PT403` `confirm_first: ...`, and to supabase-js 500 `Database error creating passkey`. Signing in, mails, renewing, signing out and the other uses of a passkey don't pass it. When the question can't be answered, no passkey is added. Changes no data, and nothing has to be published or deployed with it. How to look at it and take it back: "Confirm first" |
 | `20261226220000_must_confirm` | `must_confirm('passkey')`: the page asks before it adds a passkey whether the person has to confirm first, by the same rule as the trigger, so that it can ask for the code from a mail and go on. Only for who is signed in on the web page, about themselves. Changes no data; apply it before the page is published. Without it the page still adds passkeys to who signed in just now, and can't ask the others for a code |
 | `20261227000000_no_executables` | No programs or installers in messages, by the last extension of the name or the declared type: `private.attachment_blocked` and `private.attachment_type_blocked` hold the lists, `private.attachment_no_program` refuses with `22023` `file_blocked: ...`, asked by `private.attachment_slot` and `private.attachments_check`. Files already on messages stay. Changes no data. Apply it before publishing the web page and deploying `mcp`, which only says it in its tool description; `api` needs no deploy. To take it back: "Programs and installers" |
+| `20261227010000_password_sign_in` | Signing in with a password is only for the accounts on a list; everyone else signs in with a mail or a passkey. A function for Auth's Custom Access Token hook. Changes no data, and nothing until the hook is switched on: "Password sign-in", which also says why the function must never be dropped while it is |
 | `20261227030000_mention_people` | People are called with `@`: `<@USER_ID>` in a message, or `<@owner>` from a bot for the person who owns it, becomes `@Name` in the text and a row in `messages.mentioned_people` (`id`, and `at` and `len` in code points), written by the trigger `messages_s_people` only. Who can read the channel gets a notification (kind `mention`, which goes together with replies of the same sender within a minute); someone else is only named. At most 10 people a message, and 6 messages an hour from one bot to one person, after that `quiet`: posted, no notification. No bot is woken by a person's name or by `<@owner>`. Nothing is read in 🔒 channels, approval requests, the hub's own messages and a person's status. `hub_send_message` also says who was called (`people`, `people_not_called`), `hub_bot_channels` who can be (`people`). Changes no message that is there. Apply it before deploying `api` and `mcp`; an `api` from before calls a mention a reply. It gives up after 0.8 s without its locks: run it again |
 
 ## Signing out at once
@@ -194,6 +195,69 @@ name, no passkey is added, until a migration follows it; `supabase/tests/confirm
 tries each of them. When Auth keeps passkeys in another table, the trigger does not see
 them: run `http_confirm_first.py` with each new version of the CLI, which brings a new
 Auth, and look again with the query above after Supabase has updated the project.
+
+## Password sign-in
+
+Signing in with a password is only for the accounts in `private.password_sign_in_allowed`,
+which is empty at first; everyone else signs in with a mail or a passkey. Auth asks
+`public.password_sign_in` each time it gives out a token, also when it renews one, and the
+function looks at how the sign-in began. It is refused with the message `Invalid login credentials`.
+
+> **While the hook is on, never drop or rename `public.password_sign_in`, never change its
+> parameter, and never take the right to execute it from `supabase_auth_admin`.** After any
+> of these Auth gives out no token at all: nobody can sign in, and nobody's sign-in is
+> renewed. To take it away, turn the hook's switch off in the dashboard **first**, then drop
+> the function. To change it, use `create or replace`, never drop it first.
+
+**Turn the switch off, don't press Delete hook.** Deleting it in the dashboard also changes who
+may execute the function, and lets roles do it that should not. When that has happened:
+
+```sql
+revoke execute on function public.password_sign_in(jsonb) from public, anon, authenticated;
+```
+
+Before the hook is added again, give Auth its right back. Until it has it, nobody can sign in and
+nobody's sign-in is renewed:
+
+```sql
+grant execute on function public.password_sign_in(jsonb) to supabase_auth_admin;
+```
+
+An error inside the function locks nobody out: the token is given out as without the hook,
+with a warning in the Postgres log.
+
+Switch it on in this order:
+
+1. Apply the migration. This gives a row, `t` and `t`:
+
+   ```sql
+   select has_function_privilege('supabase_auth_admin', 'public.password_sign_in(jsonb)', 'execute'),
+          (select enabled from private.password_sign_in_check);
+   ```
+2. Publish the web page with supabase-js 2.121.0 or later. An older page signs people out
+   when the hook fails; this one keeps them signed in.
+3. Put the accounts that still need a password on the list, such as the reviewer's.
+4. **Confirm email** (Authentication > Sign In / Providers > Email) is on and stays on. With
+   it off, the first sign-in by mail of someone new is refused.
+5. Dashboard, **Authentication > Hooks > Add hook > Customize Access Token (JWT) Claims**: hook
+   type **Postgres**, schema **public**, function **password_sign_in**, enabled.
+6. Sign in with a mail at once. When that fails, turn the hook's switch off on the same page.
+
+A token that was given out before works until it runs out, at most an hour.
+
+An account on the list, and off it:
+
+```sql
+insert into private.password_sign_in_allowed (user_id, note)
+  select id, 'review of the MCP listing' from auth.users where email = '<address>';
+delete from private.password_sign_in_allowed where user_id = (select id from auth.users where email = '<address>');
+```
+
+Stop the check at once, and on again with `true`; the hook may stay on:
+
+```sql
+update private.password_sign_in_check set enabled = false;
+```
 
 ## Functions kept in full
 
@@ -728,6 +792,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/n
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sign_out_now.sql                # rolled back; a token whose sign-in is gone is refused, every live table has the policy, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/confirm_first.sql               # rolled back; which sign-ins confirm who it is, that a change in Auth's tables ends in no passkey, the switch
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/must_confirm.sql                # rolled back; what the page is told before it adds a passkey, and who is told nothing
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/password_sign_in.sql            # rolled back; what the hook answers, the list, the switch, who may ask it
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -811,6 +876,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_sign_out_now.py       # a signed-out device over HTTP, Realtime and Storage, while other devices and AI assistants go on; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_confirm_first.py      # a passkey is added only after a sign-in by mail, with the real Auth, its mails and real passkeys; a fault in the check stops nothing else. Set PSQL and MAILPIT_URL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_password_sign_in.py   # a password only for the accounts on the list; mails, passkeys, renewing and AI assistants go on, also when the check fails. Starts an Auth of its own with the hook; set PSQL (with the container of the database) and MAILPIT_URL
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_reviewer_workspace.py  # scripts/reviewer-workspace.py twice, and the accounts it leaves alone; switches invite codes on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
