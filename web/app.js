@@ -763,8 +763,9 @@ function fitRows() {
   });
   fitRows.high = Object.fromEntries(lists.map((x) => [x.id, x.high + grow]));
 }
-// Its own box, not the room in it, which fitRows() changes; and the width first, as the browser then still tells the lists in it.
-if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && !newWidth()) fitRows(); }).observe($("side-scroll"), { box: "border-box" });
+// Its own box, not the room in it, which fitRows() changes. In the next frame, as that changes the lists in it, which the
+// browser has told already.
+if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => { if (S.session && !newWidth()) fitRows(); })).observe($("side-scroll"), { box: "border-box" });
 // A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
 // scroll. After all of the side bar is drawn, as the bots take from the height of the channels.
 function showRow() {
