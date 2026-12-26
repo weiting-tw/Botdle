@@ -82,6 +82,8 @@
 | B13 | 只看得到、只能登出自己的登入。別人的、不存在的、已經結束的編號，答案都一樣。AI 助理的 token 和已經登出的裝置都不能用這些功能。畫面拿不到 IP | `my_sign_ins`、`sign_out_device`、`sign_out_other_devices`、`signed_in_now`（`M/20261226130000_devices.sql`） | `T/devices.sql`「someone else's: nothing」「who was signed out can't sign out the others」；`T/http_devices.py`「at once: the phone gets no new token」 |
 | B14 | 登出的裝置，下一次讀寫資料庫就被拒絕（401 `signed_out`）。已經連著的即時更新，從下一則異動起什麼都收不到；新的檔案連結、上傳和圖示下載也馬上被拒絕。沒登入的請求、service role、還登入著的裝置和 AI 助理不受影響。檢查本身出錯時放行，並在 log 留警告，不會把所有人鎖在外面 | `private.sign_in_ended`、`check_sign_in`（PostgREST 每個請求先問）、policy `sign_in_not_ended`（即時更新的每張表和 `storage.objects`）（`M/20261226150000_sign_out_now.sql`） | `T/sign_out_now.sql`；`T/http_sign_out_now.py` |
 | B15 | 加 passkey 前要先確認是本人：10 分鐘內用信登入過（連結或驗證碼）。用密碼、passkey 或 AI 助理登入不算，更新 token 也不算。檢查本身出錯時不能加，但登入、寄信、更新 token、登出和 passkey 的其他用法不受影響 | trigger `confirm_first`（`auth.webauthn_credentials`，只有 INSERT）、`private.confirmed_lately`（`M/20261226200000_confirm_first_passkey.sql`） | `T/confirm_first.sql`；`T/http_confirm_first.py` |
+| B16 | 網頁加 passkey 前先問資料庫要不要確認，答案和 B15 的規則相同。只有登入中的本人問得到自己的，AI 助理和已經登出的裝置問不到。確認用的登入只放在記憶體，加好就結束 | `must_confirm`（`M/20261226220000_must_confirm.sql`）、`confirmMe`（`web/passkeys.js`） | `T/must_confirm.sql`；`W/passkeys.test.mjs`「its sign-in is kept nowhere」「and has ended, that one alone」 |
+| B17 | passkey 只給已經有帳號的人，不能用來註冊，也不會打開 🔒 鑰匙。刪除帳號時一起刪掉 | `web/passkeys.js`；Supabase Auth 的 `auth.webauthn_credentials` 跟著帳號刪除 | `T/http_account_deletion.py`「and with the account its passkey」 |
 
 ### 人的決定、bot 的上限
 
@@ -146,6 +148,7 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |
 | 成員被移出後，先前拿到的附件網址最多還能開 1 小時 | 同上 |
 | 按「登出」只登出這一台裝置，其他裝置不受影響。要登出別台，到「設定」逐一登出，或登出其他所有裝置；AI 助理和 bot 不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4、5 題 |
+| 登出裝置不會刪掉 passkey。裝置弄丟了，或看到不是自己加的，要到「設定 › 帳號 › Passkey」刪掉那一支。清單和登出前的詢問都有寫 | `web/passkeys.js`、`web/devices.js` |
 | 登出後，那台裝置已經拿到的檔案連結收不回來：下載連結最多還能用 1 小時；上傳連結最多 2 小時，但傳上來的檔案掛不到訊息上，約一天後清掉 | Supabase 簽過的連結不能撤回；[account-deletion.md](account-deletion.md#4-刪完之後) |
 | 資料列刪除時，即時更新的通知不經過 RLS，已經登出但還連著的裝置也收得到。裡面只有那一列的編號 | [Supabase 的說明](https://supabase.com/docs/guides/realtime/postgres-changes) |
 

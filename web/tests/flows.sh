@@ -51,7 +51,9 @@ cp -R supabase/config.toml supabase/migrations supabase/functions "$tmp/supabase
 inspector=25483
 while (: </dev/tcp/127.0.0.1/$inspector) 2>/dev/null; do inspector=$((inspector + 1)); done
 config="$tmp/supabase/config.toml"
-sed "s/^project_id *=.*/project_id = \"$project\"/" supabase/config.toml >"$config"
+# A passkey belongs to a name, not to an IP address, and to one origin: that part has the page at this one too.
+PASSKEY_ORIGIN="http://localhost:25440"
+sed -e "s/^project_id *=.*/project_id = \"$project\"/" -e "s#^rp_origins *=.*#rp_origins = [\"$PASSKEY_ORIGIN\"]#" supabase/config.toml >"$config"
 cat >>"$config" <<TOML
 
 [api]
@@ -71,7 +73,7 @@ inspector_port = $inspector
 # Where move.mjs has the new address. flows.mjs names its own in every request.
 site_url = "http://127.0.0.1:25430/"
 # The page is served on a port that is picked at run time.
-additional_redirect_urls = ["http://127.0.0.1:*/Botdle/**"]
+additional_redirect_urls = ["http://127.0.0.1:*/Botdle/**", "$PASSKEY_ORIGIN", "$PASSKEY_ORIGIN/Botdle/**"]
 [auth.oauth_server]
 enabled = true
 authorization_url_path = "/oauth/consent/"
@@ -106,7 +108,7 @@ if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$MAILPIT_URL" 
   exit 1
 fi
 PSQL="docker exec -i supabase_db_$project psql -U postgres -d postgres"
-export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL
+export SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL PASSKEY_ORIGIN
 
 # Auth reads the mail template from Kong as it starts, and the CLI starts it before Kong listens: then it sends Supabase's
 # own mail until it looks again. Started now, it finds the template.
@@ -124,7 +126,7 @@ done
 echo "the stack started in ${SECONDS}s"
 if [ "${KEEP:-}" = 1 ]; then
   echo "To run the test by hand:"
-  for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL; do echo "  export $name='${!name}'"; done
+  for name in SUPABASE_URL SUPABASE_ANON_KEY MAILPIT_URL PSQL PASSKEY_ORIGIN; do echo "  export $name='${!name}'"; done
   echo "  node web/tests/flows.mjs chromium"
   echo "  node web/tests/move.mjs chromium"
   echo "  node web/tests/files-r2.mjs chromium"

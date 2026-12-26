@@ -23,6 +23,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { db: { retry: f
   if (signOut.told && String(args[0]).includes("/auth/v1/logout")) return new Response(null, { status: 204 }); // the server knows already
   // Meanwhile the page only says that it signs in. A server that never answers must not leave them there.
   if (/\/auth\/v1\/verify$/.test(args[0])) args[1] = { ...args[1], signal: AbortSignal.timeout?.(20000) };
+  if (/\/auth\/v1\/passkeys\/authentication\/verify$/.test(args[0])) passkeyLogin?.picked();
   const r = await askedEarly(...args) ?? await fetch(...args);
   // Once a sign-in link has worked, take it out of the address here: supabase-js
   // would add a step to the history instead, and Back would lead to the link.
@@ -1595,7 +1596,7 @@ function showSet(id, into = true) {
 }
 const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
-  me: () => readDevices(),
+  me: () => { readDevices(); readPasskeys(); },
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
   push: () => S.push?.open(),
@@ -1614,12 +1615,29 @@ function renderSetNav() {
   put("plan-name", planNow() ? planName(S.plan.plan) : "");
   if (setOpen("audit", "plan") && $(`${openSet.at}-open`).hidden) showSet("me", $("settings-sheet").classList.contains("in"));
 }
+// passkeys.js, where the browser knows passkeys and the owner has switched them on; null everywhere else. Asked once.
+let keysPart = null;
+const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
+  : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
+let passkeyLogin = null, passkeys = null;
+async function offerPasskey() {
+  const m = await passkeysPart();
+  if (!m || S.session || $("login").hidden) return;
+  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
+  passkeyLogin.show();
+}
+async function readPasskeys() {
+  const m = await passkeysPart();
+  if (!m || !S.session) return;
+  passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn });
+  await passkeys.load();
+}
 // Where this person is signed in, and the AI assistants that use their account: devices.js.
 let devices = null;
 async function readDevices() {
   try {
     devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
-      lifetime: () => S.session?.expires_in ?? 3600, renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
+      lifetime: () => S.session?.expires_in ?? 3600, passkeys: () => !!passkeys?.any(), renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
   } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
   await devices.load();
 }
@@ -4831,7 +4849,7 @@ function openNewChannel() {
   openSheet("new-sheet");
 }
 function mayPickLocked() {
-  const secret = S.secret, may = secret?.vault.state === "ready" && S.channels.some((c) => "e2e" in c);
+  const secret = S.secret, may = !!secret?.vault.rooms && S.channels.some((c) => "e2e" in c);
   $("new-channel-kind").hidden = !secret;
   $("new-kind-locked").disabled = !may;
   $("new-kind-keys").hidden = may;
@@ -5933,7 +5951,7 @@ async function signedIn(session) {
   leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume(); useLink();
-  showHome(false);
+  showHome(false); passkeyLogin?.stop();
   setMailed(null); clearTimeout(waiting);
   dropByPassword();
   if (mailLink) alreadyIn();
@@ -5995,7 +6013,7 @@ async function loadSecret(session) {
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
+      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
 }
@@ -6063,7 +6081,7 @@ function signedOut() {
   showLogin();
   keepLink();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
-  syncLayout(); showHome(true);
+  syncLayout(); showHome(true); offerPasskey();
   offerLeftKeys();
   // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
   try { if (!Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) dropPush(); } catch { /* storage may be blocked */ }
@@ -6463,8 +6481,8 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
 $("bot-sheet").addEventListener("close", () => {
   // The channel's settings may have been drawn anew under it.
   if (botFrom.settings && $("channel-sheet").open) $("channel-bots").querySelector(`[data-duty="${S.botId}"]`)?.focus();
-  // So may its row in the list, which the browser then no longer finds to go back to.
-  else if ($("bot-sheet").contains(document.activeElement)) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
+  // So may its row in the list, which the browser then no longer finds to go back to: the keyboard is still in here, or nowhere.
+  else if ($("bot-sheet").contains(document.activeElement) || document.activeElement === document.body) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
   S.botId = null;
 });
 for (const x of BOT_TABS) $(`bot-tab-${x}`).addEventListener("click", () => showBotTab(x));
@@ -6665,7 +6683,7 @@ onLang(() => {
   renderConnectPreview();
   showConnect();
   S.secret?.redraw();
-  devices?.draw();
+  devices?.draw(); passkeys?.draw();
   if (deleting) renderDelete();
 });
 
