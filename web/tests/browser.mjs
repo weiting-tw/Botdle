@@ -1390,15 +1390,40 @@ for (const [size, options, heights] of [["wide", {}, [700, 717, 733, 748, 764, 7
   await page.evaluate(() => { document.body.style.fontSize = "20px"; }); await goInto(b, "general"); await goInto(b, "trip"); await page.waitForLoadState("networkidle"); await settled(page);
   got = await cutAtTop(page); say("larger letters: nothing is cut", !got.cut.length && got.end <= 1, got);
   await page.evaluate(() => { document.body.style.fontSize = ""; });
-  // To what someone answered: in the middle, as before, but not through a name at the top.
-  const off = [];
+  // What the page goes by further up is counted as if the room under the last message were the usual one.
+  const usual = size === "wide" ? 24 : 20, fit = () => list.evaluate((n) => parseFloat(n.style.getPropertyValue("--fit")) || 0);
+  for (let less = 0; Math.abs(await fit()) < 6 && less < 80; less += 7) { await page.setViewportSize({ width, height: height - less }); await goInto(b, "general"); await goInto(b, "trip"); await settled(page); }
+  const off = await fit(), up = (far) => list.evaluate((n, d) => { n.scrollTop = n.scrollHeight - n.clientHeight - d; }, far + off).then(() => page.waitForTimeout(150));
+  await up(397); const near = await $("#to-latest").isVisible(); await up(403);
+  say("the button that leads down comes at 400px from the end, whatever the room there is", Math.abs(off) >= 6 && !near && await $("#to-latest").isVisible(), [off, near]);
+  const say2 = (id, body, more) => arrive(p, { ...p.tables.messages.find((m) => m.id === "t0"), id, body, created_at: iso(), ...more });
+  await up(120); await up(83); /* the button goes first, and gives its room to the list */ const stood = await list.evaluate((n) => n.scrollTop); say2("far", "離底部遠一點"); await $('[data-id="far"]').waitFor({ state: "attached" }); await settled(page);
+  const stays = await list.evaluate((n) => n.scrollTop) === stood; await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await page.waitForTimeout(150);
+  await goInto(b, "general"); await goInto(b, "trip"); await settled(page); const again = await fit();
+  await list.evaluate((n, d) => { n.scrollTop = n.scrollHeight - n.clientHeight - d; }, 77 + again); await page.waitForTimeout(150); say2("near", "離底部很近"); await $('[data-id="near"]').waitFor({ state: "attached" }); await settled(page);
+  say("a new message is followed from less than 80px, not from more", stays && (await cutAtTop(page)).end <= 1, [off, stays, again, await cutAtTop(page)]);
+  await list.evaluate((n) => { n.scrollTop -= 900; }); await goInto(b, "general"); await goInto(b, "trip"); await settled(page);
+  got = await cutAtTop(page); say("left further up, a channel is at its newest message again", got.end <= 1 && !got.cut.length, got);
+  // To what someone answered, or what was searched for: right in the middle, wherever the top edge falls. At the end of
+  // the list as near to it as the usual room allows.
+  const place = async (id) => { await $(`[data-id="${id}"].found`).waitFor(); await settled(page); return $(".found").evaluate((n) => { const l = document.getElementById("messages"), a = l.getBoundingClientRect(), r = n.getBoundingClientRect(); return { aside: (r.top + r.bottom - a.top - a.bottom) / 2, end: l.scrollHeight - l.scrollTop - l.clientHeight, under: a.bottom - l.lastElementChild.getBoundingClientRect().bottom }; }); };
+  const away = [], middle = ({ aside }) => Math.abs(aside) <= 1.5, done = async () => { await page.mouse.move(5, 5); await page.keyboard.press("Shift"); };
   for (const id of ["t51", "t42", "t33", "t24", "t15"]) {
-    await $(`[data-id="${id}"] .quote-fold`).click(); await $(`[data-id="${id}"] .quote-go`).click(); await $(`[data-id="t${id.slice(1) - 3}"].found`).waitFor(); await settled(page);
-    const at = await cutAtTop(page), aside = await $(".found").evaluate((n) => { const l = document.getElementById("messages").getBoundingClientRect(), r = n.getBoundingClientRect(); return Math.round((r.top + r.bottom - l.top - l.bottom) / 2); });
-    if (at.cut.length || (Math.abs(aside) > 26 && at.end > 1)) off.push([id, aside, at]);
-    await page.mouse.move(5, 5); await page.keyboard.press("Shift");
+    await $(`[data-id="${id}"] .quote-fold`).click(); await $(`[data-id="${id}"] .quote-go`).click();
+    const at = await place(`t${id.slice(1) - 3}`); if (!middle(at)) away.push([id, at]);
+    await done();
   }
-  say("a message that was looked for is in the middle, and nothing is cut at the top", !off.length, off);
+  say("a message that was answered is right in the middle", !away.length, away);
+  const look = async (id) => {
+    p.rpc.search_messages = p.tables.messages.filter((m) => m.id === id);
+    await $("#search-open").click(); await $("#search-text").fill(id); await $("#search-results .hit").first().click(); await $("#search-sheet").waitFor({ state: "hidden" });
+    const at = await place(id); await done(); return at;
+  };
+  for (const id of ["t44", "t37", "t20", "t11"]) { const at = await look(id); if (!middle(at)) away.push([id, at]); }
+  await goInto(b, "general"); const across = await look("t29"); if (Math.abs(across.aside) > 4) /* the row of the button that leads down comes in after it */ away.push(["t29", across]);
+  say("so is one that was searched for, also from another channel", !away.length, away);
+  await goInto(b, "general"); await goInto(b, "trip"); await settled(page);
+  const last = await look("near"); say("one at the end is in sight, with the usual room under it", last.end <= 1 && Math.abs(last.under - usual) <= 1.5 && last.aside > 0, [await fit(), last]);
 });
 
 // Three at a time: they have nothing to do with each other.

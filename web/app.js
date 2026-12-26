@@ -2967,7 +2967,8 @@ function faceButton(a) {
   b.setAttribute("tabindex", "-1"); b.setAttribute("aria-label", b.title);
   return b;
 }
-const nearBottom = () => { const ol = $("messages"); return ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; };
+const fromEnd = () => { const ol = $("messages"); return ol.scrollHeight - fitted - ol.scrollTop - ol.clientHeight; }; // with the usual room under the last message
+const nearBottom = () => fromEnd() < 80;
 // ---- a message that comes in while someone is here ----
 // It moves into place and makes a sound (sound.js). What was there already does
 // neither: not when a channel is opened, nor what is read after a time away.
@@ -3115,21 +3116,21 @@ function greetNew() {
 // At the newest message it would fall anywhere, also through a name. So the room under the last message gives or takes a
 // little (--fit): the edge then falls before a message, or else between two lines. Its 24px become 12 to 60. That is less
 // than two lines more, and enough: the highest piece that must stay whole is a face with the room around it, 46px.
-const LESS = 12, MORE = 36, NUDGE = 24;
+const LESS = 12, MORE = 36;
 let fitted = 0, fitFor = null; // --fit, and how high the conversation was then
 let opening = true; // a channel was just opened and nobody did anything yet: what still comes in is fitted as well
 const highOf = ({ firstElementChild: a, lastElementChild: z }) => z ? z.offsetTop + z.offsetHeight - a.offsetTop : 0;
-// How far to move an edge that is at y, counted from the start of what scrolls, so that it cuts nothing: the least, from
-// `least` to `most`. whole: to where a message starts, if there is one so near. Counted without what moves just now.
-function clearOf(box, y, least, most, whole) {
+// How far to move an edge that is at y, counted from the start of what scrolls, so that it cuts nothing: to where a
+// message starts, if there is one so near, else as little as will do. Counted without what moves just now.
+function clearOf(box, y) {
   const pad = parseFloat(getComputedStyle(box).paddingTop) || 0, pieces = [], starts = [], line = document.createRange();
   let end = 0; // of the row before
   for (const li of box.children) {
     const top = pad + li.offsetTop - box.firstElementChild.offsetTop, bottom = top + li.offsetHeight, from = li.getBoundingClientRect().top - top;
-    if (top - 22 > y + most) break;
-    if (whole && top > end) starts.push([Math.max(end, top - 22), Math.max(end, top - 4)]);
+    if (top - 22 > y + MORE) break;
+    if (top > end) starts.push([Math.max(end, top - 22), Math.max(end, top - 4)]);
     end = bottom;
-    if (bottom < y + least) continue;
+    if (bottom < y - LESS) continue;
     const piece = (r, less = 0, more = 0) => { if (r.height > 0) pieces.push([r.top - from + less, r.bottom - from - more]); };
     // The face beside a text goes down with the edge, as far as the text goes.
     for (const n of li.querySelectorAll(".msg > :is(.text, .card), .attachments > *")) { const r = n.getBoundingClientRect(); piece(r, Math.max(0, r.height - (n.matches(".avatar ~ .text") ? 40 : 10))); }
@@ -3146,7 +3147,7 @@ function clearOf(box, y, least, most, whole) {
       for (const r of line.getClientRects?.() ?? []) if (!quote || r.bottom <= quote.bottom + 1) piece(r, 1, 1);
     }
   }
-  const near = (list) => list.filter((d) => d >= least && d <= most).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+  const near = (list) => list.filter((d) => d >= -LESS && d <= MORE).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
   const start = near(starts.map(([a, b]) => Math.round(Math.min(Math.max(y, a), b) - y)));
   if (start !== undefined) return start;
   return near([0, ...pieces.flatMap(([a, b]) => [Math.floor(a - y), Math.ceil(b - y)])].filter((d) => !pieces.some(([a, b]) => a < y + d && b > y + d))) ?? 0;
@@ -3156,22 +3157,21 @@ function fitEnd(box) {
   if (!high) return; // out of sight, or nothing there
   const style = getComputedStyle(box);
   const y = (parseFloat(style.paddingTop) || 0) + high + (parseFloat(style.paddingBottom) || 0) - fitted - box.clientHeight;
-  const fit = y > 0 ? clearOf(box, y, -LESS, MORE, true) : 0;
+  const fit = y > 0 ? clearOf(box, y) : 0;
   if (fit !== fitted) box.style.setProperty("--fit", `${fitted = fit}px`);
 }
 // fit: not when only the list got higher or lower, as by a keyboard or a longer text being written. The messages would hop.
-function toBottom(fit = highOf($("messages")) !== fitFor) {
+function toBottom(fit = !held && highOf($("messages")) !== fitFor) {
   const box = $("messages");
   if (fit) fitEnd(box);
   box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at;
 }
-// A message that was looked for, in the middle, with the same care for the top edge.
+// A message that was looked for, in the middle. The room under the last one is the usual again, or one near the end would
+// stand elsewhere, and it stays that way while the page keeps to that message.
 function toMiddle(li) {
-  const box = $("messages");
+  if (fitted) $("messages").style.setProperty("--fit", `${fitted = 0}px`);
+  opening = false;
   li.scrollIntoView({ block: "center" });
-  if (box.scrollHeight - box.scrollTop - box.clientHeight < 4) { fitEnd(box); box.scrollTop = box.scrollHeight; return; }
-  const by = highOf(box) && clearOf(box, box.scrollTop, -NUDGE, NUDGE);
-  if (by) box.scrollTop += by;
 }
 async function toLatest() {
   if (S.at) { S.at = S.found = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
@@ -6572,7 +6572,7 @@ function scrolled() {
   atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 4 || (atEnd && box.scrollTop >= endTop - 1);
   endTop = box.scrollTop;
   stick = atEnd || nearBottom();
-  $("to-latest").hidden = !S.at && box.scrollHeight - box.scrollTop - box.clientHeight < 400;
+  $("to-latest").hidden = !S.at && fromEnd() < 400;
 }
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
@@ -6589,7 +6589,7 @@ $("mention-chips").addEventListener("wheel", chipsWheel, { passive: false });
 $("mention-chips").addEventListener("focusin", chipSeen);
 // Another window or a turned phone: once it stays as it is, not at every step on the way.
 let still = 0;
-window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd) toBottom(true); }, 250); });
+window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
   new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
   new ResizeObserver(chipsEdge).observe($("mention-chips"));
