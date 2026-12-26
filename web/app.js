@@ -2398,7 +2398,7 @@ function followPeople() {
 function fillBox(text, people = []) { $("body").value = inBox.text = text; inBox.people = people; }
 const shifted = (people, by) => people.map((p) => ({ ...p, at: p.at + by }));
 // As it goes to the hub.
-const withIds = (text, people) => halfWidthAt([...people].sort((a, b) => b.at - a.at).reduce((all, p) => `${all.slice(0, p.at)}<@${p.id}>${all.slice(p.at + p.len)}`, text));
+const withIds = (text, people = []) => halfWidthAt([...people].sort((a, b) => b.at - a.at).reduce((all, p) => `${all.slice(0, p.at)}<@${p.id}>${all.slice(p.at + p.len)}`, text));
 // Said before it goes out: a name in a text looks the same whether it calls someone or not.
 function toldWho() {
   const ids = [...new Set([...inBox.people].sort((a, b) => a.at - b.at).map((p) => p.id))], since = (id) => { const at = sinceWhen(id); return shownAs(id) + (at && t("mention.which", { at })); };
@@ -5007,7 +5007,7 @@ function send(e) {
 const outId = (out) => `out-${out.key}`;
 const outMessage = (out) => ({ id: outId(out), sender_kind: "human", sender_user_id: out.me, type: "text", body: out.body, mentioned_people: signPlaces(out), created_at: out.at, hop: 0, reply_to_id: out.replyTo?.m.id ?? null, out });
 // As the hub will note them.
-const signPlaces = ({ body, people }) => [...people].sort((a, b) => a.at - b.at).filter((p, _, all) => new Set(all.slice(0, all.indexOf(p) + 1).map((x) => x.id)).size <= MOST_PEOPLE)
+const signPlaces = ({ body, people = [] }) => [...people].sort((a, b) => a.at - b.at).filter((p, _, all) => new Set(all.slice(0, all.indexOf(p) + 1).map((x) => x.id)).size <= MOST_PEOPLE)
   .map((p) => ({ id: p.id, at: [...body.slice(0, p.at)].length, len: [...body.slice(p.at, p.at + p.len)].length }));
 const outNow = (out) => out.state !== "sending" ? null : out.doing ? t("send.uploading", out.doing) : t("out.sending");
 const outFiles = (out) => out.files.length ? el("div", { class: "attachments" }, out.files.map((f) => kindOf(storedType(f), f.name) === "image"
