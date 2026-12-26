@@ -2899,6 +2899,9 @@ async function workList(b, size) {
   await enter(b); await $("#work-count").waitFor({ state: "attached" });
   // Somewhere in the middle, with a word begun and a file.
   await $("#body").fill("打到一半"); await $("#attach-input").setInputFiles(pick("photo.png")); await $("#attach-list > *").first().waitFor();
+  // Not while a picture is still coming in: the list then scrolls by its height, so that what is read stays in place.
+  // They wait to be scrolled near; here they are all asked for at once.
+  await until(() => $("#messages").evaluate((n) => { const all = [...n.querySelectorAll(".attachments :is(img, video)")]; for (const x of all) x.loading = "eager"; return all.length > 0 && all.every((x) => x.complete || x.readyState > 0); }));
   await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await page.waitForTimeout(150);
   const before = await held();
   if (phone) { say("the menu's button has a dot and says how many wait", /^7 件等你處理$/.test(await $("#menu").evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent)) && await $("#menu").evaluate((n) => getComputedStyle(n, "::after").width === "10px")); await shot(b, "work-phone-dot"); }
