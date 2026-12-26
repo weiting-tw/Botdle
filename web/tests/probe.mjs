@@ -225,7 +225,7 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     // What the page still waits for when it is let go fails in Firefox and WebKit, and the page says so. Only that is left out.
     const error = console.error.bind(console), cut = /Load failed|NetworkError|Failed to fetch/;
     console.error = (...said) => { if (!leaving || !said.some((x) => cut.test(x?.message ?? x))) error(...said.map((x) => !(x instanceof Error) && x?.message || x)); }; // Firefox has no words for an object
-    { const R = window.ResizeObserver, seen = []; let n = 0; window.ResizeObserver = class extends R { constructor(f) { const id = ++n; super((es, o) => { for (const e of es) seen.push(`${Math.round(performance.now())} #${id} ${e.target.id || e.target.className || e.target.localName} ${Math.round(e.contentRect.width*100)/100}x${Math.round(e.contentRect.height*100)/100}`); return f(es, o); }); } }; addEventListener("error", (e) => { if (/ResizeObserver/.test(e.message)) error("SEEN " + Math.round(performance.now()) + " " + ["side-scroll","channels-rows","bots-rows","bots","messages","mention-chips","to-latest"].map((i) => { const b = document.getElementById(i); return i + " " + b?.clientWidth + "x" + b?.offsetHeight; }).join(",") + " :: " + seen.slice(-12).join(" | ")); }); }
+    { const R = window.ResizeObserver, seen = []; let n = 0; window.ResizeObserver = class extends R { constructor(f) { const id = ++n; super((es, o) => { for (const e of es) seen.push(`${Math.round(performance.now())} #${id} ${e.target.id || e.target.localName + "." + e.target.className || e.target.localName} ${Math.round(e.contentRect.width*100)/100}x${Math.round(e.contentRect.height*100)/100}`); return f(es, o); }); } }; addEventListener("error", (e) => { if (/ResizeObserver/.test(e.message)) error("SEEN " + Math.round(performance.now()) + " " + ["side-scroll","channels-rows","bots-rows","bots","messages","mention-chips","to-latest"].map((i) => { const b = document.getElementById(i); return i + " " + b?.clientWidth + "x" + b?.offsetHeight; }).join(",") + " :: " + seen.slice(-12).join(" | ")); }); }
     addEventListener("error", (e) => { if (/ResizeObserver/.test(e.message)) error(e.message); }); // only WebKit tells Playwright
     window.fetch = (to, ...more) => leaving && versions.includes(String(to)) ? new Promise(() => {}) : real(to, ...more);
   }, Object.keys(VERSIONS));
@@ -3116,12 +3116,13 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
     const { sub, cut, wide, title } = rows[id], at = want.map((x) => sub.indexOf(x));
     const there = at.filter((x) => x >= 0).length, more = want.length - there;
     // The next one had no room: how wide the line would be with it, in the letters of this computer.
-    const full = !more || !there || await $(`#bots [data-id="${id}"] .bot-sub`).evaluate((n, [pieces, left]) => {
+    const full = !more || !there || await $(`#bots [data-id="${id}"] .bot-sub`).evaluate((n, [pieces, left, marked]) => {
       const line = n.cloneNode(false), room = n.closest(".bot-text").getBoundingClientRect().width;
       line.style.cssText = "position: absolute; width: max-content; max-width: none; overflow: visible; white-space: nowrap";
-      line.textContent = pieces.join(" · ") + (left ? ` +${left}` : ""); n.after(line);
-      const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 6;
-    }, [want.slice(0, there + 1), more - 1]);
+      const span = (cls, ...in_) => { const x = document.createElement("span"); x.className = cls; x.append(...in_); return x; };
+      line.append(...pieces.map(([x, pill], i) => span(pill ? "pill" : "", !pill && pieces[i + 1]?.[1] === false ? `${x} ·` : x)), ...(left ? [span(`more${marked ? " wrong" : ""}`, ...(marked ? [span("i i-alert")] : []), `+${left}`)] : [])); n.after(line);
+      const wide = line.getBoundingClientRect().width; line.remove(); return wide > room - 2;
+    }, [want.slice(0, there + 1).map((x) => [x, x === plan || x === only]), more - 1, want.slice(there + 1).some((x) => wrong.includes(x))]);
     say(`under ${ill[id.slice(1)].display_name}: ${want.join(", ") || "nothing"}, from the first on, whole, and how many more`, !cut && !wide && (want.length ? there >= 1 && full && at.slice(0, there).every((x, i) => x >= 0 && (!i || x > at[i - 1])) : !sub) && (more ? sub.endsWith(` +${more}`) : !sub.includes("+")) && want.every((x) => title.includes(x)), rows[id]);
     // Something wrong among those that are only counted: a mark says so, not only a colour.
     if (more) say(`under ${ill[id.slice(1)].display_name}: the number ${want.slice(there).some((x) => wrong.includes(x)) ? "has" : "has no"} mark`, await $(`#bots [data-id="${id}"] .more .i-alert`).count() === (want.slice(there).some((x) => wrong.includes(x)) ? 1 : 0), rows[id]);
@@ -3216,7 +3217,8 @@ async function sideRoom(b, where) {
   // Larger letters: each row as high as the highest needs to be, and whole.
   for (const size of [22, 30]) {
     const off = [];
-    await page.evaluate((size) => { document.body.style.fontSize = `${size}px`; }, size);
+    await page.evaluate((size) => { document.body.style.fontSize = `${size}px`; }, size); // nothing but the letters: the side bar stays as large as it was
+    say(`letters become ${size}px: no row in part`, await until(async () => { s = await now(); return !s.channels.part && !s.bots.part && s.bots.high[1] - s.bots.high[0] < 1; }, 3000), s);
     for (const height of [860, 880, 900, 920, 940]) { // what is left over makes rows higher, and could hide it at one height
       await page.setViewportSize({ width: sizes[0][0], height });
       if (!await until(async () => { s = await now(); return !s.channels.part && !s.bots.part && s.bots.high[1] - s.bots.high[0] < 1 && s.channels.high[1] - s.channels.high[0] < 1 && s.bots.whole > 2; }, 1500)) off.push([height, s]);
