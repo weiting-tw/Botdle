@@ -155,7 +155,7 @@ async function fixtures(page) {
   const [general] = await api(token, "GET", `/rest/v1/channels?workspace_id=eq.${ws}&name=eq.general&select=id`);
   const [lab] = await api(token, "POST", "/rest/v1/channels", { workspace_id: ws, name: "lab", created_by: uid });
   return { token, uid, ws, general: general.id, lab: lab.id,
-    messages: () => api(token, "GET", `/rest/v1/messages?workspace_id=eq.${ws}&select=channel_id,body:body_text,attachments`) };
+    messages: () => api(token, "GET", `/rest/v1/messages?workspace_id=eq.${ws}&select=channel_id,body:body_text,attachments,mentioned_people`) };
 }
 
 // ---- the browser ----
@@ -1051,6 +1051,22 @@ async function rename(b) {
     check("rename: the member's side bar changes by itself", seen && before !== name && await member.page.evaluate(() => window.stayed === true), [before, await member.$("#ws-name").innerText(), [...member.live]]);
     check("rename: and the owner's", await until(async () => await $("#ws-name").innerText() === name));
     await picture(member, "rename-member");
+    // The other person is picked after an @. The hub notes who by the id, and their open page marks it, live.
+    const theirs = word("Ann "), said = word("called ");
+    await api(m.token, "POST", "/functions/v1/api/owner/me/name", { workspace_id: f.ws, name: theirs });
+    await loadAgain(b);
+    await until(() => member.live.has(f.general), 15000);
+    await $("#body").click(); await page.keyboard.type("@");
+    const row = $("#mention-list [role=option]").filter({ hasText: theirs });
+    check("mention: @ lists the other person, and nobody else", await until(() => row.count(), 10000) && await $("#mention-list .person").count() === 1, await $("#mention-list").innerText());
+    await press(row); await page.keyboard.type(said);
+    await picture(b, "mention-owner");
+    await page.keyboard.press("Enter");
+    const marked = member.$("#messages .msg").filter({ hasText: said }).locator(".at-me");
+    check("mention: their open page marks it, without a reload", await until(() => marked.count(), 15000) && /^@(你|you)$/i.test(await marked.innerText()), await member.$("#messages").innerText());
+    const [noted] = (await f.messages()).filter((x) => x.body?.includes(said));
+    check("mention: the hub keeps who it is by the id, and the name as text", noted?.body === `@${theirs} ${said}` && noted.mentioned_people?.length === 1 && noted.mentioned_people[0].id === m.uid, noted);
+    await picture(member, "mention-member");
     const got = await until(async () => (await heard(member.page)).find((w) => w.id === f.ws && w.name === name), 10000);
     check("rename: a member who listens to the whole table hears of it", got, await heard(member.page));
     await new Promise((ok) => setTimeout(ok, 2000));

@@ -2351,6 +2351,7 @@ function halfName(box) {
   return { start, end: whole ? whole.at + whole.len : at + (rest && m[1] && isName(m[1] + rest) ? rest.length : 0), text: m[1].normalize("NFKC").toLowerCase() };
 }
 function insertMention({ handle, user }, { start, end }, before = "") {
+  inBox.people = inBox.people.filter((p) => p.at + p.len <= start || p.at >= end); // the one it takes the place of
   const box = $("body"), after = box.value.slice(end), gap = /^\s/.test(after), says = user ? atPerson(user) : `@${handle}`;
   box.value = `${box.value.slice(0, start)}${before}${says}${gap ? "" : " "}${after}`;
   const at = start + before.length + says.length + 1;
@@ -2376,8 +2377,8 @@ const shownAs = (id) => person(id)?.display_name ?? t("member");
 function sinceWhen(id) {
   const p = person(id), alike = p && S.people.filter((x) => shownAs(x.user_id).toLowerCase() === shownAs(id).toLowerCase());
   if (!(alike?.length > 1) || !p.created_at) return "";
-  const day = (x, more) => x.created_at ? date(x.created_at, { dateStyle: "medium", ...more }) : "";
-  return t("mention.since", { at: day(p, alike.some((x) => x !== p && day(x) === day(p)) ? { timeStyle: "medium" } : {}) });
+  const day = (x) => x.created_at ? date(x.created_at, { dateStyle: "medium" }) : "", same = alike.some((x) => x !== p && day(x) === day(p));
+  return t("mention.since", { at: (same ? `${date(p.created_at, { timeStyle: "medium" })} ` : "") + day(p) }); // the time first: a narrow list cuts the end
 }
 function followPeople() {
   const box = $("body"), now = box.value, was = inBox.text;

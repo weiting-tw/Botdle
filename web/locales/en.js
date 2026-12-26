@@ -432,7 +432,7 @@ export default {
     "paste.failed": "Couldn't read the clipboard. Use the paperclip instead",
     "drop.note": "Drop to attach to #{channel}",
     "body.label": "Message",
-    "body.placeholder": "Message, or @ someone",
+    "body.placeholder": "Message, or @ anyone",
     "body.placeholder.short": "Message",
     "send": "Send",
     "send.uploading": "Uploading {i}/{n}…",

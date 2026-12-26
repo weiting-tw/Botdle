@@ -432,7 +432,7 @@ export default {
     "paste.failed": "讀不到剪貼簿，請改用迴紋針附加",
     "drop.note": "放開就附加到 #{channel}",
     "body.label": "訊息",
-    "body.placeholder": "輸入訊息，用 @ 叫人或 bot",
+    "body.placeholder": "輸入訊息，@ 人或 bot",
     "body.placeholder.short": "輸入訊息",
     "send": "送出",
     "send.uploading": "上傳 {i}/{n}…",
