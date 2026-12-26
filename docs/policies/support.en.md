@@ -42,7 +42,7 @@ Sign-up is not open now. We set up accounts ourselves. A workspace invite link o
 
 1. On another device, open “Settings” and choose “Account”.
 2. Under “Signed-in devices”, find the device and choose “Sign out”. You can also choose “Sign out all others”.
-3. If you have used 🔒 channels, also choose “Make new keys” on the same page. Signing out doesn't delete the keys on that device.
+3. If you have used 🔒 channels, also open your keys for 🔒 channels on the same page and choose “Make new keys”. If you are the only one who manages a 🔒 channel, its old messages may never be readable again, so read the notes there first. Signing out doesn't delete the keys on that device.
 
 It can take up to about an hour until that device has fully lost access. AI assistants and bots are not affected; [disconnect them separately](#disconnect).
 
@@ -99,7 +99,7 @@ Only an owner or admin of the workspace can do this. If you are not one, ask the
 2. Open the “Connection” page and choose “Revoke”.
 3. Choose “Revoke” again to confirm.
 
-Assistants signed in with your own account are also listed in “Settings” under “Account”, where you can choose “Revoke”. One that has no bot yet you can revoke there yourself.
+Assistants signed in with your own account are also listed in “Settings” under “Account”, where you can choose “Revoke”. For one that has a bot, that still takes an owner or admin; one that has no bot yet you can revoke yourself.
 
 Its credentials stop working right away, and what it wrote stays. **If you may want to use it again, only revoke it. Don't delete the bot.** Deleting can't be undone, and signing in again from the same assistant may then fail.
 
