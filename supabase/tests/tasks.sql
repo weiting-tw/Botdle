@@ -29,6 +29,11 @@ begin
   return r;
 end;
 $$;
+-- An answer as JSON; an error is one without any of the fields looked for.
+create function pg_temp.j(p text) returns jsonb language sql as $$
+  select case when p like 'ERROR%' then jsonb_build_object('error', p) else p::jsonb end $$;
+create function pg_temp.each(p jsonb) returns setof jsonb language sql as $$
+  select * from jsonb_array_elements(case jsonb_typeof(p) when 'array' then p else '[]' end) $$;
 -- As the edge functions call it, and as a signed-in person's browser does.
 create function pg_temp.hub(p_sql text, variadic a text[] default '{}') returns text language sql as $$
   select pg_temp.run('service_role', '{"role":"service_role"}', format(p_sql, variadic a));
@@ -73,12 +78,12 @@ begin
 end $$;
 -- A new task that nobody has.
 create function pg_temp.new(p_ch uuid, p_user uuid, p_body text) returns uuid language sql as $$
-  select (pg_temp.add(p_user, pg_temp.say(p_ch, p_user, p_body))::jsonb->>'task_id')::uuid $$;
+  select (pg_temp.j(pg_temp.add(p_user, pg_temp.say(p_ch, p_user, p_body)))->>'task_id')::uuid $$;
 -- A row of the lists.
 create function pg_temp.in_list(p_user uuid, p_ws uuid, p_task uuid) returns jsonb language sql as $$
-  select x from jsonb_array_elements(pg_temp.web(p_user, 'select public.task_list(%L)', p_ws::text)::jsonb) x where x->>'task_id' = p_task::text $$;
+  select x from pg_temp.each(pg_temp.j(pg_temp.web(p_user, 'select public.task_list(%L)', p_ws::text))) x where x->>'task_id' = p_task::text $$;
 create function pg_temp.in_bot_list(p_token text, p_task uuid) returns jsonb language sql as $$
-  select x from jsonb_array_elements(pg_temp.hub('select public.hub_task_list(%L)', p_token)::jsonb) x where x->>'task_id' = p_task::text $$;
+  select x from pg_temp.each(pg_temp.j(pg_temp.hub('select public.hub_task_list(%L)', p_token))) x where x->>'task_id' = p_task::text $$;
 
 do $test$
 #variable_conflict use_column
@@ -127,7 +132,7 @@ begin
   -- 1. Adding a message ------------------------------------------------------
   m := pg_temp.say(gen, p, '@one, @two  please   fix the login' || chr(10) || 'and more');
   perform pg_temp.ok('an ordinary @ is no task', (pg_temp.of(m)).id is null);
-  j := pg_temp.add(p, m)::jsonb;
+  j := pg_temp.j(pg_temp.add(p, m));
   t := (j->>'task_id')::uuid;
   row := pg_temp.t(t);
   perform pg_temp.ok('a message becomes an open task, the one who added it checks it',
@@ -137,18 +142,18 @@ begin
   e := pg_temp.last(t);
   perform pg_temp.ok('adding is recorded: who, from nothing to open',
     e.kind = 'added' and e.from_state is null and e.to_state = 'open' and e.by_user_id = p and e.at = now());
-  j := pg_temp.add(q, m, null, 'something else')::jsonb;
+  j := pg_temp.j(pg_temp.add(q, m, null, 'something else'));
   perform pg_temp.ok('a second time gives the same task, unchanged',
     j->>'task_id' = t::text and j->'duplicate' = 'true' and j->>'title' = 'please fix the login' and (pg_temp.t(t)).added_by_user_id = p, j::text);
   perform pg_temp.ok('and the database allows no second one', pg_temp.hub(
     'insert into public.tasks (workspace_id, channel_id, source_message_id, title) values (%L, %L, %L, ''x'')', ws::text, gen::text, m::text) like 'ERROR 23505%');
-  j := pg_temp.add(p, pg_temp.say(gen, p, repeat('長', 300)))::jsonb;
+  j := pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, repeat('長', 300))));
   perform pg_temp.ok('a long line is cut to 120', char_length(j->>'title') = 120 and right(j->>'title', 1) = '…', j->>'title');
-  j := pg_temp.add(p, pg_temp.say(gen, p, '＠one：看一下'))::jsonb;
+  j := pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, '＠one：看一下')));
   perform pg_temp.ok('a full-width name is taken off too', j->>'title' = '看一下', j->>'title');
-  j := pg_temp.add(p, pg_temp.say(gen, p, '@one'))::jsonb;
+  j := pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, '@one')));
   perform pg_temp.ok('nothing but a name: the name is the title', j->>'title' = '@one', j->>'title');
-  j := pg_temp.add(p, pg_temp.say(gen, p, 'given title'), null, E'  My\n title ')::jsonb;
+  j := pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'given title'), null, E'  My\n title '));
   perform pg_temp.ok('a given title is used, on one line', j->>'title' = 'My title', j->>'title');
   m := pg_temp.say(gen, p, 'errors');
   perform pg_temp.ok('an empty title: 22023', pg_temp.add(p, m, null, '  ') like 'ERROR 22023%');
@@ -162,7 +167,7 @@ begin
   insert into public.messages (workspace_id, channel_id, sender_kind, type, body) values (ws, gen, 'system', 'text', 'notice') returning id into m2;
   perform pg_temp.ok('a notice can''t be a task: 22023', pg_temp.add(p, m2) like 'ERROR 22023%', pg_temp.add(p, m2));
   r := pg_temp.hub('select public.hub_send_message(%L, %L, ''from a bot'', ''b1'', null, ''text'')->>''message_id''', k1, gen::text);
-  j := pg_temp.add(p, r::uuid)::jsonb;
+  j := pg_temp.j(pg_temp.add(p, r::uuid));
   perform pg_temp.ok('a bot''s message can be added', j->>'state' = 'open' and j->>'title' = 'from a bot', j::text);
   r := pg_temp.hub('select public.hub_request_approval(%L, null, %L, null, ''may I'', array[%L]::uuid[], null, null)->>''message_id''', k1, gen::text, u::text);
   perform pg_temp.ok('an approval request can''t be a task: 22023', pg_temp.add(p, r::uuid) like 'ERROR 22023%', pg_temp.add(p, r::uuid));
@@ -182,12 +187,12 @@ begin
     and not exists (select 1 from public.tasks where channel_id = secret));
 
   -- 2. Goals, editing --------------------------------------------------------
-  j := pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''  Ship  it '')', p::text, gen::text)::jsonb;
+  j := pg_temp.j(pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''  Ship  it '')', p::text, gen::text));
   g := (j->>'goal_id')::uuid;
   perform pg_temp.ok('a new goal', g is not null and j->>'name' = 'Ship it', j::text);
-  j := pg_temp.hub('select public.hub_goal_save(%L, %L, %L, ''Ship 2'')', q::text, gen::text, g::text)::jsonb;
+  j := pg_temp.j(pg_temp.hub('select public.hub_goal_save(%L, %L, %L, ''Ship 2'')', q::text, gen::text, g::text));
   perform pg_temp.ok('a new name for it', j = jsonb_build_object('goal_id', g, 'name', 'Ship 2'), j::text);
-  g2 := (pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''elsewhere'')', u::text, side::text)::jsonb->>'goal_id')::uuid;
+  g2 := (pg_temp.j(pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''elsewhere'')', u::text, side::text))->>'goal_id')::uuid;
   perform pg_temp.ok('goal: channel not readable P0002', pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''g'')', o::text, gen::text) like 'ERROR P0002%');
   perform pg_temp.ok('goal: reading only 42501', pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''g'')', rd::text, gen::text) like 'ERROR 42501%');
   perform pg_temp.ok('goal: a name of 81 characters or none 22023',
@@ -195,19 +200,19 @@ begin
     and pg_temp.hub('select public.hub_goal_save(%L, %L, null, null)', p::text, gen::text) like 'ERROR 22023%');
   perform pg_temp.ok('goal: of another channel P0002', pg_temp.hub('select public.hub_goal_save(%L, %L, %L, ''g'')', u::text, gen::text, g2::text) like 'ERROR P0002%');
   perform pg_temp.ok('a task with a goal of another channel: P0002', pg_temp.add(u, m, null, null, g2) like 'ERROR P0002%');
-  j := pg_temp.add(p, m, null, null, g)::jsonb;
+  j := pg_temp.j(pg_temp.add(p, m, null, null, g));
   t := (j->>'task_id')::uuid;
   perform pg_temp.ok('a task under a goal', j->>'goal_id' = g::text and j->>'goal_name' = 'Ship 2', j::text);
-  j := pg_temp.hub('select public.hub_task_edit(%L, %L, ''New title'')', p::text, t::text)::jsonb;
+  j := pg_temp.j(pg_temp.hub('select public.hub_task_edit(%L, %L, ''New title'')', p::text, t::text));
   e := pg_temp.last(t);
   perform pg_temp.ok('another title, the goal stays', j->>'title' = 'New title' and j->>'goal_id' = g::text
     and e.kind = 'edited' and e.from_state = 'open' and e.to_state = 'open' and e.by_user_id = p, j::text);
   perform pg_temp.ok('someone else''s title: task_not_yours; its goal is free to move',
     pg_temp.hub('select public.hub_task_edit(%L, %L, ''x'')', q::text, t::text) like 'ERROR 42501 task_not_yours:%'
-    and pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L)', q::text, t::text, g::text)::jsonb->>'goal_name' = 'Ship 2');
-  j := pg_temp.hub('select public.hub_task_edit(%L, %L, null, null, true)', p::text, t::text)::jsonb;
+    and pg_temp.j(pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L)', q::text, t::text, g::text))->>'goal_name' = 'Ship 2');
+  j := pg_temp.j(pg_temp.hub('select public.hub_task_edit(%L, %L, null, null, true)', p::text, t::text));
   perform pg_temp.ok('the goal taken off, the title stays', j->'goal_id' = 'null' and j->>'title' = 'New title', j::text);
-  j := pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L)', p::text, t::text, g::text)::jsonb;
+  j := pg_temp.j(pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L)', p::text, t::text, g::text));
   perform pg_temp.ok('and put back', j->>'goal_id' = g::text, j::text);
   perform pg_temp.ok('edit: a goal and none 22023', pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L, true)', p::text, t::text, g::text) like 'ERROR 22023%');
   perform pg_temp.ok('edit: a goal of another channel P0002', pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L)', p::text, t::text, g2::text) like 'ERROR P0002%');
@@ -218,7 +223,7 @@ begin
 
   -- 3. A person gives it to a bot --------------------------------------------
   m := pg_temp.say(gen, p, '@two fix @three things');
-  j := pg_temp.add(p, m, one)::jsonb;
+  j := pg_temp.j(pg_temp.add(p, m, one));
   t := (j->>'task_id')::uuid;
   row := pg_temp.t(t);
   perform pg_temp.ok('given while adding: that bot has it', j->>'state' = 'doing' and j->>'agent_handle' = 'one' and row.agent_id = one
@@ -229,7 +234,7 @@ begin
     and (select array_agg(agent_id) from public.delivery_events where message_id = row.message_id) = array[one]);
   perform pg_temp.ok('that message is not a second task, and its record belongs to this one',
     (pg_temp.of(row.message_id)).id is null and (pg_temp.a(row.message_id, one)).task_id = t and (pg_temp.a(row.message_id, one)).id = row.assignment_id);
-  perform pg_temp.ok('adding that message gives the task it gave', pg_temp.add(q, row.message_id)::jsonb->>'task_id' = t::text);
+  perform pg_temp.ok('adding that message gives the task it gave', pg_temp.j(pg_temp.add(q, row.message_id))->>'task_id' = t::text);
   perform pg_temp.ok('both steps are recorded', (select array_agg(kind || ':' || coalesce(from_state, '-') || ':' || to_state order by id)
     from public.task_events where task_id = t) = array['added:-:open', 'given:open:doing']);
   perform pg_temp.ok('given again to the same bot: task_state', pg_temp.give(p, t, one) like 'ERROR 55000 task_state:%');
@@ -241,7 +246,7 @@ begin
     and pg_temp.give(rd, t, two) like 'ERROR 42501 permission_denied:%');
   m2 := row.message_id;
   due := now() + interval '3 hours';
-  j := pg_temp.give(p, t, two, 'ask @three first', due)::jsonb;
+  j := pg_temp.j(pg_temp.give(p, t, two, 'ask @three first', due));
   row := pg_temp.t(t);
   perform pg_temp.ok('to another bot: it has it, until the deadline given', j->>'agent_handle' = 'two' and row.claimed_until = due
     and (pg_temp.a(row.message_id, two)).due_at = due, j::text);
@@ -250,7 +255,7 @@ begin
   perform pg_temp.ok('the note is in the message and wakes nobody else', exists (select 1 from public.messages x where x.id = row.message_id
     and private.message_text(x) like '%ask ＠three first' and x.mentioned_agent_ids = array[two]));
   perform pg_temp.ok('the list says who had it too', j->'also'->0->>'agent_handle' = 'one' and j->'also'->0->'replied' = 'false', j->>'also');
-  perform pg_temp.ok('an admin may move it', pg_temp.give(v, t, three)::jsonb->>'agent_handle' = 'three');
+  perform pg_temp.ok('an admin may move it', pg_temp.j(pg_temp.give(v, t, three))->>'agent_handle' = 'three');
   -- A bot that can't be woken: nothing happens, with the reason.
   t2 := pg_temp.new(gen, p, 'for whom');
   f := pg_temp.give(p, t2, mute);
@@ -260,27 +265,27 @@ begin
     and (pg_temp.last(t2)).kind = 'added');
   m := pg_temp.say(gen, p, 'add and give');
   perform pg_temp.ok('adding with such a bot adds nothing', pg_temp.add(p, m, own) like 'ERROR 55000 bot_audience:%' and (pg_temp.of(m)).id is null);
-  perform pg_temp.ok('a bot that takes only what people give is given one', pg_temp.give(p, t2, boss)::jsonb->>'agent_handle' = 'boss');
+  perform pg_temp.ok('a bot that takes only what people give is given one', pg_temp.j(pg_temp.give(p, t2, boss))->>'agent_handle' = 'boss');
   t2 := pg_temp.new(gen, p, 'anyone may give this');
-  perform pg_temp.ok('a task that nobody has, anyone who posts can give', pg_temp.give(q, t2, one)::jsonb->>'agent_handle' = 'one');
+  perform pg_temp.ok('a task that nobody has, anyone who posts can give', pg_temp.j(pg_temp.give(q, t2, one))->>'agent_handle' = 'one');
 
   -- 4. Taking a task ---------------------------------------------------------
   t := pg_temp.new(gen, p, 'take me');
   perform pg_temp.ok('the bot sees it in its list, free to take', pg_temp.in_bot_list(k1, t)->'claim_blocked' = 'null');
-  j := pg_temp.claim(k1, t)::jsonb;
+  j := pg_temp.j(pg_temp.claim(k1, t));
   row := pg_temp.t(t);
   e := pg_temp.last(t);
   perform pg_temp.ok('taken: that bot has it for the channel''s time', j->>'state' = 'doing' and j->>'agent_handle' = 'one'
     and row.claimed_until = now() + interval '24 hours' and row.used_tools and e.kind = 'claimed' and e.from_state = 'open' and e.by_agent_id = one, j::text);
   r := pg_temp.claim(k2, t);
   perform pg_temp.ok('too late: task_taken and who has it', r like 'ERROR 55000 task_taken: @one %', r);
-  perform pg_temp.ok('its own again: the same, no new record', pg_temp.claim(k1, t)::jsonb->>'state' = 'doing' and (pg_temp.last(t)).id = e.id);
+  perform pg_temp.ok('its own again: the same, no new record', pg_temp.j(pg_temp.claim(k1, t))->>'state' = 'doing' and (pg_temp.last(t)).id = e.id);
   perform pg_temp.ok('no such task: P0002', pg_temp.claim(k1, gen_random_uuid()) like 'ERROR P0002%');
   perform pg_temp.ok('a bad token: 28000', pg_temp.claim('nope', t) like 'ERROR 28000%');
-  t2 := (pg_temp.add(u, pg_temp.say(side, u, 'elsewhere'))::jsonb->>'task_id')::uuid;
+  t2 := (pg_temp.j(pg_temp.add(u, pg_temp.say(side, u, 'elsewhere')))->>'task_id')::uuid;
   perform pg_temp.ok('of a channel the bot is not in: P0002, and not in its list', pg_temp.claim(k1, t2) like 'ERROR P0002%' and pg_temp.in_bot_list(k1, t2) is null);
   perform pg_temp.ok('that channel''s list: 42501', pg_temp.hub('select public.hub_task_list(%L, %L)', k1, side::text) like 'ERROR 42501%');
-  perform pg_temp.ok('the list is an array', jsonb_typeof(pg_temp.hub('select public.hub_task_list(%L, %L)', k1, gen::text)::jsonb) = 'array');
+  perform pg_temp.ok('the list is an array', jsonb_typeof(pg_temp.j(pg_temp.hub('select public.hub_task_list(%L, %L)', k1, gen::text))) = 'array');
   perform pg_temp.ok('what another bot has is not in the list', pg_temp.in_bot_list(k2, t) is null and pg_temp.in_bot_list(k1, t) is not null);
 
   t := pg_temp.new(gen, p, 'who may take it');
@@ -292,7 +297,7 @@ begin
       and pg_temp.in_bot_list(f, t)->>'claim_blocked' = before, r);
   end loop;
   t2 := pg_temp.new(gen, u, 'from the owner');
-  perform pg_temp.ok('own takes what its owner added', pg_temp.claim(kown, t2)::jsonb->>'agent_handle' = 'own');
+  perform pg_temp.ok('own takes what its owner added', pg_temp.j(pg_temp.claim(kown, t2))->>'agent_handle' = 'own');
   update public.channels set paused_at = now() where id = gen;
   perform pg_temp.ok('paused: channel_paused', pg_temp.claim(k1, t) like 'ERROR 55000 channel_paused:%');
   update public.channels set paused_at = null where id = gen;
@@ -336,7 +341,7 @@ begin
   e := pg_temp.last(row.id);
   perform pg_temp.ok('the first can''t be woken: open, with the reason', row.state = 'open' and e.kind = 'added' and e.to_state = 'open'
     and e.reason_code = 'bot_audience' and e.agent_id = own, e::text);
-  perform pg_temp.ok('the second may take it, on the record of that message', pg_temp.claim(k1, row.id)::jsonb->>'state' = 'doing'
+  perform pg_temp.ok('the second may take it, on the record of that message', pg_temp.j(pg_temp.claim(k1, row.id))->>'state' = 'doing'
     and (pg_temp.t(row.id)).assignment_id = (pg_temp.a(m, one)).id);
   update public.channels set human_wake_policy = 'all_agents' where id = gen;
   m := pg_temp.say(gen, p, 'whoever is free', 'task_request');
@@ -356,10 +361,10 @@ begin
   update public.messages set hop = 1 where id = m;
   perform pg_temp.ok('hop_limit', pg_temp.claim(k3, t) like 'ERROR 55000 hop_limit:%', pg_temp.claim(k3, t));
   update public.channels set hop_limit = 10 where id = gen;
-  perform pg_temp.ok('and another bot takes it', pg_temp.claim(k3, t)::jsonb->>'agent_handle' = 'three');
+  perform pg_temp.ok('and another bot takes it', pg_temp.j(pg_temp.claim(k3, t))->>'agent_handle' = 'three');
 
   -- 6. Answers ----------------------------------------------------------------
-  t := (pg_temp.add(p, pg_temp.say(gen, p, 'answer by text'), one)::jsonb->>'task_id')::uuid;
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'answer by text'), one))->>'task_id')::uuid;
   update public.tasks set claimed_until = now() + interval '1 minute' where id = t;
   update public.task_assignments set due_at = now() + interval '1 minute' where task_id = t;
   perform pg_temp.answer(k1, one, t, 'status', 'on it');
@@ -378,7 +383,7 @@ begin
   perform pg_temp.ok('then a result: handed in', (pg_temp.t(t)).handed_in = 'result' and (pg_temp.t(t)).state = 'review');
   -- Sent back.
   m2 := (pg_temp.t(t)).message_id;
-  j := pg_temp.decide(p, t, 'return', 'not yet')::jsonb;
+  j := pg_temp.j(pg_temp.decide(p, t, 'return', 'not yet'));
   row := pg_temp.t(t);
   perform pg_temp.ok('sent back: going again with the same bot, by a new message with the note', row.state = 'doing' and row.agent_id = one
     and row.handed_in is null and row.message_id <> m2 and (pg_temp.last(t)).kind = 'returned' and row.claimed_until = now() + interval '24 hours'
@@ -398,7 +403,7 @@ begin
   perform pg_temp.ok('sent back, the count begins again: text hands it in', (pg_temp.t(t)).handed_in = 'reply');
   -- A task taken from the list answers to the message it came from.
   m := pg_temp.say(gen, p, '@one see');
-  t := (pg_temp.add(p, m)::jsonb->>'task_id')::uuid;
+  t := (pg_temp.j(pg_temp.add(p, m))->>'task_id')::uuid;
   perform pg_temp.claim(k1, t);
   perform pg_temp.hub('select public.hub_send_message(%L, null, ''done it'', null, %L, ''task_result'')', k1, (pg_temp.ev(m, one)).id::text);
   perform pg_temp.ok('a taken task: a result to the message it came from hands it in', (pg_temp.t(t)).state = 'review');
@@ -407,10 +412,10 @@ begin
   t := pg_temp.new(gen, p, 'by the tools');
   perform pg_temp.claim(k1, t);
   update public.tasks set claimed_until = now() + interval '1 minute' where id = t;
-  j := pg_temp.report(k1, t, 'progress', 'half')::jsonb;
+  j := pg_temp.j(pg_temp.report(k1, t, 'progress', 'half'));
   e := pg_temp.last(t);
   perform pg_temp.ok('progress: more time, and the text is recorded', (pg_temp.t(t)).claimed_until = now() + interval '24 hours' and e.kind = 'progress'
-    and (pg_temp.web(p, 'select public.task_history(%L)', t::text)::jsonb->-1->>'note') = 'half', j::text);
+    and (pg_temp.j(pg_temp.web(p, 'select public.task_history(%L)', t::text))->-1->>'note') = 'half', j::text);
   update public.tasks set claimed_until = now() + interval '9 days' where id = t;
   perform pg_temp.report(k1, t, 'progress');
   perform pg_temp.ok('progress never takes time away', (pg_temp.t(t)).claimed_until = now() + interval '9 days');
@@ -422,10 +427,10 @@ begin
   perform pg_temp.ok('an unknown state, done included: 22023', pg_temp.report(k1, t, 'done') like 'ERROR 22023%' and pg_temp.report(k1, t, null) like 'ERROR 22023%');
   perform pg_temp.ok('a text over 2000: 22023', pg_temp.report(k1, t, 'progress', repeat('x', 2001)) like 'ERROR 22023%');
   perform pg_temp.ok('not its task: task_not_yours', pg_temp.report(k2, t, 'review') like 'ERROR 42501 task_not_yours:%');
-  j := pg_temp.report(k1, t, 'blocked', 'need the key', '@Two')::jsonb;
+  j := pg_temp.j(pg_temp.report(k1, t, 'blocked', 'need the key', '@Two'));
   perform pg_temp.ok('blocked: why, and which bot it waits for', j->>'state' = 'blocked' and j->>'reason' = 'need the key'
     and j->>'waiting_agent_id' = two::text and j->'waiting_user_id' = 'null' and j->'claimed_until' = 'null', j::text);
-  j := pg_temp.report(k1, t, 'blocked', 'need an answer', p::text)::jsonb;
+  j := pg_temp.j(pg_temp.report(k1, t, 'blocked', 'need an answer', p::text));
   perform pg_temp.ok('or which person', j->>'waiting_user_id' = p::text and j->'waiting_agent_id' = 'null', j::text);
   perform pg_temp.ok('the database takes no blocked task without a reason or with two to wait for',
     pg_temp.hub('update public.tasks set reason = null, reason_enc = null where id = %L', t::text) like 'ERROR 23514%'
@@ -434,13 +439,13 @@ begin
     pg_temp.hub('update public.tasks set state = ''open'', reason = null, reason_enc = null, waiting_user_id = null where id = %L', t::text) like 'ERROR 23514%'
     and pg_temp.hub('insert into public.tasks (workspace_id, channel_id, source_message_id, title, state) values (%L, %L, %L, ''x'', ''doing'')',
                     ws::text, gen::text, pg_temp.say(gen, p, 'raw')::text) like 'ERROR 23514%');
-  j := pg_temp.report(k1, t, 'progress')::jsonb;
+  j := pg_temp.j(pg_temp.report(k1, t, 'progress'));
   perform pg_temp.ok('it goes on: a new deadline, no reason left', j->>'state' = 'doing' and (pg_temp.t(t)).claimed_until = now() + interval '24 hours'
     and j->'reason' = 'null' and j->'waiting_user_id' = 'null', j::text);
-  j := pg_temp.report(k1, t, 'review', 'see the pull request')::jsonb;
+  j := pg_temp.j(pg_temp.report(k1, t, 'review', 'see the pull request'));
   perform pg_temp.ok('done says the bot: a person looks', j->>'state' = 'review' and j->>'handed_in' = 'result' and (pg_temp.last(t)).kind = 'handed_in');
   n := (pg_temp.last(t)).id;
-  perform pg_temp.ok('said twice, once recorded', pg_temp.report(k1, t, 'review')::jsonb->>'state' = 'review' and (pg_temp.last(t)).id = n);
+  perform pg_temp.ok('said twice, once recorded', pg_temp.j(pg_temp.report(k1, t, 'review'))->>'state' = 'review' and (pg_temp.last(t)).id = n);
   perform pg_temp.ok('after that only a person moves it: task_state', pg_temp.report(k1, t, 'progress') like 'ERROR 55000 task_state:%'
     and pg_temp.report(k1, t, 'blocked', 'x', 'two') like 'ERROR 55000 task_state:%');
   perform pg_temp.ok('nobody takes it while someone looks at it', pg_temp.claim(k2, t) like 'ERROR 55000 task_taken: @one %');
@@ -448,27 +453,27 @@ begin
   -- 8. The person decides -------------------------------------------------------
   perform pg_temp.ok('an unknown decision: 22023', pg_temp.decide(p, t, 'maybe') like 'ERROR 22023%' and pg_temp.decide(p, t, null) like 'ERROR 22023%');
   perform pg_temp.ok('decide: not visible P0002, reading only 42501', pg_temp.decide(o, t, 'done') like 'ERROR P0002%' and pg_temp.decide(rd, t, 'done') like 'ERROR 42501%');
-  j := pg_temp.decide(p, t, 'done', 'thanks')::jsonb;
+  j := pg_temp.j(pg_temp.decide(p, t, 'done', 'thanks'));
   e := pg_temp.last(t);
   perform pg_temp.ok('done', j->>'state' = 'done' and e.kind = 'done' and e.from_state = 'review' and e.by_user_id = p, j::text);
-  perform pg_temp.ok('done twice, once recorded', pg_temp.decide(p, t, 'done')::jsonb->>'state' = 'done' and (pg_temp.last(t)).id = e.id);
+  perform pg_temp.ok('done twice, once recorded', pg_temp.j(pg_temp.decide(p, t, 'done'))->>'state' = 'done' and (pg_temp.last(t)).id = e.id);
   perform pg_temp.ok('a done task is not taken, reported on or given: task_state', pg_temp.claim(k2, t) like 'ERROR 55000 task_state:%'
     and pg_temp.report(k1, t, 'review') like 'ERROR 55000 task_state:%' and pg_temp.give(p, t, two) like 'ERROR 55000 task_state:%');
-  perform pg_temp.ok('done can be sent back', pg_temp.decide(p, t, 'return')::jsonb->>'state' = 'doing');
+  perform pg_temp.ok('done can be sent back', pg_temp.j(pg_temp.decide(p, t, 'return'))->>'state' = 'doing');
   perform pg_temp.ok('what is going can''t be sent back: task_state', pg_temp.decide(p, t, 'return') like 'ERROR 55000 task_state:%');
-  j := pg_temp.decide(p, t, 'done')::jsonb;
+  j := pg_temp.j(pg_temp.decide(p, t, 'done'));
   perform pg_temp.ok('what is going can be closed', j->>'state' = 'done'
     and (select state from public.task_assignments where id = (pg_temp.t(t)).assignment_id) = 'done');
   t := pg_temp.new(gen, p, 'nobody had it');
-  perform pg_temp.ok('and what nobody has', pg_temp.decide(p, t, 'done')::jsonb->>'state' = 'done');
-  perform pg_temp.ok('sent back without a bot: open', pg_temp.decide(p, t, 'return')::jsonb->>'state' = 'open' and (pg_temp.last(t)).kind = 'returned');
+  perform pg_temp.ok('and what nobody has', pg_temp.j(pg_temp.decide(p, t, 'done'))->>'state' = 'done');
+  perform pg_temp.ok('sent back without a bot: open', pg_temp.j(pg_temp.decide(p, t, 'return'))->>'state' = 'open' and (pg_temp.last(t)).kind = 'returned');
   t := pg_temp.new(gen, p, 'blocked, sent back');
   perform pg_temp.claim(k1, t);
   perform pg_temp.report(k1, t, 'blocked', 'why', 'two');
-  perform pg_temp.ok('blocked can be sent back', pg_temp.decide(p, t, 'return')::jsonb->>'state' = 'doing' and (pg_temp.t(t)).waiting_agent_id is null);
+  perform pg_temp.ok('blocked can be sent back', pg_temp.j(pg_temp.decide(p, t, 'return'))->>'state' = 'doing' and (pg_temp.t(t)).waiting_agent_id is null);
   perform pg_temp.report(k1, t, 'review');
   update public.agents set audience = 'owner' where id = one;
-  j := pg_temp.decide(p, t, 'return', 'again')::jsonb;
+  j := pg_temp.j(pg_temp.decide(p, t, 'return', 'again'));
   perform pg_temp.ok('sent back to a bot that can''t be woken: open, with the reason', j->>'state' = 'open' and j->'agent_id' = 'null'
     and (pg_temp.last(t)).reason_code = 'bot_audience' and (pg_temp.last(t)).kind = 'returned', j::text);
   update public.agents set audience = 'members' where id = one;
@@ -489,7 +494,7 @@ begin
   perform pg_temp.decide(p, t, 'done');
 
   -- 10. Time ----------------------------------------------------------------------
-  t := (pg_temp.add(p, pg_temp.say(gen, p, 'late'), one)::jsonb->>'task_id')::uuid;
+  t := (pg_temp.j(pg_temp.add(p, pg_temp.say(gen, p, 'late'), one))->>'task_id')::uuid;
   m2 := (pg_temp.t(t)).message_id;
   update public.tasks set claimed_until = now() + interval '1 second' where id = t;
   perform public.hub_task_sweep();
@@ -516,7 +521,7 @@ begin
     and e.reason_code = 'task_overdue' and e.agent_id = one and e.from_state = 'doing' and (pg_temp.a(m2, one)).state = 'timeout');
   perform pg_temp.answer(k1, one, t, 'task_result');
   perform pg_temp.ok('an answer after that changes nothing', (pg_temp.t(t)).state = 'open' and (pg_temp.last(t)).id = e.id);
-  perform pg_temp.ok('another bot takes it', pg_temp.claim(k2, t)::jsonb->>'agent_handle' = 'two');
+  perform pg_temp.ok('another bot takes it', pg_temp.j(pg_temp.claim(k2, t))->>'agent_handle' = 'two');
   perform pg_temp.report(k2, t, 'blocked', 'wait', 'one');
   update public.tasks set created_at = now() - interval '90 days' where id = t;
   perform public.hub_task_sweep();
@@ -545,7 +550,7 @@ begin
   perform pg_temp.ok('what it handed in still waits for a person', (pg_temp.t(g2)).state = 'review' and (pg_temp.t(g2)).agent_id = two);
   perform pg_temp.ok('who waited for it waits for the one who checks', (pg_temp.t(m2)).waiting_user_id = q and (pg_temp.t(m2)).waiting_agent_id is null
     and (pg_temp.t(m2)).state = 'blocked' and (pg_temp.last(m2)).kind = 'waiting_moved');
-  perform pg_temp.ok('sent back when its bot is out: open', pg_temp.decide(p, g2, 'return')::jsonb->>'state' = 'open'
+  perform pg_temp.ok('sent back when its bot is out: open', pg_temp.j(pg_temp.decide(p, g2, 'return'))->>'state' = 'open'
     and (pg_temp.last(g2)).reason_code = 'not_in_channel', (pg_temp.last(g2))::text);
   insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission) values (ws, gen, 'agent', two, 'post');
   perform pg_temp.claim(k2, t);
@@ -574,7 +579,7 @@ begin
   -- 12. Who sees them -------------------------------------------------------------------
   t := pg_temp.new(gen, p, 'seen by whom');
   perform pg_temp.ok('a member of the channel reads the list and the history', pg_temp.in_list(p, ws, t)->>'title' = 'seen by whom'
-    and jsonb_array_length(pg_temp.web(rd, 'select public.task_history(%L)', t::text)::jsonb) = 1);
+    and jsonb_array_length(pg_temp.j(pg_temp.web(rd, 'select public.task_history(%L)', t::text))) = 1);
   perform pg_temp.ok('and the rows, for live updates', pg_temp.web(p, 'select state from public.tasks where id = %L', t::text) = 'open'
     and pg_temp.web(p, 'select count(*) from public.task_events where task_id = %L', t::text) = '1');
   perform pg_temp.ok('not the text columns', pg_temp.web(p, 'select title from public.tasks limit 1') like 'ERROR 42501%'
@@ -587,7 +592,7 @@ begin
       and pg_temp.web(k, 'select count(*) from public.tasks') = '0' and pg_temp.web(k, 'select count(*) from public.goals') = '0'
       and pg_temp.web(k, 'select count(*) from public.task_events') = '0');
   end loop;
-  perform pg_temp.ok('the owner sees channels they are not a member of', pg_temp.web(u, 'select public.task_list(%L)', ws::text)::jsonb @> jsonb_build_array(jsonb_build_object('channel_id', side)));
+  perform pg_temp.ok('the owner sees channels they are not a member of', pg_temp.j(pg_temp.web(u, 'select public.task_list(%L)', ws::text)) @> jsonb_build_array(jsonb_build_object('channel_id', side)));
   r := '{"sub":"' || p || '","role":"authenticated","client_id":"c"}';
   perform pg_temp.ok('an OAuth client of p sees nothing', pg_temp.run('authenticated', r::jsonb, format('select public.task_list(%L)', ws)) = '[]'
     and pg_temp.run('authenticated', r::jsonb, 'select count(*) from public.tasks') = '0' and pg_temp.run('authenticated', r::jsonb, 'select count(*) from public.goals') = '0'
@@ -621,8 +626,8 @@ begin
   perform pg_temp.decide(p, t, 'done');
   update public.tasks set state_at = now() - interval '10 days' where id = t;
   perform pg_temp.ok('done tasks as far back as asked', pg_temp.in_list(p, ws, t) is not null
-    and not pg_temp.web(p, 'select public.task_list(%L, null, 7)', ws::text)::jsonb @> jsonb_build_array(jsonb_build_object('task_id', t)));
-  perform pg_temp.ok('one channel only', not exists (select 1 from jsonb_array_elements(pg_temp.web(u, 'select public.task_list(%L, %L)', ws::text, side::text)::jsonb) z
+    and not pg_temp.j(pg_temp.web(p, 'select public.task_list(%L, null, 7)', ws::text)) @> jsonb_build_array(jsonb_build_object('task_id', t)));
+  perform pg_temp.ok('one channel only', not exists (select 1 from pg_temp.each(pg_temp.j(pg_temp.web(u, 'select public.task_list(%L, %L)', ws::text, side::text))) z
     where z->>'channel_id' <> side::text) and pg_temp.web(u, 'select public.task_list(%L, %L)', ws::text, side::text) <> '[]');
 
   -- 13. Archived ---------------------------------------------------------------------------
@@ -655,10 +660,10 @@ begin
   k := (select key_id from private.message_key_new());
   perform private.message_key_use(k);
   m := pg_temp.say(gen, p, 'PLAINTITLE');
-  t := (pg_temp.add(p, m)::jsonb->>'task_id')::uuid;
+  t := (pg_temp.j(pg_temp.add(p, m))->>'task_id')::uuid;
   perform pg_temp.claim(k1, t);
   perform pg_temp.report(k1, t, 'blocked', 'PLAINREASON', p::text);
-  g := (pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''PLAINGOAL'')', p::text, gen::text)::jsonb->>'goal_id')::uuid;
+  g := (pg_temp.j(pg_temp.hub('select public.hub_goal_save(%L, %L, null, ''PLAINGOAL'')', p::text, gen::text))->>'goal_id')::uuid;
   perform pg_temp.hub('select public.hub_task_edit(%L, %L, null, %L)', p::text, t::text, g::text);
   row := pg_temp.t(t);
   perform pg_temp.ok('title, reason, goal and note are nowhere in the tables', row.title = '' and row.title_enc is not null and row.reason is null and row.reason_enc is not null
@@ -667,8 +672,8 @@ begin
     and not exists (select 1 from public.task_events z where z.task_id = t and (z::text ilike '%PLAIN%' or z::text ilike '%' || encode('PLAIN', 'hex') || '%')));
   j := pg_temp.in_list(p, ws, t);
   perform pg_temp.ok('and are read by the functions', j->>'title' = 'PLAINTITLE' and j->>'reason' = 'PLAINREASON' and j->>'goal_name' = 'PLAINGOAL'
-    and pg_temp.web(p, 'select public.task_history(%L)', t::text)::jsonb @> '[{"kind":"blocked","note":"PLAINREASON"}]', j::text);
-  j := pg_temp.hub('select public.hub_task_edit(%L, %L, ''PLAINOTHER'')', p::text, t::text)::jsonb;
+    and pg_temp.j(pg_temp.web(p, 'select public.task_history(%L)', t::text)) @> '[{"kind":"blocked","note":"PLAINREASON"}]', j::text);
+  j := pg_temp.j(pg_temp.hub('select public.hub_task_edit(%L, %L, ''PLAINOTHER'')', p::text, t::text));
   perform pg_temp.ok('a new title leaves the reason', j->>'title' = 'PLAINOTHER' and j->>'reason' = 'PLAINREASON', j::text);
   perform pg_temp.ok('a title over the limit is refused also when sealed',
     pg_temp.run('postgres', null, format('update public.tasks set title = repeat(''x'', 201) where id = %L', t)) like 'ERROR 23514%');
@@ -678,19 +683,27 @@ begin
     and not exists (select 1 from public.task_events where note is not null));
   g2 := (select key_id from private.message_key_new());
   perform private.message_key_use(g2);
-  j := pg_temp.hub('select public.hub_task_edit(%L, %L, ''under the new key'')', p::text, t::text)::jsonb;
+  j := pg_temp.j(pg_temp.hub('select public.hub_task_edit(%L, %L, ''under the new key'')', p::text, t::text));
   perform pg_temp.ok('a new title after a change of keys takes the reason along', (pg_temp.t(t)).text_key = g2 and j->>'reason' = 'PLAINREASON', j::text);
   loop exit when private.messages_seal(1000) = 0; end loop;
   perform pg_temp.ok('after a change of keys nothing needs the old one', pg_temp.run('postgres', null, format('select private.message_key_drop(%L)', k)) not like 'ERROR%');
   j := pg_temp.in_list(p, ws, t);
   perform pg_temp.ok('and all is still read', j->>'title' = 'under the new key' and j->>'reason' = 'PLAINREASON' and j->>'goal_name' = 'PLAINGOAL'
-    and pg_temp.web(p, 'select public.task_history(%L)', t::text)::jsonb @> '[{"kind":"blocked","note":"PLAINREASON"}]', j::text);
-  k := (select key_id from private.message_key_new());
-  perform private.message_key_use(k);
-  loop exit when private.messages_seal(1000) = 0; end loop;
-  update public.tasks set title = 'x' where id = t; -- one text alone holds its key
-  perform private.message_key_use(g2);
-  perform pg_temp.ok('a key a task still needs is not dropped', pg_temp.run('postgres', null, format('select private.message_key_drop(%L)', k)) like 'ERROR 55000%');
+    and pg_temp.j(pg_temp.web(p, 'select public.task_history(%L)', t::text)) @> '[{"kind":"blocked","note":"PLAINREASON"}]', j::text);
+  foreach f in array array[format('update public.tasks set title = ''x'' where id = %L', t),
+                           format('update public.goals set name = ''PLAINGOAL'' where id = %L', g),
+                           format('insert into public.task_events (task_id, kind, to_state, note) values (%L, ''progress'', ''blocked'', ''x'')', t)] loop
+    k := (select key_id from private.message_key_new());
+    perform private.message_key_use(k);
+    execute f;   -- the one text under it
+    perform private.message_key_use(g2);
+    r := pg_temp.run('postgres', null, format('select private.message_key_drop(%L)', k));
+    perform pg_temp.ok('a key that one text still needs is not dropped: ' || left(f, 30), r like 'ERROR 55000%'
+      and (select messages from private.message_encryption_status() where key_id = k) >= 1, r);
+    loop exit when private.messages_seal(1000) = 0; end loop;
+    r := pg_temp.run('postgres', null, format('select private.message_key_drop(%L)', k));
+    perform pg_temp.ok('and is after that', r not like 'ERROR%', r);
+  end loop;
   perform private.message_key_stop();
   loop exit when private.messages_unseal(1000) = 0; end loop;
   perform pg_temp.ok('and back to plain', not exists (select 1 from public.tasks where text_key is not null) and (pg_temp.t(t)).reason = 'PLAINREASON'
