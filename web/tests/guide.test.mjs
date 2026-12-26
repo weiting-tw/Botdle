@@ -63,7 +63,7 @@ async function load(user = ME, stale) {
     q.insert = (r) => { made = [msg(ME, r.body, r)]; T[t].push(made[0]); return q; };
     return q;
   };
-  globalThis.__mock = { createClient: () => ({ from, removeChannel() {}, auth, ...(sealed ? { rpc: async (fn) => ({ data: fn === "e2e_enabled" ? true : [], error: null }) } : {}),
+  globalThis.__mock = { createClient: () => ({ from, removeChannel() {}, auth, ...(sealed ? { rpc: async (fn) => ({ data: fn === "e2e_access" ? { open: true, keys: true, plan: "Pro" } : [], error: null }) } : {}),
     channel: () => ({ on() { return this; }, subscribe() { return this; } }) }) };
   globalThis.fetch = async (url, o) => {
     await held.hub;

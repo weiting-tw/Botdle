@@ -112,13 +112,13 @@ begin
   select id into gen from public.channels where workspace_id = ws and name = 'general';
   insert into public.workspace_members (workspace_id, user_id, role) values (ws, u2, 'member'), (ws, u3, 'admin');
 
-  -- 1. The trial: nobody has it until a row says so
-  checks := checks + 1; x := pg_temp.set_identity(u); if x <> '42501 e2e_off' then failures := failures || format('off by default: %s', x); end if;
+  -- 1. Nobody has it without a plan or a row (e2e_pro.sql has the plans)
+  checks := checks + 1; x := pg_temp.set_identity(u); if x <> '42501 e2e_plan' then failures := failures || format('off by default: %s', x); end if;
   insert into private.e2e_people (user_id) values (u);
   checks := checks + 1; x := pg_temp.as_user(u, 'select 1 from public.e2e_enabled() e where e') || pg_temp.as_user(u2, 'select 1 from public.e2e_enabled() e where e'); if x <> 'ok 1ok 0' then failures := failures || format('each account learns its own: %s', x); end if;
   checks := checks + 1; x := pg_temp.set_identity(u, null, 'client'); if x not like '42501%' then failures := failures || format('not through an OAuth client: %s', x); end if;
   checks := checks + 1; x := pg_temp.set_identity(u); if x <> 'ok 1' then failures := failures || format('keys: %s', x); end if;
-  checks := checks + 1; x := pg_temp.set_identity(u2); if x <> '42501 e2e_off' then failures := failures || format('nobody else in the workspace: %s', x); end if;
+  checks := checks + 1; x := pg_temp.set_identity(u2); if x <> '42501 e2e_plan' then failures := failures || format('nobody else in the workspace: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u, 'select * from private.e2e_people'); if x not like '42501%' then failures := failures || format('the list is not readable: %s', x); end if;
 
   -- 2. Keys, backup, state
@@ -158,9 +158,9 @@ begin
   perform public.hub_register(t_plain, 'x', '["e2e", "mcp"]', true, false);
   checks := checks + 1; x := pg_temp.as_service(format('select public.hub_e2e_key(%L, %L, %L, %L)', t_plain, dev2, b.enc, b.sig)); if x <> '42501 e2e_connector' then failures := failures || format('not MCP: %s', x); end if;
   perform public.hub_register(t_plain, 'botdle-py/0.17.0', '["e2e"]', true, false);
-  delete from private.e2e_people;
-  checks := checks + 1; x := pg_temp.as_service(format('select public.hub_e2e_key(%L, %L, %L, %L)', t, gen_random_uuid(), pg_temp.pk(), pg_temp.pk())); if x <> '42501 e2e_off' then failures := failures || format('nor a bot of an account that has it not: %s', x); end if;
-  insert into private.e2e_people (user_id) values (u);
+  t_old := public.hub_pair_token(public.hub_connect_create(out_, (select id from public.workspaces where owner_id = out_), 'theirs', null, '{}', '[]')->>'connect_code')->>'token';
+  perform public.hub_register(t_old, 'botdle-py/0.17.0', '["e2e"]', true, false);
+  checks := checks + 1; x := pg_temp.as_service(format('select public.hub_e2e_key(%L, %L, %L, %L)', t_old, gen_random_uuid(), pg_temp.pk(), pg_temp.pk())); if x <> '42501 e2e_off' then failures := failures || format('nor a bot of an account that has it not: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u, 'select id, device, enc, sig from public.e2e_bot_keys') || pg_temp.as_user(u, 'select credential_id from public.e2e_bot_keys') || pg_temp.as_user(out_, 'select id from public.e2e_bot_keys');
     if x !~ '^ok 242501.*ok 0$' then failures := failures || format('people see a bot''s public keys, not its credential: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.hub_e2e_key(%L, %L, %L, %L)', t, dev, b.enc, b.sig)) || pg_temp.as_user(u, format('select public.hub_e2e_grants(%L, %L)', t, ch)) || pg_temp.as_user(u, format('select private.e2e_store_grant(%L, %L, ''{}'')', u, ch));
@@ -170,7 +170,7 @@ begin
   checks := checks + 1; x := pg_temp.as_user(u, format('insert into public.channels (workspace_id, name, visibility, created_by, e2e) values (%L, ''fake'', ''private'', %L, true)', ws, u)); if x <> '42501 e2e_create' then failures := failures || format('not by hand: %s', x); end if;
   up := pg_temp.roster(ch, 1, u, array[u], '{}', array[dev]);
   checks := checks + 1; x := pg_temp.as_user(u2, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up)) || pg_temp.as_user(out_, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up)) || pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up), 'client');
-    if x !~ '^42501 e2e_off42501.*42501' then failures := failures || format('only who has the trial: %s', x); end if;
+    if x !~ '^42501 e2e_plan42501.*42501' then failures := failures || format('only who may, on the web page: %s', x); end if;
   for c in select * from (values
       ('another channel', pg_temp.roster(ch, 1, u, array[u], '{}', '{}', jsonb_build_object('channel', gen))),
       ('another issuer', pg_temp.roster(ch, 1, u, array[u], '{}', '{}', jsonb_build_object('issuer', u2))),
@@ -337,12 +337,11 @@ begin
   update public.workspace_members set role = 'admin' where workspace_id = ws and user_id = u3;
   update public.channels set paused_at = null where id = ch;
   checks := checks + 1; if (select count(*) from public.audit_log where target_id = ch::text and action = 'e2e.rekeyed') <> 2 then failures := failures || 'each change is in the audit log'::text; end if;
-  -- the trial ends for one of them
+  -- one of them is taken off the list: stays in this channel, opens no other
   delete from private.e2e_people where user_id = u3;
-  checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_grant(%L, %L)', ch, pg_temp.roster(ch, 4, u, array[u, u3]))) || pg_temp.as_user(u3, format('select public.e2e_create_channel(%L, %L, ''mine'', %L)', ws, ch2, pg_temp.roster(ch2, 1, u3, array[u3]))); if x <> '55000 e2e_member42501 e2e_off' then failures := failures || format('no new roster with them, no new channel: %s', x); end if;
+  checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_grant(%L, %L)', ch, pg_temp.roster(ch, 4, u, array[u, u3]))) || pg_temp.as_user(u3, format('select public.e2e_create_channel(%L, %L, ''mine'', %L)', ws, ch2, pg_temp.roster(ch2, 1, u3, array[u3]))); if x <> 'ok 142501 e2e_plan' or not exists (select 1 from public.channel_members where channel_id = ch and user_id = u3) then failures := failures || format('the next roster still has them, but no new channel: %s', x); end if;
 
   -- archived: nothing more is said in it, and it comes back as it was
-  insert into private.e2e_people (user_id) values (u3) on conflict do nothing;
   perform public.hub_archive_channel(u, ch, true);
   checks := checks + 1; x := pg_temp.post(u, ch, pg_temp.envelope(ch, u)); if x !~ 'channel_archived|new row' then failures := failures || format('nothing is said in an archived one: %s', x); end if;
   perform public.hub_archive_channel(u, ch, false);

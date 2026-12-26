@@ -37,7 +37,7 @@
 | 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容。有人按「看重點」時，Cloudflare 會收到那一則訊息的內文，不會收到是誰按的、哪個頻道或工作區 |
 | 能改 Botdle 的 Cloudflare 帳號或 `botdle.com` 網域的人 | 要信任：安裝指令和網頁從那裡來。走 `mcp.botdle.com` 的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
 | 能合併到 `main`，或推 `site-app`、`site-www`、`gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來。`gh-pages` 是舊網址，仍有安裝指令和舊網頁 |
-| 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道還在試用，也還沒經過專業的密碼學審查，見 [e2e-review.md](e2e-review.md) |
+| 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道是 Pro 的功能，2026-12-27 由主人決定在**專業的密碼學審查做完之前**先開放（[e2e-encryption.md 第 13 節](e2e-encryption.md#13-已決定2026-12-24weiting)第 7 點）；審查還沒做，要請人審的內容見 [e2e-review.md](e2e-review.md) |
 
 ## 3. 一定要守住的
 
@@ -125,7 +125,7 @@
 | E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
 | E19 | 檔案金鑰啟用後，新檔案加密後才離開伺服器，金鑰不和檔案放在同一個服務；金鑰或設定不見時拒收，不改存明文。伺服器仍解得開，不能說成「只有你看得到」 | `F/_shared/seal.ts`、`F/_shared/files.ts`；`M/20261226120000_files_r2.sql`（說明見 [files-r2.md](files-r2.md)） | `T/http_files_r2.py`「no part of the file is in it」「another workspace's key does not」「no key at all: refused too」；`T/files_r2.sql`「one stored in the clear since then can''t」 |
 | E16 | 🔒 頻道的成員只跟著簽過的名單變，每一期只收一份；工作區管理員能移除人，不能把自己或別人加進去 | `e2e_store_grant`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「nobody joins beside the roster」「one roster per epoch」「an admin of the workspace can''t take it over」 |
-| E17 | 試用期間，只有 `private.e2e_people` 裡的帳號能用 🔒 頻道，由資料庫擋 | `e2e_set_identity`、`e2e_create_channel`（同上） | `T/e2e_channels.sql`「nobody else in the workspace」「only who has the trial」 |
+| E17 | 只有兩種帳號能開或被加進 🔒 頻道，也只有他們能第一次登記鑰匙：方案有這個功能（Pro，贈送和試用的也算），或在 `private.e2e_people` 裡（開放時已經註冊的帳號）。由資料庫擋，不看額度的總開關。方案結束或離開名單，只是不能開新的，也不能進別的：已經在的 🔒 頻道照樣能讀、發言、換鑰匙、移除成員，別人換鑰匙時也不會被他們擋住。被移出後要有方案才能加回來。要不要放寬給免費帳號，只看 `private.plan_settings.e2e_guests`，預設 false | `e2e_may_open`、`e2e_may_join`、`e2e_joinable`、`e2e_may_have_keys`、`e2e_set_identity`、`e2e_create_channel`、`e2e_store_grant`、`hub_e2e_key`（`M/20261227070000_e2e_pro.sql`） | `T/e2e_pro.sql`「who may opens one」「with keys, still none to open」「so no keys either」「nobody new on Free」「who can be added is told before」「nor to who manages it by the members only」「: opens none, keeps keys」「and somebody on Pro, with those in it whose plan ended」；`T/e2e_channels.sql`「nobody else in the workspace」「only who may, on the web page」 |
 | E18 | 「看重點」只給讀得到那則訊息的人，已經做好的也一樣；🔒 頻道一律拒絕。存下來的重點和訊息用同一把金鑰加密，訊息的內文改了或刪了就一起刪。訊息是資料，模型的回答只當文字，多出來的連結不收。金鑰和內文不進 log。每人和每個工作區每天有上限，不能拿掉 | `hub_summary_open`、`hub_summary_save`、`message_summaries_drop`（`M/20261226110000_message_summaries.sql`）；`request`、`clean`（`F/api/summary.ts`） | `T/message_summaries.sql`「a kept one is given to someone who can''t read the message」「a 🔒 channel」「it outlives an edit」「not encrypted」；`F/api/summary_test.ts`「a link that is not in the message」；`T/http_message_summaries.py`「the service heard of none of these」「summary_person_limit」 |
 | E20 | 推播不帶訊息內容，佇列只存編號；選了「只寫有新訊息」的人和 🔒 頻道，連誰和哪個頻道都不寫。每則加密前補到同樣長度 | `hub_push_claim`（從 `M/20261226140000_push_notifications.sql` 起）；`payload`（`F/api/push.ts`） | `T/push.sql`「the words never leave」「🔒 only that there is something new」「hide names: neither who nor where」 |
 | E21 | 推播送出前再查一次：讀得到頻道、沒靜音、沒看過、收件人就是訂閱的主人；核准請求還沒決定、沒過期，而且這個人能決定 | `push_why_not`（同上） | `T/push.sql`「can no longer read the channel」「the subscription is not the recipient's」「no longer an admin: may not decide, not told」 |
@@ -148,6 +148,7 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | 人可以把端對端頻道的訊息分享到一般頻道，送出去的那份伺服器讀得到。每次都要人看過預覽，並留下紀錄 | 同上，第 6 點和[第 15 節](e2e-encryption.md#15-分享給一般頻道的-bot) |
 | 新加入的人看得到以前的訊息（端對端頻道的 bot 看不到） | 同上，第 2 點 |
 | 舊訊息不搬進端對端頻道，伺服器看過的就是看過了 | 同上，第 3 點 |
+| 🔒 頻道在專業的密碼學審查做完之前就開放。畫面和政策要寫明還沒審過 | 同上，第 7 點，2026-12-27 |
 | bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |
 | 成員被移出後，先前拿到的附件網址最多還能開 1 小時 | 同上 |
 | 按「登出」只登出這一台裝置，其他裝置不受影響。要登出別台，到「設定」逐一登出，或登出其他所有裝置；AI 助理和 bot 不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4、5 題 |

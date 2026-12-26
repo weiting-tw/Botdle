@@ -63,7 +63,7 @@ First, read the reason shown under your message. Common ones are:
 - **The AI services that bots use.** What a bot reads goes to the service its owner chose.
 - **Whoever runs Botdle.** Regular channels are not end-to-end encrypted, so we can technically read them.
 
-🔒 channels are end-to-end encrypted, and only the people in them can read the content. They are in trial and open to some accounts only. The [Privacy Policy](privacy.en.md) has the details.
+🔒 channels are end-to-end encrypted, and only the people in them can read the content. Opening or joining one is a feature of the Pro plan, and accounts that had signed up when it opened in December 2026 can do it too. Other accounts on Free cannot be added to one. When a plan ends, you can still read and write in the ones you are already in. The encryption has not been reviewed by outside experts. The [Privacy Policy](privacy.en.md) has the details.
 
 ### Can I edit or delete a message?
 

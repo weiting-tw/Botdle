@@ -3,7 +3,7 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, switch,
-// phone, bots, rename, password, devices, passkeys (Chromium) or update. Leaves its throwaway users in the scratch database.
+// phone, bots, rename, password, devices, passkeys (Chromium), update or pro. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -78,7 +78,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "update"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password, devices, passkeys or update)`);
+if (only && !["mail", "channel", "drafts", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "update", "pro"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, switch, phone, bots, rename, password, devices, passkeys, update or pro)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -177,7 +177,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
@@ -1430,6 +1430,70 @@ async function password(b) {
   check("password: allowed, the agent gets its code", page.url().startsWith(callback) && new URL(page.url()).searchParams.get("state") === "flows");
 }
 
+// Who may make a 🔒 channel: the server says it, the page only shows it. Someone new, with the plan, and once it is over.
+async function pro(b) {
+  const makesKeys = async ({ $, press }) => {
+    await press($("#e2e-body .primary")); const code = await $("#e2e-body .e2e-code code").textContent();
+    await $("#e2e-body form input").fill(code); await press($("#e2e-body form .primary")); await $("#e2e-sheet").waitFor({ state: "hidden" });
+  };
+  const { page, $, press } = b, email = `flows-pro-${run}@example.test`, sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const { token, uid, ws, general } = await ready(b, email), made = () => sql(`select count(*) from public.channels where workspace_id = '${ws}' and e2e`), noted = () => $("#new-kind-note").innerText();
+  const direct = (fn, body) => api(token, "POST", `/rest/v1/rpc/${fn}`, body).then(() => "let through", (e) => e.message);
+  const opens = async () => { await press($("#new-open")); await $("#new-sheet").waitFor(); }, shuts = () => press($("#new-sheet .sheet-close"));
+  sql(`delete from private.account_plans where user_id = '${uid}'`); // a new account may be given a plan: here it has none
+  await loadAgain(b); await opens(); await $("#new-kind-plan").waitFor(); await $("#new-channel-name").fill("secret"); await press($("#new-kind-locked"));
+  check("pro: free: 🔒 is there with the plan's name, says why, and can't be made", await $("#new-kind-plan").innerText() === "Pro" && (await noted()).includes("Pro 方案的功能") && await $("#new-channel-submit").getAttribute("aria-disabled") === "true", await noted());
+  const upload = { h: "x", s: "x", wraps: {} }, asked = [await direct("e2e_create_channel", { p_workspace_id: ws, p_channel_id: crypto.randomUUID(), p_name: "secret", p_upload: upload }), await direct("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} })];
+  check("pro: free: the server refuses both a channel and keys when asked directly", asked.every((x) => x.includes("e2e_plan:")) && made() === "0" && sql(`select count(*) from public.e2e_identities where user_id = '${uid}'`) === "0", asked);
+  await shuts(); sql(`insert into private.account_plans (user_id, plan_id) values ('${uid}', 'pro')`);
+  await opens(); await $("#new-channel-name").fill("secret"); await press($("#new-kind-keys"));
+  await makesKeys(b);
+  await press($("#new-channel-submit")); await $("#new-sheet").waitFor({ state: "hidden" });
+  check("pro: on Pro, without loading the page again: keys and a 🔒 channel", await until(async () => (await $("#channel-title").innerText()).includes("secret")) && made() === "1", await $("#channel-title").innerText());
+  // The plan ends while the window is open: the page still offers it, the server doesn't.
+  await opens(); await $("#new-channel-name").fill("another"); await press($("#new-kind-locked"));
+  sql(`delete from private.account_plans where user_id = '${uid}'`); b.refusing = true; await press($("#new-channel-submit"));
+  check("pro: the plan ended just before: refused in words, the name still there", await until(async () => (await $("#new-channel-msg").innerText()).includes("方案沒有這個功能")) && made() === "1" && await $("#new-channel-name").inputValue() === "another" && (await noted()).includes("不受影響"), await $("#new-channel-msg").innerText());
+  b.refusing = false; await shuts(); await loadAgain(b); await until(async () => await $("#me-e2e").count());
+  if (!(await $("#channel-title").innerText()).includes("secret")) await press($("#channels button", { hasText: "secret" }).first());
+  await $("#body").fill("還在這裡說話"); await press($("#send-btn"));
+  const room = sql(`select id from public.channels where workspace_id = '${ws}' and e2e`);
+  check("pro: Pro over: what they write in their 🔒 channel arrives, encrypted", await until(() => sql(`select count(*) from public.messages where channel_id = '${room}' and sender_user_id = '${uid}' and e2e is not null`) === "1") && (await $("#messages").innerText()).includes("還在這裡說話") && await $("#e2e-note").isHidden() && general !== room);
+  await loadAgain(b);
+  check("pro: Pro over: and is read again after loading the page", await until(async () => (await $("#messages").innerText()).includes("還在這裡說話")));
+  // Someone new comes into the workspace, without a plan.
+  const guest = await open({ width: 1024, height: 768 }), mail = `flows-pro-guest-${run}@example.test`;
+  try {
+    const { token: theirs, uid: who } = await ready(guest, mail), plan = (on) => sql(on ? `insert into private.account_plans (user_id, plan_id) values ('${who}', 'pro')` : `delete from private.account_plans where user_id = '${who}'`);
+    const asks = (fn, body) => api(theirs, "POST", `/rest/v1/rpc/${fn}`, body).then(() => "let through", (e) => e.message), inIt = () => sql(`select count(*) from public.e2e_roster r join public.e2e_channels c using (channel_id, epoch) where r.channel_id = '${room}' and r.user_id = '${who}'`);
+    plan(false); sql(`insert into public.workspace_members (workspace_id, user_id, role, display_name) values ('${ws}', '${who}', 'member', 'Mei Flow')`);
+    await loadAgain(guest); await loadAgain(b);
+    await guest.press(guest.$("#set-open")); await guest.$("#settings-sheet").waitFor();
+    check("pro: free, in a workspace with a 🔒 channel: nothing about keys in the settings", !await guest.$("#me-e2e button").count());
+    const refused = [await asks("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} }), await asks("e2e_joinable", { p_channel_id: room })];
+    check("pro: ... the server gives them no keys, and doesn't tell them who could be in the channel", refused[0].includes("e2e_plan:") && /42501|only who manages/.test(refused[1]), refused);
+    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) await press($("#channel-gear")); await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
+    let says = await lists();
+    check("pro: who manages the channel sees that they need Pro, and has no button for them", says.includes("要 Pro 方案") && !await mei.locator("button").count(), says);
+    plan(true); await guest.press(guest.$("#settings-sheet .sheet-close:visible")); await guest.press(guest.$("#new-open")); await guest.press(guest.$("#new-kind-keys")); await makesKeys(guest);
+    says = await lists();
+    check("pro: on Pro and with keys: they can be added", await mei.locator("button").count() === 1 && !says.includes("方案"), says);
+    await press(mei.locator("button")); const yes = $("#e2e-body .primary"); await until(() => yes.isEnabled()); await press($("#e2e-body input[type=checkbox]"));
+    plan(false); await press(yes); // over since the list was read
+    const error = () => $("#e2e-body .error").innerText(); await until(error);
+    check("pro: their plan ended while the numbers were compared: the server refuses, and it says what they need", (await error()).includes("對方要有 Pro 方案才能加入") && inIt() === "0", await error());
+    says = await lists();
+    check("pro: ... and with keys but no plan the list says Pro again", says.includes("要 Pro 方案") && !await mei.locator("button").count(), says);
+    b.log.splice(0, b.log.length, ...b.log.filter((x) => !/status of 500/.test(x))); // that refusal: the API answers a 55000 so
+    plan(true); await lists();
+    check("pro: until then the only manager is told so", await $("#e2e-sole").count() === 1);
+    await press(mei.locator("button")); await until(() => yes.isEnabled()); await press($("#e2e-body input[type=checkbox]")); await press(yes);
+    check("pro: on Pro again: they are in", await until(() => inIt() === "1"), await $("#e2e-body").innerText());
+    check("pro: ... as a second manager, so nothing is said about being the only one", await until(async () => await $("#e2e-sole").count() === 0));
+    check("pro: the other browser: nothing refused, no other host", !guest.log.length && !guest.strays.length, [...guest.log, ...guest.strays]);
+  } finally { await guest.context.close(); }
+}
+
 for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, noTick: true, locale }, mail(locale));
 if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);
@@ -1440,6 +1504,7 @@ if (!only || only === "password") await part("password", { width: 1280, height: 
 if (!only || only === "rename") await part("rename", { width: 1280, height: 800 }, rename);
 if (!only || only === "devices") await part("devices", { width: 1280, height: 800 }, devices);
 if (engine === "chromium" && (!only || only === "passkeys")) await part("passkeys", { width: 1280, height: 800 }, passkeys);
+if (!only || only === "pro") await part("pro", { width: 1280, height: 800 }, pro);
 if (!only || only === "update") await part("update", { width: 1280, height: 800 }, update);
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;

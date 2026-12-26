@@ -147,6 +147,10 @@ const last = (route) => calls.filter(([p]) => p === route).at(-1)?.[1];
 await signIn(on({}));
 nav().click(); await wait();
 check("a plan is said in bots", planSheet().includes("最多 3 個 bot 同時在線") && planSheet().includes("最多 10 個 bot 同時在線") && planSheet().includes("4 個只算 1 個"), planSheet());
+check("no plan has 🔒 channels: not a word of them", !planSheet().includes("🔒"));
+{ const both = on({}); both.plans[1].e2e_channels = true; await signIn(both); nav().click(); await wait(); }
+check("the plan that has 🔒 channels says so, the other doesn't", [...d.querySelectorAll("#plan-body .plan")].map((x) => x.textContent.includes("可以開 🔒 頻道")).join() === "false,true", planSheet());
+await signIn(on({})); nav().click(); await wait();
 check("and how a bot becomes one of those, and what a webhook counts", planSheet().includes("--interval 90 --max-interval 90") && planSheet().includes("webhook") && planSheet().includes("25 分鐘") && !planSheet().includes("30 秒"), planSheet());
 check("nothing to do, nothing said", note() === "" && !d.querySelector("#plan-body input"), note());
 await signIn(on({ intro_until: days(31) }, "pro"));

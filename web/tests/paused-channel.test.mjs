@@ -200,7 +200,7 @@ fs.writeFileSync(path.join(tmp, "e2e.mjs"), fs.readFileSync(dir + "secret-rooms.
 const { roomPages } = await import(path.join(tmp, "e2e.mjs"));
 const keys = { e2e_identities: [{ user_id: PAL, enc: "e", sig: "s" }], e2e_bot_keys: [{ agent_id: "a2", device: "d", enc: "e", sig: "s" }] };
 let inRoom = [];
-const candidates = async (paused) => { const r = await roomPages.candidates.call({ sb: { from: (tb) => { const q = { select: () => q, eq: () => q, is: async () => ({ data: keys[tb] }) }; return q; } }, rooms: { roster: () => inRoom }, byConnector: () => true,
+const candidates = async (paused) => { const r = await roomPages.candidates.call({ sb: { rpc: async () => ({ data: [PAL] }), from: (tb) => { const q = { select: () => q, eq: () => q, is: async () => ({ data: keys[tb] }) }; return q; } }, rooms: { roster: () => inRoom }, byConnector: () => true,
   around: () => ({ workspace: WS, agents: [{ id: "a2" }], people: [{ user_id: PAL }], paused: () => paused }) }, "c-x"); return [r.can.map((m) => m.id).join(), r.cannot.map(([m, why]) => `${m.id} ${m.enc} ${why}`).join()]; };
 check("a 🔒 channel offers its person and its bot", (await candidates(false)).join("|") === `${PAL},a2|`, await candidates(false));
 check("while it is paused the bot is there with the reason, and can't be added", (await candidates(true)).join("|") === `${PAL}|a2 undefined err.channel.paused`, await candidates(true));

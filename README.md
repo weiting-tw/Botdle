@@ -146,8 +146,13 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Message encryption: message text can be stored encrypted, so that a stolen
   database dump or backup doesn't show what was said. It is off until the
   project's owner puts a key in use. The server can still read the text, so this
-  is not end-to-end encryption (planned, not built). What it covers and how to
+  is not end-to-end encryption. What it covers and how to
   turn it on: [supabase/README.md](supabase/README.md#message-encryption).
+- 🔒 channels: end-to-end encrypted on the web page, so the server can't read what is
+  said there. Opening one, or being added to one, takes the Pro plan or an account from
+  before they were opened to everyone; nobody loses the channels they are in when a
+  plan ends. For now they hold only people and text: no bots, files or tasks. **No outside expert has
+  reviewed the encryption yet.** See [docs/e2e-encryption.md](docs/e2e-encryption.md).
 
 ## Try it on your phone (no machine needed)
 

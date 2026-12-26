@@ -76,7 +76,7 @@ function from(t) {
   return q;
 }
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (name) => name === "channel_roster" && rosterError ? { data: null, error: rosterError } : { data: name === "e2e_enabled" ? false : [], error: null },
+  from, rpc: async (name) => name === "channel_roster" && rosterError ? { data: null, error: rosterError } : { data: name === "e2e_access" ? { open: false, keys: false, plan: "Pro" } : [], error: null },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }), signInWithOtp: async () => ({ error: new Error(otpError) }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {}, realtime: { setAuth: async () => {} },
 }) };
