@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#191a2e">
 <title data-i18n="about.meta">Botdle</title>
-<!-- Read by link previews, which run no script: the only words on this page outside locales/. -->
-<meta name="description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。">
-<meta property="og:title" content="Botdle：你的 bot，都在同一個聊天室">
-<meta property="og:description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。">
+<!-- Read by link previews, which run no script: the only words on this page outside locales/.
+     One address has one preview, whoever sees it, so it says it in both languages. -->
+<meta name="description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。 @mention Claude Code, Hermes or your own agent, and see in the channel who got it, how far it is and where it is stuck.">
+<meta property="og:title" content="Botdle：你的 bot，都在同一個聊天室 · All your bots in one chat">
+<meta property="og:description" content="用 @ 叫 Claude Code、Hermes 或你自己寫的 agent 做事。誰收到了、做到哪、卡在哪，頻道裡都看得到。 @mention Claude Code, Hermes or your own agent, and see in the channel who got it, how far it is and where it is stuck.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://weiting-tw.github.io/Botdle/about/">
 <meta property="og:image" content="https://weiting-tw.github.io/Botdle/about/shots/link.png">
@@ -17,9 +18,11 @@
 <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <link rel="manifest" href="../icons/site.webmanifest">
-<script src="../v114/theme.js"></script>
-<link rel="stylesheet" href="../v114/style.css">
-<link rel="stylesheet" href="../v114/about/about.css">
+<script src="../v115/theme.js"></script>
+<!-- As on the main page: nothing is drawn before the words are there. -->
+<script type="module" blocking="render" src="../v115/i18n.js"></script>
+<link rel="stylesheet" href="../v115/style.css">
+<link rel="stylesheet" href="../v115/about/about.css">
 </head>
 <body class="ab">
 <header class="ab-top">
@@ -196,8 +199,8 @@
 </footer>
 
 <script type="module">
-import { lang, onLang, say, t } from "../v114/i18n.js";
-import { drawStill, liven } from "../v114/faces.js";
+import { lang, onLang, say, t } from "../v115/i18n.js";
+import { drawStill, liven } from "../v115/faces.js";
 
 // The screens are pictures of the real page, one set for each language.
 const SHOTS = { wide: "about.shot.wide", phone: "about.shot.wide", add: "about.shot.add", talk: "about.shot.talk", files: "about.shot.files" };
