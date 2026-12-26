@@ -37,7 +37,7 @@ export const signOut = async (u, what) => { if (k.fails) throw new Error("the di
 // --- the server
 const ME = "11111111-1111-4111-8111-111111111111", session = { access_token: "jwt", user: { id: ME, email: "me@example.com" } };
 const db = { allowed: true, identities: [], backups: [], sent: [], lose: false };
-const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10 }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
+const T = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10, e2e: null }], workspace_members: [{ workspace_id: "ws1", user_id: ME, role: "owner", display_name: "weiting" }] };
 function from(t) {
   let rows = t === "e2e_identities" ? db.identities.filter((i) => !i.retired_at) : t === "e2e_backups" ? db.backups.toReversed() : T[t] ?? [];
   const q = { then: (ok, no) => t === "e2e_identities" && db.reading ? db.reading.then(() => ({ data: structuredClone(rows), error: null })).then(ok, no) : t === "messages" && db.failing ? db.failing.then(ok, no) : Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
@@ -48,7 +48,8 @@ function from(t) {
 async function rpc(name, a) {
   if (name === "e2e_enabled") { const data = db.allowed; await db.asking; return { data, error: null }; }
   if (name !== "e2e_set_identity") return { data: [], error: null };
-  db.sent.push(a);
+  db.sent.push(a); await db.saving;
+  if (db.full) return { data: null, error: { message: "Failed to fetch" } };
   const now = db.identities.find((i) => !i.retired_at);
   if ((now?.id ?? null) !== a.p_replaces) return { data: null, error: { message: "e2e_identity_changed: other keys" } };
   if (now) now.retired_at = "now";
@@ -182,6 +183,75 @@ for (const [what, at] of [["the server's yes", "asking"], ["their keys", "readin
   const held = db[at]; db[at] = null; await next(); go(); await held; await wait(150);
   check(`... nor when ${what} came only after they had left`, $("me-mail").textContent.includes(NEXT.user.email) && !theirs(), `${$("me-mail").textContent} ${theirs()}`);
 }
+
+// --- from "new channel": back there when the keys are done, with what was typed
+const someone = async (keys = false) => { // signed in, nothing on this device; `keys`: the account has some
+  authCb("SIGNED_OUT", null); await wait(); kept.keys.clear(); db.allowed = true;
+  if (!keys) db.identities = [], db.backups = [];
+  db.sent = []; await signIn(); await until(() => $("me-e2e"));
+};
+const newOne = (name) => { $("new-open").click(); $("new-channel-name").value = name; $("new-kind-keys").click(); };
+const shown = () => $("e2e-body").querySelector(".e2e-code code")?.textContent ?? "";
+const makeCode = async () => { press("產生我的救援碼"); await until(shown); return shown(); };
+const goBack = () => { const b = $("e2e-body").querySelector("button"); if (b?.textContent === "返回") b.click(); };
+const traces = (c) => { const all = { page: d.documentElement.outerHTML, boxes: [...d.querySelectorAll("input, textarea")].map((x) => x.value).join("\n"), local: JSON.stringify({ ...w.localStorage }), session: JSON.stringify({ ...w.sessionStorage }), url: w.location.href, history: JSON.stringify(w.history.state) };
+  const bare = (x) => String(x).replace(/<[^>]*>/g, "").replaceAll("-", ""); return !c ? "no code was shown" : Object.keys(all).filter((k) => bare(all[k]).includes(c.replaceAll("-", "").slice(0, 12))).join(" "); };
+const at = () => `new:${$("new-sheet").open} keys:${$("e2e-sheet").open} name:${$("new-channel-name").value} locked:${$("new-kind-locked").checked} may:${!$("new-kind-locked").disabled} link:${!$("new-kind-keys").hidden}`;
+const closeAll = () => { for (const id of ["e2e-sheet", "new-sheet"]) $(id).querySelector(".sheet-close").click(); };
+const PICKED = (name) => `new:true keys:false name:${name} locked:true may:true link:false`, ASIS = (name) => `new:true keys:false name:${name} locked:false may:false link:true`;
+
+await someone(); newOne("plans");
+check("without keys 🔒 can't be picked, and the way to them opens over the new channel", at() === "new:true keys:true name:plans locked:false may:false link:true", at());
+goBack();
+check("back from the first page: the new channel as it was", at() === ASIS("plans") && !db.sent.length, at());
+closeAll(); newOne("plans"); const c1 = await makeCode();
+check("(the search finds a code that is on the page)", traces(c1) === "page", traces(c1));
+goBack();
+check("back from the code: the new channel as it was, nothing sent, the code gone", at() === ASIS("plans") && !db.sent.length && !kept.keys.size && !traces(c1), `${at()} ${traces(c1)}`);
+closeAll(); newOne("plans"); press("產生我的救援碼"); $("e2e-sheet").querySelector(".sheet-close").click(); await wait(300);
+check("closed before the code was there: it isn't drawn afterwards", !shown() && at() === ASIS("plans"), at());
+$("new-kind-keys").click(); const c2 = await makeCode(); await enter("A".repeat(32));
+check("a wrong code stays on its page", $("e2e-sheet").open && said().includes("打不開") && !db.sent.length, said());
+await enter(c2); await until(() => !$("e2e-sheet").open);
+check("done: back in the new channel, 🔒 picked, the name still there", at() === PICKED("plans") && db.sent.length === 1 && $("new-channel-pick").hidden && d.activeElement === $("new-kind-locked"), at());
+check("... and the code is nowhere", c1 !== c2 && !traces(c2), traces(c2));
+
+await someone(true); newOne("later");
+goBack();
+check("a device without the keys: back", at() === ASIS("later") && !kept.keys.size, at());
+closeAll(); newOne("later"); await enter(c2); await until(() => !$("e2e-sheet").open);
+check("... and the recovery code leads to the new channel too", at() === PICKED("later") && kept.keys.size === 1 && !traces(c2), `${at()} ${traces(c2)}`);
+
+db.identities.at(-1).retired_at = "now"; db.identities.push({ id: "other", enc: "x", sig: "y" });
+authCb("SIGNED_OUT", null); await wait(); await signIn(); await until(() => $("me-e2e")); newOne("third");
+const warned = $("e2e-body").textContent.includes("有人登入過你的帳號"); goBack();
+check("keys that were changed elsewhere: the warning, and back", warned && at() === ASIS("third"), at());
+
+// Gone back while the keys are being saved: they come anyway, and nothing is picked for the person.
+const slowly = async (name) => {
+  await someone(); newOne(name); const c = await makeCode();
+  let go; db.saving = new Promise((ok) => { go = ok; });
+  const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = c; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
+  await until(() => db.sent.length);
+  return { c, fail: go, go: async () => { db.saving = null; go(); await until(() => kept.keys.size); await wait(200); } };
+};
+let slow = await slowly("slow"); goBack(); const before = at(); await slow.go();
+check("back while saving: 🔒 can be picked once they are there, and isn't picked by itself", before === ASIS("slow") && at() === "new:true keys:false name:slow locked:false may:true link:false" && !traces(slow.c), `${before} / ${at()}`);
+slow = await slowly("slow"); closeAll(); press("開始設定", $("me-e2e")); await slow.go();
+check("... opened from the account window meanwhile: it stays there", $("e2e-sheet").open && !$("new-sheet").open && !!$("e2e-body").querySelector(".e2e-number") && !traces(slow.c), at());
+slow = await slowly("slow"); authCb("SIGNED_OUT", null); await wait(); await slow.go();
+check("... signed out meanwhile: nothing opens", !$("new-sheet").open && !$("e2e-sheet") && !traces(slow.c), traces(slow.c));
+
+slow = await slowly("slow"); goBack(); $("toast").textContent = ""; db.full = true; db.saving = null; slow.fail();
+check("... and not saved after all: it says so where they are, and 🔒 can't be picked", await until(() => $("toast").textContent.includes("沒存成功")) && at() === ASIS("slow") && !traces(slow.c), `${$("toast").textContent} / ${at()}`);
+db.full = false;
+
+// --- from the account window: it stays there
+await someone(); press("開始設定", $("me-e2e"));
+const noBack = !$("e2e-body").textContent.includes("返回"); await enter(await makeCode());
+check("from the account window it stays in the keys window", noBack && $("e2e-sheet").open && !$("new-sheet").open && !!$("e2e-body").querySelector(".e2e-number"), at());
+$("e2e-sheet").querySelector(".sheet-close").click(); $("new-open").click();
+check("... and the next new channel starts with the normal kind", !$("new-kind-locked").disabled && !$("new-kind-locked").checked);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

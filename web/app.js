@@ -4700,13 +4700,24 @@ async function takeBack(out) {
 }
 function openNewChannel() {
   $("new-channel").reset(); $("new-channel-msg").textContent = "";
+  mayPickLocked(); newKind();
+  $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
+  openSheet("new-sheet");
+}
+function mayPickLocked() {
   const secret = S.secret, may = secret?.vault.state === "ready" && S.channels.some((c) => "e2e" in c);
   $("new-channel-kind").hidden = !secret;
   $("new-kind-locked").disabled = !may;
   $("new-kind-keys").hidden = may;
-  newKind();
-  $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
-  openSheet("new-sheet");
+  return may;
+}
+// The keys are here now. Whoever went back before that keeps the kind that is picked.
+function keysMade(here) {
+  if (!$("new-sheet").open) return;
+  const lost = document.activeElement === $("new-kind-keys"); // it hides now
+  if (!mayPickLocked()) return;
+  if (here) { $("new-kind-locked").checked = true; newKind(); }
+  if (here || lost) $("new-kind-locked").focus();
 }
 const wantsLocked = () => !$("new-channel-kind").hidden && $("new-kind-locked").checked;
 function newKind() { $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); } // bots come into a 🔒 one after comparing keys
@@ -5854,6 +5865,7 @@ async function loadSecret(session) {
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
+      noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
       around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else S.secret = made;
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
@@ -6244,7 +6256,7 @@ $("delete-instead").addEventListener("click", () => { const { c } = deleting; cl
 $("delete-sheet").addEventListener("close", () => { deleting = null; });
 $("new-channel").addEventListener("submit", newChannel);
 $("new-channel-kind").addEventListener("change", newKind);
-$("new-kind-keys").addEventListener("click", () => S.secret?.open());
+$("new-kind-keys").addEventListener("click", () => S.secret?.open(keysMade));
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);
