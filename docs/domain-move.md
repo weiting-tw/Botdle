@@ -1,6 +1,6 @@
 # 搬到 botdle.com
 
-`scripts/sites.json` 的 `"moved"` 已經是 `true`。**舊網址要等步驟 9 的發佈才會真的轉走**；做到哪裡看[切換步驟](#切換步驟)的狀態表。
+**2026-12-26 已經切換：舊網址會轉到 `app.botdle.com` 和 `botdle.com`。** 平常只發佈兩個新站；要[退回](#9-舊網址開始轉過去發佈)才再發佈舊網址，唯一的例外見[搬完以後](#搬完以後)。做到哪裡看[切換步驟](#切換步驟)的狀態表。
 
 查證日期：2026-12-25。標「實測」的是在本機用兩個網址走過，見[最後一節](#測過什麼)。
 
@@ -41,9 +41,9 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 
 安裝指令仍然是短的：`curl -fsSL https://botdle.com/install.sh | sh`。
 
-## 盤點：切換時每一處會怎樣
+## 盤點：每一處搬家前後
 
-| 在哪裡 | 現在 | 切換時 |
+| 在哪裡 | 搬家前 | 搬家後 |
 |---|---|---|
 | `web/app.js` 的 `SITE`（安裝和更新指令、給 agent 的那段話） | 舊網址 | 發佈到新網址時自動換成 `https://botdle.com/`，原始碼不用改 |
 | `web/about/` 的 `og:url`、`og:image`、登入按鈕 | 舊網址、相對路徑 | 自動換。舊的介紹頁轉到 `botdle.com`，分享預覽還在 |
@@ -55,15 +55,15 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | 推播和它的 service worker（`sw.js`） | 只有 `app.botdle.com` 有 | 不用處理，見[推播和登入中的裝置](#推播和登入中的裝置) |
 | 頻道連結（`#c=…`） | 用開著的網址產生 | 舊連結會轉過去，開到同一個頻道（實測） |
 | 邀請連結 | 用開著的網址產生 | 新站產生新連結。舊連結會轉過去，邀請碼還在 |
-| 登入信轉回哪裡 | 用開著的網址 | 自動跟著走，但 Supabase 要先允許新網址（步驟 5） |
-| Supabase 的 Site URL | 舊網址 | 主人改（步驟 8） |
-| MCP 的 OAuth 同意頁 | Site URL 加 `/oauth/consent/` | 改 Site URL 後就是新的。舊的同意頁會帶著請求轉過去 |
-| 已經授權的 MCP agent | 網址是 `…supabase.co/functions/v1/mcp` | 網址沒變。官方文件沒寫 Site URL 對舊授權的影響；Auth 的程式裡沒有用到它。切換後要確認（步驟 10） |
+| 登入信轉回哪裡 | 用開著的網址 | 自動跟著走，Supabase 已經允許新網址（步驟 5） |
+| Supabase 的 Site URL | 舊網址 | 主人改好了（步驟 8） |
+| MCP 的 OAuth 同意頁 | Site URL 加 `/oauth/consent/` | 新網址的 `/oauth/consent/`。舊的同意頁會帶著請求轉過去 |
+| 已經授權的 MCP agent | 網址是 `…supabase.co/functions/v1/mcp` | 網址沒變。官方文件沒寫 Site URL 對舊授權的影響；Auth 的程式裡沒有用到它。正在確認（步驟 10） |
 | `api`、`mcp` 的允許來源 | `*` | 不用改 |
-| MCP 的網址 | `…supabase.co/functions/v1/mcp` | 換成 `https://mcp.botdle.com/mcp`，舊的照用。有自己的開關，見 [MCP 的網址](#mcp-的網址) |
+| MCP 的網址 | `…supabase.co/functions/v1/mcp` | 新的是 `https://mcp.botdle.com/mcp`，舊的照用。網頁顯示哪一個有自己的開關，見 [MCP 的網址](#mcp-的網址) |
 | 連線程式連到哪裡 | Supabase | 不受影響 |
 | 連線程式的自動更新 | GitHub 的 `connector-release` 分支 | 不受影響 |
-| 連線程式裡的 3 處舊網址（`INSTALL_LINE`、`BOTDLE_INSTALL_URL`、`--web`） | 舊網址 | 舊站還在，所以都有效。搬完再換，見[搬完以後](#搬完以後) |
+| 連線程式裡的 3 處舊網址（`INSTALL_LINE`、`BOTDLE_INSTALL_URL`、`--web`） | 舊網址 | 舊站還在，所以都有效。跟著下一次升版換，見[搬完以後](#搬完以後) |
 | 網頁讀最新版本號 | GitHub 的兩個檔案 | 不受影響 |
 | 開著沒關的舊網頁 | 用 `vN/` 資料夾 | 資料夾都留著，照常用到重新整理 |
 | 裝好的 app 找新版 | 讀舊網址首頁的版本號 | 舊首頁仍有版本號，app 會載入搬家頁 |
@@ -71,17 +71,17 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | `e2e.trial.note`（「網址也還沒換成專用網域」） | 中英文各一句 | 和切換同一個 PR 拿掉 |
 | 測試 | 檢查原始碼裡的舊網址 | 不用改。新網址由 `move.test.mjs`、`move.mjs` 檢查 |
 
-`connector/botdle.py` 這次故意不改：`install.sh` 直接從 `main` 下載它，一合併就會影響正式環境。
+`connector/botdle.py` 搬家時故意沒改：`install.sh` 直接從 `main` 下載它，一合併就會影響正式環境。
 
 ## 使用者會遇到什麼
 
 | 誰 | 會怎樣 | 要做什麼 |
 |---|---|---|
 | 所有人 | 新網址要重新登入 | 收信、點連結 |
-| 所有人 | 語言、配色、收起的清單回到預設；沒送出的草稿不會跟過去 | 重選；切換前先送出 |
+| 所有人 | 語言、配色、收起的清單回到預設；沒送出的草稿不會跟過去 | 重選；草稿要重打 |
 | 裝在主畫面的人 | 舊 app 打開是搬家頁 | 用瀏覽器開新網址，登入，再加一次，然後刪掉舊的 |
 | 有 bot 的人 | 沒有變化 | 什麼都不用做 |
-| **有 🔒 鑰匙的人** | 私鑰帶不過去 | **切換前確認救援碼**，見下面 |
+| **有 🔒 鑰匙的人** | 私鑰帶不過去 | **在新網址輸入救援碼**，見下面 |
 
 ### 🔒 頻道的私鑰
 
@@ -89,7 +89,7 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 
 技術上舊網頁可以把鑰匙直接交給新網頁，但不建議：舊網址和其他網站共用，多開一條交出私鑰的路，正好是搬家想避開的風險。
 
-**切換前要提醒誰：** 只有開通試用的帳號會有鑰匙。主人在 Supabase → SQL Editor 執行（只讀取）：
+**要提醒誰：** 只有開通試用的帳號會有鑰匙。主人在 Supabase → SQL Editor 執行（只讀取）：
 
 ```sql
 select u.email, u.last_sign_in_at,
@@ -98,14 +98,12 @@ from private.e2e_people p join auth.users u on u.id = p.user_id
 order by has_keys desc, u.email;
 ```
 
-`has_keys` 是 `true` 的人，請他在舊網址做這件事：
+`has_keys` 是 `true` 的人，請他在新網址輸入救援碼。打不開或找不到救援碼的話：
 
-1. 帳號 → 🔒 頻道的鑰匙 → 查看鑰匙 → **確認救援碼對不對**。
-2. 打不開或找不到救援碼：按**換一組新的鑰匙**，存好新的救援碼。
+1. 用原本的瀏覽器開舊網址。它發現瀏覽器裡有鑰匙，就不會直接轉走，會說明原因，並留一個「打開舊網頁」（`old.html`）。
+2. 帳號 → 🔒 頻道的鑰匙 → 查看鑰匙 → **換一組新的鑰匙**，存好新的救援碼，再到新網址輸入。
 
-切換前要修的舊問題（網頁載入時，🔒 鑰匙的區塊可能不出現，就沒有地方輸入救援碼）已經在 `main` 修好（#198）。提醒大家之前，先確認目前的正式網站已經發佈了這個修正。
-
-沒有先確認的人也有退路：舊網址發現瀏覽器裡有鑰匙，就不會直接轉走，會說明原因，並留一個「打開舊網頁」（`old.html`）。在那裡仍可換新的救援碼。新網址打得開之後，在舊網頁登出，會刪掉留在那裡的鑰匙。
+新網址打得開之後，在舊網頁登出，會刪掉留在那裡的鑰匙。
 
 ### 推播和登入中的裝置
 
@@ -122,23 +120,23 @@ order by has_keys desc, u.email;
 
 ### 給大家的通知（可以直接貼）
 
-> Botdle 要搬到 app.botdle.com。舊網址會自動帶你過去，請重新登入一次。有裝在主畫面的話，請從新網址再加一次。bot 不用動。
+> Botdle 搬到 app.botdle.com 了。舊網址會自動帶你過去，請重新登入一次。有裝在主畫面的話，請從新網址再加一次。bot 不用動。
 
-> Botdle is moving to app.botdle.com. The old address will take you there; please sign in once more. If you added it to your Home Screen, add it again from the new address. Your bots need nothing.
+> Botdle has moved to app.botdle.com. The old address takes you there; please sign in once more. If you added it to your Home Screen, add it again from the new address. Your bots need nothing.
 
 ## 切換步驟
 
 「API」是可以用 Cloudflare API 做，交給 Claude 也行。「主人」是一定要本人在網頁上按。「發佈」是有這個 repo 推送權限的人跑指令。
 
-步驟 1 到 7 不影響任何使用者，可以提早幾天做。**真正切換的是 8 和 9。**
+步驟 1 到 7 不影響任何使用者。**真正切換的是 8 和 9。** 步驟都留著，退回或重做時照著看。
 
 | 步驟 | 誰 | 狀態 |
 |---|---|---|
 | 1 到 4、6 | API、發佈 | ✅ 2026-12-26 完成。兩個站都再發佈過一次，逐檔比對相同 |
 | 5、7 | **主人** | ✅ 2026-12-26 完成 |
-| 8 | **主人** | 切換當天 |
-| 9 | 發佈 | 程式改好了，切換當天合併和發佈 |
-| 10 | 發佈、主人 | 切換後 |
+| 8 | **主人** | ✅ 2026-12-26 完成 |
+| 9 | 發佈 | ✅ 2026-12-26 完成，台灣時間約 17:58。三個站都從 `fda6eb49` 發佈：`app`、`www` 是 v90，舊網址是 v118。下面的確認全部通過 |
+| 10 | 發佈、主人 | 進行中 |
 
 ### 1. 調整 botdle.com 的設定（API，或主人）✅
 
@@ -208,7 +206,7 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 - `https://app.botdle.com/**`
 - `https://app.botdle.com`（**沒有斜線也要加**。少了它，切換前在新網址同意 MCP 連線會被拒，實測）
 
-確認清單裡還有 `https://weiting-tw.github.io/Botdle/**`。切換後，已寄出的登入信要靠它。Site URL 這一步**不要改**。
+確認清單裡還有 `https://weiting-tw.github.io/Botdle/**`。已寄出的登入信和 `old.html` 的登入要靠它。Site URL 在步驟 8 才改。
 
 - 確認：做步驟 7 時能登入。
 - 退回：刪掉這兩條。
@@ -217,13 +215,13 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 
 ### 7. 在新網址試用（主人）✅
 
-用 `https://app.botdle.com/` 走一次，舊網址照常：登入、傳訊息給 bot、預覽一個 PDF、複製一條邀請連結打開、裝到手機主畫面、輸入救援碼打開 🔒。
+用 `https://app.botdle.com/` 走一次（當時舊網址還沒轉走）：登入、傳訊息給 bot、預覽一個 PDF、複製一條邀請連結打開、裝到手機主畫面、輸入救援碼打開 🔒。
 
 同一天提醒有 🔒 鑰匙的人，並發出上面的通知。
 
 - 不順就停在這裡，沒有人受影響。
 
-### 8. 切換 Supabase 的 Site URL（主人）
+### 8. 切換 Supabase 的 Site URL（主人）✅
 
 1. **Authentication → URL Configuration → Site URL** 改成 `https://app.botdle.com/`。
 2. **Authentication → OAuth Server → Authorization Path** 要是 `/oauth/consent/`。如果裡面有 `/Botdle`，拿掉。
@@ -231,7 +229,7 @@ Supabase → 專案 botdle → **Authentication → URL Configuration → Redire
 - 確認：從一個 MCP agent 重新登入，瀏覽器打開的是 `https://app.botdle.com/oauth/consent/…`。
 - 退回：Site URL 改回 `https://weiting-tw.github.io/Botdle/`，Authorization Path 改回原值。
 
-### 9. 舊網址開始轉過去（發佈）
+### 9. 舊網址開始轉過去（發佈）✅
 
 先做完步驟 8，再做這一步：這樣舊網址轉走時，agent 的同意頁已經在新網址。
 
@@ -251,7 +249,7 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
   - `curl -s -o /dev/null -w '%{http_code}' https://weiting-tw.github.io/Botdle/sw.js` 是 404。
 - 退回：開 PR 把 `moved` 改回 `false`（`move.test.mjs` 的第一項一起改回），合併，再跑上面最後一個指令，不加 `PUBLISH_NEWS`。幾分鐘後舊網址就是原本的網頁，沒在舊網址登出過的人，登入和鑰匙都還在（實測）。登出過的人，那裡的鑰匙已經刪掉，要重新登入、輸入救援碼。切換期間的 `old.html` 會一起拿掉。再做步驟 8 的退回。資料都在 Supabase，切來切去不會掉。
 
-### 10. 切換後看一天
+### 10. 切換後看一天（進行中）
 
 - 主人在 `app.botdle.com` 看 bot 清單：切換前在線的都還在線。
 - 一個原本就授權過的 MCP agent 還能用。
@@ -275,7 +273,7 @@ PUBLISH_NEWS='Botdle 搬到 app.botdle.com 了' node scripts/publish-web.mjs pub
 
 ### 步驟
 
-M1 到 M3 不影響任何人。**M4 才會讓網頁顯示新網址。**
+M1 到 M3 不影響任何人。**M4 才會讓網頁顯示新網址。** M1 和 M3 已經完成（2026-12-26）：用 Claude 從新網址登入成功，也列得出頻道。
 
 **M1. 放上 Worker（API）。** Token 權限：Workers Scripts Write、Workers Routes Write。`$ACCOUNT` 是帳號 ID，`$ZONE` 是 botdle.com 的 zone ID。在最新 `main` 的 repo 根目錄執行：
 
@@ -310,18 +308,20 @@ DNS 不要自己先加：
 - 確認：
   - `curl https://mcp.botdle.com/.well-known/oauth-protected-resource/mcp`，`resource` 是 `https://mcp.botdle.com/mcp`。憑證可能要等幾分鐘。
   - `curl -i -X POST https://mcp.botdle.com/mcp` 是 401，`www-authenticate` 指到上面那個網址。
+  - `curl -s -o /dev/null -D - -X POST https://mcp.botdle.com/mcp -H 'Authorization: Bearer bdl_x' -d '{}'` 有 `x-sb-edge-region: ap-northeast-1`：每次呼叫都在資料庫旁邊執行。
+  - `https://mcp.botdle.com/` 是一頁說明，`https://mcp.botdle.com/favicon.ico` 是 Botdle 的圖示。
 - 退回：
   - **還沒有 bot 用新網址時**，整個移除：`GET "$API/domains?hostname=mcp.botdle.com"` 找到 id，`DELETE "$API/domains/{id}"`，再 `DELETE "$API/scripts/botdle-mcp"`。
   - **已經有 bot 在用時**，網址不能移除，移除了它們就連不上。只換回上一版程式：從舊的 commit 再做一次第 1 個指令，或 Workers & Pages → `botdle-mcp` → Deployments → 上一版 → Rollback。
 
 **M2. 看現在的用量（主人）。** Supabase → Edge Functions → `mcp` → Invocations，看一天幾次，和下面的上限比。
 
-**M3. 用新網址接一個 bot（主人）。** 在平常用的 agent 新增 MCP 伺服器，填新網址，按「允許」，請它列出頻道。同意頁是 Supabase 的 Site URL 決定的，還沒搬網頁時會是舊網址，一樣能用。
+**M3. 用新網址接一個 bot（主人）。** ✅ 在平常用的 agent 新增 MCP 伺服器，填新網址，按「允許」，請它列出頻道。同意頁會在 `app.botdle.com`。
 
 - 確認：agent 說得出頻道的名字，bot 清單多了一個。試完撤銷它。
 - 不順就停在這裡，沒有人受影響。
 
-**M4. 網頁改顯示新網址（發佈）。** 開一個 PR，把 `"shown"` 改成 `true`，並把 `README.md`「Connect an MCP agent」的網址換掉（沒換，`mcp-address.test.mjs` 會失敗）。合併後，發佈目前在用的網址：搬家前是舊網址；搬家後是 `app.botdle.com` 和 `botdle.com`，舊網址也發佈一次，`llms.txt` 才會更新。
+**M4. 網頁改顯示新網址（發佈）。** 開一個 PR，把 `"shown"` 改成 `true`，並把 `README.md`「Connect an MCP agent」的網址換掉（沒換，`mcp-address.test.mjs` 會失敗）。合併後發佈 `app.botdle.com` 和 `botdle.com`；舊網址也發佈一次，那裡的 `llms.txt` 才會更新。
 
 - 確認：網頁「新增 bot」→ MCP 顯示新網址；`llms.txt` 也是。
 - 退回：`"shown"` 改回 `false`，README 改回，再發佈。**已經用新網址接上的 bot 還要靠 Worker，不要移除它。**
@@ -358,6 +358,7 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 
 ### 連線會不會斷、來源 IP
 
+- **在哪裡執行：** Worker 轉送時指定 `x-region: ap-northeast-1`，和資料庫同一區。[指定以後](https://supabase.com/docs/guides/functions/regional-invocation)，那一區故障時不會自動換區；資料庫也在那裡，換了也沒用。要拿掉，刪掉 `proxy/mcp-worker.js` 裡用到 `REGION` 的兩行，再部署一次。直接用 Supabase 舊網址的 bot 不受影響，仍在離它近的地方執行。
 - **長時間的連線：** 使用者還連著，Worker 就[沒有時間上限](https://developers.cloudflare.com/workers/platform/limits/#duration)。例外是 Cloudflare 更新執行環境時，舊連線有 20 分鐘可以收尾。`mcp` 函式現在每次都是一問一答，沒有長時間的串流，實際上先碰到的是 Supabase 函式自己的時限。
 - **大檔案：** 一次最多 [100 MB](https://developers.cloudflare.com/workers/platform/limits/#request-and-response-limits)。`attach_file` 最大 10 MB。
 - **來源 IP：** `mcp` 函式沒有用 IP 限流或鎖定，都是認 token，所以不會把大家算成同一個人。Worker 會拿掉呼叫的人自己寫的 IP 標頭。以後函式要是用到 IP，測試會失敗：經過 Worker 之後，Supabase 看到的[都是同一個 Cloudflare 位址](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)，得先讓 Worker 用只有兩邊知道的密鑰把真的 IP 帶過去。
@@ -377,7 +378,7 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 
 ## 搬完以後
 
-- **每次發佈**跑這兩個：`publish https://app.botdle.com/` 和 `publish https://botdle.com/`。舊站只有 `install.sh`、`llms.txt` 改了才要再發佈。
+- **每次發佈**跑這兩個：`publish https://app.botdle.com/` 和 `publish https://botdle.com/`。舊站平常不用發佈，除非要退回，或 `install.sh`、`llms.txt` 改了。
 - 改 `connector/botdle.py` 的 3 處網址，跟著下一次升版、簽章一起發佈。
 - **舊站和 `gh-pages` 不要刪。** 裝好的連線程式、舊的邀請連結和別人存的安裝指令都還會用到。
 - 大家都搬完後，可以拿掉 `old.html`。拿掉前，先確認有鑰匙的人都在舊網頁登出過。

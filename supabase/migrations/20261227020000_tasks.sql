@@ -46,11 +46,12 @@
 -- before the functions and the page that use it. It takes locks that stop writing to
 -- messages, members, channels and bots until it is through, which is quick; but it would
 -- wait for a long transaction, and everyone else behind it. So it gives up after
--- 0.8 seconds: then nothing has changed (it is one transaction), and it is run again.
+-- 0.8 seconds: then nothing has changed, and it is run again. Apply the whole file in one
+-- transaction, as `supabase db push` does: set local holds only inside one.
 --
 -- To go back, in this order:
 -- 1. Put the api and mcp functions and the page back as they were before they used this.
--- 2. Take back 20261226190000_waiting_on_me (its file says how): it reads public.tasks.
+-- 2. Take back 20261227021000_waiting_on_me (its file says how): it reads public.tasks.
 -- 3. Drop the triggers messages_a_answer_task and messages_task_reply on public.messages,
 --    tasks_clock on public.channels, tasks_bot_left and tasks_person_left on
 --    public.channel_members, tasks_bot_revoked on public.connectors and
@@ -68,7 +69,7 @@
 -- 6. Drop the functions made here.
 -- Messages and assignments are not touched; the list, its goals and its record are lost.
 
-set lock_timeout = '800ms';
+set local lock_timeout = '800ms';
 
 -- ---------------------------------------------------------------------------
 -- 1. Tables
@@ -190,7 +191,8 @@ create index task_events_task_idx on public.task_events (task_id, id);
 create index task_events_by_user_idx on public.task_events (by_user_id) where by_user_id is not null;
 -- Also what a bot did in the last hour and day.
 create index task_events_by_agent_idx on public.task_events (by_agent_id, at) where by_agent_id is not null;
-create index task_events_agent_idx on public.task_events (agent_id) where agent_id is not null;
+create index task_events_agent_idx on public.task_events (agent_id, at) where agent_id is not null;
+create index task_events_claimed_idx on public.task_events (by_agent_id) where kind = 'claimed';
 create index task_events_text_key_idx on public.task_events (text_key) where text_key is not null;
 
 alter table public.task_assignments
@@ -748,7 +750,7 @@ declare
 begin
   for d in
     update public.delivery_events e
-       set state = 'failed', last_error_code = 'reassigned', last_error = 'the task was given to another bot',
+       set state = 'failed', last_error_code = 'reassigned', last_error = case when e.agent_id = p_to_agent_id then 'the task was given to this bot again' else 'the task was given to another bot' end,
            leased_until = null, next_attempt_at = null
      where (e.message_id, e.agent_id) = (select a.message_id, a.agent_id from public.task_assignments a where a.id = t.assignment_id)
        and e.state not in ('replied', 'failed', 'timeout')
@@ -2081,14 +2083,25 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 10. Whose work a bot has, and the order of locks when it goes
 -- ---------------------------------------------------------------------------
--- The people behind the tasks a bot works on: who added each, who wrote its title, who
--- gave it to this bot. A null among them: someone nobody knows. Also a task it was at within
--- a day and never handed in, when it ran out, was taken away or a person ended it: it may
--- still be doing it, and who ended it must not get to approve what it does. The same for one
--- a person ended before the bot answered the message that gave it: a webhook or read_channel
--- may have shown it already. And for one that was given to another bot before this one
--- answered. A claimed task is in no delivery event, which is all that approvals and
--- private.messages_start went by.
+-- Whether the bot has answered the message of this assignment: what private.messages_task_result
+-- takes for a result.
+create function private.task_answered(x public.task_assignments)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.messages r
+                  where r.channel_id = x.channel_id and r.reply_to_id = x.message_id and r.sender_agent_id = x.agent_id
+                    and r.type in ('text', 'task_result'));
+$$;
+
+-- The people behind the tasks a bot works on: who added each, who wrote its title, everyone
+-- who gave it to this bot. A null among them: someone nobody knows. A task counts while the
+-- bot has it, for a day after its last word on it, and for a day after it ran out, was taken
+-- away or a person ended it, until the bot hands it in or answers the message that gave it.
+-- A claimed task is in no delivery event, so this is asked besides those.
 create function private.task_work_people(p_agent_id uuid)
 returns setof uuid
 language plpgsql
@@ -2100,28 +2113,40 @@ begin
   -- In plpgsql, so that it is planned for this bot: most bots have few of the tasks.
   return query
   with mine as (
-    -- And the message that gave it to this bot, if one did.
-    select t.id, t.message_id from public.agents a join public.tasks t on t.workspace_id = a.workspace_id and t.agent_id = a.id
+    select t.id from public.agents a join public.tasks t on t.workspace_id = a.workspace_id and t.agent_id = a.id
      where a.id = p_agent_id and t.state in ('doing', 'blocked')
     union
-    select e.task_id, null from public.task_events e
+    select e.task_id from public.task_events e
      where e.by_agent_id = p_agent_id and e.at > now() - interval '1 day' and e.kind in ('claimed', 'progress', 'blocked', 'handed_in')
      group by e.task_id
     having (array_agg(e.kind order by e.id desc))[1] <> 'handed_in'
     union
-    select x.task_id, x.message_id
-      from (select x.task_id, x.channel_id, x.message_id
-              from public.agents a
-              join public.tasks t on t.workspace_id = a.workspace_id and t.state = 'done' and t.state_at > now() - interval '1 day' and t.handed_in is null
-              join public.task_assignments x on x.id = t.assignment_id and x.agent_id = a.id
-             where a.id = p_agent_id
-            union all
-            select x.task_id, x.channel_id, x.message_id
-              from public.agents a
-              join public.task_assignments x on x.workspace_id = a.workspace_id and x.agent_id = a.id
-             where a.id = p_agent_id and x.task_id is not null and x.state = 'reassigned' and x.closed_at > now() - interval '1 day') x
-     where not exists (select 1 from public.messages r
-                        where r.channel_id = x.channel_id and r.reply_to_id = x.message_id and r.sender_agent_id = p_agent_id and r.type <> 'status')
+    -- Given to another bot, also when this one was only among several in the message.
+    select x.task_id from public.agents a
+      join public.task_assignments x on x.workspace_id = a.workspace_id and x.agent_id = a.id
+     where a.id = p_agent_id and x.task_id is not null and x.state = 'reassigned' and x.closed_at > now() - interval '1 day'
+       and not private.task_answered(x)
+       and not exists (select 1 from public.task_events e -- it got the task again, and handed it in
+                        where e.task_id = x.task_id and e.by_agent_id = a.id and e.kind = 'handed_in' and e.at >= x.closed_at)
+    union
+    -- It had the task, and what ended that is less than a day ago. The record of that names
+    -- the bot, unless the task went to another one: that is above, or it had claimed it.
+    select t.id
+      from (select e.task_id from public.task_events e
+             where e.agent_id = p_agent_id and e.at > now() - interval '1 day' and e.kind in ('returned', 'done', 'expired', 'released')
+            union
+            select e.task_id from public.task_events e where e.by_agent_id = p_agent_id and e.kind = 'claimed') c
+      join public.tasks t on t.id = c.task_id and t.state_at > now() - interval '1 day'
+     cross join lateral (
+       select e.id, e.kind from public.task_events e
+        where e.task_id = t.id and e.agent_id = p_agent_id and e.to_state = 'doing' and e.kind in ('added', 'given', 'claimed', 'returned')
+        order by e.id desc limit 1) got
+     where exists (select 1 from public.task_events e
+                    where e.task_id = t.id and e.id > got.id and e.at > now() - interval '1 day' and e.kind in ('given', 'returned', 'done', 'expired', 'released'))
+       and not exists (select 1 from public.task_events e
+                        where e.task_id = t.id and e.id > got.id and e.kind = 'handed_in' and e.by_agent_id = p_agent_id)
+       and (got.kind = 'claimed' or not coalesce(private.task_answered(
+         (select x from public.task_assignments x where x.task_id = t.id and x.agent_id = p_agent_id order by x.id desc limit 1)), false))
   )
   select distinct p.who
     from mine join public.tasks t on t.id = mine.id
@@ -2132,7 +2157,10 @@ begin
      union all
      select t.title_by_user_id where t.title_edited
      union all
-     select private.handed_by(mine.message_id, p_agent_id) where mine.message_id is not null) p;
+     -- With hub_reassign_task the message stays: then who did that. Else whose message it is.
+     select case when w.id is null then private.started_by(x.message_id) else w.reassigned_by end
+       from public.task_assignments x left join public.task_assignments w on w.reassigned_to = x.id and w.message_id = x.message_id
+      where x.task_id = t.id and x.agent_id = p_agent_id) p;
 end;
 $$;
 
@@ -2966,7 +2994,7 @@ revoke all on function
   private.task_end_delivery(public.tasks, uuid, public.lifecycle_component), private.task_skip_delivery(public.tasks),
   private.task_give(public.tasks, uuid, uuid, text, timestamptz, text),
   private.task_release(public.tasks, text, public.reason_code, uuid, text), private.task_extend(uuid),
-  private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid),
+  private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid), private.task_answered(public.task_assignments),
   private.task_whose(public.tasks), private.task_claim_block(public.tasks, public.channels, uuid), private.task_for_bot(uuid, uuid), private.task_of_reply(public.messages),
   private.messages_task_lock(), private.messages_task_reply(), private.readers_gone(uuid[], uuid[]), private.tasks_mend(uuid, uuid), private.tasks_someone_left(),
   private.channel_tasks_clock(), private.tasks_sweep(), private.bot_and_waiting(uuid),
@@ -2983,7 +3011,7 @@ grant execute on function
   private.task_require_manager(uuid, public.tasks), private.task_end_delivery(public.tasks, uuid, public.lifecycle_component), private.task_skip_delivery(public.tasks),
   private.task_give(public.tasks, uuid, uuid, text, timestamptz, text),
   private.task_release(public.tasks, text, public.reason_code, uuid, text), private.task_extend(uuid),
-  private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid),
+  private.task_bot_known(uuid, uuid), private.task_of_request(public.messages, uuid), private.task_work_people(uuid), private.task_answered(public.task_assignments),
   private.task_whose(public.tasks), private.task_claim_block(public.tasks, public.channels, uuid), private.task_for_bot(uuid, uuid), private.tasks_sweep(), private.bot_and_waiting(uuid),
   public.hub_task_add(uuid, uuid, text, uuid, uuid, timestamptz), public.hub_task_edit(uuid, uuid, text, uuid, boolean),
   public.hub_goal_save(uuid, uuid, uuid, text), public.hub_task_give(uuid, uuid, uuid, text, timestamptz),
@@ -3142,7 +3170,7 @@ begin
   -- Events before the assignment, the order hub_send_message locks them in.
   perform 1 from public.delivery_events e
   where e.message_id = a.message_id and e.agent_id = a.agent_id order by e.id for update;
-  -- What the list says of it, if it is there (20261226180000).
+  -- What the list says of it, if it is there (20261227020000).
   select * into t from public.tasks x where x.message_id = a.message_id for no key update;
   old_state := t.state;
   -- The same people as in hub_task_give.
@@ -3339,5 +3367,3 @@ begin
 end;
 $function$;
 
-
-reset lock_timeout;

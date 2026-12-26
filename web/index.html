@@ -29,7 +29,7 @@
 <link rel="modulepreload" href="sound.js">
 <link rel="modulepreload" href="faces.js">
 <link rel="modulepreload" href="supabase.js">
-<link rel="modulepreload" href="vendor/supabase-js-2.49.4/supabase.js">
+<link rel="preload" as="script" href="vendor/supabase-js-2.121.0/supabase.js">
 <link rel="modulepreload" href="app.js">
 <script src="theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
@@ -509,6 +509,8 @@
 <script type="module" src="i18n.js"></script>
 <script type="module" src="phone.js"></script>
 <script type="module" src="sound.js"></script>
+<!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
+<script defer src="vendor/supabase-js-2.121.0/supabase.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

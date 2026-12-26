@@ -8,6 +8,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-account-"));
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
@@ -51,7 +52,7 @@ function from(t) {
 let authCb, signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
 globalThis.__mock = { createClient: () => ({
   from, rpc: async () => ({ data: [], error: null }), removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); } },
+  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
 }) };
 globalThis.fetch = async (url) => (url.endsWith("/owner/me/name")
