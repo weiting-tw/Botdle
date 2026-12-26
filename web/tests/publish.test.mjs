@@ -25,10 +25,13 @@ const isPage = (f) => path.basename(f) === "index.html";
 const numbered = files(web).filter((f) => ours(f) && /\.(m?js|css)\?v=/.test(fs.readFileSync(path.join(web, f), "utf8")));
 check("no source in web/ has a ?v= on a script or style (publishing adds it)", !numbered.length, numbered.join(" "));
 
-// --- the copy of the real web/
+// --- the copy of the real web/, without the page of licenses: licenses.test.mjs has what that adds
 const node = (prog, ...args) => spawnSync(process.execPath, [prog, ...args], { encoding: "utf8" });
+const real = path.join(tmp, "real/scripts/publish-web.mjs");
+fs.cpSync(web, path.join(tmp, "real/web"), { recursive: true, filter: (f) => f !== path.join(web, "tests") });
+fs.mkdirSync(path.dirname(real)); fs.copyFileSync(script, real);
 const out = path.join(tmp, "out");
-const built = node(script, "build", out, "81");
+const built = node(real, "build", out, "81");
 check("build of web/ succeeds", built.status === 0, built.stderr);
 if (built.status === 0) {
   // sw.js is code, and still only at the top: a browser asks for it at that one address.
@@ -69,7 +72,7 @@ check("and what it shows is at a fixed address too", [...worker.matchAll(/"(icon
 const withNews = (name, news) => {
   const dir = path.join(tmp, name);
   process.env.PUBLISH_NEWS = news;
-  const r = node(script, "build", dir, "81");
+  const r = node(real, "build", dir, "81");
   delete process.env.PUBLISH_NEWS;
   check(`build with ${name} succeeds`, r.status === 0, r.stderr);
   return dir;
@@ -163,7 +166,7 @@ const folders = (from, to) => Object.fromEntries(by(from, to).map((v) => [`v${v}
 push(path.join(tmp, "seed"), "gh-pages", { "index.html": `<script type="module" src="app.js?v=80"></script>`, "about/index.html": "old", "install.sh": "old", ".nojekyll": "",
   "app.js": "old", "home.js": "old", "style.css": "old", "pdf-view.html": "old", "vendor/x.js": "old", ...folders(48, 79) });
 // Someone else moves main on; this clone has not fetched that, and has work of its own that is not on main.
-git(tmp, "clone", "-q", "-b", "main", bare, other);
+git(tmp, "clone", "-q", "--no-local", "-b", "main", bare, other);
 push(other, "main", { "web/llms.txt": "newer than the clone\n" });
 push(clone, "topic", { "web/local.js": "// committed, but not on main\n" });
 fs.appendFileSync(path.join(clone, "web/app.js"), "// not committed\n");
@@ -283,7 +286,7 @@ let theirs;
 stale = () => {
   if (!theirs) {
     const dir = path.join(tmp, "rival");
-    git(tmp, "clone", "-q", "-b", "gh-pages", bare, dir);
+    git(tmp, "clone", "-q", "--no-local", "-b", "gh-pages", bare, dir);
     push(dir, "gh-pages", { "theirs.txt": "x" });
     theirs = head();
   }
@@ -295,7 +298,7 @@ stale = () => false;
 
 // The pages still use an old folder after many publishes that stopped: it stays.
 const late2 = path.join(tmp, "late");
-git(tmp, "clone", "-q", "-b", "gh-pages", bare, late2);
+git(tmp, "clone", "-q", "--no-local", "-b", "gh-pages", bare, late2);
 push(late2, "gh-pages", { ...folders(90, 130), "index.html": `<script type="module" src="v60/app.js?v=60"></script>` });
 r = await publish();
 check("the folder the pages use is never removed", r.status === 0 && online() === 131 && kept()[0] === 60 && kept().length === 30, `${kept().join(" ")} ${r.text}`);

@@ -80,6 +80,7 @@
 | B11 | 網頁讀到邀請連結就把 token 從網址列拿掉，之後只放在 POST 的內容裡；暫存在這台裝置最多 1 小時，加入、拒絕或失效時刪除；本人按下加入之前不會加入 | `takeInvite`、`keptInvite`、`answerInvite`（`web/app.js`） | `W/workspaces.test.mjs`「the token is out of the address at once」「asked before a workspace is made or anything is joined」「and the token is kept nowhere」 |
 | B12 | 登入信的按鈕只打開頁面，本人按下登入才會用掉；網頁一讀到就把 token 從網址列拿掉，也不存下來；已經登入的人不會因此換成別人。寄到哪個 email 只在這台裝置記最多 1 小時，登入或換 email 就刪 | `takeMailLink`、`setMailed`（`web/app.js`） | `W/phone.test.mjs`「one more press, and the token is out of the address」；`W/signout.test.mjs`「they stay, are told, and the link is not used」「the address the mail went to is no longer kept」 |
 | B13 | 只看得到、只能登出自己的登入。別人的、不存在的、已經結束的編號，答案都一樣。AI 助理的 token 和已經登出的裝置都不能用這些功能。畫面拿不到 IP | `my_sign_ins`、`sign_out_device`、`sign_out_other_devices`、`signed_in_now`（`M/20261226130000_devices.sql`） | `T/devices.sql`「someone else's: nothing」「who was signed out can't sign out the others」；`T/http_devices.py`「at once: the phone gets no new token」 |
+| B14 | 登出的裝置，下一次讀寫資料庫就被拒絕（401 `signed_out`）。已經連著的即時更新，從下一則異動起什麼都收不到；新的檔案連結、上傳和圖示下載也馬上被拒絕。沒登入的請求、service role、還登入著的裝置和 AI 助理不受影響。檢查本身出錯時放行，並在 log 留警告，不會把所有人鎖在外面 | `private.sign_in_ended`、`check_sign_in`（PostgREST 每個請求先問）、policy `sign_in_not_ended`（即時更新的每張表和 `storage.objects`）（`M/20261226150000_sign_out_now.sql`） | `T/sign_out_now.sql`；`T/http_sign_out_now.py` |
 
 ### 人的決定、bot 的上限
 
@@ -144,7 +145,8 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |
 | 成員被移出後，先前拿到的附件網址最多還能開 1 小時 | 同上 |
 | 按「登出」只登出這一台裝置，其他裝置不受影響。要登出別台，到「設定」逐一登出，或登出其他所有裝置；AI 助理和 bot 不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4、5 題 |
-| 從別台登出的裝置馬上拿不到新的 token，也不能再用 `api`；手上的 token 到期前（最多 1 小時）仍可能讀得到資料 | [push-notifications.md](push-notifications.md#登出時怎麼清掉)；`T/http_devices.py`「until its token expires the phone can still read」 |
+| 登出後，那台裝置已經拿到的檔案連結收不回來：下載連結最多還能用 1 小時；上傳連結最多 2 小時，但傳上來的檔案掛不到訊息上，約一天後清掉 | Supabase 簽過的連結不能撤回；[account-deletion.md](account-deletion.md#4-刪完之後) |
+| 資料列刪除時，即時更新的通知不經過 RLS，已經登出但還連著的裝置也收得到。裡面只有那一列的編號 | [Supabase 的說明](https://supabase.com/docs/guides/realtime/postgres-changes) |
 
 ## 5. 要不要擋合併
 
@@ -161,6 +163,7 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 | 新增的東西 | 至少要符合 |
 |---|---|
 | `public` 的表 | A1、A4；登入的人能直接寫的欄位要逐一列出 |
+| 即時更新（publication `supabase_realtime`）的表 | B14：要有 policy `sign_in_not_ended` |
 | `private` 的表或函式 | 不開給 `anon`；要開給 `authenticated`，就得自己檢查身分，或寫明由哪個呼叫端或 RLS 檢查 |
 | `hub_*` 函式、API 路徑、MCP 工具 | A3、A4、A7、B7；會改權限的要寫稽核紀錄 |
 | 會叫醒 bot 或把工作交給 bot 的新路徑 | D5 到 D8、D11 |

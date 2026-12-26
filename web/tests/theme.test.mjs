@@ -17,7 +17,7 @@ const tokens = bare(css.slice(0, at)), rules = bare(css.slice(at));
 // --- no colour outside the tokens. A mask is no colour: only how much shows.
 const literals = (s) => s.replace(/--fade:[^;]*;/g, "").match(/#[0-9a-f]{3,8}\b(?![^{};]*\{)|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\([^)]*\)|[:\s,](?:white|black|red|green|blue|gray|grey|yellow|orange|purple|pink)(?=[\s;,)}])/gi) ?? [];
 check("a colour written into a rule is found", ["a { color: #fff; }", "a { border: 1px solid rgba(0, 0, 0, .1); }", "a { color: white }", "a{background:#1D4ED8}"].every((s) => literals(s).length === 1) && !literals("#add-back { color: var(--bad); } #face, #dead:hover { top: 0 }").length);
-for (const [file, text] of [["style.css", rules], ["about/about.css", bare(read("about/about.css"))], ["oauth/consent/consent.css", bare(read("oauth/consent/consent.css"))], ["scripts/policies/page.css", bare(read("../scripts/policies/page.css"))]]) {
+for (const [file, text] of [["style.css", rules], ["about/about.css", bare(read("about/about.css"))], ["oauth/consent/consent.css", bare(read("oauth/consent/consent.css"))], ...["policies", "licenses"].map((f) => `scripts/${f}/page.css`).map((f) => [f, bare(read(`../${f}`))])]) {
   check(`${file}: rules only use the tokens`, at > 0 && !literals(text).length, literals(text).join(" "));
 }
 const code = ["app.js", "home.js", "faces.js", "theme.js"].flatMap((f) => (read(f).replace(/^\s*\/\/.*$/gm, "").match(/["'`]#[0-9a-f]{6}["'`]|rgba?\(/gi) ?? []).map((m) => `${f}: ${m}`));

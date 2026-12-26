@@ -401,6 +401,9 @@ create policy no_oauth_clients on public.task_events as restrictive for all to a
   using ((select auth.jwt() ->> 'client_id') is null) with check ((select auth.jwt() ->> 'client_id') is null);
 
 alter publication supabase_realtime add table public.tasks;
+-- As on every table of the publication: nothing for a device that is signed out.
+create policy sign_in_not_ended on public.tasks as restrictive for all to authenticated
+  using ((select nullif(private.sign_in_ended(), true)) is not null) with check ((select nullif(private.sign_in_ended(), true)) is not null);
 
 -- Tasks as the hub and the page get them, in the order asked for. Who may see
 -- them is decided before.

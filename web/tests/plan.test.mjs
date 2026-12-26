@@ -173,7 +173,7 @@ const ticks = () => [...d.querySelectorAll("#plan-body input[type=checkbox]")], 
 check("every bot is there, and what one takes that looks in now and then", ticks().length === 4 && planSheet().includes("算 0.25 個"), planSheet());
 const tick = (i, yes) => { const x = ticks()[i]; if (!x) return; x.checked = yes; x.dispatchEvent(new w.Event("change", { bubbles: true })); };
 const unsaved = ticks().map((x) => x.checked).join(); tick(0, !ticks()[0].checked);
-const settings = d.getElementById("settings-sheet"); settings.open = false; settings.dispatchEvent(new w.Event("close")); await wait(); d.getElementById("me").click(); await wait(); nav().click(); await wait();
+const settings = d.getElementById("settings-sheet"); settings.open = false; settings.dispatchEvent(new w.Event("close")); await wait(); d.getElementById("set-open").click(); await wait(); nav().click(); await wait();
 check("picked but not saved: not picked any more the next time", ticks().map((x) => x.checked).join() === unsaved, ticks().map((x) => x.checked).join());
 [0, 1, 2, 3].forEach((i) => tick(i, true));
 const full = keep()?.disabled; tick(1, false);

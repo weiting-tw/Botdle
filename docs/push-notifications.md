@@ -262,9 +262,9 @@ flowchart LR
 欄位見 `supabase/migrations/20261226140000_push_notifications.sql`：總開關、試用名單、訂閱（一個瀏覽器一筆）、頻道靜音、個人選項、正在看哪個頻道、等著送的佇列、簽章、測試通知的次數。佇列只有編號，沒有訊息文字。
 
 - **權限**：收回 `anon` 和 `authenticated` 的權限，`service_role` 也一樣，開啟 RLS 但不給 policy。只有函式讀得到：`api` 用 `hub_push_*`，登入的網頁用 `push_state` 和 `push_seen`。
-- **登記訂閱**：`session_id` 從登入 token 取，不收網頁傳來的值，並確認那次登入還在 `auth.sessions`。登出後，舊 token 在到期前仍可能被接受。
+- **登記訂閱**：`session_id` 從登入 token 取，不收網頁傳來的值，並確認那次登入還在 `auth.sessions`。已經登出的裝置，資料庫在每個請求前就會拒絕（`20261226150000_sign_out_now.sql`）；但那道檢查出錯時會放行，所以這裡還是要自己查。
   - 經過 `api` 的請求多一層保護：`ownerId()` 會問 Supabase Auth，[那次登入不在了就會拒絕](https://supabase.com/docs/guides/auth/debugging/error-codes)。資料庫函式還是要自己再查一次。
-- **記錄「正在看」**：人和登入編號一律從 token 取（`auth.uid()` 和 `auth.jwt()`），不能當參數傳入，否則可以冒充別人，讓他收不到通知。這個函式不經過 `api`，沒有上面那層保護，所以一定要自己查登入還在不在，也要查這個人讀不讀得到那個頻道。
+- **記錄「正在看」**：人和登入編號一律從 token 取（`auth.uid()` 和 `auth.jwt()`），不能當參數傳入，否則可以冒充別人，讓他收不到通知。這個函式不經過 `api`，少了 Supabase Auth 那層保護，所以一定要自己查登入還在不在，也要查這個人讀不讀得到那個頻道。
 - **訂閱連到 `auth.sessions`（`on delete cascade`）。** 在這台登出、從別台登出或刪除帳號，訂閱和還沒送的通知會馬上跟著刪。
 - **每人最多 20 筆訂閱**，超過就刪掉最久沒成功送出的那筆。
 - **觸發**：在 `public.messages` 和 `public.approvals` 各新增一個獨立的 AFTER INSERT trigger。出錯只發 warning，不能擋住訊息或請求。

@@ -329,7 +329,7 @@ begin
   if (select allowed_mime_types from storage.buckets where id = 'attachments') && array['text/html', 'image/svg+xml', 'application/xhtml+xml', 'text/xml'] then
     failures := failures || 'bucket takes a type that runs in a browser'::text;
   end if;
-  checks := checks + 1; select count(*) into n from pg_policies where schemaname = 'storage' and tablename = 'objects'
+  checks := checks + 1; select count(*) into n from pg_policies where schemaname = 'storage' and tablename = 'objects' and permissive = 'PERMISSIVE'
     and ((coalesce(qual, '') || coalesce(with_check, '')) ilike '%attachments%'
          or (coalesce(qual, '') || coalesce(with_check, '')) not ilike '%bucket_id%');
   if n <> 0 then failures := failures || format('%s Storage policies could open the bucket', n); end if;

@@ -43,6 +43,8 @@
 | `web/install.sh` | 加跑 `python3 connector/tests/test_install.py` |
 | `scripts/`（發佈和網址）、`proxy/` | `node web/tests/publish.test.mjs`、`node web/tests/move.test.mjs`、`node web/tests/mcp-address.test.mjs`、`ONLY=move web/tests/flows.sh chromium`。只改這裡時，GitHub 不會跑「流程」 |
 | `docs/policies/` 的四份政策和 `values.json`、`scripts/policies.mjs`、`scripts/policies/` | `node web/tests/policies.test.mjs`、`ONLY=polic node web/tests/browser.mjs`。還缺什麼用 `node scripts/policies.mjs` 看 |
+| 新增、升級或拿掉第三方套件（`web/vendor/`、`npm:` 的 import、`connector/requirements-e2e.txt`），或改 `scripts/components.mjs`、`scripts/components/` | `node scripts/components.mjs update`（要網路），再跑 `node web/tests/sbom.test.mjs`、`node web/tests/licenses.test.mjs`。`web/vendor/` 的表格要自己先改，見它的 README |
+| `scripts/licenses.mjs`、`scripts/licenses/`（第三方授權頁） | `node web/tests/licenses.test.mjs`、`node web/tests/policies.test.mjs`、`ONLY=licens node web/tests/browser.mjs` |
 | `web/vendor/` | 先看 `web/vendor/README.md`，再跑 `node web/tests/vendor.test.mjs` 和瀏覽器 |
 
 動到草稿、切換頻道、手機版面或多個 bot 的顯示、工作區名稱，再跑「流程」；其餘的由 GitHub 跑。只改文件不用在本機跑測試。
@@ -61,7 +63,7 @@ npx --yes supabase@3.8.0 stop --no-backup
 - 雲端 VM 的 Docker 不會自己起來，暫停後也會停。跑任何要 Docker 的測試前先跑 `.claude/skills/verify/docker.sh`；少了這步，會看到 `the api function did not answer`。
 - 雲端用 root 執行，`test_auto_update.py` 有 4 項（唯讀資料夾）會失敗，不是你改壞的。換一般使用者跑：`runuser -u ubuntu -- env HOME=/home/ubuntu PYTHONDONTWRITEBYTECODE=1 python3 connector/tests/test_auto_update.py`
 - 雲端只有 Chromium。WebKit 的流程測試由 GitHub 跑。
-- 在 `web/tests` 用 `npm install --no-save` 一次裝齊 `jsdom` 和 `playwright`，分兩次裝，後一次會刪掉前一次的。
+- 在 `web/tests` 用 `npm install --no-save` 一次裝齊 `jsdom`、`ajv` 和 `playwright`，分開裝，後一次會刪掉前一次的。
 - 改 `supabase/db-functions/` 裡有的函式，要改那個檔再產生 migration，步驟見 [supabase/README.md](supabase/README.md#functions-kept-in-full)。
 - `web/index.html` 和 `web/oauth/consent/index.html` 的 CSP 都寫死了 `web/config.js` 裡的 Supabase 網址，要一起改。
 
