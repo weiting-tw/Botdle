@@ -11,6 +11,8 @@ export const WHY = {
   fingerprint_mismatch: "e2e.why.number", own_key_mismatch: "e2e.why.ownkeys", not_allowed: "e2e.why.notmanager",
   no_wrap: "e2e.why.notin", not_in_roster: "e2e.why.notin", removed: "e2e.why.notin", too_large: "e2e.why.long",
 };
+// Why bots can't be added, when it is the same for all of them.
+const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.botnokeys": "e2e.add.botnokeys.all", "e2e.add.mcp": "e2e.add.mcp.all" };
 const line = (el, k, values) => el("p", {}, parts(k, values));
 
 export const roomPages = {
@@ -82,10 +84,13 @@ export const roomPages = {
     const { el } = this, id = this.room, list = el("div", { class: "e2e-pick" }, el("p", { class: "muted" }, t("loading")));
     this.candidates(id).then(({ can, cannot }) => {
       if (this.page !== "room_add" || this.room !== id) return;
-      const row = (m, more) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), el("span", {}, more)),
+      const row = (m, more) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), more && el("span", {}, more)),
         m.enc ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
+      // Bots that all wait for the same thing: it is said once, above them.
+      const bots = cannot.filter(([m]) => m.kind === "bot"), why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
       list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind === "bot" ? "e2e.member.bot" : "e2e.member.person"))) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
-        ...(cannot.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.map(([m, why]) => row(m, t(why)))] : []));
+        ...(cannot.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.filter(([m]) => m.kind !== "bot").map(([m, k]) => row(m, t(k))),
+          why && el("p", { class: "muted small" }, t(ALL[why] ?? why)), ...bots.map(([m, k]) => row(m, why ? null : t(k)))].filter(Boolean) : []));
     }, (e) => list.replaceChildren(el("p", { class: "error" }, this.friendly(e))));
     return [line(el, "e2e.add.lead"), list];
   },
@@ -104,7 +109,7 @@ export const roomPages = {
     const waits = stop ? can.filter((m) => m.kind === "bot" && !here.some((x) => x.id === m.id)) : []; // no new bot in a paused channel; another computer of one that is in may come
     const known = (who) => can.some((m) => m.id === who) || here.some((m) => m.id === who);
     const cannot = [...people.filter((p) => !known(p.user_id)).map((p) => [{ id: p.user_id, kind: "person" }, "e2e.add.nokeys"]),
-      ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, this.byConnector(a) ? "e2e.add.oldconnector" : "e2e.add.mcp"])];
+      ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, !this.byConnector(a) ? "e2e.add.mcp" : this.noLockYet(a) ? "e2e.add.oldconnector" : "e2e.add.botnokeys"])];
     return { can: can.filter((m) => !waits.includes(m)), cannot: [...waits.map((m) => [{ id: m.id, kind: "bot" }, "err.channel.paused"]), ...cannot] };
   },
   // The 30 digits, compared outside Botdle: the server could have handed out another key.

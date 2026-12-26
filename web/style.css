@@ -1172,7 +1172,8 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #channels .i-lock, #channel-title .i-lock, #channel-sheet-title .i-lock, #e2e-title .i-lock, .hit .i-lock { width: 1em; height: 1em; vertical-align: -.12em; }
 .closed { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); } .closed .i { width: 16px; height: 16px; flex: none; } .closed.warn { color: var(--warn); }
 .empty-lock .i { width: 40px; height: 40px; color: var(--muted); }
-.kind { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 0; min-height: 44px; } .kind > span { display: grid; gap: 2px; } .kind input { margin-top: 3px; }
+.kind { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 0; min-height: 44px; } .kind > span { display: grid; gap: 2px; } .kind input { width: 20px; height: 20px; min-height: 20px; margin: 2px 0 0; padding: 0; border-radius: 50%; accent-color: var(--accent); }
+.kind input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
 .kind:has(input:disabled) b { color: var(--muted); }
 .e2e-code.long code { display: block; font-size: 15px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
 .e2e-pick { display: grid; gap: 12px; } #channel-people .e2e-more button { width: auto; }
