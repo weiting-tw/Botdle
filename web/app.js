@@ -6668,11 +6668,20 @@ let stick = true, size = null;
 // Whether someone is right at the newest message. A picture that gets its height once it
 // is here moves the end away; only going up leaves it.
 let atEnd = true, endTop = 0;
-const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
+// The button that leads down takes room beside the bots to mention. When the size of something is what brings or takes it, that
+// waits for the next frame: the browser has told the sizes around it already.
+function sized(run) {
+  const button = $("to-latest"), was = button.hidden;
+  run();
+  if (button.hidden === was) return;
+  button.hidden = was;
+  requestAnimationFrame(() => { button.hidden = !S.at && fromEnd() < 400; });
+}
+const grown = globalThis.ResizeObserver && new ResizeObserver(() => sized(() => {
   const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
   if (li) toMiddle(li);
   else if (atEnd) toBottom();
-});
+}));
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {
   const box = $("messages");
@@ -6699,7 +6708,7 @@ $("mention-chips").addEventListener("focusin", chipSeen);
 let still = 0;
 window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
+  new ResizeObserver(() => sized(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); })).observe($("messages"), { box: "border-box" });
   new ResizeObserver(() => requestAnimationFrame(chipsEdge)).observe($("mention-chips"));
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"]]) {

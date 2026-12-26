@@ -333,7 +333,7 @@ const updateCard = (page) => page.evaluate(() => {
   };
 });
 
-await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)/ /* what the reload cuts off */ }, async (b) => {
+await part("app window", { signedIn: false, app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)|Context is stopped/ /* what the reload cuts off */ }, async (b) => {
   const { page, $, call, p } = b;
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-other", name: "other" });
   await page.goto(home);
@@ -632,9 +632,7 @@ await part("channel address", {}, async (b) => {
   await page.reload();
   check("channel address: the page loaded again", await shows("in plans", Y), page.url());
 });
-// The button to the newest message shares a line with the bots to mention, so the list gets lower while the browser tells its
-// size: it says so once, and draws it in the next frame. Not when that button takes no room of its own.
-await part("files", { acceptDownloads: true, fine: /ResizeObserver loop|^pageerror: $/ }, async (b) => {
+await part("files", { acceptDownloads: true }, async (b) => {
   const { page, $, context } = b;
   await enter(b);
   const row = (text) => $("#messages .msg").filter({ hasText: text }), photo = $("#messages .photo img").first();
@@ -3521,6 +3519,18 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     for (let i = log.length; i--;) if (/status of 404/.test(log[i])) log.splice(i, 1);
     for (let i = site.missing.length; i--;) if (site.missing[i].includes("/v80/pdf-view.html")) site.missing.splice(i, 1);
   });
+}
+// ---- a laptop with a mouse and a screen that is touched ----
+// Playwright has only the one or the other, so this is a browser told what there is: 4 is a mouse, 2 a finger.
+if (engine === "chromium" && (!ONLY || "side bar, rows of channels".includes(ONLY))) {
+  walked++;
+  const least = async (kinds) => {
+    const own = await playwright.chromium.launch({ args: [`--blink-settings=availablePointerTypes=${kinds},primaryPointerType=4`] }), page = await own.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.setContent(`<base href="${home}"><style>${readFileSync(new URL("../style.css", import.meta.url), "utf8")}</style><div id="side-scroll"><ul id="channels"><li><button>general</button></li></ul></div>`);
+    const high = await page.locator("#channels button").evaluate((n) => n.offsetHeight); await own.close(); return high;
+  };
+  const got = [await least(4), await least(6)];
+  check("side bar, rows of channels: 36px with a mouse, 44px where a finger may press them too", got[0] === 36 && got[1] === 44, got);
 }
 await browser.close(); server.close(); proxy.close();
 if (ONLY) check(`a part has "${ONLY}" in its name`, walked > 0);
