@@ -32,6 +32,8 @@ function purl(url, name, version, where = name) {
   const at = (type, n = name) => `pkg:${type}/${n.replace("@", "%40")}@${version}`;
   if (url === `https://registry.npmjs.org/${name}/-/${name.split("/").at(-1)}-${version}.tgz`) return at("npm");
   if (url === `https://static.crates.io/crates/${name}/${name}-${version}.crate`) return at("cargo");
+  const [, own, file] = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/files\/\d+\/([\w.-]+)$/.exec(url) ?? []; // a file of a release
+  if (file?.includes(version)) return `pkg:github/${own.toLowerCase()}@${version}`;
   const [, repo, ref, sub] = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:tree|blob)\/([\w.-]+)(?:\/(.+))?$/.exec(url) ?? no(where, `${url} is not the npm tarball or crate of ${name} ${version}, nor a place on GitHub`);
   // A place that has it in some version of its own, such as the fonts in the repository of PDF.js.
   if (!ref.includes(version)) return at("generic", name.toLowerCase().replace(/[^a-z0-9.]+/g, "-"));
@@ -66,6 +68,26 @@ const SIGNS = [
   [/\/registry\/src\/[^/\s]+\/([\w-]+?)-(\d+\.\d+\.\d+[\w.+-]*)\//g, (m) => [m[1], m[2]]],
   [/\x0cwasm-bindgen[\x01-\x1f](\d+\.\d+\.\d+)/g, (m) => ["wasm-bindgen", m[1]]],
 ];
+// What a font says about itself, in its table "name": https://learn.microsoft.com/typography/opentype/spec/name
+// -> { 5: the versions, 13: the licenses }, as the texts of all its languages
+function fontNames(font, where) {
+  const tables = font.length > 12 ? font.readUInt16BE(4) : 0, at = Array.from({ length: tables }, (_, i) => 12 + 16 * i).find((i) => font.toString("latin1", i, i + 4) === "name"), found = { 5: new Set(), 13: new Set() };
+  if (!at) no(where, "it is no font with names in it");
+  const start = font.readUInt32BE(at + 8), texts = start + font.readUInt16BE(start + 4);
+  for (let i = start + 6, end = i + 12 * font.readUInt16BE(start + 2); i < end; i += 12) {
+    const from = texts + font.readUInt16BE(i + 10), bytes = font.subarray(from, from + font.readUInt16BE(i + 8));
+    found[font.readUInt16BE(i + 6)]?.add(font.readUInt16BE(i) === 1 ? bytes.toString("latin1") : Buffer.from(bytes).swap16().toString("utf16le")); // 1: from old Macs, one byte for a letter
+  }
+  return found;
+}
+// How the licenses are called in there. Another one has to be read by someone, and then added here.
+const IN_FONTS = [[/^Licensed under the SIL Open Font License, Version 1\.1$/, "OFL-1.1"]];
+function sameInFont(c, font, file) {
+  const { 5: versions, 13: licenses } = fontNames(font, file);
+  if (!licenses.size) no(file, `the font names no license, and the table says ${c.license}`);
+  for (const l of licenses) if (IN_FONTS.find(([says]) => says.test(l))?.[1] !== c.license) no(file, `the font itself says "${l}", and the table says ${c.license}`);
+  if (![...versions].some((v) => v === `Version ${c.version}`)) no(file, `the font itself says "${[...versions].join('", "')}", and the table says ${c.version}`);
+}
 function rowsOf(root) {
   const file = `${VENDOR}/README.md`, text = read(root, file);
   const packages = table(text, PACKAGES, file).map((r) => ({ name: r.Package, version: r.Version, license: r.License, url: r["npm tarball"], hash: quoted(r["npm integrity"])[0] ?? "", inside: null, listed: quoted(r.Files), dir: `${r.Package.split("/").at(-1)}-${r.Version}` }));
@@ -111,6 +133,7 @@ function readWeb(root) {
   for (const f of there) {
     if (LICENSE.test(f) && !read1.has(f)) no(`${VENDOR}/${f}`, `no component in ${table} has it as its license`);
     if (!LICENSE.test(f) && !claimed.has(f)) no(`${VENDOR}/${f}`, `it belongs to no component in ${table}`);
+    if (/\.(ttf|otf)$/.test(f)) for (const c of all) if (c.files.includes(f)) sameInFont(c, fs.readFileSync(path.join(root, VENDOR, f)), `${VENDOR}/${f}`);
     if (!/\.(m?js|wasm)$/.test(f)) continue;
     const text = fs.readFileSync(path.join(root, VENDOR, f), "latin1");
     for (const [sign, what] of SIGNS) for (const m of text.matchAll(sign)) {
