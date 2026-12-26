@@ -1999,6 +1999,13 @@ await part("🔒 keys from a new channel", LOCK, async (b) => {
   check(`${what}: done, it is the new channel again with 🔒 chosen, the name kept and the focus on 🔒`, back, await backTo(b));
   check(`${what}: the code is kept nowhere, and was sent nowhere`, code.length === 39 && !(await traces(b, code)).length, await traces(b, code));
   await makesIt(b, "secret-trip", what);
+  // What isn't sent there is not kept for later: that is said before they go to another workspace.
+  p.rpc.my_workspaces = fiveOf(5); await $("#body").fill("half a secret");
+  const other = async () => { await $("#menu").click(); await $("#ws-name").click(); await $('#ws-menu [data-key="ws2"]').click(); await $("#ask").waitFor(); };
+  await other(); await shot(b, "ws-unsent");
+  check(`${what}: another workspace: it says what will be gone, and "stay" has the focus`, await $("#ask-title").innerText() === "#secret-trip 還有沒送出的字" && await $("#ask-text").innerText() === "切換後會消失。" && (await $("#ask .row button").allInnerTexts()).join() === "留在這裡,切換" && await $("#ask-no").evaluate((n) => n === document.activeElement));
+  await $("#ask-no").click();
+  check(`${what}: they stay, the text too, and it is stored nowhere`, await $("#ask").isHidden() && await $("#body").inputValue() === "half a secret" && !(await traces(b, "half a secret")).length, await traces(b, "half a secret"));
 });
 await part("🔒 keys, back half way", LOCK, async (b) => {
   const { page, $, p } = b, what = "🔒 keys, back half way", kept = (how, code) => `${what}: ${how} leads to the new channel, the name kept${code ? " and the code gone" : ""}`;

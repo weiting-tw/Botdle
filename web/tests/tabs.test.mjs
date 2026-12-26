@@ -225,10 +225,31 @@ async function two(W = browser(world())) {
   const [, one] = await two(); one.type("a word"); one.pick(LOCKED); await until(() => one.hash() === to(LOCKED)); one.type("under lock"); one.leave();
   check("what is typed in a 🔒 channel is not written down when the page goes, the rest is", !JSON.stringify(one.own).includes("under lock") && one.own[DRAFTS]?.includes("a word"), JSON.stringify(one.own));
 }
+// Going to another workspace: they are asked first, whichever way they go, and what they typed in the 🔒 channel is written nowhere.
 {
+  const asked = (T) => T.$("ask").open, words = (T) => `${T.$("ask-title").textContent} ${T.$("ask-text").textContent} | ${T.$("ask-no").textContent} | ${T.$("ask-yes").textContent}`;
+  const menu = (T) => { T.$("ws-name").click(); T.$("ws-menu").querySelector('[data-key="wc"]').click(); };
+  for (const [way, go] of [["the menu", menu], ["a link", (T) => T.link(CLUB)]]) for (const open of [true, false]) {
+    const [, one] = await two(); one.type("a word"); one.pick(LOCKED); await until(() => one.hash() === to(LOCKED)); one.type("under lock");
+    if (!open) { one.pick(GENERAL); await one.at("in general"); }
+    const what = `${way}, ${open ? "typed in the 🔒 channel that is open" : "left in another 🔒 channel"}`, there = () => one.in() === "Ann's lab" && one.pages === 1 && one.hash() === to(open ? LOCKED : GENERAL) && one.box() === (open ? "under lock" : "a word");
+    await go(one); await until(() => asked(one));
+    check(`${what}: it says what will be gone, before anything`, asked(one) && there() && words(one) === "#vault: text not sent It will be gone when you switch. | Stay here | Switch", `${words(one)} ${one.info()}`);
+    one.$("ask-no").click(); await wait();
+    check(`${what}: "Stay here", and it is all there`, !asked(one) && there(), one.info());
+    let kept = ""; const put = one.own; one.w.addEventListener("pagehide", () => { kept = JSON.stringify(put); });
+    await go(one); await until(() => asked(one)); one.$("ask-yes").click(); const went = await one.at("in the club") && one.in() === "The club";
+    check(`${what}: "Switch" goes, with the word from #general and nothing of the 🔒 channel`, went && kept.includes("a word") && !kept.includes("under lock") && !JSON.stringify([one.own, one.local]).includes("under lock"), `${kept} ${one.info()}`);
+    one.link(LOCKED); await until(() => one.in() === "Ann's lab" && one.hash() === to(LOCKED) && !one.$("app").hidden);
+    check(`${what}: back there, the box is empty`, one.box() === "", one.info());
+  }
+  for (const [what, prepare] of [["only a draft in #general", (T) => T.type("a word")], ["only spaces in the 🔒 channel", async (T) => { T.pick(LOCKED); await until(() => T.hash() === to(LOCKED)); T.type("  "); }]]) {
+    const [, one] = await two(); await prepare(one); menu(one);
+    check(`${what}: it goes at once`, await one.at("in the club") && one.in() === "The club" && !asked(one), one.info());
+  }
   const [, one] = await two(); one.pick(LOCKED); await until(() => one.hash() === to(LOCKED)); one.type("under lock");
-  one.link(TALK); await one.at("in talk"); one.leave();
-  check("nor from the page of another workspace, which doesn't know that channel", !JSON.stringify(one.own).includes("under lock"), JSON.stringify(one.own));
+  const may = one.d.dispatchEvent(Object.assign(new one.w.Event("botdle:reload", { cancelable: true }), { asked: true }));
+  check("a new version waits while something is typed in a 🔒 channel, and writes nothing of it", !may && one.box() === "under lock" && !JSON.stringify(one.own).includes("under lock"), JSON.stringify(one.own));
 }
 
 // ---- Back to a page the browser kept whole ----
@@ -311,8 +332,10 @@ for (const locked of [false, true]) {
   one.hub["/owner/workspaces/create"] = () => { if (!code) throw new Error("invite_required: enter an invite code"); return { workspace: { id: "wc", name: "The club" } }; };
   const submit = (n) => one.$(n).dispatchEvent(new one.w.Event("submit", { cancelable: true }));
   one.$("ws-name").click(); one.$("ws-menu").querySelector('[data-key="add"]').click(); one.$("ws-new-name").value = "New"; submit("ws-new");
-  await until(() => one.$("invite-form")); one.$("invite-code").value = "AAAA"; submit("invite-form"); await until(() => one.pages === 2); await one.at("in the club"); one.link(GENERAL); await until(() => !one.$("app").hidden && one.in() === "Ann's lab" && one.$("messages").textContent);
-  if (locked) check("... but not those of a 🔒 channel, which are written nowhere", going && one.box() === "", one.info());
+  await until(() => one.$("invite-form")); one.$("invite-code").value = "AAAA"; submit("invite-form");
+  if (locked) { await until(() => one.$("ask").open); one.$("ask-yes").click(); }
+  await until(() => one.pages === 2); await one.at("in the club"); one.link(GENERAL); await until(() => !one.$("app").hidden && one.in() === "Ann's lab" && one.$("messages").textContent);
+  if (locked) check("... but not those of a 🔒 channel, which are written nowhere, and that was said first", going && one.box() === "", one.info());
   else check("a new workspace that took an invite code: the words of a message whose file was still going up are in its box", one.box() === "still going up", one.info());
 }
 { // "Duplicate tab" copies the storage of the tab

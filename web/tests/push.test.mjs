@@ -438,6 +438,15 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   P.settings(); await press({ botdle: "has", channel: CH2 }); await press({ botdle: "has", channel: "33333333-3333-4333-8333-333333333333" });
   check("asked whether it has a channel's workspace open: it says so, and nothing on it moves", heard.slice(2).join() === "true,false" && P.$("settings-sheet").open, heard);
 }
+{
+  const D = await switchedOn(), P = await open(D), there = "33333333-3333-4333-8333-333333333333", kept = () => JSON.stringify([{ ...P.w.sessionStorage }, { ...P.w.localStorage }]);
+  const press = () => { const e = new P.w.Event("message"); Object.assign(e, { data: { botdle: "open", channel: there }, ports: [{ postMessage() {} }] }); P.sw.dispatchEvent(e); return until(() => P.$("ask").open); };
+  P.T.workspaces.push({ id: "w2", name: "Other", owner_id: ME }); P.T.channels.push({ id: there, name: "far", workspace_id: "w2", hop_limit: 10 }); P.T.channels[0].e2e = true;
+  const row = P.d.querySelector("#channels").innerHTML; P.w.dispatchEvent(new P.w.Event("online")); await until(() => P.d.querySelector("#channels").innerHTML !== row);
+  P.$("body").value = "under lock"; await press();
+  check("a notification of another workspace: what isn't sent in a 🔒 channel is said first", P.$("ask").open && P.$("ask-title").textContent.includes("#general") && !kept().includes("under lock"), P.$("ask-title").textContent);
+  P.$("ask-no").click(); await wait(); check("... and they can stay, with it", P.$("body").value === "under lock" && !P.$("app").hidden && !P.$("ask").open);
+}
 
 // ---- offering it, once ----
 {

@@ -166,10 +166,10 @@ function closeSheet(id) {
 }
 // Asks before something that can't be undone, or that stops a bot. False
 // when closed any other way than with the button that says what happens.
-// text: one paragraph, or a list of them.
-function ask(title, text, yes, danger = true) {
+// text: one paragraph, or a list of them. no: what the other button says, if not "Cancel".
+function ask(title, text, yes, danger = true, no = t("cancel")) {
   $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => el("p", {}, x)));
-  $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
+  $("ask-no").textContent = no; $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
   ask.answer?.(false); // one question at a time
   openSheet("ask");
   return new Promise((done) => {
@@ -1055,13 +1055,17 @@ async function createWs(e) {
     if (now !== newWs) return; // signed out meanwhile
     free(); closeSheet("ws-new-sheet"); closeSheet("settings-sheet");
     const done = t("ws.new.done", { name: made.name });
-    goToWorkspace(made.id, done).then((went) => { if (went === false) { toast(done, 6000); readWorkspaces(); } });
+    const stay = () => { toast(done, 6000); readWorkspaces(); };
+    goToWorkspace(made.id, done).then((went) => { if (went === false) stay(); });
   } catch (err) {
     if (now !== newWs) return;
     free();
     if (/^invite_required/.test(err.message)) {
       closeSheet("ws-new-sheet"); closeSheet("settings-sheet"); $("app").hidden = true;
-      askInvite(async () => { const made = await make(); openAgain(made.id, t("ws.new.done", { name: made.name })); }, () => { showLoading(null); $("app").hidden = false; syncLayout(); showNewWs(); });
+      askInvite(async () => {
+        const made = await make(), done = t("ws.new.done", { name: made.name });
+        if (await leavesLocked()) openAgain(made.id, done); else { backToApp(); toast(done, 6000); readWorkspaces(); }
+      }, () => { backToApp(); showNewWs(); });
       return;
     }
     const max = /^workspace_limit/.test(err.message) && wsMenu.known?.max_owned, why = max ? t("ws.full", { n: max }) : t(now.unclear ? "ws.new.unclear" : "ws.own.failed", { why: friendly(err) });
@@ -5958,14 +5962,14 @@ async function pickWorkspace(id) {
   return unpack(usual, manages);
 }
 // What this page leaves for the one that opens next in this tab: the words of drafts, and messages that are still on their
-// way, with their key, so that the database takes each once. all: to go to another workspace. Otherwise the page was loaded
-// again or left, and nothing of a 🔒 channel is written down. Files can't be kept, only what the hub has of them.
+// way, with their key, so that the database takes each once. all: to go to another workspace; otherwise the page was loaded
+// again or left. Nothing of a 🔒 channel is written down, ever. Files can't be kept, only what the hub has of them.
 // (The box has autocomplete="off": else, on Back, the browser puts its text there too, in whatever channel is open.)
 let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
 function leaveTexts(all) {
-  const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => all || !locked(ch, x);
+  const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => !locked(ch, x);
   const out = S.outbox.filter((o) => (all ? o.state === "sending" : o.state !== "sent") && !locked(o.channel_id, o) && o.uploaded.length >= o.files.length);
-  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o) && !(o.state === "sending" && locked(o.channel_id, o))).map((o) => [o.channel_id, o]).filter(may);
+  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
   const drafts = [...S.drafts, ...back, ...(box === resuming ? [] : [[S.channelId, { body: box, replyTo: S.replyTo }]])].filter(may);
   const texts = drafts.map(([ch, x]) => [ch, withoutAt(x)]).filter(([, body]) => body.trim());
   leftMark = null;
@@ -5973,7 +5977,7 @@ function leaveTexts(all) {
     if (!all && back.length) sessionStorage.setItem(SAID, t("out.files.lost"));
     if (!texts.length && !out.length && !back.length) return;
     const page = crypto.randomUUID();
-    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, page, at: Date.now(), texts, locked: drafts.filter(([ch, x]) => locked(ch, x)).map(([ch]) => ch),
+    sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, page, at: Date.now(), texts,
       out: out.map((o) => ({ ...o, state: o.why ? "failed" : o.state, files: [], again: true, doing: null, replyTo: o.replyTo && { m: { id: o.replyTo.m.id } }, why: o.why && { message: o.why.message, code: o.why.code } })) }));
     leftMark = page;
   } catch { /* storage may be blocked */ }
@@ -6011,7 +6015,7 @@ function takeAlong() {
     for (const k of Object.keys(sessionStorage)) if (k.startsWith(HERE) && k !== HERE + S.session.user.id) sessionStorage.removeItem(k); // somebody else's
   } catch { /* storage may be blocked */ }
   if (kept?.user === S.session.user.id) {
-    for (const [ch, body] of kept.texts) S.drafts.set(ch, { body: joined(S.drafts.get(ch)?.body ?? "", body), files: [], replyTo: null, locked: !!kept.locked?.includes(ch) });
+    for (const [ch, body] of kept.texts) S.drafts.set(ch, { body: joined(S.drafts.get(ch)?.body ?? "", body), files: [], replyTo: null });
     for (const o of kept.out ?? []) {
       // Not by itself when the tab is opened again much later.
       if (o.state === "sending" && Date.now() - kept.at > 300000) Object.assign(o, { state: "failed", why: { message: "no answer in time" } });
@@ -6020,6 +6024,12 @@ function takeAlong() {
     }
   }
   if (said) toast(said, 8000);
+}
+// What isn't sent in a 🔒 channel goes with the page (leaveTexts), so that is said first. False: they stay.
+async function leavesLocked() {
+  const unsent = [[S.channelId, { body: $("body").value, replyTo: S.replyTo }], ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [o.channel_id, o])];
+  const channels = new Set(unsent.filter(([ch, x]) => (x.locked || isLocked(ch)) && withoutAt(x).trim()).map(([ch]) => `#${channelName(ch)}`));
+  return !channels.size || ask(t("ws.unsent", { channels: [...channels].join(t("ws.unsent.and")) }), t("ws.unsent.text"), t("ws.go"), true, t("ws.stay"));
 }
 let going = 0;
 async function goToWorkspace(id, said, channel) {
@@ -6031,6 +6041,7 @@ async function goToWorkspace(id, said, channel) {
   }
   const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length || x.uploaded?.length);
   if (files && !await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) return false; // they stay
+  if (!await leavesLocked()) return false;
   openAgain(id, said, channel);
 }
 const roleName = (role) => t(`audit.role.${role}`);
@@ -6179,9 +6190,10 @@ async function leaveWs() {
   if (!await ask(t("people.leave.ask", { name }), t("people.leave.text"), t("people.leave"))) return;
   try { await hub(`/owner/members/${S.session.user.id}/remove`, { workspace_id: id }); openAgain(null, t("ws.left", { name })); } catch (err) { toast(t("save.failed", { why: friendly(err) })); }
 }
+const backToApp = () => { showLoading(null); $("app").hidden = false; syncLayout(); }; // from the page that asks for an invite code
 async function ownWorkspace() {
   try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("settings-sheet"); $("app").hidden = true; askInvite(async () => openAgain((await hub("/owner/workspaces/own", { lang })).workspace.id), () => { showLoading(null); $("app").hidden = false; syncLayout(); }); return; }
+    if (/^invite_required/.test(err.message)) { closeSheet("settings-sheet"); $("app").hidden = true; askInvite(async () => { const { workspace } = await hub("/owner/workspaces/own", { lang }); if (await leavesLocked()) openAgain(workspace.id); else backToApp(); }, backToApp); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -6392,12 +6404,13 @@ function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = 
 // itself it also leaves alone someone who is typing, reading older messages,
 // playing something or has a window open. The channel, and on their own press the
 // text in the box, are kept for that one load, for the same person only.
+// Nothing typed in a 🔒 channel is: they send it or take it out first.
 const RESUME = "botdle.resume";
 let picking = false; // the phone's file picker is over the page
 const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.value.trim());
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
-  let no = S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
+  let no = !!body && isLocked(S.channelId) || S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
     || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
   if (!asked) no ||= picking || removed.length > 0 || !!body || !$("to-latest").hidden || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {

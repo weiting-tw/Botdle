@@ -138,6 +138,7 @@
 | E25 | 推播只送到已知的推播服務（Google、Mozilla、Microsoft、Apple），只用 https，不跟轉址 | `push_known_service`（同上）；`pushUrl`（`F/api/push.ts`） | `T/push.sql`「only a known push service」；`F/api/push_test.ts`「only the known push services」 |
 | E26 | 沒執行 `private.push_start()` 就不排入、不送出；執行後開放給所有人。`open_to_all` 改成 `false`，就只剩 `private.push_people` 裡的帳號 | `push_offered`（同上）；`M/20261226170000_push_for_all.sql` | `T/push.sql`「off: nothing is queued」「on for everyone by default」 |
 | E27 | 訊息只能提到讀得到那個頻道的人。`mentioned_people` 只存編號和位置，不存名字，由資料庫寫，用戶端不能寫；🔒 頻道不找提到了誰。換上的人名不會叫醒同名的 bot | `messages_people`、`messages_resolve_mentions`（`M/20261227030000_mention_people.sql`） | `T/http_mention_people.py`「and what called nobody」「mentioned_people can't be sent: 403」 |
+| E28 | 🔒 頻道還沒送出的字不寫進瀏覽器的儲存空間：重新整理、離開、切換工作區和更新網頁都一樣。會不見的時候，切換工作區前先說 | `leaveTexts`、`leavesLocked`、`botdle:reload`（`web/app.js`） | `W/tabs.test.mjs`「"Switch" goes, with the word from #general and nothing of the 🔒 channel」「what is typed in a 🔒 channel is not written down when the page goes, the rest is」「a new version waits while something is typed in a 🔒 channel, and writes nothing of it」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 
