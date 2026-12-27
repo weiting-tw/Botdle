@@ -94,7 +94,7 @@ const says = (id) => $(id) && !$(id).hidden ? $(id).textContent : "";
 const box = (where, id) => $(where).querySelector(`input[value="${id}"]`);
 const ticked = (where) => [...$(where).querySelectorAll("input:checked")].map((i) => i.value).join();
 const dev = () => T.channels.find((c) => c.id === "c-dev");
-const adds = () => [...$("channel-bots").querySelectorAll(".add-bot")];
+const adds = () => [...$("channel-add").querySelectorAll(".add-bot")];
 
 for (const role of ["owner", "member"]) {
   const runs = role === "owner";
@@ -187,8 +187,9 @@ const makes = (t) => t.channel_members.push({ id: "m-dev", workspace_id: WS, kin
 for (const [who, role, change] of [["owner", "owner", () => {}], ["a member who made the channel", "member", makes]]) {
   await again(role, "c-dev", change);
   $("channel-gear").click(); await wait(150);
-  check(`${who}: bots that could join are listed, can't be added, and it says why`, adds().length === 1 && adds()[0].disabled && $(adds()[0].getAttribute("aria-describedby"))?.textContent.includes("已暫停"), $("channel-bots").textContent);
-  check(`${who}: the one that is in stays, and can be taken out`, $("channel-bots").querySelector(".remove-bot") && !$("channel-bots").querySelector(".remove-bot").disabled);
+  check(`${who}: bots that could join are listed, can't be added, and it says why`, adds().length === 1 && adds()[0].disabled && $(adds()[0].getAttribute("aria-describedby"))?.textContent.includes("已暫停"), $("channel-add").textContent);
+  $("channel-bots").querySelector("[data-row]:not(.rows)").click();
+  check(`${who}: the one that is in stays, and can be taken out`, $("channel-bot").querySelector(".remove-bot") && !$("channel-bot").querySelector(".remove-bot").disabled);
   dev().paused_at = null; await reread();
   check(`${who}: once it goes on they can be added`, adds().length === 1 && !adds()[0].disabled && !$("others-paused"));
 }

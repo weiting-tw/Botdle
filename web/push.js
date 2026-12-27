@@ -208,8 +208,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
       catch (e) { set(!want); unsaved(e); }
       changed();
     });
-    return [el("h3", {}, t("push.title")), el("div", { class: "rows", "data-row": "rows" }, el("label", { class: "limit", "data-row": "mute" },
-      el("span", {}, el("b", {}, t("push.mute")), el("span", { class: "help" }, t("push.mute.help"))), box))];
+    return el("label", { class: "limit" }, el("span", {}, el("b", {}, t("push.mute")), el("span", { class: "help" }, t("push.mute.help"))), box);
   }
 
   // ---- who is looking at what ----

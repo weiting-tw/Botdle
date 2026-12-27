@@ -169,10 +169,10 @@ check("one that is known is not", !log.length, JSON.stringify(log));
 hubError = null;
 
 // --- reasons that stay on the page and are drawn again
-guardError = new Error("bot not found"); $("channel-gear").click(); await wait(100);
+guardError = new Error("bot not found"); $("channel-gear").click(); await wait(100); $("channel-bots").querySelector("[data-row]:not(.rows)").click();
 for (const lang of LANGS) {
   setLang(lang); await wait(20);
-  const text = LOCALES[lang].text, said = $("channel-guard").textContent;
+  const text = LOCALES[lang].text, said = $("channel-bot").textContent;
   check(`${lang}: why the settings of bots can't be read, also after a change of language`, said.includes(text["guard.failed"].replace("{why}", text["err.botgone"] ?? "?")), said);
 }
 guardError = null; rosterError = new Error("bot not found");

@@ -496,19 +496,27 @@
   </div>
 </dialog>
 
-<!-- 頻道設定 -->
+<!-- 頻道設定：和「設定」同一種排法，左邊（手機是第一頁）是幾列摘要，按一列看那一頁（app.js, showRoom） -->
 <dialog id="channel-sheet" class="sheet" aria-labelledby="channel-sheet-title">
-  <div class="sheet-head"><h2 id="channel-sheet-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="channel-panel" class="sheet-body">
-    <div id="channel-state"></div>
-    <div id="channel-bots"></div>
-    <div id="channel-guard"></div>
-    <div id="channel-brief"></div>
-    <div id="channel-settings"></div>
-    <div id="channel-people"></div>
-    <div id="channel-push"></div>
-    <div id="channel-options"></div>
-    <div id="channel-end"></div>
+  <div id="channel-side">
+    <div class="sheet-head"><h2 id="channel-sheet-title" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div id="channel-side-body">
+      <div id="channel-state"></div>
+      <nav id="channel-nav" data-i18n-label="channel.settings"></nav>
+    </div>
+  </div>
+  <div id="channel-main">
+    <div class="sheet-head"><button id="channel-back" type="button" class="icon-btn" data-i18n-label="e2e.back" data-i18n-title="e2e.back"><span class="i i-back"></span></button><div class="head-words"><p id="channel-crumb"></p><h2 id="channel-heading" tabindex="-1"></h2></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div id="channel-panel" class="sheet-body">
+      <div id="channel-bots" data-page="bots"></div>
+      <div id="channel-add" data-page="add"></div>
+      <div id="channel-bot" data-page="bot"></div>
+      <div id="channel-people" data-page="people"></div>
+      <div id="channel-brief" data-page="brief"></div>
+      <div id="channel-settings" data-page="limits"></div>
+      <div id="channel-options" data-page="manage"></div>
+      <div id="channel-end" data-page="manage"></div>
+    </div>
   </div>
 </dialog>
 
