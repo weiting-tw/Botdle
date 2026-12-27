@@ -4135,7 +4135,7 @@ function chatting(p) {
     ["table", "| 方案 | 房型 | 早餐 | 停車場 | 取消期限 | 評分 | 離車站多遠 | 每晚價格 | 備註 |\n|---|---|---|---|---|---|---|---|---|\n| 河邊旅店 | 雙人房 | 有供應 | 免費停車 | 三天以前 | 很不錯 | 走路十分鐘 | 兩千四百元 | 靠近公園 |"],
     ["code", `用這一行重排：\n\`\`\`\nmake plan ${"--stop museum ".repeat(9)}\n\`\`\``, coder],
     ["small", "| 地點 | 門票 |\n|---|---|\n| 植物園 | 免費 |"],
-    ["link", "行程放在這裡：\n\nhttps://agent.example/cb?plan=weekend", other],
+    ["link", `行程放在這裡：\n\n${home}about/`, other],
     ["photo", "這是上次拍的", { ...coder, ...files("photo.png") }],
     ["tone", "錄了一段", { ...other, ...files("tone.wav") }],
     ["system", "Coder 加入了", { sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a2", handle: "coder", display_name: "Coder" } }],
@@ -4155,7 +4155,9 @@ const watchSwipes = (page) => page.evaluate(() => {
   window.swiped = []; const list = document.getElementById("messages");
   new MutationObserver(() => { for (const li of list.querySelectorAll(".msg")) { const act = li.querySelector(".swipe-act"), by = parseFloat(li.style.getPropertyValue("--swipe")) || 0; if (act || by) window.swiped.push(`${li.dataset.id} ${act?.dataset.act} ${by}`); } }).observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style"] });
 });
-const chatOpen = async (b) => { chatting(b.p); await enter(b); await b.$('#messages [data-id="last"] .reply-btn').waitFor(); await settled(b.$); await watchSwipes(b.page); };
+const chatOpen = async (b) => { chatting(b.p); await enter(b); await b.$('#messages [data-id="last"] .reply-btn').waitFor();
+  await until(() => b.$("#messages .photo img").count()); await until(() => b.$("#messages audio").evaluateAll((all) => all.length > 0 && all.every((n) => n.readyState > 0 || n.error))); // it is taller once it is there
+  await settled(b.$); await watchSwipes(b.page); };
 const fingers = async ({ page }) => {
   const cdp = engine === "chromium" && await page.context().newCDPSession(page);
   let down = [];
