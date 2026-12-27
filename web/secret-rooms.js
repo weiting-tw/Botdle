@@ -132,7 +132,7 @@ export const roomPages = {
       } catch (e) { msg.textContent = t("members.add.failed", { why: this.friendly(e) }); go.disabled = this.busy = false; }
     });
     return [this.back("room_add"), line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
-      bot ? this.cmdRow("~/.local/bin/botdle key") : null, number, line(el, "e2e.compare.why"),
+      bot ? this.cmdRow("~/.local/bin/botdle key") : null, number, bot ? null : this.fold(t("e2e.compare.where.ask"), null, line(el, "e2e.compare.where")), line(el, "e2e.compare.why"),
       manage && el("label", { class: "check" }, manage, ` ${t("e2e.compare.manage")}`),
       bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
       msg, go];

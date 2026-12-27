@@ -488,7 +488,7 @@ if ($("search-here").getAttribute("aria-pressed") === "true") $("search-here").c
 await find("budget");
 const told = (id) => rows("m").find((r) => r.id === `hit-m-${id}`)?.querySelector(".hit-text").textContent;
 check("English: a found decision is in English, what a person typed is as typed", /^Approved/.test(told("ok")) && /^已核准/.test(told("typed")), `${told("ok")} / ${told("typed")}`);
-check("English: a message that can't be decrypted says so in English", li("lost").querySelector(".text").textContent === "(This message can't be decrypted)", li("lost").textContent);
+check("English: a message that can't be read says so in English", li("lost").querySelector(".text").textContent === "(This can't be read)", li("lost").textContent);
 setLang("zh-Hant");
 delays = [300]; $("search-here").click(); await wait(20);
 authCb("SIGNED_OUT", null); await wait(500);
