@@ -1,33 +1,53 @@
 name: web
 on:
-  workflow_call:
-  workflow_dispatch:
+  workflow_call: # from ci.yml
+  workflow_dispatch: # shows that a test notices a fault, and is green when it does (README.md, Tests)
     inputs:
       expect_fail:
+        description: The test file that must fail, such as web/tests/theme.test.mjs
         required: true
       expect_text:
+        description: Words of the check in it that must fail
         required: true
 permissions:
   contents: read
 jobs:
-  compare:
+  web:
+    if: inputs.expect_fail != 'web/tests/browser.mjs'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        ref: [f887b93f7cf2f163b7f38f590186a8aff4334302, 3733957d3be4fbd64be48b7161820ba48f9d774d]
-        engine: [webkit, firefox]
+        shard: ${{ fromJSON(inputs.expect_fail && '["1/1"]' || '["1/2", "2/2"]') }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install ${{ matrix.engine }}
+      - run: npm install --no-save --no-package-lock jsdom@25 ajv@8
+        working-directory: web/tests
+      - run: .github/run-tests.sh node web/tests/*.test.mjs
+        env:
+          SHARD: ${{ matrix.shard }}
+          JOBS: 2 # the runner has 4 processors
+          EXPECT_FAIL: ${{ inputs.expect_fail }}
+          EXPECT_TEXT: ${{ inputs.expect_text }}
+  browser:
+    if: ${{ !inputs.expect_fail || inputs.expect_fail == 'web/tests/browser.mjs' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 && npx playwright install chromium
         working-directory: web/tests
       - uses: ./.github/actions/playwright-deps
         with:
-          engine: ${{ matrix.engine }}
-      - run: for i in 1 2 3; do ONLY="${{ matrix.engine == 'webkit' && 'example, ' || 'side bar, desktop' }}" node web/tests/browser.mjs ${{ matrix.engine }} | grep "^FAIL\|passed (" || true; done
+          engine: chromium
+      - run: .github/run-tests.sh node web/tests/browser.mjs
+        env:
+          EXPECT_FAIL: ${{ inputs.expect_fail }}
+          EXPECT_TEXT: ${{ inputs.expect_text }}
