@@ -103,9 +103,9 @@ class Secret {
   drawRow() {
     const { el } = this, state = this.failed ? "failed" : this.vault.state, had = this.row.contains(document.activeElement);
     this.row.replaceChildren(
-      el("span", {}, el("span", { id: "me-e2e-title" }, t("e2e.title"), " ", el("span", { class: "pill" }, t("e2e.trial"))),
+      el("span", {}, el("span", { id: "me-e2e-title" }, t("e2e.title")),
         el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${this.byPasskey(state)}`))),
-      el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${this.byPasskey(state)}`)));
+      el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.retry() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${this.byPasskey(state)}`)));
     if (had) this.row.querySelector("button").focus();
   }
   // `then`: where to go once the keys are here, for a window that opened this one over itself.
@@ -113,12 +113,16 @@ class Secret {
     if (this.failed) { this.again(then); return; }
     this.then = then; this.openSheet("e2e-sheet"); this.show(page);
   }
+  // Read again. What still can't be read is said each time: the page itself looks as it did before.
+  async retry() {
+    await this.reload();
+    if (!this.over && this.failed) this.toast(t("e2e.state.still", { why: this.friendly(this.failed) }));
+    return !this.over && !this.failed;
+  }
   // The keys couldn't be read: whether there are any isn't known, so nothing is offered before that.
   async again(then = null) {
-    await this.reload();
-    if (this.over) return;
-    if (this.failed) this.toast(t("e2e.state.failed", { why: this.friendly(this.failed) }));
-    else if (this.vault.state === "ready") { this.then = then; this.goOn(true); }
+    if (!await this.retry()) return;
+    if (this.vault.state === "ready") { this.then = then; this.goOn(true); }
     else this.open(then);
   }
   // For the question about signing out a device (devices.js): the account has keys, here or elsewhere.
@@ -170,7 +174,8 @@ class Secret {
   protects() {
     const { el } = this, list = (keys) => el("ul", { class: "e2e-list" }, keys.map((k) => el("li", {}, parts(k))));
     return [el("h3", {}, t("e2e.does")), list(["e2e.does.server", "e2e.does.bots", "e2e.does.change"]),
-      el("h3", {}, t("e2e.doesnt")), list(["e2e.doesnt.page", "e2e.doesnt.model", "e2e.doesnt.names", "e2e.doesnt.people"])];
+      el("h3", {}, t("e2e.doesnt")), list(["e2e.doesnt.page", "e2e.doesnt.model", "e2e.doesnt.names", "e2e.doesnt.people"]),
+      el("p", { class: "help" }, t("e2e.unreviewed"))];
   }
   // Put away until it is pressed.
   fold(name, when, ...inside) {
@@ -291,7 +296,7 @@ class Secret {
   }
 
   page_new() {
-    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
+    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.start_(t("e2e.new.go"))];
   }
   page_code(code) {
     const { el } = this, old = [...this.opens() ?? []]; // passkeys that open the keys these ones take the place of

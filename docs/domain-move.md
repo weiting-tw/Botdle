@@ -89,16 +89,16 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 
 技術上舊網頁可以把鑰匙直接交給新網頁，但不建議：舊網址和其他網站共用，多開一條交出私鑰的路，正好是搬家想避開的風險。
 
-**要提醒誰：** 只有開通試用的帳號會有鑰匙。主人在 Supabase → SQL Editor 執行（只讀取）：
+**要提醒誰：** 設定過 🔒 鑰匙的帳號。主人在 Supabase → SQL Editor 執行（只讀取）：
 
 ```sql
-select u.email, u.last_sign_in_at,
-       exists (select 1 from public.e2e_identities i where i.user_id = u.id and i.retired_at is null) as has_keys
-from private.e2e_people p join auth.users u on u.id = p.user_id
-order by has_keys desc, u.email;
+select u.email, u.last_sign_in_at
+from public.e2e_identities i join auth.users u on u.id = i.user_id
+where i.retired_at is null
+order by u.email;
 ```
 
-`has_keys` 是 `true` 的人，請他在新網址輸入救援碼。打不開或找不到救援碼的話：
+請他們在新網址輸入救援碼。2026-12-26 以後才設定的人，鑰匙本來就在新網址，不用提醒。打不開或找不到救援碼的話：
 
 1. 用原本的瀏覽器開舊網址。它發現瀏覽器裡有鑰匙，就不會直接轉走，會說明原因，並留一個「打開舊網頁」（`old.html`）。
 2. 帳號 → 🔒 頻道的鑰匙 → 查看鑰匙 → **換一組新的鑰匙**，存好新的救援碼，再到新網址輸入。

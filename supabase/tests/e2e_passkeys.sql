@@ -86,18 +86,24 @@ $$;
 
 do $test$
 declare
-  a uuid := pg_temp.person(); b uuid := pg_temp.person(); out_ uuid := pg_temp.person();
+  a uuid := pg_temp.person(); b uuid := pg_temp.person(); out_ uuid := pg_temp.person(); new_ uuid := pg_temp.person();
   a_keys uuid; b_keys uuid; old_keys uuid; phone uuid; laptop uuid; b_phone uuid; out_phone uuid; short uuid; long uuid;
   x text; r record; was uuid[]; ids uuid[]; n int; good jsonb; recovery jsonb;
 begin
   insert into private.e2e_people (user_id) values (a), (b), (out_);
   phone := pg_temp.passkey(a); laptop := pg_temp.passkey(a); b_phone := pg_temp.passkey(b); out_phone := pg_temp.passkey(out_);
   a_keys := pg_temp.identity(a); b_keys := pg_temp.identity(b); old_keys := pg_temp.identity(out_);
-  delete from private.e2e_people where user_id = out_; -- has keys, but is not on the list any more
+  delete from private.e2e_people where user_id = out_; -- has keys, but is not on the list any more; new_ has neither
 
   -- 1. Who ---------------------------------------------------------------------------------------------
+  x := pg_temp.add(new_, old_keys, pg_temp.copy(new_, pg_temp.passkey(new_)));
+  perform pg_temp.ok('no plan, not on the list, never had keys: refused', x = '42501 e2e_off', x);
   x := pg_temp.add(out_, old_keys, pg_temp.copy(out_, out_phone));
-  perform pg_temp.ok('not on the list: refused, also with keys', x = '42501 e2e_off', x);
+  perform pg_temp.ok('off the list, with keys: added all the same', x = 'ok 1' and cardinality(pg_temp.copies(out_phone)) = 1, x);
+  x := pg_temp.as_user(out_, 'select 1 from public.e2e_passkey_backups');
+  perform pg_temp.ok('... and read by them', x = 'ok 1', x);
+  delete from auth.webauthn_credentials where id = out_phone;
+  perform pg_temp.ok('... and gone with the passkey, as for everyone', not exists (select 1 from public.e2e_passkey_backups where user_id = out_));
   x := pg_temp.add(a, a_keys, pg_temp.copy(a, phone), null, 'client');
   perform pg_temp.ok('an AI assistant adds none', x = '42501 sign in on the web page', x);
   x := pg_temp.as_role('authenticated', format('select public.e2e_add_passkey_backup(%L, %L)', a_keys, pg_temp.copy(a, phone)));
