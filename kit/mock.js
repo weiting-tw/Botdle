@@ -81,7 +81,7 @@ async function put(id, up) {
 }
 async function rpc(name, a) {
   const no = (message, code) => ({ data: null, error: { message, code } });
-  if (name === "e2e_access") return { data: { open: true, join: true, plan: "Pro" }, error: null };
+  if (name === "e2e_access") return { data: { open: true, keys: true, plan: "Pro" }, error: null };
   if (name === "e2e_joinable") return { data: [ME, ANN], error: null };
   if (name === "e2e_enabled") return { data: true, error: null };
   if (name === "e2e_set_identity") { for (const i of T.e2e_identities) if (i.user_id === ME) i.retired_at ??= new Date().toISOString(); const id = crypto.randomUUID(), created_at = new Date().toISOString(); T.e2e_identities.push({ id, user_id: ME, enc: a.p_enc, sig: a.p_sig, created_at, retired_at: null }); T.e2e_backups.push({ identity_id: id, backup: a.p_backup, created_at }); save(); return { data: id, error: null }; }
