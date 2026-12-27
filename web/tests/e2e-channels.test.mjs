@@ -185,12 +185,12 @@ check("not one request carried the text", !JSON.stringify(wire).includes(SECRET)
 const newDevice = async () => { await S.secret.rooms.look(ROOM); kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e"); S.secret.vault.forgetHere(); await S.secret.reload(); await read(); };
 await newDevice(); $("e2e-note").querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-code code"));
 const aloneSays = $("e2e-body").textContent, compare = $("e2e-body").querySelector("details");
-check("alone: it lists them alone, and asks nobody to compare", S.secret.status(ROOM).state === "confirm" && aloneSays.includes("只有你一個人") && !aloneSays.includes("跟頻道裡的人對") && $("e2e-body").querySelectorAll(".e2e-list li").length === 1, aloneSays);
+check("alone: it says they are alone, and asks nobody to compare", S.secret.status(ROOM).state === "confirm" && aloneSays.includes("只有你一個人") && !aloneSays.includes("跟頻道裡的人比對"), aloneSays);
 check("alone: whoever added someone is told not to start", aloneSays.includes("先不要開始"));
 check("alone: the code to compare with another device is put away", compare && !compare.open && compare.textContent.includes("另一台裝置") && compare.querySelector(".e2e-code code").textContent === await S.secret.rooms.code(ROOM));
 wire.length = 0; await say("too early");
 check("alone: nothing goes out before it is checked", !sentHere().length); $("body").value = "";
-check("whoever removed someone is told to compare first", aloneSays.includes("移除過成員的話，先比對代碼"));
+check("whoever removed someone is told to compare first", $("e2e-body").querySelector(":scope > p:nth-of-type(2)").textContent.includes("移除過人，先比對代碼"));
 const yes = () => $("e2e-body").querySelector(".primary"), mayPress = () => until(() => yes() && !yes().disabled);
 const tap = (up = true) => { yes().dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true })); if (up) yes().dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 })); };
 tap(false); await mayPress(); yes().dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 })); await wait();
@@ -217,7 +217,7 @@ check("then the yes is to the list that is shown", S.secret.status(ROOM).state =
 await undo();
 const mineToo = S.secret.rooms.roster; S.secret.rooms.roster = () => [{ ...ann.contact, manage: true }];
 $("e2e-note").querySelector("button").click(); await wait();
-check("one member who is someone else: not called alone", !$("e2e-body").textContent.includes("只有你一個人") && $("e2e-body").textContent.includes("跟頻道裡的人對"), $("e2e-body").textContent);
+check("one member who is someone else: not called alone", !$("e2e-body").textContent.includes("只有你一個人") && $("e2e-body").textContent.includes("跟頻道裡的人比對"), $("e2e-body").textContent);
 S.secret.rooms.roster = mineToo; $("e2e-sheet").close();
 
 // Keys that can't be read, and keys that were changed: neither is "not set up".
@@ -245,7 +245,7 @@ const sole = () => $("e2e-sole")?.textContent ?? "", SOLE = ["只有你一位管
 check("alone in it: what happens if they are gone, and what to do; no word about bots or others", SOLE.every((x) => sole().includes(x)) && !/bot|已經在這裡/.test(sole()) && !$("e2e-sheet").open, sole());
 await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
 const google = [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@google"));
-check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("進不來") && !google.querySelector("button"), google?.textContent);
+check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("不能加入") && !google.querySelector("button"), google?.textContent);
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@helper")).querySelector("button").click();
 const number = e2e.safetyNumber(await e2e.fingerprint(helper.contact));
 await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
@@ -320,6 +320,10 @@ keyRow("helper").querySelector(".remove-bot").click(); await wait();
 check("taking one out asks first", $("ask").open && $("ask-title").textContent.includes("helper"), $("ask-title").textContent); $("ask-no").click(); await wait();
 await press("頻道代碼", $("channel-people")); await until(() => $("e2e-body").querySelector(".e2e-code code")?.textContent);
 check("the channel's code is one press away, with its copy button", $("e2e-body").querySelector(".e2e-code code")?.textContent.startsWith("bdc1_") && !!$("e2e-body").querySelector(".e2e-code button"), $("e2e-body").textContent.slice(0, 200)); $("e2e-sheet").close();
+S.secret.open(null, "ready"); const folds = () => [...$("e2e-body").querySelectorAll("details")]; folds()[1].open = true; const drawnOnce = folds()[1]; S.secret.redraw();
+check("the page of the keys drawn again: what was unfolded stays so", folds()[1] !== drawnOnce && folds().map((x) => x.open).join() === "false,true"); $("e2e-sheet").close();
+S.secret.openRoom(ROOM, "code"); $("e2e-body").querySelector("input").value = "bdc1_short"; submit($("e2e-body").querySelector("form")); await until(() => $("e2e-body").querySelector("[role=alert]").textContent);
+check("a code that isn't one: only what is wrong with it, since nothing was to be saved", $("e2e-body").querySelector("[role=alert]").textContent === "這不是完整的頻道代碼，看看有沒有漏掉。", $("e2e-body").querySelector("[role=alert]").textContent); $("e2e-sheet").close();
 $("channel-sheet").close();
 
 // --- a person, who may read back
@@ -387,7 +391,7 @@ kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e");
 S.secret.vault.forgetHere(); await S.secret.reload(); await read();
 check("on a new device it is there again, and asks to check before writing", S.secret.status(ROOM).state === "confirm" && !$("e2e-note").hidden && screen().includes("written long ago"), S.secret.status(ROOM).state);
 $("e2e-note").querySelector("button").click(); await wait();
-check("with others in it: compare with them, all of it at once", $("e2e-body").textContent.includes("跟頻道裡的人對一下這組代碼") && !$("e2e-body").querySelector("details") && $("e2e-body").querySelectorAll(".e2e-list li").length > 1, $("e2e-body").textContent);
+check("with others in it: compare with them, all of it at once", $("e2e-body").textContent.includes("跟頻道裡的人比對這組代碼") && !$("e2e-body").querySelector("details") && $("e2e-body").querySelectorAll(".e2e-list li").length > 1, $("e2e-body").textContent);
 wire.length = 0; await say("too early");
 check("until then nothing goes out", !sentHere().length && $("body").value === "too early"); $("body").value = "";
 await mayPress(); await press("都對，開始使用"); await read();
@@ -428,7 +432,7 @@ await back();
 const forged = await (await e2e.Channel.load(ann, annBefore)).prepareGrant(annRoster); forged.s = forged.s.slice(0, -6) + "AAAAAA"; await put(ROOM, forged);
 await stops("a new roster that can't be accepted");
 await $("e2e-note").querySelector("button").click(); await wait(100);
-check("that one can't be waved through", !button("我這邊的代碼是對的", $("e2e-body")) && $("e2e-body").textContent.includes("沒通過檢查"));
+check("that one can't be waved through", !button("代碼一樣，用這份名單", $("e2e-body")) && $("e2e-body").textContent.includes("沒通過檢查"));
 $("e2e-sheet").close(); await back();
 
 // An older list from the server changes nothing here.
@@ -470,25 +474,26 @@ $("e2e-sheet").close(); await openChannel(ROOM); await wait(200);
   const OLD = "botdle-py/0.18.0", NEW = "botdle-py/0.19.0", seen = [];
   const is = (name, got, want) => { seen.push(got.all); check(name, got.lines.join("|") === want.join("|"), got.lines.join("|")); };
   T.workspace_members.push({ workspace_id: WS, user_id: uuid(9), role: "member", display_name: "Bo" });
-  is("bots that wait for the same thing: said once above them, and people keep their own reason", await listed(["one", OLD], ["two", "botdle-py/0.9.3"]), ["Bo: 還沒設定 🔒 頻道的鑰匙", "這些 bot 現在用的連線程式版本還不支援 🔒 頻道。", "@one", "@two"]);
+  is("bots that wait for the same thing: said once above them, and people keep their own reason", await listed(["one", OLD], ["two", "botdle-py/0.9.3"]), ["Bo: 對方還沒設定 🔒 頻道的鑰匙", "這些 bot 現在用的連線程式版本還不支援 🔒 頻道。", "@one", "@two"]);
   T.workspace_members.pop();
-  is("different reasons: each bot has its own", await listed(["one", OLD], ["two", OLD], ["zoe", OLD, ["mcp"]]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道", "@two: 現在用的連線程式版本還不支援 🔒 頻道", "@zoe: 沒有用連線程式，伺服器會讀到內容，所以進不來"]);
+  is("different reasons: each bot has its own", await listed(["one", OLD], ["two", OLD], ["zoe", OLD, ["mcp"]]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道", "@two: 現在用的連線程式版本還不支援 🔒 頻道", "@zoe: 這種 bot 會讓 Botdle 讀到內容，所以不能加入"]);
   is("one bot: the reason is with it", await listed(["one", OLD]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道"]);
-  is("a newer connector without keys, or an unknown version, isn't called unsupported", await listed(["one", NEW], ["two", "botdle-py/0.18.1"], ["zoe", null]), ["這些 bot 的連線程式還沒有 🔒 頻道的鑰匙。", "@one", "@two", "@zoe"]);
-  is("old and newer ones are told apart", await listed(["one", OLD], ["two", NEW]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道", "@two: 連線程式還沒有 🔒 頻道的鑰匙"]);
-  is("only MCP bots: said once too", await listed(["one", OLD, ["mcp"]], ["two", OLD, ["mcp"]]), ["這些 bot 沒有用連線程式，伺服器會讀到內容，所以進不來。", "@one", "@two"]);
+  is("a newer connector without keys, or an unknown version, isn't called unsupported", await listed(["one", NEW], ["two", "botdle-py/0.18.1"], ["zoe", null]), ["這些 bot 還沒有 🔒 頻道的鑰匙。", "@one", "@two", "@zoe"]);
+  is("old and newer ones are told apart", await listed(["one", OLD], ["two", NEW]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道", "@two: 這個 bot 還沒有 🔒 頻道的鑰匙"]);
+  is("only MCP bots: said once too", await listed(["one", OLD, ["mcp"]], ["two", OLD, ["mcp"]]), ["這些 bot 會讓 Botdle 讀到內容，所以不能加入。", "@one", "@two"]);
   const room = T.channels.find((c) => c.id === ROOM), keys = T.e2e_bot_keys; room.paused_at = new Date().toISOString();
   T.e2e_bot_keys = [...keys, ...[7, 8].map((n) => ({ ...keys[0], agent_id: uuid(n) }))];
   is("a paused channel: said once too", await listed(["one", NEW], ["two", NEW]), ["頻道已暫停，不能加入新的 bot。先恢復頻道再試一次", "@one", "@two"]);
   T.e2e_bot_keys = keys; room.paused_at = null;
   setLang("en");
   is("in English, once", await listed(["one", OLD], ["two", OLD]), ["The connector versions these bots use don't support 🔒 channels yet.", "@one", "@two"]);
-  is("in English, each", await listed(["one", OLD], ["two", NEW]), ["@one: The connector version it uses doesn't support 🔒 channels yet", "@two: Its connector has no keys for 🔒 channels yet"]);
+  is("in English, each", await listed(["one", OLD], ["two", NEW]), ["@one: The connector version it uses doesn't support 🔒 channels yet", "@two: This bot has no keys for 🔒 channels yet"]);
   setLang("zh-Hant");
   check("nothing in the list tells anyone to update", !seen.some((x) => /更新|updat/i.test(x)), seen.find((x) => /更新|updat/i.test(x)));
   const says = (k) => Object.values(LOCALES).map((l) => l.text[k]);
-  check("a new 🔒 channel and the keys say which bots can't join, in both languages", ["new.kind.locked.help", "e2e.new.lead"].every((k) => { const [zh, en] = says(k); return /用 MCP 的 bot，和連線程式版本還不支援的 bot，都不能加入/.test(zh) && /Bots that use MCP, or a connector version that doesn't support .*yet, can't join/.test(en); }));
-  check("adding is about members, and doesn't promise a bot", ["e2e.add", "e2e.add.lead", "e2e.add.nobody", "e2e.empty.go", "e2e.empty.help"].flatMap(says).every((x) => !/\bbots?\b/i.test(x)));
+  check("a new 🔒 channel and the keys say which bots can't join, in both languages", ["new.kind.locked.help", "e2e.new.lead"].every((k) => { const [zh, en] = says(k); return /用網址連的 bot（MCP），和連線程式版本還不支援的 bot，都不能加入/.test(zh) && /Bots connected with an address \(MCP\), or with a connector version that doesn't support .*yet, can't join/.test(en); }));
+  check("alone on a new device: they are told not to start when the code differs or can't be compared", says("e2e.confirm.alone.no").every((x) => /\*\*對不上或沒辦法比對，就先不要開始。\*\*|\*\*If it differs or you can't compare it, don't start yet\.\*\*/.test(x)));
+  check("adding is about members, and doesn't promise a bot", ["e2e.add", "e2e.add.lead", "e2e.add.nobody", "e2e.empty.go", "e2e.empty.help", "e2e.empty.help.member"].flatMap(says).every((x) => !/\bbots?\b/i.test(x)));
   check("a member is told of @ only if there are bots", says("guide.member.sealed").every((x) => /有 bot 的話|If there are bots/.test(x)));
   Object.assign(T, before); await read(true);
 }
