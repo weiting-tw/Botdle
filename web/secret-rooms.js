@@ -90,7 +90,7 @@ export const roomPages = {
         m.enc ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
       const bots = cannot.filter(([m]) => m.kind === "bot");
       // While no bot has a connector that could take part, one sentence says so. A list of all of them would look like something to fix.
-      const none = bots.length > 0 && !can.some((m) => m.kind === "bot") && bots.every(([, k]) => k === "e2e.add.oldconnector" || k === "e2e.add.mcp") && bots.some(([, k]) => k === "e2e.add.oldconnector");
+      const none = bots.some(([, k]) => k !== "e2e.add.mcp") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => this.byConnector(a) && this.canLock(a));
       // Bots that all wait for the same thing: it is said once, above them.
       const why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
       list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind === "bot" ? "e2e.member.bot" : "e2e.member.person"))) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),

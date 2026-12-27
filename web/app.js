@@ -7104,6 +7104,7 @@ async function loadSecret(session) {
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
+      canLock: (a) => { const c = liveConnector(a.id); return !!versionOf(c?.version) && !older(c, [0, 18, 1]); }, // it says a version that may be able to; none said is no yes
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
       around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); }
