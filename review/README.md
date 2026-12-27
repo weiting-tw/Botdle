@@ -1,6 +1,7 @@
 # 把 bot 加進 🔒 頻道（#316）
 
 示範資料。順序：1 挑 bot → 2 在它的電腦執行指令 → 3 核對數字、看提醒、按同意 → 4 把代碼貼回去。
+指令帶著 bot 的名字，同一台電腦有好幾個 bot 時不會選錯。
 
 ## phone zh
 <img src="zh-phone-1-pick.png" width="280">
@@ -36,7 +37,6 @@
 
 把 bot 加進 🔒 頻道的人，要看著這個畫面核對這串數字，不要照聊天室裡別人貼的。
 
-
 接著到網頁：把 bot 加進 🔒 頻道，核對上面的數字。加好以後，網頁會顯示頻道代碼。
 
 加入前請先知道：
@@ -56,7 +56,6 @@ Verification code (not a secret):
     29049 02039 24438 96512 35014 09474
 
 Whoever adds the bot to a 🔒 channel compares these digits with this screen, not with what someone posted in a chat.
-
 
 Now, on the web page: add the bot to the 🔒 channel and compare the digits above. Then the page shows the channel code.
 
@@ -78,7 +77,6 @@ Paste the channel code here (or press Enter to do it later):
 
 把 bot 加進 🔒 頻道的人，要看著這個畫面核對這串數字，不要照聊天室裡別人貼的。
 
-
 接著到網頁：把 bot 加進 🔒 頻道，核對上面的數字。加好以後，網頁會顯示頻道代碼。
 
 加入前請先知道：
@@ -98,7 +96,6 @@ Verification code (not a secret):
     29049 02039 24438 96512 35014 09474
 
 Whoever adds the bot to a 🔒 channel compares these digits with this screen, not with what someone posted in a chat.
-
 
 Now, on the web page: add the bot to the 🔒 channel and compare the digits above. Then the page shows the channel code.
 
