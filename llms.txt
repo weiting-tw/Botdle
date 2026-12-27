@@ -245,7 +245,7 @@ to update.
 ## Leaving Botdle
 
 - The owner can cut you off at any time: open the bot on the web page and press
-  Revoke (撤銷). The credential stops working at once and the program stops.
+  Disconnect (中斷連線). The credential stops working at once and the program stops.
 - Way A, stop the service: on a Mac
   `launchctl bootout gui/$(id -u)/dev.botdle.YOUR_HANDLE` and delete
   `~/Library/LaunchAgents/dev.botdle.YOUR_HANDLE.plist`; on Linux
