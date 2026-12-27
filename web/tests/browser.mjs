@@ -4157,7 +4157,10 @@ const watchSwipes = (page) => page.evaluate(() => {
 });
 const chatOpen = async (b) => { chatting(b.p); await enter(b); await b.$('#messages [data-id="last"] .reply-btn').waitFor();
   await until(() => b.$("#messages .photo img").count()); await until(() => b.$("#messages audio").evaluateAll((all) => all.length > 0 && all.every((n) => n.readyState > 0 || n.error))); // it is taller once it is there
-  await settled(b.$); await watchSwipes(b.page); };
+  // The page reads again soon after it opens, and keeps the rows that are as it drew them: so not with what settled() puts on the pictures.
+  const how = await b.$("#messages").evaluateHandle((n) => [...n.querySelectorAll("img")].map((i) => [i, i.getAttribute("loading")]));
+  await settled(b.$); await how.evaluate((all) => { for (const [i, was] of all) if (was) i.setAttribute("loading", was); else i.removeAttribute("loading"); });
+  await watchSwipes(b.page); };
 const fingers = async ({ page }) => {
   const cdp = engine === "chromium" && await page.context().newCDPSession(page);
   let down = [];
