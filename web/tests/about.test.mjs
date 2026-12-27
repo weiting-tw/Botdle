@@ -62,8 +62,8 @@ for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   const drafted = (zhName ? /我們只在這些情況查看內容：(.+?)。/ : /We look at content only (.+?)\./).exec(policy)?.[1].split(zhName ? "、" : /, (?:or )?/);
   check(`${name}: they are the cases in the draft of the privacy policy`, when?.length === 5 && drafted?.join("|") === when.join("|"), `${drafted}\n${when}`);
   check(`${name}: and the draft says plainly that ordinary channels are not end-to-end encrypted and can be read`, (zhName ? /一般頻道\*\*沒有端對端加密\*\*。.*\*\*我們技術上讀得到\*\*/ : /Ordinary channels have \*\*no end-to-end encryption\*\*\..*\*\*we can technically read\*\*/).test(policy));
-  // What can't be used yet is not written.
-  answer("nothing about 🔒 channels, end-to-end encryption, Pro or a trial", kept && !/🔒|端對端|端到端|end-to-end|\bPro\b|試用|\btrial\b/i.test(text["about.faq.data"] + kept));
+  // Which channels even we can't read comes last, with the plan that has them, and that files can't go there. No trial, and no date.
+  answer("and last, that 🔒 channels, which are end-to-end encrypted, are a feature of Pro", kept?.endsWith(zhName ? "想要連我們也讀不到內容，Pro 方案可以用端對端加密的 🔒 頻道，目前只能傳文字。" : "If you want content that even we can't read, the Pro plan has end-to-end encrypted 🔒 channels, for text only for now.") && !/試用|\btrial\b|\d/i.test(kept));
   // Where things are kept is in the draft of the privacy policy.
   const page = [...doc.querySelectorAll("[data-i18n]")].map((n) => text[n.dataset.i18n]).join("\n");
   check(`${name}: the page does not name the services that keep things`, !/Supabase|\bR2\b/.test(page), page.match(/.*(Supabase|\bR2\b).*/)?.[0]);
@@ -85,10 +85,10 @@ for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
 const connector = fs.readFileSync(path.join(web, "../connector/botdle.py"), "utf8");
 const [slowest, unlessTold] = [/"--max-interval", type=float, default=(\d+)/, /max_interval: float = (\d+)/].map((r) => r.exec(connector)?.[1]);
 check("the connector's slowest pace is the same with and without the command line", slowest && slowest === unlessTold, `${slowest} ${unlessTold}`);
-for (const [name, { text }, wait, closed] of [["zh-Hant", zh, `第一則最多等約 ${slowest} 秒`, "不開放自行註冊，要有人邀請才能加入"], ["en", en, `first message can wait up to about ${slowest} seconds`, "Someone has to invite you before you can join"]]) {
+for (const [name, { text }, wait, closed] of [["zh-Hant", zh, `第一則最多等約 ${slowest} 秒`, "要有人邀請才能加入"], ["en", en, `first message can wait up to about ${slowest} seconds`, "omeone has to invite you"]]) {
   check(`${name}: how long the first message after a quiet time can wait, as the connector does it`, doc.querySelector('[data-i18n="about.connect.code.when"]') && text["about.connect.code.when"].includes(wait), text["about.connect.code.when"]);
   check(`${name}: and it says so without anything to open`, openly.some((k) => text[k].includes(wait)));
-  check(`${name}: the first steps say how long that can take as well`, new RegExp(`\\b${slowest} ?(秒|seconds)`).test(text["guide.add.add"].replace(/約 /, "")), text["guide.add.add"]);
+  check(`${name}: the first steps say how long that can take as well`, new RegExp(`\\b${slowest} ?(秒|seconds)`).test(text["guide.ask.sent"].replace(/約 /, "")), text["guide.ask.sent"]);
   check(`${name}: the first of the three steps says that it takes an invite`, /要有人邀請|need an invite/.test(text["about.how.one.text"]), text["about.how.one.text"]);
   // Sign-up is off in the hosted project; the page can't see that, so this only keeps the two places saying the same.
   check(`${name}: the sign-in page and its error both say that an invite is needed`, [text["login.new"], text["err.signup"]].every((x) => x.includes(closed)), [text["login.new"], text["err.signup"]].join("\n"));

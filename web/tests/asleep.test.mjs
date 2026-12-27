@@ -68,8 +68,8 @@ for (const h of bots) {
   $("bot-sheet").open = false;
 }
 check("only the sleeping row is marked off", bots.map((h) => row(h).classList.contains("off")).join() === "false,false,true");
-check("asleep, in words and without red", row("sleepy").querySelector(".bot-sub").textContent === "睡著了" && row("sleepy").querySelector(".sr").textContent.includes("@sleepy") && row("sleepy").querySelector(".bot-sub").classList.contains("off") && !row("sleepy").querySelector(".bot-sub.bad, .dot.bad"), row("sleepy").textContent);
-check("the z's add no text to the row", row("sleepy").textContent === "sleepy @sleepy sleepy睡著了", row("sleepy").textContent);
+check("asleep, in words and without red", row("sleepy").querySelector(".bot-sub").textContent === "離線" && row("sleepy").querySelector(".sr").textContent.includes("@sleepy") && row("sleepy").querySelector(".bot-sub").classList.contains("off") && !row("sleepy").querySelector(".bot-sub.bad, .dot.bad"), row("sleepy").textContent);
+check("the z's add no text to the row", row("sleepy").textContent === "sleepy @sleepy sleepy離線", row("sleepy").textContent);
 check("animations go on after a redraw: a negative delay", ["busy", "sleepy"].every((h) => /^-\d+ms$/.test(row(h).querySelector(".face").style.getPropertyValue("--zz"))));
 const gone = () => $("messages").querySelector('[data-id="m1"]'), was = gone();
 await wait(20); app.renderAll();
@@ -79,7 +79,7 @@ check("folded, a sleeping bot is still trouble", $("bots-fold").querySelector(".
 $("bots-fold").click();
 const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait();
-check("English: Asleep", row("sleepy").querySelector(".bot-sub").textContent === "Asleep", row("sleepy").textContent);
+check("English: Offline", row("sleepy").querySelector(".bot-sub").textContent === "Offline", row("sleepy").textContent);
 
 // --- style.css
 const css = fs.readFileSync(dir + "style.css", "utf8");

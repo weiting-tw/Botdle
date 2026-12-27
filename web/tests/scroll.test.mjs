@@ -22,13 +22,14 @@ const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
 const VIEW = 600, BOX = 100; // the list is 600 high and starts 100 from the top
 let opened = null; // the message whose steps were opened
 let onTheWay = false; // pictures: not here yet, so without a height
-const tall = (li) => 40 + 22 * Math.ceil(li.textContent.length / 30) + (onTheWay ? 0 : 280) * li.querySelectorAll("img").length + (li.dataset.id === opened ? 240 : 0);
+let whole = false; // as WebKit: what is written to scrollTop loses its fraction, while the emoji under a message make it 97.89 higher
+const tall = (li) => (whole && li.querySelector(".reaction") ? 97.89 : 0) + 40 + 22 * Math.ceil(li.textContent.length / 30) + (onTheWay ? 0 : 280) * li.querySelectorAll("img").length + (li.dataset.id === opened ? 240 : 0);
 const total = () => [...ol.children].reduce((sum, li) => sum + tall(li), 0);
 let top = 0;
 Object.defineProperties(ol, {
   clientHeight: { get: () => VIEW },
   scrollHeight: { get: () => Math.max(VIEW, total()) },
-  scrollTop: { get: () => (top = Math.max(0, Math.min(top, ol.scrollHeight - VIEW))), set: (v) => { top = v; } },
+  scrollTop: { get: () => (top = Math.max(0, Math.min(top, ol.scrollHeight - VIEW))), set: (v) => { top = whole ? Math.trunc(v) : v; } },
 });
 // The note about old messages takes some of the height, and the page is told of that.
 Object.defineProperty(ol, "offsetHeight", { get: () => VIEW - (d.getElementById("old-note").hidden ? 0 : 40) });
@@ -203,6 +204,17 @@ await goesOn("m101", "processing");
 check("scrolling up is not pulled back down by a status", at(id) === y, `${id} went from ${y} to ${at(id)}`);
 await arrives();
 check("a new message this close to the bottom is still followed", li("m141") && fromBottom() === 0, fromBottom());
+
+// --- a browser that keeps only whole pixels
+whole = true; scrollTo(Math.round(ol.scrollHeight / 2));
+id = reading(); y = at(id); const stood = ol.scrollTop, higher = [], back = [];
+for (let i = 0; i < 6; i++) {
+  await reacted("m60"); higher.push(ol.scrollTop - stood);
+  T.message_reactions = T.message_reactions.filter((x) => x.message_id !== "m60"); await push("messages"); back.push(ol.scrollTop - stood);
+}
+check("a row further up that gets higher and lower again and again leaves it in place, not a pixel further each time",
+  at("m60") < BOX && higher.every((x) => x > 90) && back.every((x) => Math.abs(x) <= 1) && Math.abs(at(id) - y) <= 1, `higher ${higher}, back ${back}, ${id} went from ${y} to ${at(id)}`);
+whole = false;
 
 // --- a very long time further up
 scrollTo(500);

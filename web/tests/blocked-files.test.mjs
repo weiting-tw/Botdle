@@ -94,11 +94,11 @@ const tiles = () => [...w.document.querySelectorAll("#attach-list .tile")].map((
 const told = () => $("toast").hidden ? "" : $("toast").textContent;
 const clear = () => { for (let x; (x = w.document.querySelector("#attach-list .x"));) x.click(); $("toast").hidden = true; $("toast").textContent = ""; $("body").value = ""; };
 const add = (route, ...files) => { clear(); $("body").value = "打到一半"; routes[route](files); };
-const no = (name) => `不能傳執行檔（${name}）`;
+const no = (name) => `不能傳程式或安裝檔（${name}）`;
 asked.length = 0;
 
 for (const route of Object.keys(routes)) {
-  const taken = (names, type) => names.filter((name) => { add(route, file(name, type)); return tiles().length || !told().startsWith("不能傳執行檔（"); });
+  const taken = (names, type) => names.filter((name) => { add(route, file(name, type)); return tiles().length || !told().startsWith("不能傳程式或安裝檔（"); });
   const list = (n) => n.map((x) => JSON.stringify(x)).join(" ");
   let bad = taken(programs.map((x) => `setup.${x}`));
   check(`${route}: every extension of the list is refused`, !bad.length, list(bad));
@@ -133,10 +133,10 @@ check("nothing was asked of the hub for any of them", !asked.some((u) => u.endsW
 
 await setLang("en"); await wait();
 add("paperclip", file("setup.exe"), file("a.pdf"));
-check("in English", told() === "Programs can't be sent (setup.exe)" && tiles().join() === "a.pdf", told());
-check("the paperclip says so before anyone tries", /no programs/.test($("attach-btn").title), $("attach-btn").title);
+check("in English", told() === "Programs and installers can't be sent (setup.exe)" && tiles().join() === "a.pdf", told());
+check("the paperclip only says what it does: a limit is told when a file meets it", $("attach-btn").title === "Attach files, or paste or drag them in", $("attach-btn").title);
 await setLang("zh-Hant"); await wait();
-check("in Chinese too", $("attach-btn").title.includes("不能傳執行檔"), $("attach-btn").title);
+check("in Chinese too", $("attach-btn").title === "附加檔案，也可以直接貼上或拖曳進來", $("attach-btn").title);
 
 // ---- what is on messages already ----
 const link = [...w.document.querySelectorAll("#messages a")].find((a) => a.href.startsWith(`${SIGNED}old?`));

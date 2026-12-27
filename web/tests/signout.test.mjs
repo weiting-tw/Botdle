@@ -166,7 +166,7 @@ for (const [way, go] of [
 
 // ---- signed out from another device, or run out ----
 {
-  const says = (T) => T.$("login-msg").textContent, KEY = "sb-x-auth-token", why = /signed out.*another device.*Sign in again/;
+  const says = (T) => T.$("login-msg").textContent, KEY = "sb-x-auth-token", why = /^This device is signed out\. Sign in again\.$/;
   const T = await busyAlice();
   check("the page asks once, when it opens, whether its sign-in is still there, with its token", T.asked === 1 && T.token === "alice", `${T.asked} ${T.token}`);
   T.w.dispatchEvent(new T.w.Event("focus")); await wait();
@@ -210,7 +210,7 @@ for (const [way, go] of [
 
 // ---- refused by the server, because it was signed out from another device ----
 {
-  const says = (T) => T.$("login-msg").textContent, why = /signed out.*another device.*Sign in again/, soon = Symbol("still waiting");
+  const says = (T) => T.$("login-msg").textContent, why = /^This device is signed out\. Sign in again\.$/, soon = Symbol("still waiting");
   const OUT = { code: "PT401", message: "signed_out: this device is signed out" }, OLD = { code: "PGRST301", message: "JWT expired" };
   const read = (T) => T.options.global.fetch("https://x.supabase.co/rest/v1/messages?select=*"), settled = (p, ms = 150) => Promise.race([p.then((r) => r, (e) => e), wait(ms).then(() => soon)]);
   const T = await busyAlice(); T.asked = 0; T.errors.length = 0;

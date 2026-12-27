@@ -17,6 +17,7 @@ import { site, server, origin, home, png, check, results, until } from "./site.m
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
 import zhHant from "../locales/zh-Hant.js";
 import en from "../locales/en.js";
+import * as e2e from "../e2e/e2e.js";
 
 const engine = process.argv[2] ?? "chromium";
 const ONLY = process.env.ONLY; // part of a name: only the parts that have it
@@ -459,7 +460,6 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   check("app window: no service worker", await page.evaluate(async () => !(await navigator.serviceWorker?.getRegistrations())?.length));
 });
 
-// A person who needs an invite code (private.invite_settings) comes with a link from the email.
 // The pictures of Botdle: each PNG and what is in favicon.ico is its SVG drawn at that size, one bot up to 32 px, three from
 // 48 px. Those for home screens are icon.svg at .74 of the width, its bots in the middle, on #f4f6ff.
 await part("icons", { signedIn: false }, async ({ page }) => {
@@ -502,6 +502,7 @@ await part("icons", { signedIn: false }, async ({ page }) => {
   check("icons: on a home screen they fill the square with #f4f6ff, and no bot leaves the middle circle of 80% that Android keeps", homes.length === 3 && homes.every((i) => i.ends === "244,246,255,255" && !i.clear && i.far > .3 && i.far <= .4), homes);
 });
 
+// A person who needs an invite code (private.invite_settings) comes with a link from the email.
 await part("invite code", { signedIn: false, fine: /^error: Failed to load resource: .* status of (403|409)/ }, async (b) => {
   const { page, $, call, p } = b;
   let invited = false;
@@ -667,7 +668,7 @@ await part("example, without scripts", { signedIn: false, javaScriptEnabled: fal
   const { page, $ } = b;
   await page.goto(`${home}about/`); await $(".ab-demo").waitFor();
   const now = await page.evaluate(seenOf);
-  check("example, without scripts: all three messages and the plan, with no button", now === WHOLE && await $(".ab-plan").isVisible() && await $(".ab-play").isHidden(), now);
+  check("example, without scripts: the three messages and the plan have their places, without words, which come from i18n.js, and no button", now === WHOLE && await $(".ab-plan").isVisible() && await $(".ab-play").isHidden(), now);
 });
 for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part(`example, ${lang}, ${width} wide`, { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), signedIn: false, viewport: { width, height: 740 } }, async (b) => {
   const { page, $ } = b, say = (what, ok, more) => check(`example, ${lang}, ${width} wide: ${what}`, ok, more);
@@ -852,7 +853,7 @@ await part("consent, chosen before", { answers: allowed }, async (b) => {
 await part("consent, connected", { answers: allowed }, async (b) => {
   const { page, $, call } = b;
   await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await $("#details").waitFor();
-  check("consent, connected: says where it is and how to change that, and offers no choice", await $("#info dd").last().innerText() === "Studio" && /@sample.*撤銷/.test(await $("#place-note").innerText()) && await $("#places input").count() === 0, await $("#details").innerText());
+  check("consent, connected: says where it is and how to change that, and offers no choice", await $("#info dd").last().innerText() === "Studio" && /@sample.*中斷它的連線/.test(await $("#place-note").innerText()) && await $("#places input").count() === 0, await $("#details").innerText());
   await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
   check("consent, connected: nothing is written down", !call("POST", CHOOSE).length);
 });
@@ -1322,16 +1323,16 @@ await part("plans", {}, async (b) => {
   await keep.click();
   check("plans: the choice is sent, and the question is gone", await until(() => $("#plan-note").isHidden()) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":["a1"]}', sent("plan/choose"));
   await $("#set-main .sheet-close").click();
-  check("plans: the bot that was not chosen is marked", await until(async () => (await bot("Coder").innerText()).includes("方案暫停")));
+  check("plans: the bot that was not chosen is marked", await until(async () => (await bot("Coder").innerText()).includes("到上限，已暫停")));
   await bot("Coder").click();
   check("plans: its sheet says why", await says("#bot-body", "放不下全部的 bot"));
   await $("#bot-body").getByRole("button", { name: "選要留哪些 bot" }).click();
   await body.getByRole("button", { name: "不指定" }).click();
-  check("plans: from there the choice can be taken back", await until(async () => !(await bot("Coder").innerText()).includes("方案暫停")) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":null}' && await $("#plan-note").isVisible(), sent("plan/choose"));
+  check("plans: from there the choice can be taken back", await until(async () => !(await bot("Coder").innerText()).includes("到上限，已暫停")) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":null}' && await $("#plan-note").isVisible(), sent("plan/choose"));
   await $("#set-main .sheet-close").click();
   await bot("Scout").click();
   await $("#bot-body").getByRole("button", { name: "讓它繼續" }).click();
-  check("plans: a bot that sent too much can go on", await until(async () => !(await bot("Scout").innerText()).includes("方案暫停")) && !!sent("agents/a1/resume"));
+  check("plans: a bot that sent too much can go on", await until(async () => !(await bot("Scout").innerText()).includes("到上限，已暫停")) && !!sent("agents/a1/resume"));
   if (await $("#bot-sheet").isVisible()) await $("#bot-sheet .sheet-close").click();
   now = { ...free, plan: "pro", source: "manual", choice: { ...free.choice, plan: "pro", units: 10 } };
   await $("#set-open").click(); await $("#plan-open").click();
@@ -1369,11 +1370,12 @@ await part("looks", {}, async (b) => {
 // ---- on a phone ----
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
+const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
 const TINY = { ...PHONE, viewport: { width: 360, height: 640 } }, WIDE = { viewport: { width: 1280, height: 800 } };
 
 // Programs are refused as they are picked: only those, and nothing that was typed or picked with them is lost.
-for (const [what, options, no] of [["wide", {}, (n) => `不能傳執行檔（${n}）`], ["phone", PHONE, (n) => `不能傳執行檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
+for (const [what, options, no] of [["wide", {}, (n) => `不能傳程式或安裝檔（${n}）`], ["phone", PHONE, (n) => `不能傳程式或安裝檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs and installers can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
   const { page, $ } = b, name = `programs, ${what}`, program = (n) => ({ name: n, mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
   const long = `${"a_very_long_name_".repeat(8)}.pdf.EXE`;
   await enter(b); await $("#body").fill("打到一半");
@@ -1539,6 +1541,33 @@ for (const [name, options, words, works] of [
   else say("then why not", await until(async () => (await $("#login-msg").innerText()).startsWith("這個登入連結已經失效")) && await $("#login-form").isVisible(), await $("#login-msg").innerText());
   const came = await page.evaluate(() => globalThis.__came.filter((x) => x !== "loading"));
   say(`and the ${works ? "main" : "sign-in"} page comes next`, came.join() === (works ? "app" : "login"), came);
+});
+// Why a link did not work is in view on a low phone, also when the passkey button comes after it and pushes it down.
+for (const [name, options, to, words, late] of [
+  ["Chinese", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效"],
+  ["English", { locale: "en-US" }, "#error=access_denied&error_code=otp_expired", en.text["login.expired"].slice(0, 20)],
+  ["not from the address", { answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0|CORS request did not succeed/ }, LINK.slice(home.length), "連不到伺服器"],
+  ["while they type", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效", "typing"],
+  ["the button much later", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效", "slow"],
+]) await part(`a link that did not work, 390 by 664, ${name}`, { signedIn: false, ...PHONE, viewport: { width: 390, height: 664 }, ...options }, async (b) => {
+  const { page, $, p, context } = b, what = `a link that did not work, 390 by 664, ${name}`, msg = $("#login-msg"), top = () => $("#login").evaluate((n) => n.scrollTop); // it scrolls, not the page
+  const inView = () => msg.evaluate((n) => { const r = n.getBoundingClientRect(); return n.textContent !== "" && r.top >= 0 && r.bottom <= innerHeight + .5; });
+  let go; const wait = new Promise((ok) => { go = ok; });
+  p.passkeys = []; await context.addInitScript(knowsPasskeys, [true]);
+  await context.addInitScript(() => { globalThis.__asked = 0; const see = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...a) { if (this.id === "login-msg") globalThis.__asked++; return see.apply(this, a); }; });
+  const times = () => page.evaluate(() => globalThis.__asked);
+  if (late) await context.route("**/auth/v1/settings", async (route) => { await wait; await route.fallback(); });
+  await page.goto(home + to); await $("#login").waitFor();
+  if (late === "typing") await $("#email").focus();
+  if (late === "slow") check(`${what}: it does not wait for the button for ever`, await until(async () => await times() === 1, 5000), await times());
+  const before = await top(); go();
+  await $("#login-passkey").waitFor();
+  if (!late) check(`${what}: it can be read, below the button`, await until(async () => (await msg.innerText()).includes(words) && await inView(), 5000), [await msg.innerText(), await msg.boundingBox(), await top()]);
+  await page.waitForTimeout(1200); // longer than the page waits for the button
+  check(`${what}: the page ${late ? "stays where it was when the button comes" : "went there once"}`, await times() === (late === "typing" ? 0 : 1) && (!late || await top() === before), [await times(), before, await top()]);
+  if (!late) check(`${what}: which is a way down`, await top() > 0, await top());
+  check(`${what}: and the keyboard is where it was`, await page.evaluate(() => document.activeElement.id) === (late === "typing" ? "email" : ""), await page.evaluate(() => document.activeElement.id));
+  await shot(b, `link-failed-${name.replace(/\W+/g, "-")}`);
 });
 await part("loading, the server takes the button of the mail and never answers", { signedIn: false, ...PHONE, fine: /ERR_ABORTED|aborted|timed out/i }, async (b) => {
   const { page, $ } = b;
@@ -2012,7 +2041,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
     say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && Math.abs(second.top - first.top - (size === "wide" ? 0 : first.high + 10)) < .1 && Math.abs(first.high - second.high) < .1 && first.same === second.same && Math.abs(first.name - second.name) < .1, [first, second]);
   }
   say("nothing is off the screen or lies on something", !(await misplaced($)).length, await misplaced($));
-  say("the one that failed keeps its line, with the reason", /@writer .*(模型認證失敗|model)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
+  say("the one that failed keeps its line, with the reason", /@writer .*(登入不了它用的 AI|sign in to its AI)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
   const [hears, does] = zh ? ["👀：@scout、@coder", "看細節：@scout 處理中；@coder 看過了"] : ["👀: @scout, @coder", "Show details: @scout working on it; @coder read it"];
   say("two buttons, and a screen reader hears which is which: who is in it, and how each one is doing", await row("mine").getByRole("button", { name: hears, exact: true, pressed: false }).count() === 1 && await row("mine").getByRole("button", { name: does, exact: true, expanded: false }).count() === 1, await eyes("mine").innerHTML());
   // Side by side in one frame: neither takes a press that is meant for the other, and the ring of each is all in sight.
@@ -2036,7 +2065,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   const sent = () => p.calls.filter((r) => r.method() !== "GET" && r.url().includes("/rest/v1/message_reactions"));
   await arrow("mine").click();
   const says = (await about("mine").innerText()).replace(/\s+/g, " ");
-  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已派送 [\d:]+ 處理中 [\d:]+ @coder 看過了 已派送 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
+  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已送出 [\d:]+ 處理中 [\d:]+ @coder 看過了 已送出 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
     && await row("mine").evaluate((n) => { const [acts, all, chain] = [":scope > .acts", ".eyes-all", ".chain"].map((s) => n.querySelector(s).getBoundingClientRect()); return acts.bottom <= all.top && all.bottom <= chain.top && all.left >= 0 && all.right <= innerWidth; }), says);
   await shot(b, `eyes-${size}-${locale}-open`);
   await page.waitForTimeout(500);
@@ -2244,6 +2273,8 @@ const cutAtTop = (page) => page.evaluate(() => {
   return { cut, end: list.scrollHeight - list.scrollTop - list.clientHeight, under: Math.round(frame.bottom - last.bottom), first: [...list.children].some((li) => { const d = li.getBoundingClientRect().top - edge; return d >= 0 && d <= 30; }) };
 });
 const atRest = (page) => page.evaluate(async () => { const n = document.getElementById("messages"); for (let was = "", same = 0; same < 6; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight, n.clientHeight, n.getAnimations().length].join(); same = now === was ? same + 1 : 0; was = now; } });
+// How far from the middle a message is that was looked for, once the page has gone there.
+const foundPlace = async ({ page, $ }, id) => { await $(`[data-id="${id}"].found`).waitFor(); await atRest(page); return $(".found").evaluate((n) => { const l = document.getElementById("messages"), a = l.getBoundingClientRect(), r = n.getBoundingClientRect(); return { aside: (r.top + r.bottom - a.top - a.bottom) / 2, end: l.scrollHeight - l.scrollTop - l.clientHeight, under: a.bottom - l.lastElementChild.getBoundingClientRect().bottom }; }); };
 for (const [size, options, heights] of [["wide", {}, [700, 717, 733, 748, 764, 781, 800, 823, 850, 877, 900]], ["phone", PHONE, [600, 619, 640, 655, 673, 690, 712, 740, 761, 780]]]) await part(`top of the conversation, ${size}`, options, async (b) => {
   const { page, $, p } = b, say = (what, ok, detail) => check(`top of the conversation, ${size}: ${what}`, ok, detail), width = page.viewportSize().width;
   talkative(p); await enter(b);
@@ -2306,7 +2337,7 @@ for (const [size, options, heights] of [["wide", {}, [700, 717, 733, 748, 764, 7
   got = await cutAtTop(page); say("left further up, a channel is at its newest message again", got.end <= 1 && !got.cut.length, got);
   // To what someone answered, or what was searched for: right in the middle, wherever the top edge falls. At the end of
   // the list as near to it as the usual room allows.
-  const place = async (id) => { await $(`[data-id="${id}"].found`).waitFor(); await atRest(page); return $(".found").evaluate((n) => { const l = document.getElementById("messages"), a = l.getBoundingClientRect(), r = n.getBoundingClientRect(); return { aside: (r.top + r.bottom - a.top - a.bottom) / 2, end: l.scrollHeight - l.scrollTop - l.clientHeight, under: a.bottom - l.lastElementChild.getBoundingClientRect().bottom }; }); };
+  const place = (id) => foundPlace(b, id);
   const away = [], middle = ({ aside }) => Math.abs(aside) <= 1.5, done = async () => { await page.mouse.move(5, 5); await page.keyboard.press("Shift"); };
   for (const id of ["t51", "t42", "t33", "t24", "t15"]) {
     await $(`[data-id="${id}"] .quote-fold`).click(); await $(`[data-id="${id}"] .quote-go`).click();
@@ -2325,6 +2356,205 @@ for (const [size, options, heights] of [["wide", {}, [700, 717, 733, 748, 764, 7
   await goInto(b, "general"); await goInto(b, "trip"); await atRest(page);
   const last = await look("near"); say("one at the end is in sight, with the usual room under it", last.end <= 1 && Math.abs(last.under - usual) <= 1.5 && last.aside > 0, [await fit(), last]);
 });
+
+// ---- back in a channel: at the first message that was not seen, under a line, or else at the end ----
+// The line, where it stands from the top edge (the day right above it goes with it), and the message under it.
+const lineNow = (page) => page.evaluate(() => {
+  const list = document.getElementById("messages"), at = (n) => n.getBoundingClientRect(), box = at(list), all = list.querySelectorAll("li.unread"), line = all[0], end = list.scrollHeight - list.scrollTop - list.clientHeight;
+  if (!line) return { lines: 0, end };
+  const day = line.previousElementSibling?.matches(".day") ? line.previousElementSibling : line, first = line.nextElementSibling, who = first?.querySelector(".msg-head .who"), inside = (n) => at(n).top >= box.top && at(n).bottom <= box.bottom;
+  return { lines: all.length, y: at(day).top - box.top, seen: inside(line), text: line.textContent, first: first?.dataset.id, name: who && at(who).height > 8 && inside(who) ? who.textContent : null, end };
+});
+// Someone scrolls: with the wheel, or on a phone with a finger, which Playwright has no way to move there.
+const scrollUp = async ({ page, $ }, by) => {
+  const list = $("#messages"), top = () => list.evaluate((n) => n.scrollTop), was = await top(), box = await list.boundingBox();
+  if (page.viewportSize().width < 500) await list.evaluate((n, by) => { n.dispatchEvent(new Event("touchmove", { bubbles: true })); n.scrollTop -= by; }, by);
+  else { await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.wheel(0, -by); }
+  const went = await until(async () => await top() !== was); await atRest(page);
+  return went;
+};
+// What others say in a channel, some seconds after each other and all of it later than what talkative() has. It ends with
+// the one who begins, so that only the line gives the next first message a name of its own.
+function speaker(p, channel_id) {
+  const from = Date.now() - 3000000; let n = 0;
+  return (count, change = () => ({}), ids = []) => {
+    for (let i = 0; i < count; i++) {
+      const id = `${channel_id.slice(0, 3)}${++n}`; ids.push(id);
+      p.tables.messages.push({ ...p.tables.messages[0], id, channel_id, sender_agent_id: i % 5 === 3 && i < count - 1 ? "a1" : "a2", body: `第 ${n} 件：週末的行程又改了一點`, created_at: new Date(from + n * 4000).toISOString(), ...change(i, ids) });
+    }
+    tell(p, "INSERT", ids.at(-1));
+    return ids;
+  };
+}
+// As the database does, which the usual answers don't: no more messages than were asked for, and only from then on.
+const someMessages = (p, req) => {
+  const got = answer(p, req), url = new URL(req.url());
+  if (req.method() !== "GET" || url.pathname !== "/rest/v1/messages" || !Array.isArray(got[1])) return got;
+  const is = { gte: (a, b) => a >= b, gt: (a, b) => a > b, lte: (a, b) => a <= b, lt: (a, b) => a < b };
+  const rows = got[1].filter((m) => url.searchParams.getAll("created_at").every((v) => { const [, how, than] = /^(\w+)\.(.*)$/.exec(v); return is[how](Date.parse(m.created_at), Date.parse(than)); }));
+  return [got[0], rows.slice(0, Number(url.searchParams.get("limit") ?? rows.length))];
+};
+const photo = (id) => ({ body: "照片", attachments: [{ path: `ws1/${id}/photo.png`, name: "photo.png", mime: "image/png", size: FILES["photo.png"].body.length }] });
+const DAY_OUT = { body: "| 時間 | 地點 | 說明 |\n|---|---|---|\n| 10:00 | 科博館 | 看恐龍 |\n| 14:00 | 美術館 | 散步 |" };
+// Opened for the first time at a message that was searched for: they were never at the end of it.
+await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part(`back in a channel, first by search, ${size}`, { ...options, answers: someMessages }, async (b) => {
+  const { page, $, p } = b, rest = async () => { await page.waitForLoadState("networkidle"); await atRest(page); };
+  talkative(p); const more = speaker(p, TRIP), known = more(60);
+  p.rpc.search_messages = p.tables.messages.filter((m) => m.id === known[30]);
+  await enter(b); if (!await $("#search-open").isVisible()) await $("#menu").click();
+  await $("#search-open").click(); await $("#search-text").fill("行程"); await $("#search-results .hit").first().click();
+  await $(`#messages [data-id="${known[30]}"]`).waitFor(); await rest();
+  const before = await lineNow(page); await goInto(b, "general"); await rest(); more(30); await goInto(b, "trip"); await rest();
+  const l = await lineNow(page), at = known.indexOf(l.first);
+  check(`back in a channel, first by search, ${size}: the line is under the last message they had in sight, not at the end`, before.end > 100 && l.lines === 1 && l.seen && at > 30 && at < 59 && l.y >= 0 && l.y <= 20, [before, l, at]);
+})));
+await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part(`back in a channel, ${size}`, { ...options, answers: someMessages }, async (b) => {
+  const { page, $, p } = b, say = (what, ok, detail) => check(`back in a channel, ${size}: ${what}`, ok, detail), list = $("#messages"), row = (id) => $(`#messages [data-id="${id}"]`);
+  const ROOM = "22222222-2222-4222-8222-222222222222"; // an address leads only to what looks like the id of a channel
+  talkative(p); p.tables.channels.push({ ...p.tables.channels[0], id: ROOM, name: "linked" });
+  const more = speaker(p, TRIP), rest = async () => { await page.waitForLoadState("networkidle"); await atRest(page); };
+  const down = () => $("#to-latest").evaluate((n) => n.click()).then(() => atRest(page)), leave = async (seen = true) => { if (seen) await down(); await goInto(b, "general"); await rest(); }, back = async () => { await goInto(b, "trip"); await rest(); };
+  const atLine = async (id, top = true) => { const l = await lineNow(page), { cut } = await cutAtTop(page); return [l.lines === 1 && l.seen && l.first === id && l.name === "Coder" && !cut.length && (top ? l.y >= 0 && l.y <= 20 : l.end <= 1), { ...l, cut, want: id }]; };
+  const atEnd = async () => { const l = await lineNow(page), { cut } = await cutAtTop(page); return [!l.lines && l.end <= 1 && !cut.length, { ...l, cut }]; };
+  await enter(b); await back();
+  say("one that is opened for the first time is at its newest message, without a line", ...await atEnd());
+  await leave(); await back();
+  say("nothing new: at the newest message, without a line", ...await atEnd());
+  await scrollUp(b, 2500); await leave(false); await back();
+  say("nothing new and left far up: at the newest message too", ...await atEnd());
+  p.tables.messages.push(...[{ sender_kind: "human", sender_agent_id: null, sender_user_id: U, body: "從手機寫的" }, { sender_kind: "system", sender_agent_id: null, body: "加入了", meta: { event: "bot_joined", agent_id: "a2", handle: "coder", display_name: "Coder" } }].map((x, i) => ({ ...p.tables.messages[0], id: `own${i}`, channel_id: TRIP, created_at: iso(3050 - i), ...x })));
+  await leave(); await back();
+  say("what one wrote elsewhere and a notice are not new to them", ...await atEnd());
+
+  await leave(); let ids = more(1); await back();
+  say("one new message: the line is in sight above it, its sender has a name, and it is the end", ...await atLine(ids[0], false));
+  await shot(b, `back-one-${size}`);
+  await leave(); await back();
+  say("seen once, it is not new the next time", ...await atEnd());
+  await scrollUp(b, 2500); await leave(false); ids = more(30); await back();
+  say("30 new messages: the line is at the top, the first of them right under it with the name of its sender", ...await atLine(ids[0]));
+  for (const code of ["zh-Hant", "en"]) {
+    await speak(page, code); await atRest(page);
+    const l = await lineNow(page); say(`the line says it, ${code}`, l.text === (code === "en" ? "New messages" : "未讀") && l.y >= 0 && l.y <= 20, l);
+    for (const mode of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: mode }); await shot(b, `back-line-${size}-${mode}-${code}`);
+      if (size === "phone") { const was = page.viewportSize(); await page.setViewportSize({ width: 390, height: 844 }); await atRest(page); await shot(b, `back-line-390-${mode}-${code}`); await page.setViewportSize(was); await atRest(page); }
+    }
+  }
+  await speak(page, "zh-Hant"); await page.emulateMedia({ colorScheme: "light" }); await atRest(page);
+
+  // It stays there until they do something, and then what they read stays.
+  await leave(); ids = more(30); await back();
+  let was = await lineNow(page), late = more(1); await row(late[0]).waitFor({ state: "attached" }); await atRest(page);
+  let now = await lineNow(page); say("a message comes in: the page stays at the line", now.lines === 1 && now.first === ids[0] && Math.abs(now.y - was.y) <= 1, [was, now]);
+  // Without the browser's own hold on what is read, which WebKit doesn't have.
+  const own = (anchor) => list.evaluate((n, anchor) => { n.style.overflowAnchor = anchor; }, anchor);
+  await own("none"); await scrollUp(b, 300);
+  const read = await list.evaluate((n) => { const top = n.getBoundingClientRect().top; return [...n.children].find((x) => x.dataset.id && x.getBoundingClientRect().top > top).dataset.id; }), y = () => row(read).evaluate((n) => n.getBoundingClientRect().top), stood = await y();
+  late = more(1); await row(late[0]).waitFor({ state: "attached" }); await atRest(page);
+  say("a message comes in while they read further up: what they read stays", Math.abs(await y() - stood) <= 1 && await $("#to-latest").isVisible(), [stood, await y()]); await own("");
+  // Left in the middle of what is new: from there on it is new still.
+  await leave(); ids = more(60); await back(); await scrollUp(b, -400);
+  const seen = await list.evaluate((n) => { const { bottom } = n.getBoundingClientRect(), rows = [...n.children].filter((x) => x.dataset.id); return { whole: rows.findLast((x) => x.getBoundingClientRect().bottom <= bottom).dataset.id, below: rows.find((x) => x.getBoundingClientRect().top >= bottom)?.dataset.id }; });
+  await leave(false); await back(); now = await lineNow(page); const nth = (id) => ids.indexOf(id);
+  say("left in the middle of them: the line is where they had got to", now.lines === 1 && now.y >= 0 && now.y <= 20 && nth(now.first) >= nth(seen.whole) && nth(now.first) <= nth(seen.below) && nth(now.first) > 0, [seen, now]);
+  await leave(); ids = more(130); await back();
+  say("more than one read gives: the line is at the first of them all the same", ...await atLine(ids[0]));
+  await down(); now = await lineNow(page);
+  say("the button that leads down leads down from there", now.end <= 1, now);
+  await leave(); ids = more(30); await back(); await leave(false); ids = more(230); await back(); now = await lineNow(page);
+  say("some of them seen, and then more than are ever read at once: at a line still", now.lines === 1 && now.y >= 0 && now.y <= 20, now);
+
+  // WebKit drops the fraction when the page is scrolled to a place. When rows above change again and again, by the language
+  // or because someone changes what they wrote, that must not add up.
+  await down(); await own("none"); await scrollUp(b, 3000);
+  const start = await list.evaluate((n) => n.scrollTop), over = p.tables.messages.find((m) => m.id === ids.at(-60)), short = over.body, went = [];
+  for (let i = 0; i < 4; i++) for (const [code, body] of [["en", "改過以後長了很多。".repeat(40)], ["zh-Hant", short]]) {
+    await speak(page, code); over.body = body; tell(p, "UPDATE", over.id);
+    await until(async () => (await row(over.id).locator(".text").innerText()).trim() === body); await atRest(page); went.push(await list.evaluate((n) => n.scrollTop));
+  }
+  say("the language and a message above change back and forth: what they read stays", start > 500 && went.every((x, i) => i % 2 ? Math.abs(x - start) <= 1 : x - start > 40), [start, went]); await own("");
+
+  // What was reported: there at once with what it had, moved a little while the new messages were still being read.
+  const reads = await holdBack(page, MESSAGES);
+  for (const [how, by] of [["a little", 60], ["far", 1500]]) {
+    await leave(); const known = ids.at(-1); ids = more(30); reads.hold();
+    await goInto(b, "trip"); await row(known).waitFor(); await atRest(page);
+    const early = await lineNow(page), went = await scrollUp(b, by);
+    reads.go(); await row(ids[0]).waitFor({ state: "attached" }); await rest();
+    const [ok, detail] = await atLine(ids[0]);
+    say(`scrolled ${how} up while the new messages are being read: it goes to the line when they are here`, !early.lines && early.end <= 1 && went && ok, [early, went, detail]);
+  }
+  // Nothing new came: what they scrolled to stays, as in any channel.
+  await $("#to-latest").click(); await atRest(page); await leave(); reads.hold(); await goInto(b, "trip"); await row(ids.at(-1)).waitFor(); await atRest(page); await scrollUp(b, 500);
+  const far = await lineNow(page); reads.go(); await rest(); now = await lineNow(page);
+  say("scrolled up while it is read and nothing is new: it stays there", !now.lines && far.end > 300 && Math.abs(now.end - far.end) <= 1, [far, now]);
+
+  // Pictures whose bytes come late, under the line and above it, and tables that are drawn as a day out. Once as the
+  // browser does it, and once without its hold.
+  const bytes = await holdBack(page, /\/object\/sign\/attachments\//);
+  for (const anchor of ["auto", "none"]) {
+    await own(anchor);
+    await down(); bytes.hold();
+    const above = more(3, (i, all) => i === 1 ? DAY_OUT : photo(all[i])), drawn = (all) => Promise.all(all.map((id) => row(id).locator(".photo img, .itinerary").first().waitFor({ state: "attached" })));
+    await drawn(above); await atRest(page);
+    await goInto(b, "general"); await atRest(page);
+    ids = more(30, (i, all) => [2, 5].includes(i) ? photo(all[i]) : i === 3 ? DAY_OUT : {});
+    await goInto(b, "trip"); await drawn([...above, ids[2], ids[3], ids[5]]); await atRest(page);
+    const [ok, detail] = await atLine(ids[0]), high = (all) => Promise.all(all.map((id) => row(id).evaluate((n) => n.offsetHeight))), all = [above[0], above[2], ids[2], ids[5]], low = await high(all);
+    for (const id of all) await row(id).locator(".photo img").evaluate((n) => { n.loading = "eager"; });
+    bytes.go(); for (const id of all) await loaded(row(id).locator(".photo img")); await rest();
+    const tall = await high(all), [still, after] = await atLine(ids[0]);
+    say(`pictures above and under the line get their height late, overflow-anchor ${anchor}: the line stays`, ok && still && Math.abs(after.y - detail.y) <= 1 && tall.every((h, i) => h - low[i] > 50), [detail, after, low, tall]);
+    if (anchor === "auto") await shot(b, `back-pictures-${size}`);
+    // The only new one is a picture: as it grows the line may go up, never out of sight.
+    await down(); await goInto(b, "general"); await atRest(page); bytes.hold(); ids = more(1, (i, all) => photo(all[i]));
+    await goInto(b, "trip"); await drawn(ids); await atRest(page); const [first, one] = await atLine(ids[0], false);
+    await row(ids[0]).locator(".photo img").evaluate((n) => { n.loading = "eager"; }); bytes.go(); await loaded(row(ids[0]).locator(".photo img")); await rest();
+    const [then, grown] = await atLine(ids[0], false); say(`the one new message is a picture that comes late, overflow-anchor ${anchor}: line and picture are in sight`, first && then, [one, grown]);
+  }
+  await own("");
+
+  // To one message: there it stays, whatever is new.
+  const middle = async (id) => { const at = await foundPlace(b, id); await rest(); const again = await foundPlace(b, id); return [Math.abs(at.aside) <= 4 && Math.abs(again.aside) <= 4, [at, again, await lineNow(page)]]; }, done = async () => { await page.mouse.move(5, 5); await page.keyboard.press("Shift"); };
+  const quoting = (i, all) => i === 20 ? { reply_to_id: all[8] } : {}, toQuoted = async (id) => { await row(id).locator(".quote-fold").click(); await row(id).locator(".quote-go").click(); };
+  await leave(); ids = more(30, quoting); p.rpc.search_messages = p.tables.messages.filter((m) => m.id === ids[15]);
+  await $("#search-open").click(); await $("#search-text").fill("行程"); await $("#search-results .hit").first().click(); await $("#search-sheet").waitFor({ state: "hidden" });
+  say("found by the search in a channel with new messages: right in the middle", ...await middle(ids[15])); await done();
+  await leave(); ids = more(30, quoting); await back(); await toQuoted(ids[20]);
+  say("from an answer to what it answers, with the line there: right in the middle", ...await middle(ids[8]));
+  late = more(1); await row(late[0]).waitFor({ state: "attached" }); say("and there it stays when a message comes in", ...await middle(ids[8])); await done();
+  p.rpc.waiting_on_me = [];
+  const doing = (id) => { p.rpc.task_list = [{ task_id: "job", channel_id: TRIP, source_message_id: id, message_id: null, title: "改行程", goal_id: null, goal_name: null, state: "review", agent_id: "a2", agent_handle: "coder", claimed_until: null, handed_in: "result", reason: null, reason_code: null, waiting_user_id: null, waiting_agent_id: null, confirm_user_id: U, added_by_user_id: U, added_by_agent_id: null, created_at: iso(900), state_at: iso(600), also: [] }]; };
+  const work = async () => { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#work-open").click(); await $("#work").waitFor(); };
+  await leave(); ids = more(30); doing(ids[15]); await page.reload(); await $("#messages .msg").first().waitFor(); await rest();
+  await work(); await $('#work [data-id="job"] .work-row').click();
+  say("from the list of work to a message of another channel: right in the middle", ...await middle(ids[15])); await done();
+  await goInto(b, "trip"); await rest(); await leave(); ids = more(30); p.rpc.task_list[0].source_message_id = ids[15]; taskTold(p); await rest();
+  await work(); await rest(); await $('#work [data-id="job"] .work-row').click();
+  say("the same with new messages in it: right in the middle", ...await middle(ids[15])); await done();
+
+  // An address leads to a channel, not to a message: the same as by its name.
+  const linked = speaker(p, ROOM), go = async () => { await page.evaluate((id) => { location.hash = `c=${id}`; }, ROOM); await until(async () => (await $("#channel-title").innerText()).includes("linked")); await rest(); };
+  linked(40); await go(); say("an address, opened for the first time: at the newest message", ...await atEnd());
+  await back(); const [there] = linked(30); await go();
+  now = await lineNow(page); say("an address of a channel with new messages: at the line", now.lines === 1 && now.y >= 0 && now.y <= 20 && now.first === there, [there, now]);
+  // Gone to what a message answers while the new ones are still being read. Here, where no picture gets its height and brings it back.
+  await leave(); const answers = linked(30, quoting); await go(); await leave(); const [next] = linked(30); reads.hold(); await goInto(b, "linked"); await row(answers[20]).waitFor(); await atRest(page);
+  await toQuoted(answers[20]); await foundPlace(b, answers[8]); reads.go(); await row(next).waitFor({ state: "attached" });
+  say("from an answer to what it answers while the new messages are being read: it stays in the middle when they come", ...await middle(answers[8])); await done();
+
+  // The list of work lies over a channel that was left in the middle.
+  await back(); await down(); await scrollUp(b, 900);
+  const under = () => list.evaluate((n) => n.scrollTop), kept = await under();
+  await work(); await rest(); const meanwhile = await under(); await back();
+  const [ended, endedAt] = await atEnd(); say("back from the list of work: the end, wherever it was left", meanwhile === kept && ended, [kept, meanwhile, endedAt]);
+  for (const [how, by] of [["left at the end", 0], ["left further up", 900]]) {
+    if (by) { await down(); await scrollUp(b, by); }
+    await work(); await rest(); ids = more(30); await row(ids.at(-1)).waitFor({ state: "attached" }); await rest(); await back();
+    say(`back from the list of work, ${how}, with new messages: at the line`, ...await atLine(ids[0]));
+  }
+})));
 
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
@@ -2671,14 +2901,14 @@ await part("🔒 a channel on a new device", LOCK, async (b) => {
   await there(async (other) => { // from the settings that channel waits
     const { $ } = other;
     await goTo(other, "only-me"); await openSettings(other); await $("#me-e2e button").click(); await typeCode(other, code);
-    check(`${what}: from the settings it is the settings again, and the channel still asks`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#e2e-note").evaluate((n) => !n.hidden && n.innerText.includes("先核對")), 5000));
+    check(`${what}: from the settings it is the settings again, and the channel still asks`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#e2e-note").evaluate((n) => !n.hidden && n.innerText.includes("先確認成員名單")), 5000));
   });
   await there(async (other) => { // closed while the code is being tried: what comes next waits for them
     const { $, page } = other; let go, asked = 0; const held = new Promise((ok) => { go = ok; });
     await page.route(/rest\/v1\/e2e_backups/, async (route) => { asked++; await held; await route.fallback(); });
     await goTo(other, "only-me"); await $("#e2e-note button").click(); await typeCode(other, code);
     await until(() => asked > 0); await $("#e2e-sheet .sheet-close").click(); go();
-    const done = await until(async () => (await $("#e2e-note").innerText()).includes("先核對"), 5000); await page.waitForTimeout(300);
+    const done = await until(async () => (await $("#e2e-note").innerText()).includes("先確認成員名單"), 5000); await page.waitForTimeout(300);
     check(`${what}: closed meanwhile, nothing comes up over what they are doing`, done && await $("#e2e-sheet").isHidden());
   });
   // Nothing to check: another channel's keys, here one that this person was let into and has no code for.
@@ -2688,6 +2918,42 @@ await part("🔒 a channel on a new device", LOCK, async (b) => {
     check(`${what}: with nothing to check it is the channel again`, await until(async () => await $("#e2e-sheet").isHidden() && (await on(other)).includes("only-me") && await $("#e2e-note").isVisible(), 5000), await $("#e2e-body").innerText());
   }, (T) => { T.e2e_states = []; });
 });
+// Back in a 🔒 channel with new messages, with the real encryption on both sides: another person made it, and gave out its code.
+await Promise.all([["wide", {}], ["phone", LOCK]].map(([size, options]) => part(`back in a channel, 🔒, ${size}`, { ...options, answers: someMessages }, async (b) => {
+  const { page, $, p } = b, say = (what, ok, detail) => check(`back in a channel, 🔒, ${size}: ${what}`, ok, detail), T = p.tables, rest = async () => { await page.waitForLoadState("networkidle"); await atRest(page); };
+  const ANN = "33333333-3333-4333-8333-333333333333", ROOM = "44444444-4444-4444-8444-444444444444", manage = true;
+  lockable(p); await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click(); await makeKeys(b); await until(() => T.e2e_identities.length);
+  const [{ enc, sig }] = T.e2e_identities, me = { id: U, kind: "person", device: null, enc, sig }, { identity: ann } = await e2e.createIdentity({ id: ANN, kind: "person" });
+  const room = await e2e.Channel.create(ann, { channel: ROOM, roster: [{ ...ann.contact, manage }, { ...me, manage }], pins: { [U]: await e2e.fingerprint(me) } }), { h, s, wraps } = room.pending;
+  await room.accept(e2e.forMember(room.pending, ANN));
+  T.workspace_members.push({ user_id: ANN, workspace_id: WS, role: "member", display_name: "小晴" });
+  T.e2e_identities.push({ id: "i-ann", user_id: ANN, enc: ann.contact.enc, sig: ann.contact.sig, created_at: iso(), retired_at: null });
+  T.channels.push({ ...T.channels[0], id: ROOM, name: "with-ann", e2e: true });
+  T.e2e_channels.push({ channel_id: ROOM, epoch: 1, grant_hash: room.hash(1) }); T.e2e_grants.push({ channel_id: ROOM, epoch: 1, h, s, hash: room.hash(1), issuer: ANN });
+  for (const id of [ANN, U]) { T.e2e_roster.push({ channel_id: ROOM, epoch: 1, ref: id, w: wraps[id] }); T.channel_members.push({ id: `r-${id}`, kind: "human", user_id: id, agent_id: null, channel_id: ROOM, workspace_id: WS, permission: "admin" }); }
+  let n = 0; const from = Date.now() - 3000000;
+  const says = async (count) => {
+    const ids = [];
+    for (let i = 0; i < count; i++) {
+      const id = `55555555-5555-4555-8555-${String(++n).padStart(12, "0")}`; ids.push(id);
+      T.messages.push({ ...T.messages[0], id, channel_id: ROOM, body: "", e2e: await room.seal({ id, type: "text", mentions: [], reply_to: null }, { text: `只有我們知道的第 ${n} 件事` }), sender_kind: "human", sender_agent_id: null, sender_user_id: ANN, mentioned_agent_ids: [], reply_to_id: null, hop: 0, created_at: new Date(from + n * 4000).toISOString() });
+    }
+    tell(p, "INSERT", ids.at(-1)); return ids;
+  };
+  await says(40); await page.reload(); await $("#messages .msg").first().waitFor(); await drawn(b);
+  await goInto(b, "with-ann"); await $("#e2e-note button").click(); await typeCode(b, await room.code()); await until(() => $("#e2e-sheet").isHidden()); await rest();
+  const row = (id) => $(`#messages [data-id="${id}"]`), opened = await until(async () => (await $("#messages").innerText()).includes("只有我們知道的第 40 件事")); await atRest(page);
+  await goInto(b, "general"); await rest(); await goInto(b, "with-ann"); await rest();
+  let l = await lineNow(page); say("what another person wrote is opened, and with nothing new it is at the end", opened && !l.lines && l.end <= 1, [opened, l]);
+  const fine = (l, id) => l.lines === 1 && l.seen && l.first === id && l.name === "小晴" && l.y >= 0 && l.y <= 20, text = (id) => row(id).locator(".text").innerText();
+  await goInto(b, "general"); await rest(); let ids = await says(30); await goInto(b, "with-ann"); await rest(); l = await lineNow(page);
+  say("new messages: the line is at the top, over the first of them, which is opened", fine(l, ids[0]) && await text(ids[0]) === "只有我們知道的第 41 件事" && !(await cutAtTop(page)).cut.length, l);
+  await shot(b, `back-locked-${size}`);
+  const reads = await holdBack(page, MESSAGES);
+  await $("#to-latest").click(); await atRest(page); await goInto(b, "general"); await rest(); const known = ids.at(-1); ids = await says(30); reads.hold();
+  await goInto(b, "with-ann"); await row(known).waitFor(); await atRest(page); const went = await scrollUp(b, 60); reads.go(); await row(ids[0]).waitFor({ state: "attached" }); await rest(); l = await lineNow(page);
+  say("scrolled a little up while the new messages are being read: it goes to the line when they are here", went && fine(l, ids[0]), l);
+})));
 // The bots that can't come into a 🔒 channel, and why.
 const lockedChannel = async (b) => { // a person with keys, in the settings of their 🔒 channel, where members are added
   const { $ } = b;
@@ -2710,7 +2976,7 @@ await part("🔒 adding bots", LOCK, async (b) => {
   await page.reload(); await $("#channel-gear").click();
   text = await whoCan(b);
   const rows = await $(".e2e-pick .member").allInnerTexts();
-  check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
+  check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("會讓 Botdle 讀到內容"), rows);
 });
 // The sign-in page is one column: the form and what is written under it.
 const column = async ({ page }, what, step, field, texts) => {
@@ -2941,7 +3207,7 @@ function overlaps(page, within, of) { return page.evaluate(([pressed, within, of
     return wide > .5 && high > .5 ? [`${name(n)} and ${name(o)}: ${wide.toFixed(1)} x ${high.toFixed(1)}`] : [];
   }));
 }, [PRESSED, within, of]); }
-const speak = (page, code) => page.evaluate((code) => { const s = document.querySelector("[data-lang]"); s.value = code; s.dispatchEvent(new Event("change")); }, code);
+function speak(page, code) { return page.evaluate((code) => { const s = document.querySelector("[data-lang]"); s.value = code; s.dispatchEvent(new Event("change")); }, code); }
 async function pictureButton({ page }, size, within, selector) {
   const named = () => page.locator(`${within} ${selector}`).evaluateAll((all) => all.filter((n) => n.checkVisibility({ visibilityProperty: true })).map((n) => ({ label: n.getAttribute("aria-label"), title: n.title })));
   const zh = await named(); await speak(page, "en"); const en = await named(); await speak(page, "zh-Hant");
@@ -3283,7 +3549,7 @@ await Promise.all([
     check("a code that is over: the button for a new one can be read", count && !bad.length && await $("#connect-again.primary").count() === 1, bad);
     await $("#add-sheet .sheet-head button").last().click(); await page.keyboard.press("Escape"); await page.reload(); await $("#messages .msg").first().waitFor();
     await $("#channel-gear").click(); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
-    const said = $("#channel-brief form [role=status]", { hasText: "有人在你編輯" }); await said.waitFor();
+    const said = $("#channel-brief form [role=status]", { hasText: "剛才有人改了" }); await said.waitFor();
     const [mine, form] = [await said.boundingBox(), await $("#channel-brief form").boundingBox()];
     check("a brief that someone else changed: that is said across the whole form", mine.width > form.width * 0.9, { mine, form });
   }),
@@ -3645,8 +3911,8 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   const { page, $, p, call } = b, sweep = sweeper(b, size, ["light", "dark"]);
   const account = async () => { await enter(b); if (!await $("#me").isVisible() || await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); await $("#devices-others").waitFor(); };
   const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `device-${name}-${size}-${colorScheme}`); } };
-  const phone = $("#devices li", { hasText: "iPhone" }).locator("button"), link = $("#ask .link-btn"), lines = async () => (await $("#ask-text p").allTextContents()).join("|");
-  const when = () => $("#devices li", { hasText: "iPhone" }).locator("small").textContent(), TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。";
+  const phone = $("#devices li", { hasText: "iPhone" }).locator("button"), link = $("#ask .link-btn"), lines = async () => (await $("#ask-text > p").allTextContents()).join("|");
+  const when = () => $("#devices li", { hasText: "iPhone" }).locator("small").textContent(), TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。";
   await account(); await phone.click(); await $("#ask").waitFor(); await pictures("plain");
   check(`signing out a device, ${size}: which one and what happens, nothing about keys for who has none`, await lines() === `${await when()}|${TEXT}`, await lines());
   p.rpc.e2e_access = { open: true, keys: true, plan: "Pro" }; p.tables.e2e_identities = [];
@@ -3657,7 +3923,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   check(`signing out a device, ${size}: with keys, one more`, await lines() === `${await when()}|${TEXT}|${LOST}`, await lines());
   check(`signing out a device, ${size}: it is all in sight`, await $("#ask").evaluate((n) => { const r = n.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && [n, ...n.querySelectorAll("*")].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline"); }));
   check(`signing out a device, ${size}: the keyboard starts on "cancel", not on that line`, await page.evaluate(() => document.activeElement.id) === "ask-no");
-  if (options.hasTouch) await fits(b, `signing out a device, ${size}`, "#ask", ".link-btn", "#ask-no", "#ask-yes");
+  if (options.hasTouch) await fits(b, `signing out a device, ${size}`, "#ask", ".link-btn", "summary", "#ask-no", "#ask-yes");
   await page.evaluate(() => document.activeElement.blur()); // a ring shows on what gets the focus, not on what has it
   await sweep("signing out a device", "#ask", [".link-btn", "#ask-yes"], undefined, "button");
   await link.click(); await $("#e2e-body .warn-box").waitFor();
@@ -3668,10 +3934,11 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   await phone.click(); await $("#ask-no").click();
   check(`signing out a device, ${size}: and after "cancel"`, await until(() => phone.evaluate((n) => document.activeElement === n), 2000));
   await $("#devices-others").click(); await $("#ask").waitFor(); await pictures("others");
-  check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。|${LOST}`, await lines());
+  check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。|${LOST}`, await lines());
+  await $("#ask .learn-more summary").click();
+  check(`signing out a device, ${size}: how long links to files still work is one press away`, (await $("#ask .learn-more p").innerText()) === "已經打開過的檔案連結，最多還能用 1 小時。");
 });
 
-const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
 // What comes late to the sign-in page may not push away the button that is being pressed: a press that ends beside it is none.
 for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }]]) {
   await part(`signing in, ${size}, more buttons during the press`, { ...options, signedIn: false, reducedMotion: "reduce" }, async (b) => {
@@ -4009,7 +4276,7 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     // New keys on the first device: the last page names the passkeys to replace, and leads to them.
     first.p.tables.e2e_passkey_backups.push({ ...first.p.tables.e2e_passkey_backups[0], id: "second", passkey_id: "k2" });
     await first.page.reload(); await $("#me-e2e").waitFor({ state: "attached" }); await one.settings(); await $("#me-e2e button").click(); await one.go("e2e.renew.go"); await $("#e2e-body .warn-box").waitFor();
-    check(`${what}: before new keys: the passkeys that open them are to be deleted and added anew`, (await $("#e2e-body").innerText()).includes(text["e2e.renew.passkeys"]));
+    check(`${what}: before new keys: the passkeys that open them are to be deleted and added anew`, (await $("#e2e-body .learn-more").textContent()).includes(text["e2e.renew.passkeys"]) && (await $("#e2e-body").innerText()).includes(text["more.about"]));
     await one.go("e2e.renew.yes"); const newer = await $("#e2e-body .e2e-code code").textContent();
     check(`${what}: with the new code no passkey is offered`, !await $("#e2e-body .e2e-also").count());
     await typeCode(first, newer); await $("#e2e-body .e2e-old li").first().waitFor();
@@ -4017,7 +4284,7 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     const last = await $("#e2e-body .wide:not(.primary)").boundingBox(); await first.page.mouse.click(last.x + last.width / 2, last.y + last.height / 2); await first.page.waitForTimeout(200);
     check(`${what}: new keys: a second press at once doesn't close the last page`, await $("#e2e-body .e2e-old").isVisible());
     await until(async () => !await $("#e2e-body .wide:disabled").count());
-    check(`${what}: new keys: it names the old passkeys, and says why they have to go`, (await $("#e2e-body .e2e-old li").allInnerTexts()).join() === PASSKEYS.slice(0, 2).map((x) => x.friendly_name).join() && (await $("#e2e-sheet").innerText()).includes(text["e2e.renewed.lead"]) && await $("#e2e-title").innerText() === text["e2e.renewed"], await $("#e2e-sheet").innerText());
+    check(`${what}: new keys: it names the old passkeys, and says why they have to go`, (await $("#e2e-body .e2e-old li").allInnerTexts()).join() === PASSKEYS.slice(0, 2).map((x) => x.friendly_name).join() && (await $("#e2e-sheet").innerText()).includes(text["e2e.renewed.lead"].split("**")[0]) && await $("#e2e-title").innerText() === text["e2e.renewed"], await $("#e2e-sheet").innerText());
     await one.see("renewed", "#e2e-body", ".primary", "button.wide:not(.primary)");
     await one.go("e2e.renewed.go"); await until(() => first.page.evaluate(() => document.activeElement?.id === "passkeys"));
     const box_ = await $("#passkeys").evaluate((n) => { const r = n.querySelector("li").getBoundingClientRect(), s = document.getElementById("set-body").getBoundingClientRect(); return [document.activeElement === n, r.top >= s.top && r.top < s.bottom]; });
@@ -4177,7 +4444,7 @@ function works(p, most = 24) {
   ];
 }
 // A task changed, as the live connection tells it.
-const taskTold = (p) => { for (const s of p.sockets) for (const { topic, ids } of s.joined) if (ids.tasks) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.tasks], data: { type: "UPDATE", schema: "public", table: "tasks", commit_timestamp: iso(), columns: [], record: {}, old_record: {}, errors: null } } }); };
+function taskTold(p) { for (const s of p.sockets) for (const { topic, ids } of s.joined) if (ids.tasks) s.send({ topic, ref: null, event: "postgres_changes", payload: { ids: [ids.tasks], data: { type: "UPDATE", schema: "public", table: "tasks", commit_timestamp: iso(), columns: [], record: {}, old_record: {}, errors: null } } }); }
 async function workList(b, size) {
   const { page, $, p, call } = b, phone = size === "phone", say = (what, ok, detail) => check(`work, ${size}: ${what}`, ok, detail);
   const rows = works(p), drawer = async () => { if (phone) { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); } };
@@ -4258,8 +4525,10 @@ async function workList(b, size) {
   say("a bot hands in: the row comes to what waits by itself, and the keyboard with it", await until(() => $('#work [data-group=you] [data-id="t-doing"]').count()) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-doing");
   // ---- back ----
   const back = async () => { await drawer(); await $("#channels .c-row, #channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden()); };
-  await back(); await samePlace(); place = null;
-  say("back in the channel: where it was scrolled to, the word and the file are as they were", places.length === 3 && places.every(([was, now]) => was === now) && await $("#body").inputValue() === "打到一半" && await $("#attach-list > *").count() > 0, places);
+  await samePlace(); place = null;
+  say("the conversation under it stays where it is meanwhile", places.length === 3 && places.every(([was, now]) => was === now), places);
+  await back(); await page.waitForLoadState("networkidle"); await atRest(page); const [top, high, all] = await held();
+  say("back in the channel: at its newest message, the word and the file are as they were", all - high - top <= 1 && await $("#body").inputValue() === "打到一半" && await $("#attach-list > *").count() > 0, [top, high, all]);
   // ---- to a message ----
   const at = (id) => page.evaluate((id) => { const n = document.querySelector(`#messages [data-id="${id}"]`), r = n?.getBoundingClientRect(), v = document.getElementById("messages").getBoundingClientRect(); return { found: !!n?.classList.contains("found"), seen: !!r && r.top < v.bottom - 20 && r.bottom > v.top + 20 && (r.height > v.height || (r.top >= v.top - 1 && r.bottom <= v.bottom + 1)), on: document.activeElement === n }; }, id);
   for (const [id, to, where] of [["t-blocked", "m13", "general"], ["trip1", "trip1", "trip"], ["m7", "m7", "general"]]) {
@@ -4819,13 +5088,14 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
   }
   await shot(b, `side-states-${where.replace(" ", "-")}`);
 
-  const spoken = (await $("#bots").ariaSnapshot()).split("\n");
+  const plainly = (tree) => tree.replace(/^( *- )'(.*)'(:?)$/gm, "$1$2$3"); // a line with a colon in it comes in quotes
+  const spoken = plainly(await $("#bots").ariaSnapshot()).split("\n");
   for (const [id, want] of Object.entries(says)) say(`a screen reader hears all of ${ill[id.slice(1)].display_name}, each thing once`, want.every((x) => spoken.find((l) => l.includes(`- button "${ill[id.slice(1)].display_name} `))?.split(x).length === 2), spoken);
   p.tables.delivery_events = [];
 
   // What a screen reader says: the name in one piece, the @handle and how it is, each once.
   await show([...long, ...make([["paused", "paused"]]).map((a) => ({ ...a, id: "ill", human_only: true, plan_pause: "rate" }))], { ill: old });
-  const heard = await $("#bots").ariaSnapshot(), online = words["health.online"];
+  const heard = plainly(await $("#bots").ariaSnapshot()), online = words["health.online"];
   for (const a of long) say(`a screen reader hears "${a.display_name} @${a.handle}" and how it is`, heard.split("\n").some((x) => x.trim() === `- button "${a.display_name} @${a.handle} ${online}"`), heard);
   say("and of one with more to say, each thing once", [`paused @paused`, plan, off, only].every((x) => heard.split("\n").find((l) => l.includes("@paused") && l.includes("- button"))?.split(x).length === 2), heard);
 
