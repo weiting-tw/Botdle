@@ -811,8 +811,6 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .chain summary::-webkit-details-marker { display: none; }
 .chain summary::after, .eyes-open::after { --i: var(--next); content: ""; width: 14px; height: 14px; flex: none; background: currentColor; opacity: .7; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
 .chain details[open] > summary::after, .eyes-open[aria-expanded="true"]::after { transform: rotate(-90deg); }
-.chain .all > .chain { margin-top: 6px; }
-.msg.me .chain .all > summary { justify-content: flex-end; }
 .chain .body :is(.start-kinds, .learn-more) > summary { justify-content: flex-start; color: var(--muted); }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
@@ -829,6 +827,28 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
 .chain .hint .cmd { margin: 8px 0; }
 .chain .fail .small-btn { margin-top: 8px; display: block; }
+/* Several bots: one line in a frame, which opens a group for each way they are doing. Those that need someone come first, on a tint. */
+.chain .box { width: fit-content; max-width: min(100%, 560px); border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); overflow: hidden; text-align: left; }
+.chain .box[open] { width: 560px; }
+.chain .box > summary { justify-content: flex-start; padding: 9px 12px; border-radius: calc(var(--r) - 1px); }
+.chain .box summary > span:not(.icon) { flex: 1; min-width: 0; }
+.chain .box summary b { color: var(--text); } .chain .box summary b:is(.asks, .stuck, .away) { color: var(--warn); } .chain .box summary b.fail { color: var(--bad); }
+.chain .box summary:focus-visible { outline-offset: -2px; }
+.chain .box .icon { width: 16px; height: 16px; } .chain .box .icon.none { display: none; }
+.chain .box .icon:is(.asks, .stuck, .away) { color: var(--warn); } .chain .box .icon.fail { color: var(--bad); }
+.chain .box .icon.busy { width: 8px; height: 8px; margin: 0 4px; border-radius: 9px; background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }
+.box .group { padding: 4px 12px; border-top: 1px solid var(--line); }
+.box .group:is(.asks, .stuck, .away) { background: var(--warn-soft); } .box .group.fail { background: var(--bad-soft); }
+.box .group-head { padding-top: 4px; color: var(--muted); font-weight: 700; } .box .group:is(.asks, .stuck, .away) > .group-head { color: var(--warn); } .box .group.fail > .group-head { color: var(--bad); }
+.box .names { display: block; color: var(--text); } .box .wait[open] > summary .names { display: none; }
+.box .wait > summary { padding: 4px 0; justify-content: flex-start; } .box .wait > summary .group-head { padding: 0; }
+.chain .box .target { text-align: left; } .chain .box .target + .target { border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.chain .box .target summary { padding: 7px 0; justify-content: flex-start; color: var(--text); }
+.chain .box .body { width: auto; margin: 0; padding: 0 0 8px; border-radius: 0; background: none; } .chain .box .hint { padding: 0; color: var(--text); }
+.chain .box .steps, .msg.me .chain .box .steps { justify-content: flex-start; padding: 6px 0 0; }
+.box .add-it { padding: 0 0 8px; } .box .add-it > span { display: block; margin-top: 6px; color: var(--muted); }
+.adds { display: flex; flex-wrap: wrap; gap: 8px; } .msg.me .adds { justify-content: flex-end; } .box[open] + .adds { display: none; }
+.chain .box .add-it .small-btn { margin: 0; display: inline-flex; align-items: center; }
 @keyframes pulse { 50% { opacity: .25; } }
 /* A bot is at work on an answer: its face and three moving dots, where the answer will come. */
 .typing { --face: 32px; display: flex; align-items: center; gap: 12px; }
@@ -1361,7 +1381,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .fold-btn::before { inset: -6px -2px; }
   .msg-head + .point:not([tabindex]) { margin-top: 12px; } /* clear of the name */
   .attachments .photo { min-width: 44px; min-height: 44px; }
-  .chain summary { min-height: 38px; } .chain summary::before { inset: -3px 0; } .msg > .chain { margin-top: 7px; }
+  .chain summary { min-height: 38px; } .chain summary::before { inset: -3px 0; } .chain .box summary { min-height: 44px; } .chain .box summary::before { content: none; } .msg > .chain { margin-top: 7px; }
   .card summary::before { inset: -6px 0; }
   .self > summary::before { inset: -10px 0 -12px; } #audit-list summary::before { inset: -8px 0; } #channel-panel summary::before { content: none; }
   .guards { gap: 0; } .guards .switch { min-height: 44px; padding-block: 9px; }

@@ -198,53 +198,60 @@ w.HTMLElement.prototype.getBoundingClientRect = rect;
 for (const k of ["scrollHeight", "clientHeight", "scrollTop"]) delete box[k];
 
 // ---- several bots ----
-const sum = (id) => li(id).querySelector(".chain details.all > summary");
+const boxOf = (id) => li(id).querySelector(":scope > .chain > details.box"), sum = (id) => boxOf(id)?.querySelector(":scope > summary");
 const out = (id) => [...li(id).querySelectorAll(":scope > .chain > .target")];
-check("one bot: its line as before", !sum("one") && out("one").length === 1);
-check("three bots: one line for those that answered, and 👀 for the one at work", sum("three")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && !li("three").querySelector("details.all").open && !out("three").length && li("three").querySelector(".acts > .eyes > .eyes-open").getAttribute("aria-label") === "看細節：@boss 處理中" && li("three").querySelectorAll("details.all .target").length === 2, li("three").querySelector(".chain").textContent);
-check("each still has its steps", li("three").querySelectorAll(".target details.more .step, .eyes-all .step").length >= 6);
-check("one failed, one fine: both lines, no summary", !sum("two") && out("two").length === 2 && out("two").some((x) => x.classList.contains("fail") && x.textContent.includes("@muse") && !!x.querySelector(".hint")), li("two").querySelector(".chain").textContent);
-check("a failed one and one that timed out stay in sight and are not counted among the others", sum("mixed")?.textContent === "查看 2 個 bot 狀態：2 已回覆" && out("mixed").length === 2 && out("mixed").every((x) => x.classList.contains("fail") && x.querySelector(".hint")) && ["@boss", "@away"].every((h) => out("mixed").some((x) => x.textContent.includes(h))), li("mixed").querySelector(".chain").textContent);
-check("all failed: the lines, no summary", !sum("all-bad") && out("all-bad").length === 2);
-const all = li("three").querySelector("details.all");
-all.open = true; await wait(20);
+const rows = (id) => [...boxOf(id)?.querySelectorAll(".target") ?? []], row1 = (x) => x.querySelector("summary").textContent;
+// What it opens: each group by its heading, with the bots in it.
+const groupsOf = (id) => [...boxOf(id).querySelectorAll(".group")].map((g) => `${g.querySelector(".group-head")?.textContent ?? ""}: ${[...g.querySelectorAll(".target")].map((x) => x.querySelector("b").textContent).join()}`).join(" | ");
+// The counts in the line, those in the headings and the rows are the same number of bots.
+const adds = (id) => {
+  const says = sum(id).textContent, all = Number(says.match(/\d+/)[0]), parts = says.includes("：") ? [...says.split("：")[1].matchAll(/\d+/g)].map(Number) : [all];
+  const heads = [...boxOf(id).querySelectorAll(".group-head")].map((x) => Number(x.textContent.match(/（(\d+)）$/)[1])), plus = (x) => x.reduce((n, y) => n + y, 0);
+  return all === plus(parts) && all === rows(id).length && (!heads.length || all === plus(heads)) && new Set(rows(id).map((x) => x.querySelector("b").textContent)).size === all;
+};
+check("one bot: its line as before", !sum("one") && out("one").length === 1 && says(out("one")[0]).startsWith("✓@orca 已回覆"));
+check("three bots: one line for all of them, closed, and no 👀 beside it", sum("three")?.textContent === "3 個 bot：1 個處理中 · 2 個看過或結束" && !boxOf("three").open && !out("three").length && !li("three").querySelector(".eyes, [data-emoji]"), li("three").querySelector(".chain").textContent);
+check("inside, a group for each state with its number", groupsOf("three") === "處理中（1）: @boss | 看過或結束（2）: @orca,@muse", groupsOf("three"));
+check("each has its steps", rows("three").length === 3 && rows("three").every((x) => x.querySelectorAll(".body .step").length >= 2) && adds("three"));
+check("one failed, one fine: the failed one is counted first, and marked", sum("two")?.textContent === "2 個 bot：1 個失敗 · 1 個看過或結束" && sum("two").querySelector("b.fail").textContent === "1 個失敗" && sum("two").querySelector(".icon.fail[aria-hidden=true]") && !out("two").length, sum("two")?.textContent);
+check("the reason is inside, without saying again that it failed", groupsOf("two").startsWith("失敗（1）: @muse | ") && row1(rows("two")[0]) === "@muse 這個 bot 的連線已經中斷" && !!rows("two")[0].querySelector(".body .hint"), groupsOf("two"));
+check("a failed one and one that timed out are both failed", groupsOf("mixed") === "失敗（2）: @boss,@away | 看過或結束（2）: @orca,@muse" && adds("mixed") && rows("mixed").find((x) => x.textContent.includes("@away")).querySelector(".step.fail"), groupsOf("mixed"));
+check("all failed: the line says it, and no heading says it again", sum("all-bad").textContent === "2 個 bot 失敗" && groupsOf("all-bad") === ": @orca,@muse" && adds("all-bad"), `${sum("all-bad").textContent} ${groupsOf("all-bad")}`);
+boxOf("three").open = true; await wait(20);
 T.message_state_log.push(...chain("three", "a3", "replied"));
 app.S.log = structuredClone(T.message_state_log); app.redraw();
-check("open stays open when the status changes", li("three").querySelector("details.all").open && sum("three").textContent === "查看 3 個 bot 狀態：3 已回覆", sum("three").textContent);
+check("open stays open when the status changes, and the line follows", boxOf("three").open && sum("three").textContent === "3 個 bot 看過或結束", sum("three").textContent);
 
 // A bot whose program has stopped holds its line up.
 app.S.connectors = [{ id: "c4", agent_id: "a4", mode: "polling", status: "connected", version: "botdle-py/0.9.1", last_poll_at: iso(90000), observed_poll_interval_seconds: 25 }];
 app.S.log = [...app.S.log, ...chain("two", "a4", "dispatched").map((l) => ({ ...l, connector_id: "c4", detail: {} }))];
 app.redraw();
-check("a stuck one is not put away either", !sum("two") && out("two").length === 3 && out("two").some((x) => x.classList.contains("stuck") && x.textContent.includes("@away")), li("two").querySelector(".chain").textContent);
+check("a stuck one comes before one that failed", sum("two").textContent === "3 個 bot：1 個卡住 · 1 個失敗 · 1 個看過或結束" && groupsOf("two") === "卡住（1）: @away | 失敗（1）: @muse | 看過或結束（1）: @orca" && adds("two") && !!sum("two").querySelector(".icon.stuck"), sum("two").textContent);
 
 // ---- what holds a bot up: one line until it is opened ----
-const lineOf = (id, handle) => out(id).find((x) => x.querySelector("b").textContent === `@${handle}`);
+function says(x) { return x.querySelector("summary").textContent; }
+const lineOf = (id, handle) => rows(id).find((x) => x.querySelector("b").textContent === `@${handle}`);
 const shut = (x) => !x.querySelector("details").open && x.children.length === 1 && [...x.querySelector("details").children].every((n) => n.localName === "summary" || n.classList.contains("body"));
-const says = (x) => x.querySelector("summary").textContent;
-const away = () => lineOf("two", "away"), muse = () => lineOf("two", "muse");
+const away = () => lineOf("two", "away"), muse = () => lineOf("two", "muse"), focused = () => w.document.activeElement;
+const press = async (x) => { const line = x.querySelector("summary"); line.focus(); line.click(); await wait(20); };
+await press(boxOf("two"));
 check("a stuck bot is one line that says why, and that it gets this later", shut(away()) && says(away()) === "@away 沒在線上，上線後會自動收到", says(away()));
-check("why it is stuck, the command, its button and the steps are inside", ["卡在 bot 那邊", "sh ~/.botdle/run-away.sh", "複製", "已送出"].every((x) => away().querySelector("details > .body").textContent.includes(x)) && !says(away()).includes("botdle run"), away().textContent);
-check("a failure is one line with its reason, and what to do is inside", shut(muse()) && says(muse()) === "✗@muse 失敗：這個 bot 的連線已經中斷" && muse().querySelector("details > .body > .hint").textContent.includes("怎麼辦"), muse().textContent);
-check("several that failed: a line each, all closed", out("mixed").length === 2 && out("mixed").every(shut) && out("all-bad").every(shut));
-const press = async (x) => { x.querySelector("summary").focus(); x.querySelector("summary").click(); await wait(20); };
+check("why it is stuck, the command, its button and the steps are inside", ["卡在 bot 那邊", "sh ~/.botdle/run-away.sh", "複製", "已送出"].every((x) => away().querySelector("details > .body").textContent.includes(x)) && !says(away()).includes("run-away"), away().textContent);
+check("what to do about a failure is inside", shut(muse()) && muse().querySelector("details > .body > .hint").textContent.includes("怎麼辦"), muse().textContent);
 await press(away());
-check("the line opens it", away().querySelector("details").open && !muse().querySelector("details").open);
+check("the line opens it, and only it", away().querySelector("details").open && rows("two").filter((x) => !shut(x)).length === 1);
 app.S.log = [...app.S.log, ...chain("two", "a3", "failed")]; app.redraw(); await wait(20);
-check("open stays open when the message is drawn anew, and the others stay closed", out("two").length === 4 && away().querySelector("details").open && out("two").filter((x) => !shut(x)).length === 1, li("two").querySelector(".chain").innerHTML);
-check("and the keyboard stays on that line", w.document.activeElement === away().querySelector("summary"), w.document.activeElement?.outerHTML.slice(0, 120));
+check("open stays open when the message is drawn anew, and the others stay closed", rows("two").length === 4 && boxOf("two").open && away().querySelector("details").open && rows("two").filter((x) => !shut(x)).length === 1, boxOf("two").innerHTML);
+check("and the keyboard stays on that line", focused() === away().querySelector("summary"), focused()?.outerHTML.slice(0, 120));
 app.S.messages = [...app.S.messages, { ...app.S.messages.at(-1), id: "newer", body: "再一則", created_at: iso(0) }]; app.redraw(); await wait(20);
 check("open stays open when a new message comes", !!li("newer") && away().querySelector("details").open);
 const seenAt = app.S.connectors[0].last_poll_at; app.S.connectors[0].last_poll_at = iso(5); app.redraw(); await wait(20);
-const joined = [...li("two").querySelectorAll("details.all .target")].find((x) => x.textContent.includes("@away"));
-check("back online it is among the others that are fine, and still open and in sight", !away() && joined && says(joined) === "@away 等它來收（約每 25 秒檢查一次）" && joined.querySelector("details").open && li("two").querySelector("details.all").open, li("two").querySelector(".chain").textContent);
-li("two").querySelector("details.all").open = false; await wait(20); app.redraw(); await wait(20);
-check("that line closed by hand stays closed too", !li("two").querySelector("details.all").open);
+check("back online it is among those that wait, still open, and the keyboard still on it", groupsOf("two").includes("正常等待，不用處理（1）: @away") && !groupsOf("two").includes("卡住") && says(away()) === "@away 等它來收（約每 25 秒檢查一次）" && away().querySelector("details").open && focused() === away().querySelector("summary") && adds("two"), groupsOf("two"));
 app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
 await press(away()); app.redraw();
-check("closed by hand, it stays closed", shut(away()));
-away().querySelector("summary").focus(); app.S.connectors[0].last_poll_at = iso(5); app.redraw(); await wait(20);
-check("back online and closed, it is put away, and the keyboard goes to the line for all", !away() && w.document.activeElement === li("two").querySelector("details.all > summary"), w.document.activeElement?.outerHTML.slice(0, 120));
+check("closed by hand, it stays closed", shut(away()) && boxOf("two").open);
+await press(boxOf("two")); app.S.connectors[0].last_poll_at = iso(5); app.redraw(); await wait(20);
+check("the whole closed by hand stays closed too, with the keyboard on its line, which has the new counts", !boxOf("two").open && focused() === sum("two") && sum("two").textContent === "4 個 bot：2 個失敗 · 1 個正常等待 · 1 個看過或結束", sum("two").textContent);
 app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
 
 // ---- 👀: who has the message ----
@@ -254,31 +261,33 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   const text = (id) => [arrow(id)?.getAttribute("aria-label").replace("看細節", "👀"), ...[...li(id).querySelector(":scope > .chain")?.children ?? []].map((x) => x.querySelector("summary").textContent)].filter(Boolean), said = (id) => text(id).join(" | ");
   const mine = app.S.messages.find((m) => m.id === "one"), ask = (id) => ({ ...mine, id, body: `@orca ${id}`, created_at: iso(3) });
   const eye = (id) => li(id).querySelector(".eyes"), arrow = (id) => li(id).querySelector(".eyes-open"), own = (id) => [...li(id).querySelectorAll("[data-emoji]")].filter((x) => x.textContent.startsWith("👀"))[0], chips = (id) => [...li(id).querySelectorAll("[data-emoji]")].map((x) => x.textContent).join(), about = (id) => li(id).querySelector(".eyes-all"), badge = (id) => ["busy", "later"].filter((x) => eye(id).querySelector(`.emoji > .badge.${x}`)).join();
+  const line = (id) => sum(id)?.textContent, whoIn = (id) => groupsOf(id);
   const read = (id, agent, reaction) => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id: id, connector_id: null, state: "replied", at: iso(50), detail: { agent_id: agent, no_reply: true, ...(reaction && { reaction }) } });
   const show = async (log, more = {}) => { app.S.messages = [...app0.messages, ask("s1")]; Object.assign(app.S, more); app.S.log = log; app.redraw(); await wait(20); };
 
   await show(chain("s1", "a1", "dispatched"));
   check("sent and not picked up: words, no 👀", !said("s1").includes("👀") && said("s1").includes("@orca 已送出"), said("s1"));
   for (const state of ["delivered", "accepted", "processing"]) { await show(chain("s1", "a1", "dispatched", state)); check(`${state}: 👀 with its name`, said("s1") === "👀：@orca 處理中" && eye("s1").textContent === "👀@orca" && badge("s1") === "busy" && eye("s1").querySelectorAll(".badge > span").length === 3, said("s1")); }
-  await show(["a1", "a2", "a3"].flatMap((a, i) => chain("s1", a, "dispatched", ["delivered", "accepted", "processing"][i])));
-  check("several that have it are one chip, their names as in the others", said("s1") === "👀：@orca、@muse、@boss 處理中" && eye("s1").textContent === "👀@orca、@muse、@boss" && li("s1").querySelectorAll(".eyes").length === 1, said("s1"));
+  await show(chain("s1", "a1", "dispatched", "delivered"));
   check("it stands first among the emoji: one frame, and in it two buttons, one to add yours and one that opens", eye("s1") === li("s1").querySelector(":scope > .acts").firstChild && eye("s1").matches("span.reaction") && [...eye("s1").children].every((x) => x.matches("button")) && eye("s1").children.length === 2 && own("s1").matches("[aria-pressed=false]:not([aria-expanded], :disabled)")
     && arrow("s1").matches("[aria-expanded=false]:not([aria-pressed], :disabled)") && arrow("s1").getAttribute("aria-controls") === about("s1").id && about("s1").hidden, eye("s1").outerHTML);
-  check("a screen reader hears which is which", own("s1").getAttribute("aria-label") === "👀：@orca、@muse、@boss" && own("s1").title === "我也按一個" && arrow("s1").getAttribute("aria-label") === "看細節：@orca、@muse、@boss 處理中" && arrow("s1").title === "看細節", eye("s1").outerHTML);
+  check("a screen reader hears which is which", own("s1").getAttribute("aria-label") === "👀：@orca" && own("s1").title === "我也按一個" && arrow("s1").getAttribute("aria-label") === "看細節：@orca 處理中" && arrow("s1").title === "看細節", eye("s1").outerHTML);
   arrow("s1").focus(); arrow("s1").click();
-  check("it opens every bot at once: its name, its state and its steps with their time", !about("s1").hidden && arrow("s1").getAttribute("aria-expanded") === "true" && [...about("s1").children].map((x) => x.textContent.replace(/\d\d:\d\d(:\d\d)?/g, "T").replace(/\s+/g, " ")).join(" | ") === "@orca 處理中已送出 Tbot 收到了 T | @muse 處理中已送出 T交給 bot 了 T | @boss 處理中已送出 T處理中 T" && !about("s1").querySelector("summary, button"), about("s1").textContent);
+  check("it opens at once: its name, its state and its steps with their time", !about("s1").hidden && arrow("s1").getAttribute("aria-expanded") === "true" && [...about("s1").children].map((x) => x.textContent.replace(/\d\d:\d\d(:\d\d)?/g, "T").replace(/\s+/g, " ")).join(" | ") === "@orca 處理中已送出 Tbot 收到了 T" && !about("s1").querySelector("summary, button"), about("s1").textContent);
   app.S.log = [...app.S.log, ...chain("s1", "a1", "processing")]; app.redraw(); await wait(20);
   check("drawn anew it is still open, and the keyboard still on it", !about("s1").hidden && about("s1").textContent.includes("@orca 處理中") && about("s1").firstChild.querySelectorAll(".step").length === 3 && arrow("s1").getAttribute("aria-expanded") === "true" && w.document.activeElement === arrow("s1"), w.document.activeElement?.outerHTML.slice(0, 80));
   arrow("s1").click(); app.redraw(); await wait(20);
   check("closed by hand, it stays closed", about("s1").hidden && arrow("s1").getAttribute("aria-expanded") === "false");
-  await show([...chain("s1", "a1", "dispatched", "processing"), read("s1", "a2"), read("s1", "a3", "👀"), ...chain("s1", "a4", "dispatched")]);
-  check("at work, on it and seen are told apart in its name, and one that has not come for it is not among them", text("s1")[0] === "👀：@orca 處理中；@boss 在做了，晚點回覆；@muse 看過了" && eye("s1").textContent === "👀@orca、@boss、@muse" && badge("s1") === "busy" && text("s1").length === 2 && text("s1")[1].startsWith("@away 已送出"), said("s1"));
+  await show([...chain("s1", "a1", "dispatched", "accepted"), read("s1", "a2"), read("s1", "a3", "👀"), ...chain("s1", "a4", "dispatched")]);
+  check("several: at work, on it, waiting and seen in one line, and no 👀 of theirs", line("s1") === "4 個 bot：2 個處理中 · 1 個正常等待 · 1 個看過或結束" && !eye("s1") && !chips("s1") && adds("s1"), said("s1"));
+  check("... told apart inside", whoIn("s1") === "處理中（2）: @orca,@boss | 正常等待，不用處理（1）: @away | 看過或結束（1）: @muse" && says(lineOf("s1", "boss")) === "@boss 在做了，晚點回覆" && says(lineOf("s1", "muse")) === "@muse 看過了", whoIn("s1"));
+  check("sent and handed over stay two things, inside", lineOf("s1", "away").querySelector(".steps").textContent.includes("已送出") && !lineOf("s1", "away").querySelector(".steps").textContent.includes("交給 bot 了") && lineOf("s1", "orca").querySelector(".steps").textContent.includes("交給 bot 了"));
   await show([...["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")), ...chain("s1", "a3", "dispatched", "failed")]);
-  check("one that failed keeps its own line, with the reason", text("s1").join(" | ").startsWith("👀：@orca、@muse 處理中 | ✗@boss 失敗") && !eye("s1").textContent.includes("@boss") && !about("s1").textContent.includes("@boss"), said("s1"));
+  check("one that failed comes before those at work", whoIn("s1") === "失敗（1）: @boss | 處理中（2）: @orca,@muse" && adds("s1"), whoIn("s1"));
   const over = (agent) => { const l = read("s1", agent); l.detail.task_done = true; return l; };
-  await show([...chain("s1", "a1", "dispatched"), over("a1"), ...chain("s1", "a2", "dispatched", "processing")]);
+  await show([...chain("s1", "a1", "dispatched"), over("a1")]);
   const ended = li("s1").querySelector(".target.ok");
-  check("a person ended the task before the bot got it: it says so, not that the bot read it, and is no failure", said("s1").includes("✓@orca 任務已完成") && said("s1").includes("👀：@muse 處理中")
+  check("a person ended the task before the bot got it: it says so, not that the bot read it, and is no failure", said("s1") === "✓@orca 任務已完成"
     && !li("s1").querySelector(".target.fail") && ended.querySelector(".steps").textContent.includes("任務已完成") && !ended.textContent.includes("看過了"), said("s1"));
   await show([...chain("s1", "a1", "dispatched"), over("a1")]);
   app.S.messages = [...app0.messages, ask("s1"), { ...mine, id: "late", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", reply_to_id: "s1", body: "done anyway", created_at: iso(1) }];
@@ -331,13 +340,13 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   const other = await card([...atWork(), ending("a1")], null, { assignments: handedOn("a1") });
   check("given to another bot: as before", said("s1").includes("任務已改派給別的 bot") && !!li("s1").querySelector(".target.fail") && other.includes("已改派給 @orca"), [said("s1"), other]);
   app.S.assignments = [];
-  await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing")));
+  await show(chain("s1", "a1", "dispatched", "processing"));
   arrow("s1").focus();
-  await show(["a1", "a2"].flatMap((a) => chain("s1", a, "dispatched", "processing", "replied")));
-  check("answered: 👀 is gone, and the keyboard stays under the message", !said("s1").includes("👀") && said("s1") === "查看 2 個 bot 狀態：2 已回覆" && w.document.activeElement === li("s1").querySelector(".chain summary"), [said("s1"), w.document.activeElement?.outerHTML.slice(0, 80)]);
+  await show(chain("s1", "a1", "dispatched", "processing", "replied"));
+  check("answered: 👀 is gone, and the keyboard stays under the message", said("s1").startsWith("✓@orca 已回覆") && !eye("s1") && w.document.activeElement === li("s1").querySelector(".chain summary"), [said("s1"), w.document.activeElement?.outerHTML.slice(0, 80)]);
 
-  await show([read("s1", "a2"), read("s1", "a3", "👌")], { reactions: [] });
-  check("all have only seen it: no badge", said("s1") === "👀：@muse、@boss 看過了" && badge("s1") === "" && !eye("s1").querySelector(".badge"), said("s1"));
+  await show([read("s1", "a3", "👌")], { reactions: [] });
+  check("it has only seen it: no badge", said("s1") === "👀：@boss 看過了" && badge("s1") === "" && !eye("s1").querySelector(".badge"), said("s1"));
   check("and the hint is inside", about("s1").lastChild.querySelector(".hint")?.textContent.includes("按了 👌"), about("s1").textContent);
 
   // One whose line was open, and that has the message now: what was read stays in sight. In the chip it is nowhere else.
@@ -352,18 +361,22 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   await show([...chain("s1", "a1", "dispatched"), read("s1", "a1", "👀")], { reactions: [eyes, { ...eyes, emoji: "👌", agent_id: "a2" }] });
   check("a bot's own 👀 is in that chip, with a badge of its own, and not a second time", said("s1") === "👀：@orca 在做了，晚點回覆" && badge("s1") === "later" && chips("s1") === "👀@orca,👌@muse", [said("s1"), chips("s1")]);
   app.S.reactions = [person, eyes, { ...person, user_id: "u7" }, { ...eyes, agent_id: "a2" }]; app.redraw(); await wait(20);
-  check("people who pressed 👀, the bots that have it and one that only pressed it are in one, each once, in their order", chips("s1") === "👀你、@orca、成員、@muse" && own("s1").getAttribute("aria-pressed") === "true" && eye("s1").classList.contains("mine") && badge("s1") === "later" && said("s1") === "👀：@orca 在做了，晚點回覆", chips("s1"));
+  check("people who pressed 👀, the bot that has it and one that only pressed it are in one, each once, in their order", chips("s1") === "👀你、@orca、成員、@muse" && own("s1").getAttribute("aria-pressed") === "true" && eye("s1").classList.contains("mine") && badge("s1") === "later" && said("s1") === "👀：@orca 在做了，晚點回覆", chips("s1"));
   app.S.reactions = [person, eyes]; app.redraw(); await wait(20);
   arrow("s1").click(); await wait(20); arrow("s1").focus();
   const answer = { ...mine, id: "later", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", reply_to_id: "s1", body: "好了", created_at: iso(-600) };
   app.S.messages = [...app.S.messages, answer]; app.redraw(); await wait(20);
   check("the answer has come: 👀 gives way to it, though the log has no line for that", said("s1").startsWith("✓@orca 已回覆（") && li("s1").querySelector(".steps").textContent.includes("已回覆") && !li("s1").querySelector(".steps").textContent.includes("看過了"), [said("s1"), chips("s1")]);
   check("and one's own 👀 stays, an emoji like any other: no arrow, no badge, nothing open, and the keyboard is on it", chips("s1") === "👀你" && !eye("s1") && !arrow("s1") && !about("s1") && own("s1").matches("button.reaction[aria-pressed=true]") && !own("s1").querySelector(".badge") && own("s1") === li("s1").querySelector(":scope > .acts").firstChild && w.document.activeElement === own("s1"), li("s1").innerHTML);
+  app.S.reactions = [person, { ...eyes, agent_id: "a2" }]; app.S.log = [...app.S.log, ...chain("s1", "a2", "dispatched", "processing", "replied")]; app.redraw(); await wait(20);
+  check("with several, a 👀 a bot pressed itself is not among the emoji either", chips("s1") === "👀你" && line("s1") === "2 個 bot 看過或結束", [chips("s1"), line("s1")]);
+  app.S.log = app.S.log.slice(0, -3); app.redraw(); await wait(20);
   app.S.reactions = [{ ...person, emoji: "👌", user_id: "u7" }, person]; app.redraw(); await wait(20);
   check("it is first without a bot too, so it does not move when one comes or goes", chips("s1") === "👀你,👌成員", chips("s1"));
   app.S.reactions = [person]; app.redraw(); await wait(20);
-  app.S.log = [...app.S.log, ...chain("s1", "a2", "dispatched", "processing")]; app.redraw(); await wait(20);
-  check("another bot joins: the same one, with the arrow, and the keyboard stays on the names", chips("s1") === "👀你、@muse" && !!arrow("s1") && w.document.activeElement === own("s1"), chips("s1"));
+  app.S.reactions = [person, eyes, { ...eyes, agent_id: "a2" }]; app.S.log = [...app.S.log, ...chain("s1", "a2", "dispatched", "processing")]; app.redraw(); await wait(20);
+  check("another bot joins: both are in the line, what people pressed stays a plain emoji, and so does the keyboard", chips("s1") === "👀你" && own("s1").matches("button.reaction") && !eye("s1") && line("s1") === "2 個 bot：1 個處理中 · 1 個看過或結束" && w.document.activeElement === own("s1"), [chips("s1"), line("s1")]);
+  await show(chain("s1", "a2", "dispatched", "processing"));
   app.S.reactions = null; app.redraw(); await wait(20);
   check("when the emoji can't be read: who has it shows and opens, and nothing can be added", chips("s1") === "👀@muse" && own("s1").disabled && !own("s1").title && !arrow("s1").disabled && (arrow("s1").click(), !about("s1").hidden), eye("s1").outerHTML);
   arrow("s1").click();
@@ -387,7 +400,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   await show(promised, { connectors: gone });
   check("it said later and went offline: no 👀 anywhere, but what happened, and inside what to do", said("s1") === "@away 收到了，但後來沒有回應" && hint().includes("sh ~/.botdle/run-away.sh") && !li("s1").querySelector(":scope > .acts").textContent.includes("👀"), [said("s1"), chips("s1")]);
   await show([...promised, ...chain("s1", "a1", "dispatched", "processing")]);
-  check("and it is not put in the line of those that are at work", text("s1").join(" | ") === "👀：@orca 處理中 | @away 收到了，但後來沒有回應", said("s1"));
+  check("and it is not among those that are at work", whoIn("s1") === "卡住（1）: @away | 處理中（1）: @orca" && says(lineOf("s1", "away")) === "@away 收到了，但後來沒有回應" && !chips("s1").includes("👀") && adds("s1"), whoIn("s1"));
   await show(promised, { connectors: back });
   check("back online: it answers later again", said("s1") === promise, said("s1"));
   await show(promised, { connectors: [{ ...c4, last_poll_at: iso(5), status: "revoked" }] });
@@ -467,8 +480,44 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   Object.assign(app.S, { approvals, agents, members, connectors: back });
 
   const crowd = Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, handle: `bot${i}`, display_name: `bot${i}`, workspace_id: WS })), few = app.S.agents;
-  await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { reactions: [], agents: [...few, ...crowd], members: [...members, ...crowd.map((a) => ({ id: `m-${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch1" }))] });
-  check("many: every name, as in any other emoji", eye("s1").textContent === `👀${crowd.map((a) => `@${a.handle}`).join("、")}` && about("s1").children.length === 8, said("s1"));
+  const joined = [...members, ...crowd.map((a) => ({ id: `m-${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch1" }))];
+  await show(crowd.flatMap((a) => chain("s1", a.id, "dispatched", "accepted")), { reactions: [], agents: [...few, ...crowd], members: joined });
+  check("many, all at work: one line without a name, and all of them inside", line("s1") === "8 個 bot 處理中" && adds("s1") && !eye("s1"), line("s1"));
+
+  // Every state at once.
+  const state = (n, ...log) => log.map((l) => ({ ...l, connector_id: `k${n}`, detail: { agent_id: `b${n}`, ...l.detail } })), k = (n, x) => ({ ...c4, id: `k${n}`, agent_id: `b${n}`, last_poll_at: iso(5), ...x });
+  const mix = [...state(0, ...chain("s1", "b0", "dispatched")), ...state(1, ...chain("s1", "b1", "dispatched")), ...state(2, ...chain("s1", "b2", "dispatched", "failed")), ...state(3, ...chain("s1", "b3", "dispatched", "accepted")),
+    ...state(4, ...chain("s1", "b4", "dispatched", "accepted", "replied")), ...state(5, read("s1", "b5")), ...state(6, read("s1", "b6")), ...state(7, ...chain("s1", "b7", "dispatched", "accepted"))];
+  const live = [k(0), k(1, { last_poll_at: iso(90000) }), k(2), k(3), k(4), k(5), k(6), k(7)], request6 = { ...request("r6", "s1", 40), sender_agent_id: "b6" };
+  const all = async (more = {}) => { await show(mix, { connectors: live, agents: [...few, ...crowd], members: joined.filter((m) => m.agent_id !== "b7"), decides: true, approvals: [row("r6", "pending")], ...more }); app.S.messages = [...app0.messages, ask("s1"), request6]; app.redraw(); await wait(20); };
+  await all();
+  check("every state: those that need someone first, the rest as one number, so that it stays short", line("s1") === "8 個 bot：1 個等你核准 · 2 個卡住 · 1 個失敗 · 4 個不用處理" && adds("s1"), line("s1"));
+  check("inside every group on its own, in that order", whoIn("s1") === "等你核准（1）: @bot6 | 卡住（2）: @bot7,@bot1 | 失敗（1）: @bot2 | 處理中（1）: @bot3 | 正常等待，不用處理（1）: @bot0 | 看過或結束（2）: @bot4,@bot5" && !!sum("s1").querySelector(".icon.i-user"), whoIn("s1"));
+  check("no bot is both stuck and at work, here or in the row of dots", ["bot1", "bot7"].every((h) => !$("messages").querySelector(".typing")?.textContent.includes(h)), $("messages").querySelector(".typing")?.textContent);
+  const addOut = () => li("s1").querySelector(".chain > .box + .adds button"), addIn = () => lineOf("s1", "bot7").querySelector(":scope > .add-it button");
+  check("what one press solves is there without opening anything, and in its row once open", addOut()?.textContent === "把 @bot7 加進這個頻道" && addIn()?.textContent === addOut().textContent && lineOf("s1", "bot7").querySelector(".add-it").textContent.includes("再 @ 一次") && !lineOf("s1", "bot7").querySelector(".body button"), li("s1").querySelector(".chain").outerHTML.slice(-300));
+  addOut().focus(); app.S.sig = ""; app.redraw(); await wait(20);
+  check("drawn anew, the keyboard stays on that button", w.document.activeElement === addOut());
+  app.S.members = joined; app.redraw(); await wait(20);
+  check("it is in the channel now: no button, it is at work, and the keyboard is on the line", !addOut() && whoIn("s1").includes("處理中（2）: @bot3,@bot7") && w.document.activeElement === sum("s1") && adds("s1"), whoIn("s1"));
+  await all({ decides: false });
+  check("someone else decides: it doesn't say you", line("s1").includes("1 個等核准") && whoIn("s1").startsWith("等核准（1）"), line("s1"));
+  await all({ members: joined.filter((m) => !["b3", "b5", "b7", "b0"].includes(m.agent_id) || m.agent_id === "b5"), log: mix });
+  app.S.log = [...mix.filter((l) => l.connector_id !== "k0"), ...state(0, ...chain("s1", "b0", "dispatched", "accepted"))]; app.redraw(); await wait(20);
+  check("more than two to add: the buttons are inside only", !li("s1").querySelector(".adds") && boxOf("s1").querySelectorAll(".add-it button").length === 3 && adds("s1"), whoIn("s1"));
+
+  // A bot on two computers is sent the message on each.
+  await show([...state(1, ...chain("s1", "b1", "dispatched")), ...state(0, ...chain("s1", "b0", "dispatched")), ...chain("s1", "b0", "dispatched", "processing").map((l) => ({ ...l, connector_id: "k0b", detail: {} }))], { connectors: [k(0, { last_poll_at: iso(90000) }), k(0, { id: "k0b" }), k(1)], members: joined, approvals });
+  check("a bot on two computers, one stopped and one at work: one bot, at work, and inside the other one", line("s1") === "2 個 bot：1 個處理中 · 1 個正常等待" && adds("s1") && lineOf("s1", "bot0").querySelector(".body").textContent.includes("它的另一台電腦：沒在線上") , [line("s1"), lineOf("s1", "bot0").textContent]);
+  // A failure the hub wrote down without naming a computer, and then the bot read it all the same.
+  await show([...state(1, ...chain("s1", "b1", "dispatched", "failed")), read("s1", "b1")]);
+  check("one bot that failed and then has seen it: one 👀, and inside also why it failed, without a second computer", !sum("s1") && said("s1") === "👀：@bot1 看過了" && about("s1").textContent.includes("失敗：") && !about("s1").textContent.includes("另一台電腦"), said("s1"));
+  // There was one, open, and then there are two.
+  await show(state(1, ...chain("s1", "b1", "dispatched")), { connectors: [k(0), k(1)] });
+  await press(li("s1").querySelector(".chain"));
+  app.S.log = [...app.S.log, ...state(0, ...chain("s1", "b0", "dispatched"))]; app.redraw(); await wait(20);
+  check("one bot's line was open and another joins: still open and in sight, the keyboard on it", boxOf("s1").open && lineOf("s1", "bot1").querySelector("details").open && w.document.activeElement === lineOf("s1", "bot1").querySelector("summary"), boxOf("s1").outerHTML.slice(0, 200));
+  Object.assign(app.S, { approvals, decides: true });
   Object.assign(app.S, app0, { agents: few, members }); app.redraw(); await wait(20);
 }
 
@@ -476,7 +525,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
 const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait(50);
 check("English: button and gap", btn("table").textContent === "Show all" && li("table").querySelector(".gap").textContent.includes("hidden") && btn("long").textContent === "Show less", btn("table").textContent);
-check("English: the line for all bots", sum("three").textContent === "See 3 bots: 3 replied", sum("three")?.textContent);
+check("English: the line for all bots", sum("three").textContent === "3 bots read or done", sum("three")?.textContent);
 
 const quotes = app.S.quotesOpen.size;
 app.signedOut();

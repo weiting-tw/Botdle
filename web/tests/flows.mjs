@@ -1155,16 +1155,15 @@ async function several(b) {
   const mine = $("#messages .msg.human").filter({ hasText: first });
   const reply = (token) => $("#messages .msg.agent").filter({ has: page.locator(".text", { hasText: token }) });
   const counts = async (turn) => Promise.all(BOTS.map((h) => reply(`${h}-${turn}`).count()));
-  const summary = mine.locator(".chain > details.all > summary"), alone = mine.locator(":scope > .chain > .target"), inside = mine.locator("details.all .target");
+  const summary = mine.locator(".chain > details.box > summary"), alone = mine.locator(":scope > .chain > .target, .eyes"), inside = mine.locator("details.box .target");
   const line = async () => (await summary.allInnerTexts()).join("|").trim();
 
   check(`${say}: the replies of those that are done arrive without a reload`, await until(async () => (await counts("one")).join() === "1,1,0", 30000), [await counts("one"), said()]);
-  const eyes = mine.locator(".acts > .eyes > .eyes-open"), words = async () => (await eyes.evaluateAll((all) => all.map((n) => n.getAttribute("aria-label")))).join("|");
-  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && await words() === "看細節：@cyd 處理中", 15000), [await line(), await words()]);
-  check(`${say}: and no other bot has a line of its own`, await alone.count() === 0 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
+  check(`${say}: one line for all three, which counts the one at work and those that answered`, await until(async () => await line() === "3 個 bot：1 個處理中 · 2 個看過或結束", 15000), await line());
+  check(`${say}: and no bot has a line or a 👀 of its own`, await alone.count() === 0 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
   writeFileSync(join(started.cyd.dir, "go"), "");
   check(`${say}: the last reply arrives without a reload`, await until(() => reply("cyd-one").count(), 30000), said());
-  check(`${say}: and the line's count follows`, await until(async () => await line() === "查看 3 個 bot 狀態：3 已回覆" && !await alone.count() && !await eyes.count(), 15000), [await line(), await words()]);
+  check(`${say}: and the line's count follows`, await until(async () => await line() === "3 個 bot 看過或結束" && !await alone.count(), 15000), [await line(), await alone.count()]);
   check(`${say}: each bot's reply is there once`, (await counts("one")).join() === "1,1,1", await counts("one"));
 
   const own1 = mine.locator(":scope > .text");
@@ -1191,12 +1190,13 @@ async function several(b) {
 
   await send("to all three again", [`${mention} ${second}`]);
   const again = $("#messages .msg.human").filter({ hasText: second });
-  const failed = again.locator(":scope > .chain > .target.fail");
+  const failed = again.locator(".box .target.fail");
   check(`${say}: the two that can still answer do`, await until(async () => (await counts("two")).join() === "1,0,1", 30000), [await counts("two"), said()]);
-  const rest = async () => (await again.locator(".chain > details.all > summary").allInnerTexts()).join("|").trim();
-  check(`${say}: the line counts only the two`, await until(async () => await rest() === "查看 2 個 bot 狀態：2 已回覆", 15000), await rest());
+  const rest = async () => (await again.locator(".chain > details.box > summary").allInnerTexts()).join("|").trim();
+  check(`${say}: the line counts the one that failed first`, await until(async () => await rest() === "3 個 bot：1 個失敗 · 2 個看過或結束", 15000), await rest());
+  await tap("the line for the second round", again.locator(".chain > details.box > summary"));
   const why = async () => (await failed.filter({ visible: true }).allInnerTexts()).join("|");
-  check(`${say}: the one that failed is listed by itself, with its reason`, await until(async () => { const t = await why(); return await failed.count() === 1 && t.includes("@bob") && t.includes("失敗：bot 回報失敗") && !t.includes("看 bot 那邊的日誌"); }, 15000), [await why(), await again.innerText()]);
+  check(`${say}: opened, the one that failed is there with its reason`, await until(async () => { const t = await why(); return await failed.count() === 1 && t.includes("@bob") && t.includes("bot 回報失敗") && !t.includes("看 bot 那邊的日誌"); }, 15000), [await why(), await again.innerText()]);
   await tap("the line of the one that failed", failed.locator("summary"));
   check(`${say}: opening it says what to do`, await until(async () => (await why()).includes("看 bot 那邊的日誌"), 5000), await why());
   await walk.fits("at the end", $("#send-btn"));
