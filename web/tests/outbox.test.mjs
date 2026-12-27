@@ -189,7 +189,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
     slots.length = 0; refuse(); pick("c.pdf"); await say(text); await wait(200);
     check(`refused ${what}: it says so at once`, one(text)?.classList.contains("failed"), show(text));
     await quiet();
-    check(`refused ${what}: it stays, with its text and file, and says why`, one(text)?.classList.contains("failed") && one(text).textContent.includes("c.pdf") && one(text).textContent.includes("不能傳執行檔（exe、apk、msi、dmg 等）"), show(text));
+    check(`refused ${what}: it stays, with its text and file, and says why`, one(text)?.classList.contains("failed") && one(text).textContent.includes("c.pdf") && one(text).textContent.includes("不能傳程式或安裝檔（exe、apk、msi、dmg 等）"), show(text));
     check(`refused ${what}: it isn't sent again by itself`, slots.length === asks[0] && keys(text).length === asks[1], `${slots} ${keys(text)}`);
     noSlot = toHub = null; type(""); await press(text, "放回輸入框"); await wait(200);
     check(`refused ${what}: back in the box, the file can be taken out and the text sent`, box() === JSON.stringify([text, "c.pdf", ""]), box());
@@ -220,7 +220,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   check("an upload that hangs holds up no other channel", real("別的頻道照送"), show("別的頻道照送"));
   await go("general");
   await until(() => one("上傳卡住")?.classList.contains("failed") && real("同頻道的下一則"));
-  check("after a while it is not sent, with a way to send it again, and the next one goes", one("上傳卡住")?.classList.contains("failed") && one("上傳卡住").textContent.includes("重送") && one("上傳卡住").textContent.includes("沒送出：網路逾時") && real("同頻道的下一則"), `${show("上傳卡住")} / ${show("同頻道的下一則")}`);
+  check("after a while it is not sent, with a way to send it again, and the next one goes", one("上傳卡住")?.classList.contains("failed") && one("上傳卡住").textContent.includes("重送") && one("上傳卡住").textContent.includes("沒送出：等太久沒有回應") && real("同頻道的下一則"), `${show("上傳卡住")} / ${show("同頻道的下一則")}`);
   pick("big.pdf", 60000); await say("大檔"); await wait(3840); // a small one has failed by now: after 0.7 seconds here, and the 3 before it is said
   check("a big file gets longer", !one("大檔")?.classList.contains("failed"), show("大檔"));
   await failed("大檔");

@@ -93,19 +93,19 @@ check("a good code goes to the hub and lets the person in", calls.some(([p, b]) 
 // --- bots stopped by the plan
 if (!invited || d.getElementById("app").hidden) { invited = true; authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); }
 const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`));
-check("the list marks the stopped bots and no other", ["fast", "spent", "nounit"].every((h) => row(h)?.textContent.includes("方案暫停")) && !row("fine")?.textContent.includes("方案暫停"));
+check("the list marks the stopped bots and no other", ["fast", "spent", "nounit"].every((h) => row(h)?.textContent.includes("到上限，已暫停")) && !row("fine")?.textContent.includes("到上限，已暫停"));
 const sheet = (h) => { row(h).click(); return d.getElementById("bot-body"); };
 const resume = (b) => [...b.querySelectorAll("button")].find((x) => x.textContent === "讓它繼續");
 check("a bot that sent too much says so and can be resumed", sheet("fast").textContent.includes("發太多訊息") && !!resume(sheet("fast")));
 resume(sheet("fast"))?.click(); await wait();
 check("the button calls the hub for that bot", calls.some(([p]) => p === "/owner/agents/a1/resume"));
-check("the others say why, and have no button", sheet("spent").textContent.includes("額度用完") && !resume(sheet("spent")) && sheet("nounit").textContent.includes("已經滿了") && !resume(sheet("nounit")));
-check("a bot that is not stopped says nothing about plans", !/方案|連線單位|額度/.test(sheet("fine").textContent));
+check("the others say why, and have no button", sheet("spent").textContent.includes("這個月的 bot 訊息用完了") && !resume(sheet("spent")) && sheet("nounit").textContent.includes("能同時在線的 bot 滿了") && !resume(sheet("nounit")));
+check("a bot that is not stopped says nothing about plans", !/方案|連線單位|額度|到上限|到了上限|用完/.test(sheet("fine").textContent));
 const text = d.getElementById("messages").textContent;
-check("its task says 方案暫停, not 逾時", d.querySelector("#messages .card .pill")?.textContent === "方案暫停" && !text.includes("逾時"), text);
-check("the chain says why, and what to do", text.includes("被方案暫停了") && text.includes("交給別的 bot"), text);
-check("what the channel is told about a plan has the reader's words and dates", text.includes("沒選的話") && text.includes("先建立的先留") && text.includes("@fast @spent") && !text.includes("plan from the database"), text);
-check("both notices are in the reader's language", text.includes("已暫停。擁有者") && text.includes("名下的 bot 都先暫停") && !text.includes("from the database"), text);
+check("its task says 到上限，已暫停, not 逾時", d.querySelector("#messages .card .pill")?.textContent === "到上限，已暫停" && !text.includes("逾時"), text);
+check("the chain says why, and what to do", text.includes("到了上限，已暫停") && text.includes("交給別的 bot"), text);
+check("what the channel is told about a plan has the reader's words and dates", text.includes("沒選的話") && text.includes("這裡只會留下：@fast @spent") && text.includes("@fast @spent") && !text.includes("plan from the database"), text);
+check("both notices are in the reader's language", text.includes("已暫停。bot 的主人") && text.includes("名下的 bot 都先暫停") && !text.includes("from the database"), text);
 insertError = { code: "54000", message: "human_rate: at most 30 messages a minute, wait a moment" };
 const box = d.querySelector("#composer textarea") ?? d.querySelector("form textarea");
 box.value = "hi"; box.form.dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true })); await wait(150);
@@ -180,10 +180,12 @@ const unsaved = ticks().map((x) => x.checked).join(); tick(0, !ticks()[0].checke
 const settings = d.getElementById("settings-sheet"); settings.open = false; settings.dispatchEvent(new w.Event("close")); await wait(); d.getElementById("set-open").click(); await wait(); nav().click(); await wait();
 check("picked but not saved: not picked any more the next time", ticks().map((x) => x.checked).join() === unsaved, ticks().map((x) => x.checked).join());
 [0, 1, 2, 3].forEach((i) => tick(i, true));
+d.querySelector("#plan-body .learn-more").open = true;
 const full = keep()?.disabled; tick(1, false);
 check("more than fit can't be kept", full === true && keep()?.disabled === false && planSheet().includes("2.25／3"), planSheet());
 plan = on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), made: true, bots: many.map((b) => ({ ...b, kept: b.agent_id !== "a2" })) }) });
 await press(d.getElementById("plan-body"), "就留這些");
+check("“learn more” stays open while the page is drawn anew", d.querySelector("#plan-body .learn-more").open);
 check("the choice goes to the hub, and the question is gone", JSON.stringify(last("/owner/plan/choose")?.agent_ids) === '["a1","a3","a4"]' && note() === "" && ticks()[1]?.checked === false, JSON.stringify(last("/owner/plan/choose")));
 const other = (id) => on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), made: true, bots: many.map((b) => ({ ...b, kept: b.agent_id !== id })) }) });
 plan = other("a1"); await press(d.getElementById("plan-body"), "就留這些");
@@ -196,7 +198,7 @@ check("it can be taken back", last("/owner/plan/choose")?.agent_ids === null && 
 await signIn(on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), auto_from: days(20), bots: many.map((b) => ({ ...b, kept: b.agent_id !== "a2" })) }) }));
 await press(d.getElementById("plan-note"), "");
 const until = new Date(days(20)).toLocaleDateString("zh-TW", { dateStyle: "medium" });
-check("without a choice it says which bots stay, and from when", note().includes(until) && note().includes("先建立") && planSheet().includes(until) && ticks().map((x) => x.checked).join() === "true,false,true,true", `${note()} / ${planSheet()}`);
+check("without a choice it says which bots stay, and from when", note().includes(until) && note().includes("自動替你選") && planSheet().includes("自動留下") && planSheet().includes(until) && ticks().map((x) => x.checked).join() === "true,false,true,true", `${note()} / ${planSheet()}`);
 await signIn(on({}, "free", choice({})));
 check("on Free with too many bots it asks too", note().includes("最多 3 個 bot"), note());
 tables.agents[3].plan_pause = "choice"; w.dispatchEvent(new w.Event("focus")); await wait(300);
