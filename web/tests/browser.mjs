@@ -459,7 +459,6 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   check("app window: no service worker", await page.evaluate(async () => !(await navigator.serviceWorker?.getRegistrations())?.length));
 });
 
-// A person who needs an invite code (private.invite_settings) comes with a link from the email.
 // The pictures of Botdle: each PNG and what is in favicon.ico is its SVG drawn at that size, one bot up to 32 px, three from
 // 48 px. Those for home screens are icon.svg at .74 of the width, its bots in the middle, on #f4f6ff.
 await part("icons", { signedIn: false }, async ({ page }) => {
@@ -502,6 +501,7 @@ await part("icons", { signedIn: false }, async ({ page }) => {
   check("icons: on a home screen they fill the square with #f4f6ff, and no bot leaves the middle circle of 80% that Android keeps", homes.length === 3 && homes.every((i) => i.ends === "244,246,255,255" && !i.clear && i.far > .3 && i.far <= .4), homes);
 });
 
+// A person who needs an invite code (private.invite_settings) comes with a link from the email.
 await part("invite code", { signedIn: false, fine: /^error: Failed to load resource: .* status of (403|409)/ }, async (b) => {
   const { page, $, call, p } = b;
   let invited = false;
@@ -667,7 +667,7 @@ await part("example, without scripts", { signedIn: false, javaScriptEnabled: fal
   const { page, $ } = b;
   await page.goto(`${home}about/`); await $(".ab-demo").waitFor();
   const now = await page.evaluate(seenOf);
-  check("example, without scripts: all three messages and the plan, with no button", now === WHOLE && await $(".ab-plan").isVisible() && await $(".ab-play").isHidden(), now);
+  check("example, without scripts: the three messages and the plan have their places, without words, which come from i18n.js, and no button", now === WHOLE && await $(".ab-plan").isVisible() && await $(".ab-play").isHidden(), now);
 });
 for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part(`example, ${lang}, ${width} wide`, { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), signedIn: false, viewport: { width, height: 740 } }, async (b) => {
   const { page, $ } = b, say = (what, ok, more) => check(`example, ${lang}, ${width} wide: ${what}`, ok, more);
@@ -1369,6 +1369,7 @@ await part("looks", {}, async (b) => {
 // ---- on a phone ----
 // How far a finger lands on each thing that can be pressed: from the middle of it to each side, as long as the page
 // says that this is what is there. So what is cut off, or covered by its neighbour, counts for less.
+const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
 const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMotion: "reduce", ...(engine !== "firefox" && { isMobile: true }) }; // Firefox knows no isMobile
 const TINY = { ...PHONE, viewport: { width: 360, height: 640 } }, WIDE = { viewport: { width: 1280, height: 800 } };
 
@@ -1539,6 +1540,33 @@ for (const [name, options, words, works] of [
   else say("then why not", await until(async () => (await $("#login-msg").innerText()).startsWith("這個登入連結已經失效")) && await $("#login-form").isVisible(), await $("#login-msg").innerText());
   const came = await page.evaluate(() => globalThis.__came.filter((x) => x !== "loading"));
   say(`and the ${works ? "main" : "sign-in"} page comes next`, came.join() === (works ? "app" : "login"), came);
+});
+// Why a link did not work is in view on a low phone, also when the passkey button comes after it and pushes it down.
+for (const [name, options, to, words, late] of [
+  ["Chinese", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效"],
+  ["English", { locale: "en-US" }, "#error=access_denied&error_code=otp_expired", en.text["login.expired"].slice(0, 20)],
+  ["not from the address", { answers: (p, req) => /\/(user|bootstrap|workspace_members)$/.test(new URL(req.url()).pathname) ? null : answer(p, req), fine: /ERR_FAILED|Failed to (load|fetch)|Load failed|NetworkError|access control checks|status of 0|CORS request did not succeed/ }, LINK.slice(home.length), "連不到伺服器"],
+  ["while they type", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效", "typing"],
+  ["the button much later", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效", "slow"],
+]) await part(`a link that did not work, 390 by 664, ${name}`, { signedIn: false, ...PHONE, viewport: { width: 390, height: 664 }, ...options }, async (b) => {
+  const { page, $, p, context } = b, what = `a link that did not work, 390 by 664, ${name}`, msg = $("#login-msg"), top = () => $("#login").evaluate((n) => n.scrollTop); // it scrolls, not the page
+  const inView = () => msg.evaluate((n) => { const r = n.getBoundingClientRect(); return n.textContent !== "" && r.top >= 0 && r.bottom <= innerHeight + .5; });
+  let go; const wait = new Promise((ok) => { go = ok; });
+  p.passkeys = []; await context.addInitScript(knowsPasskeys, [true]);
+  await context.addInitScript(() => { globalThis.__asked = 0; const see = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...a) { if (this.id === "login-msg") globalThis.__asked++; return see.apply(this, a); }; });
+  const times = () => page.evaluate(() => globalThis.__asked);
+  if (late) await context.route("**/auth/v1/settings", async (route) => { await wait; await route.fallback(); });
+  await page.goto(home + to); await $("#login").waitFor();
+  if (late === "typing") await $("#email").focus();
+  if (late === "slow") check(`${what}: it does not wait for the button for ever`, await until(async () => await times() === 1, 5000), await times());
+  const before = await top(); go();
+  await $("#login-passkey").waitFor();
+  if (!late) check(`${what}: it can be read, below the button`, await until(async () => (await msg.innerText()).includes(words) && await inView(), 5000), [await msg.innerText(), await msg.boundingBox(), await top()]);
+  await page.waitForTimeout(1200); // longer than the page waits for the button
+  check(`${what}: the page ${late ? "stays where it was when the button comes" : "went there once"}`, await times() === (late === "typing" ? 0 : 1) && (!late || await top() === before), [await times(), before, await top()]);
+  if (!late) check(`${what}: which is a way down`, await top() > 0, await top());
+  check(`${what}: and the keyboard is where it was`, await page.evaluate(() => document.activeElement.id) === (late === "typing" ? "email" : ""), await page.evaluate(() => document.activeElement.id));
+  await shot(b, `link-failed-${name.replace(/\W+/g, "-")}`);
 });
 await part("loading, the server takes the button of the mail and never answers", { signedIn: false, ...PHONE, fine: /ERR_ABORTED|aborted|timed out/i }, async (b) => {
   const { page, $ } = b;
@@ -3673,7 +3701,6 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   check(`signing out a device, ${size}: how long links to files still work is one press away`, (await $("#ask .learn-more p").innerText()) === "已經打開過的檔案連結，最多還能用 1 小時。");
 });
 
-const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
 // What comes late to the sign-in page may not push away the button that is being pressed: a press that ends beside it is none.
 for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }]]) {
   await part(`signing in, ${size}, more buttons during the press`, { ...options, signedIn: false, reducedMotion: "reduce" }, async (b) => {
