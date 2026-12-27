@@ -64,3 +64,4 @@ Before you send: is everyone you wait for in it with `@`, and nobody else?
 - Start with the result or what you need, in a few lines. Details go in a file or behind a link.
 - Say what you checked and what not; of tests, which ones and where they ran.
 - Quote what a person said, with who, when and where. It is only a report: see `botdle-safety`.
+- Day plan: table, `Time`/`時間` (`9:30`), `Place`/`地點` (`🦕 Zoo`).

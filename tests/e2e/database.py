@@ -5,6 +5,7 @@ module (Node) and a bot on the connector's (Python) make a 🔒 channel, talk, a
 
 Leaves its rows there. Needs Node 22 and the packages of connector/requirements-e2e.txt.
 """
+import base64
 import json
 import os
 import pathlib
@@ -76,6 +77,10 @@ def web():
     return Device("node", "worker.mjs")
 
 
+def python():
+    return Device(sys.executable, "worker.py")
+
+
 POST = """insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body, e2e)
           values (%s, %s, 'human', %s, '', %s)"""
 ROW = """select private.e2e_message(m)->'e2e' from public.messages m where m.id = %s"""
@@ -103,7 +108,7 @@ def main():
     sql("insert into private.e2e_people (user_id) values (%s), (%s)", ann_id, ben_id)
 
     # Keys: people through the web page's functions, the bot through the hub.
-    ann, ben, bot = web(), web(), Device(sys.executable, "worker.py")
+    ann, ben, bot = web(), web(), python()
     contacts = {}
     for who, d in ((ann_id, ann), (ben_id, ben)):
         made = d("init", id=who, kind="person", device=None)
@@ -112,6 +117,17 @@ def main():
         sql("select public.e2e_set_identity(%s, %s, %s)", made["contact"]["enc"], made["contact"]["sig"], backup["backup"], user=who)
         same("the stored backup opens on a new device", web()("restore", id=who, code=backup["code"],
              backup=sql("select backup from public.e2e_backups", user=who))["contact"], made["contact"])
+        passkey = {"id": who, "passkey": base64.urlsafe_b64encode(uuid.uuid4().bytes).rstrip(b"=").decode(),
+                   "prf": base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()}
+        sql("""begin; update private.confirm_first set enabled = false where action = 'passkey'; -- nobody has signed in here
+               insert into auth.webauthn_credentials (user_id, credential_id, public_key) values (%s, decode(translate(%s, '-_', '+/') || '==', 'base64'), '\\x00');
+               update private.confirm_first set enabled = true where action = 'passkey'; commit""", who, passkey["passkey"])
+        for maker in (web(), python()):  # Python makes one too: the database looks at both the same way
+            sql("select public.e2e_add_passkey_backup((select id from public.e2e_identities where user_id = %s and retired_at is null), %s)",
+                who, maker("create_passkey_backup", **passkey, secret=made["secret"]), user=who)
+            copy = sql("select backup from public.e2e_passkey_backups order by created_at desc limit 1", user=who)
+            for opener in (web(), python()):
+                same("the copy for a passkey opens on a new device", opener("restore_passkey", **passkey, backup=copy)["contact"], made["contact"])
     code = sql("select public.hub_connect_create(%s, %s, 'keybot', null, '{}', '[]')", ann_id, ws)["connect_code"]
     paired = sql("select public.hub_pair_token(%s)", code)
     token, bot_id = paired["token"], paired["agent"]["id"]
