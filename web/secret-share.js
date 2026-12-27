@@ -84,18 +84,20 @@ export const sharePages = {
     s.text = text;
     const long = [...text].length > LONGEST, msg = el("p", { class: "error", role: "alert" }, long ? t("share.long") : "");
     const bots = s.targets.filter((x) => x.channel.id === channel.id).map((x) => `@${x.bot.handle}`).join(t("list.comma"));
-    const go = el("button", { type: "button", class: "primary wide", disabled: long, onclick: async () => {
+    const go = el("button", { type: "button", class: "primary", disabled: long, onclick: async () => {
       go.disabled = this.busy = true; msg.textContent = ""; back?.remove();
       try { await this.sendShare(s, messages.map((m) => m.id)); this.busy = false; if (this.sharing === s && this.sheet.open) this.show("room_share_done"); this.changed(); }
       catch (e) { msg.textContent = t(s.kept ? "share.failed.kept" : "share.failed", { why: this.friendly(e) }); go.disabled = this.busy = false; go.textContent = t("share.again"); }
     } }, t("share.go", { channel: channel.name }));
     const back = s.kept ? null : this.back("room_share");
-    return [back, el("p", { class: "warn-box" }, parts("share.warn")),
-      el("ul", { class: "e2e-list" }, el("li", {}, parts("share.where", { channel: channel.name })),
-        el("li", {}, t(channel.visibility === "private" ? "share.who.private" : "share.who.public", { bots })),
-        channel.human_wake_policy === "all_agents" ? el("li", {}, parts("share.wakes.all")) : null,
-        /\u27E8U\+[0-9A-F]+\u27E9/.test(text) ? el("li", {}, parts("share.unseen")) : null, el("li", {}, t("share.kept"))),
-      el("h3", {}, t("share.exact")), el("pre", { class: "share-text", tabindex: "0" }, text), msg, go];
+    // The line that is there for the bot is paler. The text stays the one that is sent.
+    const lead = t("share.text.lead", { n: messages.length }), at = text.indexOf(`\n\n${lead}\n\n`) + 2;
+    const exact = at > 1 ? [text.slice(0, at), el("span", { class: "muted" }, lead), text.slice(at + lead.length)] : text;
+    return [el("p", { class: "warn-box" }, parts("share.warn")),
+      el("p", {}, parts(channel.visibility === "private" ? "share.who.private" : "share.who.public", { channel: channel.name, bots })),
+      channel.human_wake_policy === "all_agents" ? el("p", {}, parts("share.wakes.all")) : null,
+      /\u27E8U\+[0-9A-F]+\u27E9/.test(text) ? el("p", {}, parts("share.unseen")) : null,
+      el("h3", {}, t("share.exact")), el("pre", { class: "share-text", tabindex: "0" }, exact), msg, el("div", { class: "row share-go" }, back, go)];
   },
   page_room_share_done() {
     const { el } = this, { bot, channel } = this.sharing.to;

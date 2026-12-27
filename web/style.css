@@ -1367,4 +1367,5 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .share-gist { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
 .share-text { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--mist); font: inherit; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .share-record { display: grid; gap: 8px; justify-items: start; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; max-width: 100%; } .share-record .share-text { margin-top: 8px; } .share-record p { margin: 0; }
+.share-go > .link-btn { flex: none; padding-inline: 12px; }
 .share-record .i { width: 1em; height: 1em; vertical-align: -.12em; }
