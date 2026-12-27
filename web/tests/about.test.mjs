@@ -62,8 +62,8 @@ for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   const drafted = (zhName ? /我們只在這些情況查看內容：(.+?)。/ : /We look at content only (.+?)\./).exec(policy)?.[1].split(zhName ? "、" : /, (?:or )?/);
   check(`${name}: they are the cases in the draft of the privacy policy`, when?.length === 5 && drafted?.join("|") === when.join("|"), `${drafted}\n${when}`);
   check(`${name}: and the draft says plainly that ordinary channels are not end-to-end encrypted and can be read`, (zhName ? /一般頻道\*\*沒有端對端加密\*\*。.*\*\*我們技術上讀得到\*\*/ : /Ordinary channels have \*\*no end-to-end encryption\*\*\..*\*\*we can technically read\*\*/).test(policy));
-  // What can't be used yet is not written.
-  answer("nothing about 🔒 channels, end-to-end encryption, Pro or a trial", kept && !/🔒|端對端|端到端|end-to-end|\bPro\b|試用|\btrial\b/i.test(text["about.faq.data"] + kept));
+  // Which channels even we can't read comes last, and with the plan that has them. No trial, and no date.
+  answer("and last, that 🔒 channels, which are end-to-end encrypted, are a feature of Pro", kept?.endsWith(zhName ? "想要連我們也讀不到內容，Pro 方案可以用端對端加密的 🔒 頻道。" : "If you want content that even we can't read, the Pro plan has end-to-end encrypted 🔒 channels.") && !/試用|\btrial\b|\d/i.test(kept));
   // Where things are kept is in the draft of the privacy policy.
   const page = [...doc.querySelectorAll("[data-i18n]")].map((n) => text[n.dataset.i18n]).join("\n");
   check(`${name}: the page does not name the services that keep things`, !/Supabase|\bR2\b/.test(page), page.match(/.*(Supabase|\bR2\b).*/)?.[0]);
