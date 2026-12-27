@@ -7790,11 +7790,12 @@ function lastUser(id) {
 }
 // True when the page is on its way out. The new one comes here again, to clear
 // what the browser and the tab kept.
+let startsOver = false; // the sign-in page shows for a moment, and loads no check for robots: the new one does
 function startOver() {
   if (S.session) {
     if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
     linked = null; dropKeptLink(); setAddress(null); // the channel they had open is not for the next person
-    signedOut();
+    startsOver = true; signedOut();
     location.reload();
     return true;
   }
@@ -7918,7 +7919,7 @@ function countAgain() {
 let checkPart = null, check = null;
 const loadCheck = () => checkPart ??= import("./human.js").then((m) => (check = m.openCheck($("login-check")))).catch(() => (checkPart = null));
 async function checkHere() {
-  if (S.session || $("login").hidden || mailLink) return;
+  if (startsOver || S.session || $("login").hidden || mailLink) return;
   const here = await loadCheck();
   if (here && !S.session && !$("login").hidden && !mailLink) here.start();
 }

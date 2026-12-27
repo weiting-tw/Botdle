@@ -33,11 +33,13 @@ const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1];
 const faces = read("faces.js").replace(/^export /gm, ""), faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
 const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
   .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
-  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)")
+  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)").replace(/import\("\.\/human\.js[^)]*\)/, "Promise.resolve(globalThis.humanPart)")
   .replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
 const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
 
 let leaving = false; // the page is on its way out
+const checksFor = []; // each time the check for robots is started: whether that was for a page on its way out
+globalThis.humanPart = { openCheck: () => ({ start: () => checksFor.push(leaving), stop() {}, cancel() {}, tidy() {}, take: async () => "", pass: (run) => run() }) };
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
 // One tab: its storage and the page in it now.
 function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, set = {} } = {}) {
@@ -324,5 +326,6 @@ for (const [who, session, last] of [["someone else", BOB, "u-alice"], ["nobody",
   more.length = 0;
 }
 
+check("the check for robots is started for the sign-in page, never for the one that goes a moment later", checksFor.includes(false) && !checksFor.includes(true), JSON.stringify(checksFor));
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

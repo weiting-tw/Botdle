@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { standIn } from "./turnstile.mjs";
-import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY, HUMAN_CHECK } from "../config.js";
+import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 const BREAKS = {
@@ -1962,9 +1962,8 @@ for (const [width, height, touch] of [[390, 844, true], [1440, 900, false]]) {
 
 await browser.close(); server.close(); proxy.close();
 // The page asks this one for the connector's version. The answer above is missed now and then, when the page is loaded
-// again at that moment; any other address there still ends up in strays. So is that of the check for robots: signing out
-// shows the sign-in page just before the page is loaded again.
-const out = tried.filter((host) => !["raw.githubusercontent.com:443", `${new URL(HUMAN_CHECK).hostname}:443`].includes(host));
+// again at that moment; any other address there still ends up in strays.
+const out = tried.filter((host) => host !== "raw.githubusercontent.com:443");
 check("nothing tried to leave this computer", !out.length, out);
 if (captcha) check("Auth wanted a token of the check, and got one", wanted.refused > 0 && wanted.passed > 0, wanted);
 check("every file the pages ask for is there", !site.missing.length, site.missing);
