@@ -27,4 +27,4 @@ jobs:
       - uses: ./.github/actions/playwright-deps
         with:
           engine: ${{ matrix.engine }}
-      - run: ONLY="swipe to reply, 3" node web/tests/zz-d.mjs firefox || true
+      - run: ONLY="swipe to reply" node web/tests/zz-d.mjs firefox || true
