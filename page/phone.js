@@ -2,9 +2,9 @@
 // once it runs in its own window. <body> gets the class "in-app" there, and
 // "ios-app" on an iPhone or iPad, where the app and Safari don't share a sign-in.
 const $ = (id) => document.getElementById(id);
-const inApp = !!(navigator.standalone || globalThis.matchMedia?.("(display-mode: standalone)").matches);
+export const inApp = !!(navigator.standalone || globalThis.matchMedia?.("(display-mode: standalone)").matches);
 // An iPad says it is a Mac, but no Mac has a touch screen.
-const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 document.body.classList.toggle("in-app", inApp);
 document.body.classList.toggle("ios-app", inApp && ios);
 
@@ -38,8 +38,8 @@ showInstall();
 // opened, when it comes back to the front, and now and then in between. app.js
 // says whether a new load would lose something; if not, the app moves by itself
 // as it is opened or comes back, and otherwise #update-note offers it.
-// Works without a service worker. One that is added later (for push) must not
-// answer requests for the page from a cache of its own, or this finds nothing.
+// sw.js must not answer requests for the page from a cache of its own, or this
+// finds nothing.
 const version = (html) => Number(html.match(/app\.js\?v=(\d+)/)?.[1]);
 const mine = version(document.documentElement.outerHTML);
 const mayReload = (asked) => document.dispatchEvent(Object.assign(new Event("botdle:reload", { cancelable: true }), { asked }));

@@ -54,9 +54,9 @@ export const textFor = (prefix) => Object.fromEntries(Object.keys(LOCALES[FALLBA
 
 // ---- times and lists ----
 const dates = () => LOCALES[lang].dates(navigator.languages ?? []);
-export const time = (at, seconds = false) => new Date(at).toLocaleTimeString(dates(),
-  { hour: LOCALES[lang].hour, minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
+// Every time on the page is written here, so that they all look alike.
 export const date = (at, options) => new Date(at).toLocaleString(dates(), options);
+export const time = (at, seconds = false) => date(at, { timeStyle: seconds ? "medium" : "short" });
 
 // ---- the page ----
 const said = new Map(); // node -> the function that words it

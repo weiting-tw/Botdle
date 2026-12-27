@@ -6,6 +6,7 @@ import * as device from "./store.js";
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const code = (e) => (e instanceof E2EError ? e.code : null);
+const headerOf = (h) => JSON.parse(atob(h.replaceAll("-", "+").replaceAll("_", "/"))); // not checked: that is for e2e.js
 // The server's own refusals start with a word: "e2e_epoch: ...".
 const refusal = (e) => /^(e2e_\w+)/.exec(e?.message ?? "")?.[1] ?? (["42501", "22023", "23505", "23514"].includes(e?.code) ? "refused" : null);
 
@@ -37,7 +38,8 @@ export class Rooms {
   #opened = new Map(); // message id -> { s, what }: opened once is enough
   #version = 0;
 
-  constructor(sb, identity) { this.#sb = sb; this.#me = identity; this.#user = identity.contact.id; }
+  #tell; // what is known about a channel may have changed: whoever shows it looks again
+  constructor(sb, identity, tell = () => {}) { this.#sb = sb; this.#me = identity; this.#user = identity.contact.id; this.#tell = tell; }
 
   #loose = new Map(); // pages the browser refused to store: they count until the page is closed
   #page(id) { return this.#loose.get(id) ?? readBook()[id]?.[this.#user] ?? {}; }
@@ -45,6 +47,7 @@ export class Rooms {
     const all = readBook(), mine = { ...this.#page(id), ...change };
     all[id] = { ...all[id], [this.#user]: mine };
     try { localStorage.setItem(BOOK, JSON.stringify(all)); this.#loose.delete(id); } catch { this.#loose.set(id, mine); }
+    this.#tell(id);
   }
 
   // ---- what is on this device ----
@@ -71,6 +74,7 @@ export class Rooms {
       const channel = await Channel.load(this.#me, saved);
       this.#rooms.set(id, { channel, revision });
       for (const [ref, print] of Object.entries(channel.pins)) this.#pins.set(ref, print);
+      this.#tell(id);
     } catch (e) { // broken: only the channel code starts it again
       this.#rooms.delete(id);
       this.#hold(id, { code: code(e) ?? "broken", key: "broken", who: null });
@@ -104,6 +108,7 @@ export class Rooms {
         await this.#reread(id);
         continue;
       }
+      this.#tell(id);
       if (failed) throw failed;
       return result;
     }
@@ -131,16 +136,35 @@ export class Rooms {
     this.#write(id, { holds: [...holds, hold] });
   }
   #release(id, which) { this.#write(id, { holds: (this.#page(id).holds ?? []).filter((h) => !which(h)) }); }
+  // Which list this is: what a person says yes to is the one they were shown, and no other.
+  // null: none, or none that counts.
+  listed(id) {
+    const { channel } = this.#rooms.get(id) ?? {};
+    return channel?.latest ? `${channel.latest}:${channel.hash(channel.latest)}` : null;
+  }
+  // Still that one, here and in every other tab?
+  async #isListed(id, seen) {
+    const room = this.#rooms.get(id);
+    if (!room || !await device.isCurrent(this.#user, id, room.revision)) await this.#reread(id);
+    return !!seen && this.listed(id) === seen;
+  }
   // A person has compared outside Botdle, and what this device has is right.
   // A channel that has split starts again with our own code; that fails as long as the
   // server has the other half.
-  async sure(id) {
+  // Both say whether it counted: false when `seen`, from listed(), is not the list any more.
+  async sure(id, seen) {
+    if (!await this.#isListed(id, seen)) return false;
     if (this.#rooms.get(id)?.channel.forked) await this.#enter(id, await this.code(id));
     const { holds = [], sure = [] } = this.#page(id);
     const compared = holds.filter((h) => MAY_COMPARE.includes(h.code));
     this.#write(id, { ok: true, holds: holds.filter((h) => !compared.includes(h)), sure: [...sure, ...compared.map((h) => h.key)].slice(-50) });
+    return true;
   }
-  confirm(id) { this.#write(id, { ok: true }); }
+  async confirm(id, seen) {
+    if (!await this.#isListed(id, seen) || this.status(id).state !== "confirm") return false;
+    this.#write(id, { ok: true });
+    return true;
+  }
 
   // ---- rosters from the server ----
   async look(id) { await this.sync(id); await this.backfill(id); await this.#payHistory(id); }
@@ -176,7 +200,14 @@ export class Rooms {
     const [grants, own] = await Promise.all([some("e2e_grants", "epoch,h,s,hash,issuer").order("epoch").then(must), some("e2e_roster", "epoch,ref,w").then(must)]);
     return grants.map(({ epoch, h, s, hash, issuer }) => ({ epoch, hash, issuer, delivery: { h, s, w: own.find((o) => o.epoch === epoch && o.ref === this.#me.ref)?.w ?? null } }));
   }
-  // Older keys, one epoch at a time, as far as they were given to this person.
+  // Was the lock in this list made for the keys this person has now? Someone who has changed
+  // theirs is in the older lists with the ones before.
+  #fits({ h, w }) {
+    const { id, enc } = this.#me.contact;
+    try { return !!w && headerOf(h).roster.some((m) => m.id === id && m.enc === enc); } catch { return false; }
+  }
+  // Older keys, one epoch at a time, as far as they were given to this person: with the lock
+  // in the list if it fits, or else the one that a manager gave them later.
   async backfill(id) {
     const { channel } = this.#rooms.get(id) ?? {};
     if (!channel?.latest || channel.oldest === 1 || channel.forked || channel.removed) return;
@@ -185,7 +216,11 @@ export class Rooms {
     for (const { epoch, delivery } of grants.reverse()) {
       const history = given.find((g) => g.epoch === epoch)?.history ?? null;
       if (!delivery.w && !history) return; // not given yet: the manager's page does it while it is open
-      await this.#change(id, (c) => c.acceptHistory(delivery, delivery.w ? null : history));
+      const fits = this.#fits(delivery);
+      try { await this.#change(id, (c) => c.acceptHistory(delivery, fits ? null : history)); } catch (e) {
+        if (!fits && code(e) === "unwrap_failed") return; // made for the keys from before: the same as not given yet
+        throw e;
+      }
     }
   }
 
@@ -299,12 +334,12 @@ export class Rooms {
 
   // ---- messages ----
   // The id is the same however often it is sent, so it arrives once.
-  async seal(id, { key, text, mentions, replyTo, share = null }) {
+  async seal(id, { key, text, mentions, replyTo }) {
     for (let again = false; ; again = true) {
       await this.sync(id);
       if (this.status(id).state !== "ready") throw new Error("e2e_stopped");
       const { channel, revision } = this.#rooms.get(id);
-      const envelope = await channel.seal({ id: key, type: "text", mentions, reply_to: replyTo }, share ? { text, share } : { text });
+      const envelope = await channel.seal({ id: key, type: "text", mentions, reply_to: replyTo }, { text });
       if (await device.isCurrent(this.#user, id, revision)) return envelope;
       if (again) throw new device.StaleError();
       await this.#reread(id);
@@ -344,10 +379,10 @@ export class Rooms {
     try {
       const { header, content, stale, verified } = await channel.open(row, m.e2e);
       const marks = [stale && this.#late(id, header.epoch, m) && "late", verified === false && "keys"].filter(Boolean);
-      return { body: content.text, share: content.share ?? null, closed: null, marks };
+      return { body: content.text, closed: null, marks };
     } catch (e) {
       // A member goes by another roster for the newest epoch: someone may have been given another half.
-      if (code(e) === "grant_mismatch" && JSON.parse(atob(m.e2e.h.replaceAll("-", "+").replaceAll("_", "/"))).epoch === channel.latest) {
+      if (code(e) === "grant_mismatch" && headerOf(m.e2e.h).epoch === channel.latest) {
         this.#hold(id, { code: "grant_mismatch", key: m.id, who: row.sender });
       }
       throw e;

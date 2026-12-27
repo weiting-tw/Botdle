@@ -1,5 +1,5 @@
 // Sample data only: a server in memory (kept in this browser) for looking at 🔒 channels.
-import * as e2e from "../page/e2e/e2e.js?v=103";
+import * as e2e from "../page/e2e/e2e.js";
 export const SUPABASE_URL = "https://sample.invalid", SUPABASE_PUBLISHABLE_KEY = "sample", HUB_API = "https://sample.invalid/api";
 const uuid = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
 const ME = uuid(1), ANN = uuid(2), HELPER = uuid(3), GOOGLE = uuid(4), WS = uuid(5), DEVICE = uuid(6), CODER = uuid(7);
@@ -26,6 +26,7 @@ if (!D) {
   } };
 }
 const T = D.T, save = () => localStorage.setItem(KEY, JSON.stringify(D));
+if (q0.has("old")) { T.e2e_bot_keys = []; T.connectors.forEach((c, i) => { c.version = i === 1 ? "botdle-mcp/1" : "botdle-py/0.18.0"; if (i === 1) c.capabilities = ["mcp"]; }); }
 for (const c of T.connectors) c.last_poll_at = new Date().toISOString();
 save();
 const helper = await e2e.importIdentity({ id: HELPER, kind: "bot", device: DEVICE }, D.helper), ann = await e2e.importIdentity({ id: ANN, kind: "person", device: null }, D.ann);
@@ -85,7 +86,7 @@ async function rpc(name, a) {
 }
 const session = { access_token: "sample", user: { id: ME, email: "sample@example.com" } };
 export const createClient = () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { onAuthStateChange: (cb) => { setTimeout(() => cb("INITIAL_SESSION", session), 0); return { data: { subscription: { unsubscribe() {} } } }; }, getSession: async () => ({ data: { session } }), signOut: async () => ({ error: null }) },
+  auth: { onAuthStateChange: (cb) => { setTimeout(() => cb("INITIAL_SESSION", session), 0); return { data: { subscription: { unsubscribe() {} } } }; }, getSession: async () => ({ data: { session } }), signOut: async () => ({ error: null }), initialize: async () => ({ error: null }), getUser: async () => ({ data: { user: session.user }, error: null }), admin: { signOut: async () => ({ error: null }) }, passkey: { list: async () => ({ data: [], error: null }) } },
   channel: () => { const c = { on: (kind, f, cb) => { if (kind === "system") setTimeout(() => cb({ extension: "postgres_changes", status: "ok" }), 10); if (f?.table === "channels") changed = () => cb({ eventType: "UPDATE", new: {} }); return c; }, subscribe: (cb) => { setTimeout(() => cb("SUBSCRIBED"), 0); return c; } }; return c; } });
 const real = globalThis.fetch;
 globalThis.fetch = async (url, o) => String(url).startsWith("https://sample.invalid") ? new Response(JSON.stringify({ workspace: { id: WS, name: "小安的工作區", owner_id: ME }, permissions: [], agents: [] }), { headers: { "content-type": "application/json" } }) : real(url, o);

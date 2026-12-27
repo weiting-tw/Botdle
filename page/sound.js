@@ -1,4 +1,4 @@
-// The sound of a new message, and the switch for it: the loudspeaker at the top of the left side.
+// The sound of a new message, and the switch for it, in the settings.
 // app.js says when: it sends the event "botdle:message" for messages from others
 // that come in while someone is here, not for what was already there.
 //
@@ -30,7 +30,7 @@ const AGAIN = 5000; // ms: messages closer together than this make one sound, as
 const RISE = 170; // ms: when a bot that wakes up opens its eyes
 let on = true;
 try { on = localStorage.getItem(OFF) !== "off"; } catch { /* storage may be blocked */ }
-let audio = null, tunes = null, played = -Infinity;
+let audio = null, tunes = {}, played = -Infinity;
 // Browsers allow sound only after the page was pressed or typed in, and a phone
 // can stop it again after a call. So every press makes sure that it is ready.
 function ready() {
@@ -39,19 +39,20 @@ function ready() {
     if (!audio) {
       if (navigator.audioSession) navigator.audioSession.type = "ambient"; // iPhone: don't stop the music
       audio = new AudioContext();
-      const load = (tune) => {
-        const samples = notes(audio.sampleRate, tune), b = audio.createBuffer(1, samples.length, audio.sampleRate);
-        b.getChannelData(0).set(samples);
-        return b;
-      };
-      tunes = { message: load(MESSAGE), joined: load(JOINED) };
+      tunes = {};
     }
     if (audio.state !== "running") audio.resume().catch(() => {});
   } catch { audio = null; } // no sound in this browser
 }
+// Calculated when it is first heard, not in ready(): there the press would wait for it, a tenth of a second on a phone.
+function load(tune) {
+  const samples = notes(audio.sampleRate, tune), b = audio.createBuffer(1, samples.length, audio.sampleRate);
+  b.getChannelData(0).set(samples);
+  return b;
+}
 function start(what) {
   const s = audio.createBufferSource();
-  s.buffer = tunes[what]; s.connect(audio.destination); s.start();
+  s.buffer = tunes[what] ??= load(what === "joined" ? JOINED : MESSAGE); s.connect(audio.destination); s.start();
 }
 function play(what = "message") {
   const now = performance.now();
@@ -65,19 +66,11 @@ for (const press of ["click", "touchend", "keydown"]) window.addEventListener(pr
 window.addEventListener("botdle:message", () => play());
 window.addEventListener("botdle:joined", () => setTimeout(play, RISE, "joined"));
 
-// ---- the switch ----
-const button = document.getElementById("sound");
-function show() {
-  button.querySelector(".i").className = on ? "i i-sound" : "i i-mute";
-  for (const s of button.querySelectorAll("[data-sound]")) {
-    s.hidden = (s.dataset.sound === "on") !== on;
-    if (!s.hidden) { button.dataset.i18nTitle = s.dataset.i18n; button.title = s.textContent; } // for a mouse; i18n.js words it again in another language
-  }
-}
-button.addEventListener("click", () => {
-  on = !on;
+// ---- the switch, in the settings ----
+const box = document.getElementById("sound");
+box.checked = on;
+box.addEventListener("change", () => {
+  on = box.checked;
   try { if (on) localStorage.removeItem(OFF); else localStorage.setItem(OFF, "off"); } catch { /* kept until the page closes */ }
-  show();
   if (on) { played = -Infinity; ready(); play(); } // this is what it sounds like
 });
-show();

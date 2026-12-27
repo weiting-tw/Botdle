@@ -16,7 +16,7 @@ const WRAP = POINT + KEY + TAG; // a channel key locked to one member
 const DAY = 24 * 60 * 60 * 1000;
 const MAX = {
   roster: 256, grantHeader: 131072, messageHeader: 8192, content: 262144, text: 32000,
-  goal: 500, doneWhen: 1000, mentions: 100, shared: 20, shareName: 100, state: 1048576, epoch: 2147483647, depth: 16,
+  goal: 500, doneWhen: 1000, mentions: 100, state: 1048576, passkey: 1023, epoch: 2147483647, depth: 16,
 };
 
 const LABEL = {
@@ -29,6 +29,7 @@ const LABEL = {
   messageSig: "botdle-e2e/v1/message-sig",
   messageAad: "botdle-e2e/v1/message-aad",
   recovery: "botdle-e2e/v1/recovery",
+  passkey: "botdle-e2e/v1/passkey",
   stateSig: "botdle-e2e/v1/state-sig",
   stateSeal: "botdle-e2e/v1/state-seal",
   channelCode: "botdle-e2e/v1/channel-code",
@@ -37,6 +38,8 @@ const LABEL = {
 // The fields of each object, in the order they are written.
 const SECRET = ["enc", "sig"];
 const PAIR = ["d", "pub"];
+const BACKUP = ["v", "user", "salt", "n", "ct"];
+const COPY = ["v", "user", "passkey", "salt", "n", "ct"];
 const CONTACT = ["id", "kind", "device", "enc", "sig"];
 const MEMBER = [...CONTACT, "manage"];
 const GRANT = ["v", "channel", "epoch", "prev", "key_id", "roster", "issuer"];
@@ -45,7 +48,6 @@ const MESSAGE = ["v", "channel", "epoch", "grant", "id", "sender", "device", "ty
   "mentions", "due_at", "reassigns", "sent_at"];
 const SEAL = ["id", "type", "reply_to", "mentions", "due_at", "reassigns", "sent_at"];
 const CONTENT = ["text", "task", "files"];
-const SHARE = ["channel", "name", "messages", "key"];
 const ANCHOR = ["channel", "epoch", "grant"];
 const SAVED = ["v", "ref", "anchor", "pins", "epochs", "pending", "fork", "removed", "seen"];
 
@@ -216,10 +218,10 @@ const toJson = (value) => utf8(JSON.stringify(value));
 
 const sha256 = async (bytes) => new Uint8Array(await subtle.digest("SHA-256", bytes));
 
-async function hkdf(secret, salt, info) {
-  const key = await subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]);
-  return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, KEY * 8));
-}
+const derive = async (key, salt, info) =>
+  new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, KEY * 8));
+const hkdf = async (secret, salt, info) =>
+  derive(await subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]), salt, info);
 
 const aesKey = (raw) => subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 
@@ -337,7 +339,7 @@ async function newPair(algorithm, usages) {
   return { d, pub: b64(new Uint8Array(await subtle.exportKey("raw", publicKey))) };
 }
 
-// The secret is only for the recovery backup. Drop it once that is made.
+// The secret is only for the recovery backup and the copies for passkeys. Drop it once that is made.
 export async function createIdentity({ id, kind, device = null }) {
   const secret = { enc: await newPair(ECDH, ["deriveBits"]), sig: await newPair(ECDSA, ["sign", "verify"]) };
   return { identity: await importIdentity({ id, kind, device }, secret), secret };
@@ -389,14 +391,21 @@ function decodeRecoveryCode(code) {
 
 const recoveryKey = async (code, salt, user) => aesKey(await hkdf(code, salt, framed(LABEL.recovery, utf8(user))));
 
-export async function createBackup(id, secret) {
+// The private keys, locked for their owner. keyFor() gives the key for a new salt.
+async function lockSecret(id, secret, keyFor) {
   // Keys that don't belong together would only be noticed when it is too late.
   await importIdentity({ id, kind: "person", device: null }, secret);
-  const code = random(CODE_BYTES), salt = random(16), n = random(NONCE);
+  const salt = random(16), n = random(NONCE);
   const pair = ({ d, pub }) => ({ d, pub });
   const content = toJson({ v: 1, user: id, enc: pair(secret.enc), sig: pair(secret.sig) });
-  const ct = await encrypt(await recoveryKey(code, salt, id), n, content);
-  return { code: encodeRecoveryCode(code), backup: { v: 1, user: id, salt: b64(salt), n: b64(n), ct: b64(ct) } };
+  const ct = await encrypt(await keyFor(salt), n, content);
+  return { salt: b64(salt), n: b64(n), ct: b64(ct) };
+}
+
+export async function createBackup(id, secret) {
+  const code = random(CODE_BYTES);
+  const locked = await lockSecret(id, secret, (salt) => recoveryKey(code, salt, id));
+  return { code: encodeRecoveryCode(code), backup: { v: 1, user: id, ...locked } };
 }
 
 function checkBackupContent(content) {
@@ -407,13 +416,14 @@ function checkBackupContent(content) {
   checkSecret({ enc: content.enc, sig: content.sig });
 }
 
-export async function restoreBackup(id, code, backup) {
+function readBackup(backup, fields) {
   checkVersion(backup);
-  checkFields(backup, ["v", "user", "salt", "n", "ct"]);
+  checkFields(backup, fields);
   need(isId(backup.user));
-  const salt = unb64Exact(backup.salt, 16), n = unb64Exact(backup.n, NONCE), ct = unb64(backup.ct);
-  const key = await recoveryKey(decodeRecoveryCode(code), salt, backup.user);
-  if (backup.user !== id) fail("recovery_failed");
+  return { salt: unb64Exact(backup.salt, 16), n: unb64Exact(backup.n, NONCE), ct: unb64(backup.ct) };
+}
+
+async function openSecret(id, key, { n, ct }) {
   const { user, enc, sig } = parseCanonical(await decrypt(key, n, ct, "recovery_failed"), checkBackupContent);
   if (user !== id) fail("recovery_failed");
   const secret = { enc, sig };
@@ -423,6 +433,46 @@ export async function restoreBackup(id, code, backup) {
     if (e.code === "bad_key") fail("recovery_failed");
     throw e;
   }
+}
+
+export async function restoreBackup(id, code, backup) {
+  const locked = readBackup(backup, BACKUP);
+  const key = await recoveryKey(decodeRecoveryCode(code), locked.salt, backup.user);
+  if (backup.user !== id) fail("recovery_failed");
+  return openSecret(id, key, locked);
+}
+
+// ---- The same keys, locked for one passkey ----
+
+function readPasskey(passkey) {
+  const bytes = unb64Max(passkey, MAX.passkey);
+  need(bytes.length > 0);
+  return bytes;
+}
+
+// prf.js makes the key from what the passkey gave, and only from 32 bytes. Here nobody
+// can read it, so that is all there is to check.
+function checkPrf(prf) { need(prf?.algorithm?.name === "HKDF"); }
+
+// The hash of the id: a long one would be more than some engines take here.
+const passkeyKey = async (prf, salt, user, passkey) =>
+  aesKey(await derive(prf, salt, framed(LABEL.passkey, utf8(user), await sha256(passkey))));
+
+// passkey is the credential id in base64url, prf a CryptoKey for HKDF with the PRF result.
+export async function createPasskeyBackup(id, passkey, prf, secret) {
+  const bytes = readPasskey(passkey);
+  checkPrf(prf);
+  const locked = await lockSecret(id, secret, (salt) => passkeyKey(prf, salt, id, bytes));
+  return { v: 1, user: id, passkey, ...locked };
+}
+
+export async function restorePasskeyBackup(id, passkey, prf, copy) {
+  const locked = readBackup(copy, COPY);
+  const bytes = readPasskey(copy.passkey);
+  checkPrf(prf);
+  const key = await passkeyKey(prf, locked.salt, copy.user, bytes);
+  if (copy.user !== id || copy.passkey !== passkey) fail("recovery_failed");
+  return openSecret(id, key, locked);
 }
 
 // ---- Backup of what this person has checked and seen ----
@@ -659,31 +709,14 @@ function checkMessageHeader(header) {
   need(header.type === "task_request" || (header.due_at === null && header.reassigns === null));
 }
 
-function checkContent(content, header) {
-  const share = isObject(content) && Object.hasOwn(content, "share");
-  checkFields(content, share ? [...CONTENT, "share"] : CONTENT);
+function checkContent(content, type) {
+  checkFields(content, CONTENT);
   if (!Array.isArray(content.files) || content.files.length) fail("unsupported_files");
   checkText(content.text, MAX.text);
-  if (header.type !== "task_request") {
-    need(content.task === null);
-    if (share) checkShare(content.share, header);
-    return;
-  }
+  if (type !== "task_request") return need(content.task === null);
   checkFields(content.task, ["goal", "done_when"]);
   checkText(content.task.goal, MAX.goal);
   checkText(content.task.done_when, MAX.doneWhen);
-  need(!share);
-}
-
-// The record of what a person sent to an ordinary channel. A bot has none, and is woken by none.
-function checkShare(share, header) {
-  need(header.type === "text" && header.device === null && !header.mentions.length);
-  checkFields(share, SHARE);
-  need(isId(share.channel) && isId(share.key));
-  checkText(share.name, MAX.shareName);
-  need(Array.isArray(share.messages) && share.messages.length > 0);
-  if (share.messages.length > MAX.shared) fail("too_large");
-  need(share.messages.every(isId) && new Set(share.messages).size === share.messages.length);
 }
 
 function parseEnvelope(envelope) {
@@ -1009,7 +1042,7 @@ export class Channel {
     this.#assertActive();
     const current = this.#current();
     checkKnown(fields, SEAL);
-    checkKnown(content, [...CONTENT, "share"]);
+    checkKnown(content, CONTENT);
     const { id, type, reply_to = null, mentions = [], due_at = null, reassigns = null, sent_at } = fields;
     const { text, task = null, files = [] } = content;
     const header = {
@@ -1018,12 +1051,10 @@ export class Channel {
       type, reply_to, mentions, due_at, reassigns, sent_at: sent_at ?? new Date().toISOString(),
     };
     checkMessageHeader(header);
-    // Left out, not null: a message without a share is written as it always was.
-    const inside = { text, task, files, ...(Object.hasOwn(content, "share") ? { share: content.share } : {}) };
-    checkContent(inside, header);
+    checkContent({ text, task, files }, type);
     const bots = new Set(current.header.roster.filter((m) => m.kind === "bot").map((m) => m.id));
     if (!mentions.every((bot) => bots.has(bot))) fail("mention_not_in_roster");
-    const bytes = toJson(header), plain = pad(toJson(inside)), n = random(NONCE);
+    const bytes = toJson(header), plain = pad(toJson({ text, task, files })), n = random(NONCE);
     if (bytes.length > MAX.messageHeader) fail("too_large");
     const ct = await encrypt(current.key, n, plain, messageAad(bytes));
     const s = await sign(this.#me, LABEL.messageSig, bytes, n, ct);
@@ -1046,7 +1077,7 @@ export class Channel {
     if (!matchesRow(header, senderKind, row)) fail("row_mismatch");
     const plain = await decrypt(epoch.key, n, ct, "decrypt_failed", messageAad(bytes));
     const { value: content } = parseJson(unpad(plain));
-    checkContent(content, header);
+    checkContent(content, header.type);
     const pinned = this.#pins.get(refOf(sender.entry));
     const verified = pinned === undefined ? null : pinned === await printOf(sender.entry);
     return { header, content, senderKind, stale: header.epoch !== this.#latest, verified };
