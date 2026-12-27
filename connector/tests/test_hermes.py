@@ -71,6 +71,23 @@ def main():
         os.environ["FAKE_HERMES_MODE"] = mode
         return botdle.hermes_handler(botdle.HermesRunner(FAKE, **kw), log=lambda *_: None)
 
+    # -- an @ in a message is only text --------------------------------------------
+    bots = [{"handle": n, "you": n == "bot"} for n in ("bot", "scout", "diff", "file")]
+    for raw in (False, True):
+        for text in ("@file:/x/y", "@folder:/x", "@url:http://127.0.0.1/x", "@git:1", "@diff", "@staged", '@file:"/x/y"', "（@file:/x/y）", "@/x/y", "@scout/../x"):
+            os.environ["FAKE_HERMES_MODE"] = ""
+            botdle.hermes_handler(botdle.HermesRunner(FAKE), raw=raw, log=lambda *_: None)(event(f"@scout 看 {text} 好", dict(GENERAL, bots=bots)), FakeCtx())
+            got = calls()[-1]["argv"][-1]
+            check(f"{text}{', sent raw' if raw else ''}: only text for Hermes, and a bot's name stays", f"@scout 看 {text.replace('@', '＠')} 好" in got, got[-200:])
+
+    odd = ["diff", "staged", "diff-bot", "Staged-1", "file", "folder", "git", "URL"]
+    for name in odd:
+        for text in (f"@{name}", f"@{name}:", f'@{name}:"', f"@{name}請"):
+            got = botdle.only_text(f"{text} x", odd + ["scout", "differ", "filer"])
+            check(f"{text!r}, a bot's name that Hermes has a use for: only text", "@" not in got, got)
+    got = botdle.only_text("@scout @differ @filer", odd + ["scout", "differ", "filer"])
+    check("names that only begin like those stay", got == "@scout @differ @filer", got)
+
     # -- command line shape ------------------------------------------------------
     r = botdle.HermesRunner("/x/hermes", profile="work", extra="-m some/model")
     argv = r.argv("hi", "s_1")
@@ -80,7 +97,7 @@ def main():
 
     # -- one session per channel -------------------------------------------------
     h, ctx = handler(), FakeCtx()
-    out = h(event("@hermes 幫我看今天行程"), ctx)
+    out = h(event("@hermes 幫我看今天行程", dict(GENERAL, bots=[{"handle": "hermes", "you": True}])), ctx)
     sid = ctx.sessions[0][0] if ctx.sessions else None
     check("first message starts a session and stores it", sid and ctx.sessions == [(sid, False)], str(ctx.sessions))
     check("reply comes back from Hermes", out == "hermes[1] Weiting：@hermes 幫我看今天行程", repr(out))
