@@ -1040,8 +1040,8 @@ lock per owner (`private.tasks_full`); its place in the order of locks is under 
 Two things that may happen, both rare:
 
 - At the moment a plan changes or `enforce` goes on, every `task_request` already on its way may go
-  on the list without being counted, so there can be more than there is room for. None is added after
-  that. They had no limit when they began and hold later locks by the time they find one, so they do
+  on the list without being counted, so there can be more than there is room for. Once they are
+  written none is added on top. They had no limit when they began and hold later locks by the time they find one, so they do
   not wait for the owner's (`pg_try_advisory_xact_lock`), or messages would fail.
 - When one person sends a text and a `task_request` in one REST request, and another `task_request` at
   the same time, a deadlock may refuse one of the messages, also one of someone else who waits behind
