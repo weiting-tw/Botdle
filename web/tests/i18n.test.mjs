@@ -126,5 +126,12 @@ for (const [d, code, want] of [["zh-TW", "", "zh-Hant"], ["zh-TW", "en", "en"], 
 }
 document.querySelectorAll = () => [];
 
+// From connector 0.19.0 on a bot can be in a 🔒 channel, so no text may say that none can yet.
+const version = /^VERSION = "botdle-py\/(\d+)\.(\d+)\.\d+"$/m.exec(read("../connector/botdle.py")).slice(1).map(Number);
+if (version[0] > 0 || version[1] > 18) for (const n of names) {
+  const old = Object.entries(LOCALES[n].text).filter(([k, v]) => /^(e2e|new\.kind\.locked)\b/.test(k) && forms(v).some((s) => /還沒有 bot 能加入|連線程式還沒推出|no bot can join|supports them isn't out/i.test(s)));
+  check(`${n}: nothing says that no bot can join a 🔒 channel yet`, !old.length, old.map(([k]) => k).join(" "));
+}
+
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
