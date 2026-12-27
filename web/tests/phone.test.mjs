@@ -223,7 +223,7 @@ for (const [name, text] of [
 }
 fault("otp_expired", "Token has expired or is invalid");
 const wrong = await enter("111111");
-check("a wrong code, an old one and a used one: Supabase says the same for all, so it names each", ["不對", "最新", "登入過", "重寄過", "1 小時"].every((x) => wrong.includes(x)), wrong);
+check("a wrong code, an old one and a used one: Supabase says the same for all, so it names both, and what to do", ["不對", "已經失效", "最新那封信", "再寄一次"].every((x) => wrong.includes(x)), wrong);
 check("and another can be entered", step() === "login-code" && !$("login-code-go").disabled && d.activeElement === $("login-digits"));
 check("a used link: says so", (await enter(LINK)).includes("這個登入連結已經失效"));
 fault(undefined, "Email link is invalid or has expired");
@@ -268,7 +268,7 @@ check("which signs in", !await press() && verify.length === 1 && verify[0].token
 await open({ at: OURS }); fault(undefined, "Failed to fetch");
 check("no connection: it can be pressed again", (await press()).includes("沒有登入成功") && step() === "login-link" && !$("login-link-go").disabled);
 fault("otp_expired", "Email link is invalid or has expired"); const over = await press();
-check("signed in with the code before: the link says that it is over, and the address can be entered", ["登入過", "重寄過", "1 小時", "再寄一次"].every((x) => over.includes(x)) && step() === "login-form", over);
+check("signed in with the code before: the link says that it is over, and the address can be entered", ["已經失效", "再寄一次"].every((x) => over.includes(x)) && step() === "login-form", over);
 await open({ at: OURS }); $("login-link-no").click();
 check("or not with this link", step() === "login-form" && !verify.length);
 await open(); await send();
