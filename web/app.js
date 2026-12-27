@@ -7434,7 +7434,6 @@ let friend = null; // { code, until, here?, by? }
 function takeFriend() {
   const code = new URLSearchParams(location.hash.slice(1)).get("code");
   if (!code) return false;
-  history.replaceState(history.state, "", location.pathname + location.search);
   friend = { code, until: Date.now() + 3600000 };
   try { localStorage.setItem(FRIEND, JSON.stringify(friend)); } catch { friend.here = true; } // storage may be blocked: it works in this tab
   return true;

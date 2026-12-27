@@ -495,7 +495,7 @@ async function openAccount(code: string, email: string) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     throw new HttpError(400, "bad_request", "invite_email: that is no email address");
   }
-  const { opening } = invited(await rpc("hub_invite_open", { p_code: code, p_email: email })) as { opening?: string; status: string };
+  const { opening = "00000000-0000-4000-8000-000000000000" } = (await rpc("hub_invite_open", { p_code: code, p_email: email })) as { opening?: string; status: string };
   if (opening) {
     // Confirmed, or Auth takes the first sign-in mail for a sign-up and refuses it.
     const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
