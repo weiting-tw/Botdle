@@ -1192,16 +1192,16 @@ await part("plans", {}, async (b) => {
   await keep.click();
   check("plans: the choice is sent, and the question is gone", await until(() => $("#plan-note").isHidden()) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":["a1"]}', sent("plan/choose"));
   await $("#set-main .sheet-close").click();
-  check("plans: the bot that was not chosen is marked", await until(async () => (await bot("Coder").innerText()).includes("方案暫停")));
+  check("plans: the bot that was not chosen is marked", await until(async () => (await bot("Coder").innerText()).includes("到上限，已暫停")));
   await bot("Coder").click();
   check("plans: its sheet says why", await says("#bot-body", "放不下全部的 bot"));
   await $("#bot-body").getByRole("button", { name: "選要留哪些 bot" }).click();
   await body.getByRole("button", { name: "不指定" }).click();
-  check("plans: from there the choice can be taken back", await until(async () => !(await bot("Coder").innerText()).includes("方案暫停")) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":null}' && await $("#plan-note").isVisible(), sent("plan/choose"));
+  check("plans: from there the choice can be taken back", await until(async () => !(await bot("Coder").innerText()).includes("到上限，已暫停")) && JSON.stringify(sent("plan/choose")) === '{"agent_ids":null}' && await $("#plan-note").isVisible(), sent("plan/choose"));
   await $("#set-main .sheet-close").click();
   await bot("Scout").click();
   await $("#bot-body").getByRole("button", { name: "讓它繼續" }).click();
-  check("plans: a bot that sent too much can go on", await until(async () => !(await bot("Scout").innerText()).includes("方案暫停")) && !!sent("agents/a1/resume"));
+  check("plans: a bot that sent too much can go on", await until(async () => !(await bot("Scout").innerText()).includes("到上限，已暫停")) && !!sent("agents/a1/resume"));
   if (await $("#bot-sheet").isVisible()) await $("#bot-sheet .sheet-close").click();
   now = { ...free, plan: "pro", source: "manual", choice: { ...free.choice, plan: "pro", units: 10 } };
   await $("#set-open").click(); await $("#plan-open").click();
@@ -1243,7 +1243,7 @@ const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMo
 const TINY = { ...PHONE, viewport: { width: 360, height: 640 } }, WIDE = { viewport: { width: 1280, height: 800 } };
 
 // Programs are refused as they are picked: only those, and nothing that was typed or picked with them is lost.
-for (const [what, options, no] of [["wide", {}, (n) => `不能傳執行檔（${n}）`], ["phone", PHONE, (n) => `不能傳執行檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
+for (const [what, options, no] of [["wide", {}, (n) => `不能傳程式或安裝檔（${n}）`], ["phone", PHONE, (n) => `不能傳程式或安裝檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs and installers can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
   const { page, $ } = b, name = `programs, ${what}`, program = (n) => ({ name: n, mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
   const long = `${"a_very_long_name_".repeat(8)}.pdf.EXE`;
   await enter(b); await $("#body").fill("打到一半");
@@ -3101,7 +3101,7 @@ await Promise.all([
     check("a code that is over: the button for a new one can be read", count && !bad.length && await $("#connect-again.primary").count() === 1, bad);
     await $("#add-sheet .sheet-head button").last().click(); await page.keyboard.press("Escape"); await page.reload(); await $("#messages .msg").first().waitFor();
     await $("#channel-gear").click(); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
-    const said = $("#channel-brief form [role=status]", { hasText: "有人在你編輯" }); await said.waitFor();
+    const said = $("#channel-brief form [role=status]", { hasText: "剛才有人改了" }); await said.waitFor();
     const [mine, form] = [await said.boundingBox(), await $("#channel-brief form").boundingBox()];
     check("a brief that someone else changed: that is said across the whole form", mine.width > form.width * 0.9, { mine, form });
   }),

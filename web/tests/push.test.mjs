@@ -197,9 +197,9 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   const D = device(), P = await open(D), s = P.settings();
   check("offered: it has a page of its own in the settings", shows(P.$("push-open")) && P.$("set-heading").textContent === "Notifications" && shows(s));
   check("nothing was asked or registered by itself", !D.asked && !D.registered && !P.hubbed("subscribe").length);
-  check("it starts with what it is good for, then what to know, then the switch", s.firstElementChild.textContent.startsWith("This device tells you when") && s.children[1].id === "push-know" && s.children[2].contains(P.$("push-on")) && !P.$("push-on").checked, s.textContent);
+  check("it starts with what it is good for, then the switch, and what to know is folded away under it", s.firstElementChild.textContent.startsWith("This device tells you when") && s.children[1].contains(P.$("push-on")) && s.lastElementChild === P.$("push-know") && !P.$("push-know").open && !P.$("push-on").checked, s.textContent);
   check("and says beforehand that the browser will ask", hints(P) === "true,false", hints(P));
-  check("what to know is about this device, and the others are folded away", P.$("push-know").textContent.includes("quit the whole browser") && !P.$("push-know").textContent.includes("iPhone") && !s.querySelector("details").open && s.querySelector("details").textContent.includes("iPhone"), P.$("push-know").textContent);
+  check("what to know starts with this device, and the others have a list of their own", P.$("push-know").querySelector("ul").textContent.includes("quit the whole browser") && !P.$("push-know").querySelector("ul").textContent.includes("iPhone") && P.$("push-know").querySelector("h3 + ul").textContent.includes("iPhone"), P.$("push-know").textContent);
   check("no test and no other switch before it is on", !shows(P.$("push-test")) && !shows(P.$("push-hide")));
   let go; D.asking = new Promise((r) => { go = r; });
   await P.turn(true);
@@ -211,11 +211,11 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   check("the server gets the subscription, the address and the language", JSON.stringify(sent) === JSON.stringify({ endpoint: D.sub.endpoint, p256dh: "P", auth: "A", vapid_key: KEY, origin: SITE, lang: "en" }), sent);
   check("it is on, and says nothing more", P.$("push-on").checked && P.says() === "" && P.w.localStorage.getItem("botdle.push") === ME, P.says());
   check("then no longer", hints(P) === "false,true", hints(P));
-  check("then what to know stands under it, and the test and the other switch are there", s.lastElementChild.previousElementSibling.id === "push-know" && shows(P.$("push-test")) && shows(P.$("push-hide")));
+  check("what to know stays under it, and the test and the other switch are there", s.lastElementChild.id === "push-know" && shows(P.$("push-test")) && shows(P.$("push-hide")));
 
   P.$("push-test").click(); await wait(60);
   check("the test goes to this device, and it says that it did", P.hubbed("test")[0][1].endpoint === D.sub.endpoint && s.textContent.includes("Sent. It should appear"), s.textContent);
-  for (const [code, status, words] of [["push_refused", 502, "didn't go out"], ["push_rate", 429, "Too many tries"], ["push_session", 401, "Sign in again"], ["internal_error", 500, "Not sent"]]) {
+  for (const [code, status, words] of [["push_refused", 502, "couldn't be sent right now"], ["push_rate", 429, "Too many tries"], ["push_session", 401, "Sign in again"], ["internal_error", 500, "Not sent"]]) {
     P.hub["/owner/push/test"] = fails(code, status); P.$("push-test").click(); await wait(60);
     check(`the test fails with ${code}: said in words, and it stays on`, s.textContent.includes(words) && !s.textContent.includes(code) && P.$("push-on").checked, s.textContent);
   }
@@ -271,7 +271,7 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   check("iPhone in Safari: first the Home Screen, with the steps one press away, and no switch that does nothing", /Home Screen/.test(P.says()) && !shows(P.$("push-on")), P.says());
   P.$("push-state").querySelector("button").click();
   check("the button opens the steps", P.$("install-sheet").open);
-  check("that stands first, and the other devices are folded away", P.$("push-state").nextElementSibling.compareDocumentPosition(P.$("push-know")) & 4 && !P.$("push-know").textContent.includes("quit the whole") && P.$("set-push").querySelector("details").textContent.includes("Android"), P.$("push-know").textContent);
+  check("that stands first, and the other devices are in the fold under it", P.$("push-state").nextElementSibling.compareDocumentPosition(P.$("push-know")) & 4 && !P.$("push-know").querySelector("ul").textContent.includes("quit the whole") && P.$("push-know").querySelector("h3 + ul").textContent.includes("Android") && !P.$("push-know").open, P.$("push-know").textContent);
   P = await open(device({ ua: UA.iphone, inApp: true })); P.settings();
   check("from the Home Screen: the switch", shows(P.$("push-on")) && P.says() === "");
   P = await open(device({ ua: UA.iphone, inApp: true, can: false })); P.settings();
@@ -279,9 +279,9 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   P = await open(device({ can: false })); P.settings();
   check("a browser that can't says which ones can", /Chrome, Edge, Firefox or Safari/.test(P.says()) && !shows(P.$("push-on")), P.says());
   P = await open(device({ ua: UA.mac })); P.settings();
-  check("Safari on a Mac is not told that closing it stops them", P.$("push-know").textContent.includes("even when Safari is closed"), P.$("push-know").textContent);
+  check("Safari on a Mac is not told that closing it stops them", P.$("push-know").querySelector("ul").textContent.includes("even when Safari is closed"), P.$("push-know").textContent);
   P = await open(device({ ua: UA.android, stored: { "botdle.lang": "zh-Hant" } })); P.settings();
-  check("in Chinese, on Android", P.$("push-know").textContent.includes("手機省電時") && P.$("set-heading").textContent === "通知", P.$("push-know").textContent);
+  check("in Chinese, on Android", P.$("push-know").querySelector("ul").textContent.includes("手機省電時") && P.$("set-heading").textContent === "通知", P.$("push-know").textContent);
 }
 
 // ---- every start: the browser and the server agree again ----

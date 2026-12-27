@@ -147,9 +147,9 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   const testRow = el("div", { class: "set-row" }, el("span", {}, words("push.test"), tested), testing);
   const hideRow = el("label", { class: "set-row" }, el("span", {}, words("push.hide"), words("push.hide.help", {}, "small")), hide);
   const KNOW = { ios: "push.know.ios", android: "push.know.android", mac: "push.know.mac", desktop: "push.know.desktop" };
-  const know = el("div", { id: "push-know" }, words("push.know", {}, "h3"), list("push.know.what", "push.know.text", ...(ios ? [] : [KNOW[DEVICE], "push.know.private"]), "push.know.sound")); // an iPhone is told by #push-state
-  const others = el("details", {}, words("push.others", {}, "summary"), list(...Object.keys(KNOW).filter((k) => k !== DEVICE).map((k) => KNOW[k])));
-  section.replaceChildren(words("push.lead", {}, "p"), ownRow, box, testRow, hideRow, know, others);
+  const know = el("details", { id: "push-know", class: "learn-more" }, words("more.about", {}, "summary"), list("push.know.what", "push.know.text", ...(ios ? [] : [KNOW[DEVICE], "push.know.private"]), "push.know.sound"), // an iPhone is told by #push-state
+    words("push.others", {}, "h3"), list(...Object.keys(KNOW).filter((k) => k !== DEVICE).map((k) => KNOW[k])));
+  section.replaceChildren(words("push.lead", {}, "p"), ownRow, box, testRow, hideRow, know);
 
   function draw() {
     if (!alive) return;
@@ -157,9 +157,6 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     ownRow.hidden = at === "home" || at === "none";
     first.hidden = on || at !== "ok" || Notification.permission !== "default"; each.hidden = !first.hidden; // the browser asks only where nothing was answered
     sw.checked = on || busy === "asking" || (busy === "working" && !on);
-    // Before it is switched on, what to know stands above the switch. Where there is no switch yet, first comes what to do.
-    const above = !on && !ownRow.hidden ? ownRow : others;
-    if (know.nextElementSibling !== above) above.before(know);
     testRow.hidden = !on; hideRow.hidden = !on && !state.devices && !state.hide_names;
     hide.checked = !!state.hide_names;
     const what = at === "home" ? ["push.home", "push.home.go", () => openSheet("install-sheet")]

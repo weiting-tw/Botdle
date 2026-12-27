@@ -107,7 +107,7 @@ check("the brief: what was written, by whom, when and which version", ["目標",
 check("an empty part is left out", brief().textContent && !brief().textContent.includes("備註"), brief().textContent);
 check("it says that it gives no permission", brief().textContent.includes("不會給") && brief().textContent.includes("權限"), brief().textContent);
 
-check("the parts are under a row that says the first one", brief().querySelector("details:not([open]) > summary")?.textContent.includes("上線<u>新站</u>") && brief().querySelector("details dl")?.textContent.includes("打得開"), brief().innerHTML);
+check("the parts are under a row that says the first one", brief().querySelector(".rows > details:not([open]) > summary")?.textContent.includes("上線<u>新站</u>") && brief().querySelector("details dl")?.textContent.includes("打得開"), brief().innerHTML);
 
 // --- the rows of the bots
 const reread = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(); };
@@ -119,6 +119,9 @@ shown("jobs").display_name = "Jobs Two"; await reread();
 check("news draws the row again: it stays open, with the keyboard on it", member("jobs").open && head("jobs").textContent.includes("Jobs Two") && d.activeElement === head("jobs"), member("jobs").outerHTML.slice(0, 300));
 member("jobs").querySelector("button.duty-open").focus();
 shown("jobs").display_name = "Jobs Three"; shown("mine").display_name = "Mine Two"; await reread();
+brief().querySelector(".learn-more").open = true; shown("jobs").display_name = "Jobs Four"; T.channel_briefs[0].version = 5; await reread();
+check("“learn more” stays open while the page draws its news", brief().querySelector(".learn-more").open && !brief().querySelector(".rows details").open && brief().textContent.includes("第 5 版"), brief().textContent);
+T.channel_briefs[0].version = 3; shown("jobs").display_name = "Jobs Three"; await reread();
 check("on the button of its duty, the keyboard stays there, and the other rows still follow", d.activeElement === member("jobs").querySelector("button.duty-open") && head("jobs").textContent.includes("Jobs Three") && head("mine").textContent.includes("Mine Two"), d.activeElement?.outerHTML);
 $("channel-sheet").open = false; $("channel-gear").click(); await wait();
 { const m = T.channel_members.find((x) => x.agent_id === "a2"), was = m.duty; m.duty = null; await reread();

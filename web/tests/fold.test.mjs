@@ -394,7 +394,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   await show(promised, { connectors: back, members: members.filter((m) => m.agent_id !== "a4") });
   check("it said later and was taken out of the channel: the line says so", said("s1") === "@away 收到了，但這個 bot 沒有加入此頻道" && !!li("s1").querySelector(".stuck .hint button"), said("s1"));
   await show(promised, { members, agents: agents.map((a) => a.id === "a4" ? { ...a, plan_pause: "quota" } : a) });
-  check("it said later and its plan paused it: the line says so", said("s1") === "@away 收到了，但這個 bot 被方案暫停了", said("s1"));
+  check("it said later and its plan paused it: the line says so", said("s1") === "@away 收到了，但這個 bot 到了上限，已暫停", said("s1"));
   await show(promised.map((l) => l.detail.reaction ? { ...l, detail: { no_reply: true } } : l), { agents, connectors: gone });
   check("one that has seen it and is done owes nothing: gone or not, the same", said("s1") === "👀：@away 看過了", said("s1"));
 
