@@ -447,6 +447,48 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
 });
 
 // A person who needs an invite code (private.invite_settings) comes with a link from the email.
+// The pictures of Botdle: each PNG and what is in favicon.ico is its SVG drawn at that size, one bot up to 32 px, three from
+// 48 px. Those for home screens are icon.svg at .74 of the width, its bots in the middle, on #f4f6ff.
+await part("icons", { signedIn: false }, async ({ page }) => {
+  await page.goto(home);
+  const got = await page.evaluate(async (favicon) => { // read here, as Playwright refuses its name in the page
+    const bytes = async (name) => (await fetch(name)).arrayBuffer();
+    const decode = async (blob) => { const i = new Image(); i.src = URL.createObjectURL(blob); await i.decode(); return i; };
+    const pixels = (size, draw) => { const c = document.createElement("canvas"); c.width = c.height = size; const x = c.getContext("2d"); draw(x); return x.getImageData(0, 0, size, size).data; };
+    const png = async (data) => { const i = await decode(new Blob([data], { type: "image/png" })); return [i.naturalWidth, pixels(i.naturalWidth, (x) => x.drawImage(i, 0, 0))]; };
+    const svg = async (name, size, home) => { // drawn at its real size: Firefox draws none that says no size
+      const wide = home ? size * .74 : size, text = new TextDecoder().decode(await bytes(name)).replace("<svg ", `<svg width="${wide}" height="${wide}" `);
+      const i = await decode(new Blob([text], { type: "image/svg+xml" })), left = (size - wide) / 2;
+      return pixels(size, (x) => { if (home) { x.fillStyle = "#f4f6ff"; x.fillRect(0, 0, size, size); } x.drawImage(i, left, left + (home ? wide / 64 : 0), wide, wide); });
+    };
+    const off = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += i % 4 === 3 ? Math.abs(a[i] - b[i]) : Math.abs(a[i] * a[i | 3] - b[i] * b[i | 3]) / 255; return sum / a.length; };
+    const at = (data, size, x, y) => [...data.slice(4 * (Math.floor(y * size / 32) * size + Math.floor(x * size / 32)))].slice(0, 4);
+    const ico = Uint8Array.from(favicon).buffer, head = new DataView(ico), small = [], large = [];
+    for (let n = 0; n < head.getUint16(4, true); n++) {
+      const from = head.getUint32(6 + 16 * n + 12, true), [size, data] = await png(ico.slice(from, from + head.getUint32(6 + 16 * n + 8, true)));
+      small.push([size, head.getUint8(6 + 16 * n), off(data, await svg("icons/tab.svg", size)), off(data, await svg("icons/icon.svg", size))]);
+    }
+    for (const [name, home] of [["icon-192"], ["icon-512"], ["maskable-192", true], ["maskable-512", true], ["apple-touch-icon", true]]) {
+      const [size, data] = await png(await bytes(`icons/${name}.png`)), ends = [0, size - 1].flatMap((y) => [0, size - 1].map((x) => [...data.slice(4 * (y * size + x), 4 * (y * size + x) + 4)].join()));
+      let far = 0, clear = 0;
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const i = 4 * (y * size + x);
+        if (data[i + 3] < 255) clear++;
+        if (Math.max(Math.abs(data[i] - 0xf4), Math.abs(data[i + 1] - 0xf6), Math.abs(data[i + 2] - 0xff)) > 8) far = Math.max(far, Math.hypot(x + .5 - size / 2, y + .5 - size / 2) / size);
+      }
+      large.push({ name, size, off: off(data, await svg("icons/icon.svg", size, home)), ends: [...new Set(ends)].join(" "), far, clear });
+    }
+    const icon = await svg("icons/icon.svg", 512), tab = await svg("icons/tab.svg", 512);
+    return { small, large, bots: [[2, 10], [30, 10], [16, 25]].map(([x, y]) => at(icon, 512, x, y).join()), gaps: [[6.6, 16.4], [25.4, 16.4], [16, 7.6]].map(([x, y]) => at(icon, 512, x, y)[3]), tab: [[4, 18], [28, 18], [16, 25]].map(([x, y]) => at(tab, 512, x, y).join()) };
+  }, [...readFileSync(join(built, "favicon.ico"))]);
+  check("icons: favicon.ico has one bot at 16 and 32 px, three at 48", got.small.map(([size, says]) => `${size} ${says}`).join() === "16 16,32 32,48 48" && got.small.every(([size, , one, three]) => (size > 32 ? three : one) < 5 && (size > 32 ? one : three) > 20), got.small);
+  check("icons: every PNG is icon.svg", got.large.every((i) => i.off < 2), got.large);
+  check("icons: icon.svg is orange, green and blue, and what is between the bots is see-through", got.bots.join(" ") === "232,139,46,255 24,169,142,255 74,92,240,255" && got.gaps.every((a) => a === 0), got);
+  check("icons: tab.svg is the blue one alone", got.tab.every((c) => c === "74,92,240,255"), got.tab);
+  const homes = got.large.filter((i) => !i.name.startsWith("icon-"));
+  check("icons: on a home screen they fill the square with #f4f6ff, and no bot leaves the middle circle of 80% that Android keeps", homes.length === 3 && homes.every((i) => i.ends === "244,246,255,255" && !i.clear && i.far > .3 && i.far <= .4), homes);
+});
+
 await part("invite code", { signedIn: false, fine: /^error: Failed to load resource: .* status of (403|409)/ }, async (b) => {
   const { page, $, call, p } = b;
   let invited = false;
