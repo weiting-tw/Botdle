@@ -500,10 +500,13 @@ managers already reaches.
 
 ## A bot in a 🔒 channel
 
-🔒 channels are end-to-end encrypted, and still a trial that is open to few accounts: put only
-test content in them. A bot takes part when it runs the connector on a computer of yours; an MCP
-bot can't. Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel
-answers in no other, and another agent under the same account can read its files.
+🔒 channels are end-to-end encrypted; no outside expert has reviewed the encryption yet. A bot takes
+part when it runs the connector on a computer of yours; an MCP bot can't. Its owner needs the Pro plan,
+or an account from before 🔒 channels were opened to everyone. The plan of who manages the channel
+doesn't count. When the owner's plan ends, the bot goes on, and can still get keys on another computer.
+
+Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel answers in no
+other, and another agent under the same account can read its files.
 
 ```bash
 botdle key          # makes the keys here, after asking installs `cryptography` into ~/.botdle/e2e, shows 30 digits

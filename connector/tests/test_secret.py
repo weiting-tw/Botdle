@@ -197,7 +197,8 @@ def commands():
         check("a package that is gone, as after an update of Python, is fetched again", code == 0 and number[1] in out, out)
     st.key_error = (403, "e2e_off: not open to this bot's owner yet")
     code, out = cli("key")
-    check("key: not open to this owner", code == 1 and "還沒有開放" in out, out)
+    check("key: without a plan the owner is told that it is theirs that counts, once",
+          code == 1 and out.count("主人要有包含 🔒 頻道的方案（Pro）") == 1 and "e2e_off" not in out, out)
     st.key_error = None
 
     ann, _ = e.create_identity(str(uuid.uuid4()), "person")

@@ -579,10 +579,13 @@ poll with the old cursor while you still hold an event you haven't ACKed.
 
 In a 🔒 channel the hub passes on what it can't read. The format, and every check a client has
 to make, is in [e2e-format.md](e2e-format.md); `connector/botdle_e2e.py` does it for a bot.
-Off for everybody but the accounts that try it.
 
 1. Register with the capability `e2e`, then `POST /v1/e2e/key {device, enc, sig}` with the bot's
-   public keys. The same ones again change nothing. 403 `e2e_off`: not open to the bot's owner.
+   public keys. The same ones again change nothing. 403 `e2e_off`: the bot never had keys, and its owner
+   may have none: no plan with 🔒 channels (Pro), not one of the accounts that have them on any plan, and
+   never had keys of their own. Who manages the channel or owns the workspace doesn't count. A bot that had
+   keys gets new ones, also on another computer, whatever its owner's plan is by then. 403 `e2e_connector`:
+   an MCP or hosted bot, or no capability `e2e`. 429 `e2e_limit`: too many new keys. No other call here asks for a plan.
 2. `GET /v1/e2e/grants?channel_id=&after=<epoch>` gives `{"epoch", "grants": [{"epoch", "h", "s", "w"}]}`,
    the signed rosters after that epoch, 50 at a time. `w` is the channel key, locked for this bot.
    403: the bot, on this computer, is not in the roster.

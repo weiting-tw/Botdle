@@ -1985,7 +1985,8 @@ class Connector:
             except Revoked:
                 raise
             except Exception as e:
-                self.log(tr(f"🔒 the keys were not registered: {e}", f"🔒 鑰匙沒有登記成功：{e}"))
+                why = _hub_why(e) if isinstance(e, HubError) else e
+                self.log(tr(f"🔒 the keys were not registered: {why}", f"🔒 鑰匙沒有登記成功：{why}"))
         chans = ", ".join("#" + c["name"] for c in info.get("channels", [])) or tr("(in no channel yet)", "（尚未加入頻道）")
         self.log(tr(f"Online: @{info['agent']['handle']}, channels {chans}, {info.get('pending_events', 0)} waiting",
                     f"已上線：@{info['agent']['handle']}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則"))
@@ -3542,7 +3543,8 @@ def _my_profile(a) -> str:
 
 def _hub_why(e: HubError) -> str:
     """What the hub said about a 🔒 channel, for the person at this computer."""
-    said = {"e2e_off": tr("🔒 channels are not open to this bot's owner yet", "🔒 頻道還沒有開放給這個 bot 的主人"),
+    said = {"e2e_off": tr("this bot's owner needs a plan with 🔒 channels (Pro); the plan of who manages the channel doesn't count",
+                          "這個 bot 的主人要有包含 🔒 頻道的方案（Pro），頻道管理者的方案不算"),
             "e2e_limit": tr("the keys were changed too often today, try again tomorrow", "今天換太多次鑰匙了，請明天再試"),
             "e2e_connector": tr("this connection can't be used in 🔒 channels", "這個連線不能用在 🔒 頻道")}.get(e.message.split(":")[0])
     return said or (tr("this hub has no 🔒 channels yet", "這個 hub 還沒有 🔒 頻道") if e.status == 404 else str(e))
@@ -3586,9 +3588,9 @@ def cmd_key(a):
     if not s.refresh():
         return 1
     try:
-        c.register()                    # says that this computer can do it, and gives the hub the public keys
-        if not s.told:
-            s.tell()
+        s.told = True                   # register() leaves the keys to the next line, which says why when they are refused
+        c.register()                    # says that this computer can do it
+        s.tell()
     except HubError as e:
         print(tr(f"The keys are made, but the hub did not take them: {_hub_why(e)}.", f"鑰匙做好了，但 hub 沒有收下：{_hub_why(e)}。"))
         return 1
