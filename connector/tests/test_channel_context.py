@@ -65,7 +65,7 @@ class Model:
     def __init__(self, line):
         self.line, self.prompts = line, []
 
-    def run(self, prompt, resume=None, env=None, folder=None):
+    def run(self, prompt, resume=None, env=None, folder=None, names=()):
         self.prompts.append(prompt)
         return self.module.HermesResult(0, self.line, resume or "s1", "")
 

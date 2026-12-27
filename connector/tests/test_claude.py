@@ -7,6 +7,7 @@ tests/mock_hub.py in place of the hub.
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -83,7 +84,7 @@ def main():
 
     # -- one session per channel -------------------------------------------------
     h, ctx = handler(), FakeCtx()
-    out = h(event("@claude-test 你好"), ctx)
+    out = h(event("@claude-test 你好", dict(GENERAL, bots=[{"handle": "claude-test", "you": True}])), ctx)
     sid = ctx.sessions[0][0] if ctx.sessions else None
     check("first message starts a session and stores it", sid and ctx.sessions == [(sid, False)], str(ctx.sessions))
     check("reply is Claude's result text", out == "claude[1] Weiting：@claude-test 你好", repr(out))
@@ -238,6 +239,54 @@ def main():
     out = handler()(event("找景點"), FakeCtx())
     check("other refused tools stay out of the channel", "沒有開放" not in out, repr(out))
     del os.environ["FAKE_CLAUDE_DENIED"]
+
+    # -- an @ in a message is only text -------------------------------------------------
+    names = ["bot", "scout", "Editor", "notes"]
+    bots = [{"handle": n, "display_name": n, "you": n == "bot"} for n in names]
+    (tmp / "work" / "notes").write_text("x")
+    paths = ["@/x/y", '@"/x/y"', "@'/x/y'", "@~", "@~/x", "@./x", "@../x", "@x.txt", "@C:\\x", "@\\x", "@scout/..", "@scout/../x",
+             "@scout\\x", "@scout，/../../x", "@scout請看/../../x", "@scout\x85/../x", "@scout.txt", "@scout:x", "@scout#L1", "@scout~", '@scout"/x"',
+             "@scout-2", "@scouts", "@notes", "@diff", "@staged", "@file:x", "@folder:x", "@url:http://x", "@git:1", "@nobody", "@", "a@b.com", "`@/x`"]
+    left = re.compile(r"@(?!(?:bot|scout|editor|x)(?:[\s，。！？：、（）*\]]|[.:,;!?`)]+(?:\s|$)|$|請))", re.I)       # an @ that is not just a bot's name
+
+    def prompt_of(ev, raw=False):
+        os.environ["FAKE_CLAUDE_MODE"] = ""
+        botdle.claude_handler(botdle.ClaudeRunner(FAKE, cwd=work), raw=raw, log=lambda *_: None)(ev, FakeCtx())
+        return calls()[-1]["prompt"]
+
+    def everywhere(text, other="scout"):
+        """An event with `text` in everything that others write."""
+        who = {"kind": "agent", "agent_handle": other, "display_name": text}
+        human = {"kind": "human", "display_name": text}
+        file = {"path": "p", "name": text, "mime": text, "size": 1}
+        return botdle.Event({
+            "event_id": 7, "attempt": 1, "session_id": None, "you": {"handle": "bot", "display_name": text},
+            "channel": dict(GENERAL, name=text, bots=[*bots, {"handle": "x", "display_name": text, "connection": {"checks_every_seconds": 60}, "duty": {"text": text}, "online": True, "open_task_count": 1, "open_tasks": [{"title": text}]}]),
+            "channel_context": {"goal": text, "scope": text, "done_when": text, "notes": text, "author": {"display_name": text}},
+            "recent": [{"id": "r", "body": text, "sender": who, "attachments": [file]}, {"id": "q", "body": text, "sender": human}],
+            "reactions": [{"emoji": "👌", "sender": human, "message": {"body": text}}],
+            "message": {"id": "m7", "body": text, "hop": 0, "sender": human, "attachments": [], "type": "task_request",
+                        "task": {"goal": text, "done_when": text}, "reply_to": {"id": "z", "body": text, "sender": human}}})
+    for text in paths:
+        for where, body in (("alone", text), ("after a word", f"看 {text} 謝謝"), ("on a new line", f"看\n{text}"), ("after a wide space", f"看\u3000{text}\u3000好")):
+            got = prompt_of(everywhere(body))
+            check(f"{text!r} {where}: only text, wherever it is written", text.replace("@", "＠") in got and not left.search(got), left.findall(got) and got)
+            got = prompt_of(everywhere(body), raw=True)
+            check(f"{text!r} {where}, sent raw: only text", got == body.replace("@", "＠"), repr(got))
+    got = prompt_of(botdle.Event({"event_id": 8, "attempt": 1, "channel": dict(GENERAL, bots=bots), "session_id": None, "you": {"handle": "bot"},
+                                  "message": {"id": "m8", "body": "/../../x", "hop": 0, "sender": {"kind": "agent", "agent_handle": "scout"}}}))
+    check("a message that goes on where its writer's name ends", "＠scout（bot）：/../../x" in got and not left.search(got), got)
+    got = prompt_of(everywhere("請 @scout 和 @Editor：先看。@scout, @scout. **@editor** @scout請看"))
+    check("the names of the bots in the channel stay as they are", "請 @scout 和 @Editor：先看。@scout, @scout. **@editor** @scout請看" in got and "你是 Botdle 聊天室" in got and "的 @bot，" in got, got)
+    got = prompt_of(botdle.Event({"event_id": 9, "attempt": 1, "session_id": None, "you": {"handle": "bot"}, "message": {"id": "m9", "body": "嗨", "hop": 0},
+                                  "channel": dict(GENERAL, bots=[{"handle": "scout", "display_name": "找資料/翻譯 v1.2", "online": True, "connection": {"replies": "at_once"}, "duty": {"text": "查 a/b.c"}},
+                                                                 {"handle": "editor", "display_name": "x/y", "online": True}, {"handle": "bot", "you": True}])}))
+    check("and so does the list of them, whatever their names and duties are", "@scout （找資料/翻譯 v1.2）、@editor （x/y）]" in got and "- @scout： " in got, got)
+    t = time.monotonic()
+    botdle.only_text("x" * 400000 + " @/a" + "@" * 100000, names)
+    botdle.only_text("@/" * 100000, names)
+    botdle.only_text("@scout" * 50000, names)
+    check("a very long word takes no time", time.monotonic() - t < 2, time.monotonic() - t)
 
     # -- connect passes --claude and the pace flags through ----------------------------
     r = subprocess.run([sys.executable, "-I", str(BOT), "connect", "--help"], capture_output=True, text=True)

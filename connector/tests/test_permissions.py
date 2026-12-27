@@ -90,7 +90,7 @@ def main():
             return {"message_id": "r"}
 
         class Model:
-            def run(self, prompt, resume=None, env=None, folder=None):
+            def run(self, prompt, resume=None, env=None, folder=None, names=()):
                 return botdle.HermesResult(0, line, "s1", "")
         with tempfile.TemporaryDirectory() as d:
             botdle.STATE_DIR = Path(d)

@@ -83,7 +83,7 @@ class Model:
     def __init__(self, *lines):
         self.lines, self.prompts = list(lines), []
 
-    def run(self, prompt, resume=None, env=None, folder=None):
+    def run(self, prompt, resume=None, env=None, folder=None, names=()):
         self.prompts.append(prompt)
         return botdle.HermesResult(0, self.lines.pop(0), resume or "s1", "")
 
@@ -205,7 +205,7 @@ def main():
           str(hub.messages))
     bots = [{"handle": "a", "display_name": "查資料 @b", "online": True}, {"handle": "my-bot", "display_name": "My Bot", "online": False}]
     check("bots are listed with a name that says more than the handle",
-          [botdle.bot_label(b) for b in bots] == ["@a（查資料 ＠b）", "@my-bot（離線）"], str([botdle.bot_label(b) for b in bots]))
+          [botdle.bot_label(b) for b in bots] == ["@a （查資料 ＠b）", "@my-bot（離線）"], str([botdle.bot_label(b) for b in bots]))
     # --- a table for the conversation, a file for a long one
     later = botdle.agent_prompt(ev, False, outbox="/o")
     check("every turn says to write a short table in the reply, not lined up with spaces",

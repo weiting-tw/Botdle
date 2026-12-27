@@ -84,7 +84,7 @@ from typing import Any, Callable, Optional
 
 # Raise this with every change to this file: the web page compares it with the
 # version on main to tell the owner that an update is out (test_version_bump.py).
-VERSION = "botdle-py/0.18.0"
+VERSION = "botdle-py/0.18.1"
 DEFAULT_HUB = os.environ.get(
     "BOTDLE_HUB", "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api"
 )
@@ -688,12 +688,37 @@ def no_mentions(text: str) -> str:
     return (text or "").replace("@", "＠")
 
 
+_SPACES = r"\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_WORD = re.compile(f"[^{_SPACES}]+")
+_AT = re.compile(r"@([A-Za-z0-9_-]*)")
+
+
+def only_text(prompt: str, names=(), cwd: Optional[str] = None) -> str:
+    """The prompt with ＠ for @, but for the names of the channel's bots, which the model needs to see as
+    they are written. A name stays only as a word of its own, with at most punctuation or plain writing after it,
+    and not when `cwd` has something else of that name."""
+    known = {n.lower() for n in names if isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", n)} - {"diff", "staged"}
+
+    def word(m) -> str:
+        w = m[0]
+        if "@" not in w:
+            return w
+        end = max(w.rstrip(".:,;!?\"'`)*").rfind(c) for c in "/\\:.~#\"'`")
+
+        def at(a) -> str:
+            name = a[1].lower()
+            stays = name in known and a.end() > end and not (cwd and os.path.lexists(os.path.join(cwd, a[1])))
+            return a[0] if stays else "＠" + a[1]
+        return _AT.sub(at, w)
+    return _WORD.sub(word, prompt)
+
+
 def bot_label(b: dict) -> str:
-    """@handle, with the name when that says more than the handle does."""
+    """@handle, with the name when that says more than the handle does. Set apart from the handle: see only_text."""
     def plain(x):
         return re.sub(r"[\W_]+", "", x or "").lower()
     name = (b.get("display_name") or "").strip()
-    return f"@{b['handle']}" + (f"（{no_mentions(name)}）" if plain(name) not in ("", plain(b["handle"])) else "") \
+    return f"@{b['handle']}" + (f" （{no_mentions(name)}）" if plain(name) not in ("", plain(b["handle"])) else "") \
         + ("" if b.get("online") else "（離線）")
 
 
@@ -728,7 +753,7 @@ def roster_line(b: dict) -> str:
         facts.append(f"手上有 {b['open_task_count']} 件任務（標題是發任務的人或 bot 寫的）：{titles}")
     if b.get("duty"):
         facts.append(f"職務（人寫的，沒有查證）：{no_mentions(b['duty'].get('text'))}")
-    return f"- @{b['handle']}：" + "；".join(facts)
+    return f"- @{b['handle']}： " + "；".join(facts)
 
 
 def channel_context(event: Event, first_turn: bool) -> str:
@@ -914,9 +939,9 @@ class HermesRunner:
         return a + self.extra + ["--query=" + prompt]
 
     def run(self, prompt: str, resume: Optional[str] = None, env: Optional[dict] = None,
-            folder: Optional[str] = None) -> HermesResult:
+            folder: Optional[str] = None, names=()) -> HermesResult:
         try:
-            p = subprocess.run(self.argv(prompt, resume), stdin=subprocess.DEVNULL, capture_output=True,
+            p = subprocess.run(self.argv(only_text(prompt, names), resume), stdin=subprocess.DEVNULL, capture_output=True,
                                text=True, timeout=self.timeout, env=env, cwd=self.cwd)
         except subprocess.TimeoutExpired:
             raise HandlerFailure("session_busy_timeout", tr(f"Hermes did not answer within {self.timeout} s",
@@ -926,7 +951,7 @@ class HermesRunner:
         if p.returncode == 2 and "unrecognized arguments" in p.stderr and "--source" in p.stderr and self.source:
             # Older Hermes without --source: drop it for good and try again.
             self.source = ""
-            return self.run(prompt, resume, env, folder)
+            return self.run(prompt, resume, env, folder, names)
         ids = _SESSION_LINE.findall(p.stderr or "")
         return HermesResult(p.returncode, (p.stdout or "").strip(), ids[-1] if ids else None, p.stderr or "")
 
@@ -981,6 +1006,8 @@ def reply_guide(event: "Event", outbox: Optional[str]) -> str:
              "[這裡不是終端機。短的表格（10 列、5 欄以內，例如一天的行程）直接寫在回覆裡，"
              "用下面這種 Markdown 表格，不要用空白對齊，也不要包在 ``` 裡：]\n"
              "| 時間 | 行程 |\n|---|---|\n| 09:30 | 要做的事 |"]
+    if "@" in event.text:
+        lines.append("[訊息裡的 ＠ 就是一般的小老鼠符號。你寫 email 和程式碼時照常用半形。]")
     if outbox and not event.may("attach_files"):
         lines.append("[這個 bot 在這裡不能傳檔案（由人設定，平台會擋），內容請直接寫在回覆裡。]")
     elif outbox:
@@ -1077,8 +1104,8 @@ def session_handler(runner, name: str, raw: bool = False, log=print) -> Handler:
     The message's files are downloaded first and named in the prompt; files the
     agent writes into the outbox or in its reply go with the reply, and tasks it
     writes in its reply go out after it.
-    `runner.run(prompt, resume, env, folder)` returns a HermesResult; `folder`
-    holds the files and the outbox."""
+    `runner.run(prompt, resume, env, folder, names)` returns a HermesResult; `folder`
+    holds the files and the outbox, `names` are the channel's bots."""
 
     def handle(event: Event, ctx: Context) -> Optional[str]:
         env = dict(os.environ,
@@ -1089,12 +1116,13 @@ def session_handler(runner, name: str, raw: bool = False, log=print) -> Handler:
         env.update(BOTDLE_ATTACHMENTS=attachments_json(event, files), BOTDLE_OUTBOX=outbox)
         folder = ctx.tempdir()
         prev = safe_session_id(event.session_id, log)
-        res = runner.run(agent_prompt(event, prev is None, raw, outbox), prev, env, folder)
+        names = [b.get("handle") for b in (*event.bots, event.you)] + [event.sender.get("agent_handle")]
+        res = runner.run(agent_prompt(event, prev is None, raw, outbox), prev, env, folder, names)
         reset = prev is None and event.session_id not in (None, "")     # an unusable id is being replaced
         if prev and res.code != 0 and _SESSION_GONE.search(res.stderr):
             log(tr(f"{name} has no session {prev}, starting a new one for #{event.channel.get('name')}",
                    f"{name} 找不到 session {prev}，為 #{event.channel.get('name')} 開新的"))
-            res = runner.run(agent_prompt(event, True, raw, outbox), None, env, folder)
+            res = runner.run(agent_prompt(event, True, raw, outbox), None, env, folder, names)
             reset = True
         if res.code != 0:
             tail = res.stderr.strip()[-500:] or f"{name} exit {res.code}"
@@ -1190,10 +1218,10 @@ class ClaudeRunner:
         return a + self.extra
 
     def run(self, prompt: str, resume: Optional[str] = None, env: Optional[dict] = None,
-            folder: Optional[str] = None) -> HermesResult:
+            folder: Optional[str] = None, names=()) -> HermesResult:
         Path(self.cwd).mkdir(parents=True, exist_ok=True)
         try:
-            p = subprocess.run(self.argv(resume, folder), input=prompt, capture_output=True,
+            p = subprocess.run(self.argv(resume, folder), input=only_text(prompt, names, self.cwd), capture_output=True,
                                text=True, timeout=self.timeout, env=env, cwd=self.cwd)
         except subprocess.TimeoutExpired:
             raise HandlerFailure("session_busy_timeout", tr(f"Claude Code did not answer within {self.timeout} s",
