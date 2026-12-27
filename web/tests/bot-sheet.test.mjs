@@ -144,7 +144,22 @@ check("that it takes people only is on the state row too", $("bot-state").queryS
 T.workspace_members[0].role = "admin"; await settle();
 
 await open("quiet");
-check("asleep: said quietly, briefly, with the command", q(".fix.quiet")?.firstElementChild.textContent === "它的程式停了，或那台電腦睡著了。重新啟動：" && q(".fix.quiet code")?.textContent === "botdle run --profile quiet", sheet.textContent);
+check("asleep: said quietly, briefly, with the command", q(".fix.quiet")?.firstElementChild.textContent.startsWith("它的程式停了，或那台電腦睡著了。") && q(".fix.quiet code")?.textContent === "sh ~/.botdle/run-quiet.sh", sheet.textContent);
+const kinds = () => q(".fix .start-kinds"), codes = (at = q(".fix")) => [...at.querySelectorAll("code")].map((x) => x.textContent), HOW = ["--claude", "--hermes", "--echo", '--command "你的 bot 指令"'];
+check("its script may not know the kind (connect only): the lines that do are under it, folded", kinds() && !kinds().open && codes(kinds()).join("|") === HOW.map((x) => `~/.local/bin/botdle run --profile quiet ${x}`).join("|"), q(".fix").outerHTML);
+kinds().open = true; await wait(20); T.connectors.find((c) => c.id === "k5").last_poll_at = iso(9100); await settle();
+check("open, it stays open when news comes", kinds().open);
+check("a flag is never cut in two at the end of a line", [...q(".fix").querySelectorAll(".flag")].some((x) => x.textContent === "--claude") && /\.cmd \.flag \{ white-space: nowrap; \}/.test(css));
+for (const [what, capabilities, first, more] of [
+  ["Windows", ["os:windows", "update_manual:platform"], "botdle run --profile quiet", 4], ["Windows, which says only that", ["os:windows"], "botdle run --profile quiet", 4],
+  ["a git checkout", ["os:linux", "auto_update:git"], "botdle run --profile quiet", 4], ["started by connect", ["os:macos", "update_manual:connect"], "botdle run --profile quiet", 4],
+  ["pair --claude, which saved its kind", ["os:linux", "claude"], "botdle run --profile quiet", 0]]) {
+  Object.assign(T.connectors.find((c) => c.id === "k5"), { capabilities, last_poll_at: iso(9000) }); await settle();
+  check(`${what}: nothing about files that install.sh makes`, codes()[0] === first && codes().length === 1 + more && !q(".fix").textContent.includes("~/."), codes().join(" | "));
+}
+Object.assign(T.connectors.find((c) => c.id === "k5"), { capabilities: [], last_poll_at: null }); await settle();
+check("it never ran: one line for each kind, and what to do without that file", codes().length === 4 && !kinds() && q(".fix").textContent.includes("找不到 ~/.local/bin/botdle？") && q(".fix").firstElementChild.textContent.includes("哪一種 bot"), q(".fix").textContent);
+Object.assign(T.connectors.find((c) => c.id === "k5"), { last_poll_at: iso(9000) }); await settle();
 check("the quiet box is grey, the other stays yellow", /\.fix\.quiet \{ background: var\(--mist\); \}/.test(css) && /\.fix \{[^}]*var\(--warn-soft\)/.test(css));
 await open("auth");
 check("its model key stopped working: that one stays yellow", q(".fix") && !q(".fix").classList.contains("quiet"), q(".fix")?.outerHTML);
@@ -164,7 +179,7 @@ setLang("en"); await wait(100);
 await open("gone");
 check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again, get a new connect code in “Add a bot” with the same @name.", sheet.textContent);
 await open("quiet");
-check("the short words in English", q(".fix.quiet").firstElementChild.textContent === "Its program stopped, or its computer is asleep. Restart it:", sheet.textContent);
+check("the short words in English", q(".fix.quiet").firstElementChild.textContent === "Its program stopped, or its computer is asleep. Restart it there (if you started it with a line of your own, use that one):", sheet.textContent);
 
 T.agents.push(agent("a6", "never", { created_by: ME })); await settle();
 await open("never");

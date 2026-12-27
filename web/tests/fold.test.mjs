@@ -224,7 +224,7 @@ const shut = (x) => !x.querySelector("details").open && x.children.length === 1 
 const says = (x) => x.querySelector("summary").textContent;
 const away = () => lineOf("two", "away"), muse = () => lineOf("two", "muse");
 check("a stuck bot is one line that says why, and that it gets this later", shut(away()) && says(away()) === "@away 沒在線上，上線後會自動收到", says(away()));
-check("why it is stuck, the command, its button and the steps are inside", ["卡在 bot 那邊", "botdle run --profile away", "複製", "已派送"].every((x) => away().querySelector("details > .body").textContent.includes(x)) && !says(away()).includes("botdle run"), away().textContent);
+check("why it is stuck, the command, its button and the steps are inside", ["卡在 bot 那邊", "sh ~/.botdle/run-away.sh", "複製", "已派送"].every((x) => away().querySelector("details > .body").textContent.includes(x)) && !says(away()).includes("botdle run"), away().textContent);
 check("a failure is one line with its reason, and what to do is inside", shut(muse()) && says(muse()) === "✗@muse 失敗：這個 bot 的連線已被撤銷" && muse().querySelector("details > .body > .hint").textContent.includes("怎麼辦"), muse().textContent);
 check("several that failed: a line each, all closed", out("mixed").length === 2 && out("mixed").every(shut) && out("all-bad").every(shut));
 const press = async (x) => { x.querySelector("summary").focus(); x.querySelector("summary").click(); await wait(20); };
@@ -360,7 +360,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   // It has the message, and then its program stops.
   const at = (l) => ({ ...l, connector_id: "c4", detail: {} });
   await show(chain("s1", "a4", "dispatched", "processing").map(at), { reactions: app0.reactions, connectors: [{ ...app0.connectors[0], last_poll_at: iso(90000) }] });
-  check("gone since it took it: no 👀, but what happened, and inside what to do", said("s1") === "@away 收到了，但後來沒有回應" && li("s1").querySelector(".stuck .hint").textContent.includes("botdle run --profile away"), said("s1"));
+  check("gone since it took it: no 👀, but what happened, and inside what to do", said("s1") === "@away 收到了，但後來沒有回應" && li("s1").querySelector(".stuck .hint").textContent.includes("sh ~/.botdle/run-away.sh"), said("s1"));
   await show([...chain("s1", "a4", "dispatched").map(at)], { connectors: [{ ...app0.connectors[0], version: "x", capabilities: ["mcp"], last_poll_at: iso(5) }] });
   check("an MCP bot that has not come to read: no 👀", said("s1") === "@away 等它自己來讀訊息，到時就會收到", said("s1"));
   app.S.log = chain("s1", "a4", "dispatched", "accepted").map(at); app.redraw(); await wait(20);
@@ -374,7 +374,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   await show(promised, { reactions: its, connectors: back });
   check("it answers later and is online: 👀", said("s1") === promise, said("s1"));
   await show(promised, { connectors: gone });
-  check("it said later and went offline: no 👀 anywhere, but what happened, and inside what to do", said("s1") === "@away 收到了，但後來沒有回應" && hint().includes("botdle run --profile away") && !li("s1").querySelector(":scope > .acts").textContent.includes("👀"), [said("s1"), chips("s1")]);
+  check("it said later and went offline: no 👀 anywhere, but what happened, and inside what to do", said("s1") === "@away 收到了，但後來沒有回應" && hint().includes("sh ~/.botdle/run-away.sh") && !li("s1").querySelector(":scope > .acts").textContent.includes("👀"), [said("s1"), chips("s1")]);
   await show([...promised, ...chain("s1", "a1", "dispatched", "processing")]);
   check("and it is not put in the line of those that are at work", text("s1").join(" | ") === "👀：@orca 處理中 | @away 收到了，但後來沒有回應", said("s1"));
   await show(promised, { connectors: back });
@@ -395,6 +395,11 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("it said later and was taken out of the channel: the line says so", said("s1") === "@away 收到了，但這個 bot 沒有加入此頻道" && !!li("s1").querySelector(".stuck .hint button"), said("s1"));
   await show(promised, { members, agents: agents.map((a) => a.id === "a4" ? { ...a, plan_pause: "quota" } : a) });
   check("it said later and its plan paused it: the line says so", said("s1") === "@away 收到了，但這個 bot 被方案暫停了", said("s1"));
+  const paused = agents.map((a) => a.id === "a4" ? { ...a, plan_pause: "quota" } : a), working = chain("s1", "a4", "dispatched", "processing").map((l) => ({ ...l, connector_id: "c4", detail: {} }));
+  await show(working, { agents: paused });
+  check("paused while it answers: that answer still comes, so it is at work", said("s1") === "👀：@away 處理中", said("s1"));
+  await show(working, { connectors: gone });
+  check("paused, and its program stopped too: the line says that no answer came", said("s1") === "@away 收到了，但後來沒有回應", said("s1"));
   await show(promised.map((l) => l.detail.reaction ? { ...l, detail: { no_reply: true } } : l), { agents, connectors: gone });
   check("one that has seen it and is done owes nothing: gone or not, the same", said("s1") === "👀：@away 看過了", said("s1"));
 

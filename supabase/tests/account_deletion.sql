@@ -67,6 +67,8 @@ declare
   c uuid := pg_temp.person('cat');      -- owns a workspace with other people in it
   e uuid := pg_temp.person('eve');      -- has 🔒 keys
   f uuid := pg_temp.person('fay');      -- an admin, marked by hand
+  h uuid := pg_temp.person('hugo');     -- has three workspaces
+  g uuid[];
   ws uuid := pg_temp.ws(o); wa uuid := pg_temp.ws(a); wc uuid := pg_temp.ws(c);
   gen uuid := pg_temp.general(ws);
   code jsonb; tok text; msg uuid; r jsonb; x text; n bigint;
@@ -148,6 +150,7 @@ begin
     ('change their name', null, 'update public.workspace_members', false, format('select public.hub_set_member_name(%%1$L, %L, ''Fay'')', ws)),
     ('make a workspace on the page', 'insert public.workspaces', 'insert public.workspaces', true, 'insert into public.workspaces (name, owner_id) values (''New'', %1$L)'),
     ('make their own', 'insert public.workspaces', 'insert public.workspaces', false, 'select public.hub_own_workspace(%1$L)'),
+    ('make one more', 'insert public.workspaces', 'insert public.workspaces', false, 'select public.hub_create_workspace(%1$L, ''New'', gen_random_uuid())'),
     ('sign in', 'insert public.workspaces', null, false, 'select public.hub_bootstrap(%1$L)'),
     ('be given a workspace', 'update public.workspaces', 'update public.workspaces', false, format('update public.workspaces set owner_id = %%1$L where id = %L', ws)),
     ('connect an OAuth agent', 'insert public.workspaces', 'update public.pairing_codes', false, format('select private.mcp_token_for(%%1$L, %L)', client)),
@@ -282,6 +285,32 @@ begin
   -- A workspace with other people, named as such.
   r := public.hub_delete_account(c, '{}', array[wc]);
   assert not exists (select 1 from public.workspaces where id = wc) and exists (select 1 from auth.users where id = b), 'their workspace goes, the others stay'; checks := checks + 1;
+
+  -- Several workspaces of one's own: each is listed and has to be named, and all go.
+  g := array[pg_temp.ws(h), (public.hub_create_workspace(h, 'Tea house', gen_random_uuid())->'workspace'->>'id')::uuid,
+             (public.hub_create_workspace(h, 'Book club', gen_random_uuid())->'workspace'->>'id')::uuid];
+  for i in 1..3 loop update public.workspaces set created_at = now() + make_interval(mins => i) where id = g[i]; end loop;
+  perform pg_temp.joins(g[2], b, 'member');
+  perform set_config('request.jwt.claims', json_build_object('sub', h, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
+  insert into auth.sessions (id, user_id, created_at, updated_at) values ((auth.jwt()->>'session_id')::uuid, h, now(), now());
+  perform public.workspace_seen(w) from unnest(g) w;
+  perform set_config('request.jwt.claims', '', true);
+  r := public.hub_delete_account_look('hugo@deletion.example.test');
+  assert jsonb_path_query_array(r, '$.owns[*].name') = '["My workspace", "Tea house", "Book club"]' and jsonb_path_query_array(r, '$.owns[*].id') = to_jsonb(g)
+    and jsonb_path_query_array(r, '$.owns[*].others') = '[0, 1, 0]', 'the look has every one: ' || r; checks := checks + 1;
+  x := pg_temp.outcome(format('select public.hub_delete_account(%L, array[%L]::uuid[], array[%L]::uuid[])', h, g[1], g[2]));
+  assert x = format('55000 workspace_owned: this account owns workspace %s (Book club)', g[3]), 'one left out is named: ' || x; checks := checks + 1;
+  x := pg_temp.outcome(format('select public.hub_delete_account(%L, array[%L, %L, %L]::uuid[])', h, g[1], g[2], g[3]));
+  assert x = format('55000 workspace_shared: other people are in workspace %s (Tea house)', g[2]), 'and the one with other people: ' || x; checks := checks + 1;
+  assert (select count(*) = 3 from public.workspaces where owner_id = h) and not exists (select 1 from private.account_deletions where user_id = h), 'nothing went yet'; checks := checks + 1;
+  assert exists (select 1 from private.workspace_requests where user_id = h) and exists (select 1 from private.workspace_visits where user_id = h), 'set up: which requests, and when seen'; checks := checks + 1;
+  r := public.hub_delete_account(h, array[g[1], g[3]], array[g[2]]);
+  assert (select count(*) from jsonb_array_elements_text(r->'deleted_workspaces') d where d::uuid = any (g)) = 3 and r->>'left_workspaces' = '0'
+    and not exists (select 1 from public.workspaces where id = any (g)), 'all three go: ' || r; checks := checks + 1;
+  assert not exists (select 1 from private.workspace_requests where user_id = h or workspace_id = any (g))
+    and not exists (select 1 from private.workspace_visits where user_id = h or workspace_id = any (g)), 'with what was kept about them, of others too'; checks := checks + 1;
+  delete from auth.users where id = h;
+  assert public.hub_delete_account_done(h)->>'state' = 'done', 'and the account'; checks := checks + 1;
 
   -- Only the service role.
   assert not exists (select 1 from pg_proc p where p.proname like 'hub_delete_account%'
