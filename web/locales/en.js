@@ -1669,7 +1669,7 @@ export default {
     "e2e.state.replaced": "Your keys were changed somewhere else. The ones on this device are old.",
     "e2e.state.ready": "This device can read 🔒 channels.",
     "e2e.state.failed": "Can't read your keys right now: {why}",
-    "e2e.state.still": "Still can't tell how your keys are: {why}",
+    "e2e.state.still": "Still can't read your keys: {why}",
     "e2e.go.new": "Set up",
     "e2e.go.locked": "Enter recovery code",
     "e2e.go.locked.passkey": "Open",
