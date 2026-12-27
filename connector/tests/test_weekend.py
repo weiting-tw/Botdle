@@ -128,7 +128,7 @@ def main():
                                                       ("coder", "task_request"), ("editor", "task_result")],
           str([(m["sender"], m["type"], m["body"]) for m in ms]))
     check("Scout is told it can bring in another bot, also in a later turn", "@coder" in models["scout"].prompts[0]
-          and "就在回覆裡 @它的名字" in models["scout"].prompts[0], models["scout"].prompts[0])
+          and "半形的 @ 接著它的名字" in models["scout"].prompts[0], models["scout"].prompts[0])
     check("the table is a file, not text in the chat", ms[2]["files"] == [{"name": "週六行程.csv", "data": CSV}]
           and ms[2]["body"] == "表做好了，照上午、下午排。", str(ms[2]))
     check("the task goes to Editor only, one round after what it answers", ms[3]["body"] == "@editor 把這張表寫成一段給家人看的介紹"

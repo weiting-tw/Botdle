@@ -241,13 +241,14 @@ def main():
     del os.environ["FAKE_CLAUDE_DENIED"]
 
     # -- an @ in a message is only text -------------------------------------------------
-    names = ["bot", "scout", "Editor", "notes"]
+    names = ["bot", "scout", "Editor", "notes", "gone"]
     bots = [{"handle": n, "display_name": n, "you": n == "bot"} for n in names]
     (tmp / "work" / "notes").write_text("x")
+    (tmp / "work" / "gone").symlink_to(tmp / "nowhere")
     paths = ["@/x/y", '@"/x/y"', "@'/x/y'", "@~", "@~/x", "@./x", "@../x", "@x.txt", "@C:\\x", "@\\x", "@scout/..", "@scout/../x",
              "@scout\\x", "@scout，/../../x", "@scout請看/../../x", "@scout\x85/../x", "@scout.txt", "@scout:x", "@scout#L1", "@scout~", '@scout"/x"',
-             "@scout-2", "@scouts", "@notes", "@diff", "@staged", "@file:x", "@folder:x", "@url:http://x", "@git:1", "@nobody", "@", "a@b.com", "`@/x`"]
-    left = re.compile(r"@(?!(?:bot|scout|editor|x)(?:[\s，。！？：、（）*\]]|[.:,;!?`)]+(?:\s|$)|$|請))", re.I)       # an @ that is not just a bot's name
+             "@scout-2", "@scouts", "@notes", "@diff", "@staged", "@file:x", "@folder:x", "@url:http://x", "@git:1", "@nobody", '@scout"x', "@scout'x", "@gone", "@，x", "a@b.com", "`@/x`"]
+    left = re.compile(r"@(?! |\n|$|(?:bot|scout|editor|x)(?:[\s，。！？：、（）*\]]|[.:,;!?`)]+(?:\s|$)|$|請))", re.I)       # an @ that is not just a bot's name
 
     def prompt_of(ev, raw=False):
         os.environ["FAKE_CLAUDE_MODE"] = ""
@@ -282,6 +283,21 @@ def main():
                                   "channel": dict(GENERAL, bots=[{"handle": "scout", "display_name": "找資料/翻譯 v1.2", "online": True, "connection": {"replies": "at_once"}, "duty": {"text": "查 a/b.c"}},
                                                                  {"handle": "editor", "display_name": "x/y", "online": True}, {"handle": "bot", "you": True}])}))
     check("and so does the list of them, whatever their names and duties are", "@scout （找資料/翻譯 v1.2）、@editor （x/y）]" in got and "- @scout： " in got, got)
+    ours = botdle.Event({"event_id": 10, "attempt": 1, "session_id": None, "you": {"handle": "bot"}, "message": {"id": "m10", "body": "嗨", "hop": 0},
+                         "channel": dict(GENERAL, hop_limit=5, bots=[{"handle": "bot", "you": True}, {"handle": "scout", "online": True, "human_only": True, "connection": {"replies": "at_once"}}])})
+    got = prompt_of(ours)
+    check("what the connector itself says keeps its @", "＠" not in got and "半形的 @ 接著它的名字" in got and "被 @ 就會處理" in got and "只接真人的 @ ，你 @ 它" in got, got)
+    hint = "叫 bot、寫 email 和程式碼，都要用半形的 @ 。"
+    check("and has no hint when nobody wrote one", hint not in got)
+    for where in ("body", "recent", "reply_to"):
+        ev = {"event_id": 11, "attempt": 1, "session_id": None, "you": {"handle": "bot"}, "channel": ours.channel, "message": {"id": "m11", "body": "嗨", "hop": 0}}
+        said = {"id": "q", "body": "找 a@b.com", "sender": {"kind": "human", "display_name": "W"}}
+        if where == "recent":
+            ev["recent"] = [said]
+        else:
+            ev["message"][where] = said if where == "reply_to" else said["body"]
+        got = prompt_of(botdle.Event(ev))
+        check(f"an @ in the {where}: the bot is told to write its own as before", hint in got and "a＠b.com" in got, got)
     t = time.monotonic()
     botdle.only_text("x" * 400000 + " @/a" + "@" * 100000, names)
     botdle.only_text("@/" * 100000, names)
