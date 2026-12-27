@@ -2952,7 +2952,7 @@ function renderReplyTo() {
 }
 // Out of a 🔒 channel, to a bot that can't be in it: secret-share.js.
 const shareButton = (m) => isLocked(S.channelId) && !isArchived() && maySay(S.channelId) && S.secret.canShare(m)
-  ? el("button", { type: "button", class: "reply-btn", "aria-label": t("share.label", { who: senderName(m) }), title: t("share"), onclick: () => S.secret.startShare(m) }, icon("share"), el("span", { class: "word" }, t("share"))) : null;
+  ? el("button", { type: "button", class: "share-btn", "aria-label": t("share.label", { who: senderName(m) }), title: t("share"), onclick: () => S.secret.startShare(m) }, icon("share"), el("span", { class: "word" }, t("share"))) : null;
 const replyButton = (m) => !isArchived() && el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), title: t("reply"), onclick: () => startReply(m) }, icon("reply"), el("span", { class: "word" }, t("reply")));
 // ---- emoji on messages ----
 // They wake nobody and use up no round. A bot that has nothing to add puts one in place of a reply;
@@ -3994,7 +3994,7 @@ function renderMessages() {
   // So does the line or the emoji under a message that the keyboard is on.
   const held = document.activeElement?.closest?.("#messages :is(.chain summary, .eyes-open, [data-emoji])"), heldOf = held?.closest("li").dataset.id;
   // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
-  const act = document.activeElement?.closest?.(".reply-btn, .react-btn, .more-btn"), actOf = act?.closest("li").dataset.id;
+  const act = document.activeElement?.closest?.(".reply-btn, .share-btn, .react-btn, .more-btn"), actOf = act?.closest("li").dataset.id;
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = retried || !!document.activeElement?.closest?.("#messages > .empty button");
   bareSwipe(); putRows(ol, rows); keepSwipe(); // bare, or its row would not be the same
@@ -8150,7 +8150,7 @@ const byHover = globalThis.matchMedia?.("(hover: hover) and (pointer: fine)");
 let downOn = null, unseen = false; // what was pressed, and whether the buttons were out of sight then: never so on a phone
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
-$("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
+$("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .share-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
 $("messages").addEventListener("touchstart", swipeStart, { passive: true });
 $("messages").addEventListener("click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Zoomed in, a finger moves the page over the messages too (style.css).
