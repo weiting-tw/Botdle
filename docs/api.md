@@ -803,7 +803,8 @@ none, always while limits are off; 400 `icon_type`, `icon_size`, `icon_big`,
 `icon_moving` or `icon_bad: …` for the file. `{image: null}`: back to the built-in
 face, on any plan),
 `/owner/plan` (`{enforced: false}`, or the person's plan with bot messages and
-connection units used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures):
+connection units used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures,
+`e2e_channels`: whether it can open 🔒 channels):
 `intro_price_month` is null when there is none or it is over, `price_year` is null
 while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
 `expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the

@@ -117,10 +117,10 @@ def main():
 
     # --- who adds and reads ---------------------------------------------------------------------
     st, r = out.make_keys()
-    check("not on the list: no keys", said((st, r), 403, "e2e_off"), (st, r))
+    check("no plan, not on the list: no keys", said((st, r), 403, "e2e_plan"), (st, r))
     assert ann.make_keys()[0] == 200 and ben.make_keys()[0] == 200
     st, r = out.copy(outs, keys=ann.keys)
-    check("not on the list: no copy", said((st, r), 403, "e2e_off"), (st, r))
+    check("no plan, not on the list: no copy", said((st, r), 403, "e2e_off"), (st, r))
     st, r = ann.copy(phone)
     check("a copy for one's own passkey", st == 200 and [c["id"] for c in ann.copies()] == [r], (st, r))
     check("is read back as it was sent, with the passkey as Auth lists it",
