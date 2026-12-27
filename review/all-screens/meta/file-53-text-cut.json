@@ -1,0 +1,20 @@
+{
+ "name": "file-53-text-cut",
+ "title": "很長的文字檔只顯示前面",
+ "how": "點訊息裡的附件",
+ "chars": 16,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.cut"
+ ],
+ "words": [
+  "long.txt",
+  "605 KB",
+  "下載",
+  "檔案比較大，只顯示前 512 KB。"
+ ]
+}

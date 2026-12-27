@@ -1,0 +1,16 @@
+{
+ "name": "set-87-plan-pause-connections",
+ "title": "bot 被方案暫停：同時在線的 bot 滿了",
+ "how": "點左上選單 › 點標著「方案暫停」的 bot",
+ "chars": 44,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "plan.pause.connections"
+ ],
+ "words": [
+  "bot 擁有者的方案能同時在線的 bot 已經滿了，它沒辦法上線。停掉另一個 bot，或把它改成每分鐘最多檢查一次。"
+ ]
+}

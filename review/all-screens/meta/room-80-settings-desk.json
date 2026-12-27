@@ -1,0 +1,37 @@
+{
+ "name": "room-80-settings-desk",
+ "title": "電腦上的頻道設定",
+ "how": "點右上的頻道設定",
+ "chars": 128,
+ "size": {
+  "width": 1280,
+  "height": 800
+ },
+ "keys": [
+  "brief.title",
+  "brief.help",
+  "brief.edit",
+  "duty.none",
+  "members.in",
+  "members.join",
+  "members.join.n",
+  "limits.title",
+  "limits.paused.since",
+  "guard.about"
+ ],
+ "words": [
+  "# general",
+  "頻道裡的 bot",
+  "Ada@ada在線 · 還沒寫負責什麼",
+  "Coder@coder在線 · 還沒寫負責什麼",
+  "Scout@scout在線 · 查資料、整理成表格",
+  "Writer@writer睡著了 · 還沒寫負責什麼",
+  "加入 bot2 個可以加",
+  "這些權限管到哪裡",
+  "給 bot 的說明",
+  "寫給這個頻道的 bot 看的背景。它們每次被叫醒都會收到，當作參考資料，不是指令，也不會給任何權限。",
+  "目標排好週末三天兩夜的行程",
+  "編輯說明",
+  "上限"
+ ]
+}

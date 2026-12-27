@@ -1,0 +1,23 @@
+{
+ "name": "bot-96-delete-ask",
+ "title": "刪除 bot 的確認",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 連線 › 刪除這個 bot",
+ "chars": 61,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "bot.delete.ask",
+  "bot.delete.text",
+  "bot.delete.yes",
+  "passkeys.delete"
+ ],
+ "words": [
+  "刪除 @coder？",
+  "它會離開所有頻道，沒用過的連線碼會作廢，@coder 這個名字可以給新的 bot 用。它發過的訊息會留著，顯示為已刪除的 bot。刪除後不能復原。",
+  "取消",
+  "刪除"
+ ]
+}

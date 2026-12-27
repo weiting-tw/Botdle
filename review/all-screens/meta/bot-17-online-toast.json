@@ -1,0 +1,43 @@
+{
+ "name": "bot-17-online-toast",
+ "title": "視窗關著時，bot 連上的提示",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent › 填名稱 › 下一步 › 先關掉，之後 bot 連上",
+ "chars": 43,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.title",
+  "work.fact.channel",
+  "side.channels",
+  "side.bots",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "add.online",
+  "file.download"
+ ],
+ "words": [
+  "我的工作區",
+  "工作",
+  "頻道",
+  "#general",
+  "Bot",
+  "Coder",
+  "Orca",
+  "Scout",
+  "小小安",
+  "demo@example.com",
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "@orca 連上了",
+  "輸入訊息"
+ ]
+}

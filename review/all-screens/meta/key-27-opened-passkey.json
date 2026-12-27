@@ -1,0 +1,24 @@
+{
+ "name": "key-27-opened-passkey",
+ "title": "打開了，下次不用救援碼",
+ "how": "勾著「以後用這支 passkey 登入…」，輸入救援碼，按「打開」",
+ "chars": 37,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "devices.signed",
+  "devices.which",
+  "e2e.title",
+  "e2e.state.ready",
+  "e2e.go.ready",
+  "e2e.opened.also"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "這台裝置可以讀 🔒 頻道。",
+  "查看鑰匙",
+  "打開了，下次用這支 passkey 登入就不用救援碼"
+ ]
+}

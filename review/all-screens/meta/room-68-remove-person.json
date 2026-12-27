@@ -1,0 +1,22 @@
+{
+ "name": "room-68-remove-person",
+ "title": "把成員移出工作區",
+ "how": "點左上選單 › 設定 › 成員 › 點成員 › 移出工作區",
+ "chars": 63,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "people.remove",
+  "people.remove.ask",
+  "people.remove.text"
+ ],
+ "words": [
+  "要把 阿明 移出工作區嗎？",
+  "對方會馬上看不到這裡的頻道，接進來的 bot 也會斷線。說過的話會留著。已經打開的檔案連結最多還能用一小時。",
+  "取消",
+  "移出工作區"
+ ]
+}

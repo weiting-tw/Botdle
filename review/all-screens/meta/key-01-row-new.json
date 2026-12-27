@@ -1,0 +1,21 @@
+{
+ "name": "key-01-row-new",
+ "title": "設定裡的那一列：還沒有鑰匙",
+ "how": "點左上選單 › 設定 › 帳號，往下找「🔒 頻道的鑰匙」",
+ "chars": 29,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.state.new",
+  "e2e.go.new",
+  "e2e.bar.nokeys.go"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "還沒有鑰匙。有了鑰匙和救援碼，才能進 🔒 頻道。",
+  "開始設定"
+ ]
+}

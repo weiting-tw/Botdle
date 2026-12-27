@@ -1,0 +1,21 @@
+{
+ "name": "set-56-push-offer",
+ "title": "第一次有人回覆你，問要不要通知",
+ "how": "停在頻道裡，有人提到你或回覆你",
+ "chars": 45,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "push.offer",
+  "push.offer.more",
+  "push.offer.go",
+  "push.offer.no"
+ ],
+ "words": [
+  "有訊息回覆你或提到你，或有請求等你核准時，要通知你嗎？網頁關著也收得到，不會顯示訊息內容。",
+  "去開啟",
+  "不用"
+ ]
+}

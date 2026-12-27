@@ -1,0 +1,48 @@
+{
+ "name": "chat-71-approval",
+ "title": "核准請求：等你決定",
+ "how": "bot 要做需要同意的事；點開「詳細資料」",
+ "chars": 75,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.approvals",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "mention.which",
+  "pair.deny",
+  "pair.approve",
+  "today",
+  "approval.to",
+  "approval.to.you",
+  "approval.until",
+  "approval.details",
+  "approval.why",
+  "approval.do.approved",
+  "approval.do.rejected",
+  "office.missing",
+  "oauth.deny"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:17",
+  "核准請求待核准",
+  "@scout → 你、擁有者或管理員",
+  "訂兩張科博館的票",
+  "旅行社說今天訂有早鳥價。",
+  "期限 2026/12/27 04:18",
+  "詳細資料",
+  "{ \"金額\": 1200, \"張數\": 2 }",
+  "核准",
+  "拒絕",
+  "送出",
+  "理由（選填）",
+  "輸入訊息"
+ ]
+}

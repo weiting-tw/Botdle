@@ -1,0 +1,27 @@
+{
+ "name": "chat-53-archived",
+ "title": "看已封存的頻道",
+ "how": "設定 › 封存頻道 › 點頻道名稱",
+ "chars": 34,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "option.restore",
+  "archived.at",
+  "archived.note",
+  "archived.sub",
+  "archived.pill"
+ ],
+ "words": [
+  "# summer-trip",
+  "已封存",
+  "12月23日週三",
+  "Scout@scout",
+  "03:18",
+  "行程都結束了，謝謝大家！",
+  "這個頻道已封存，只能看",
+  "還原"
+ ]
+}

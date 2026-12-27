@@ -1,0 +1,44 @@
+{
+ "name": "bot-71-update-requests",
+ "title": "請 bot 更新時，替你發到頻道的五種訊息",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 在頻道請它更新 › 回到頻道看",
+ "chars": 357,
+ "size": {
+  "width": 390,
+  "height": 1472
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "upd.new",
+  "upd.request.install",
+  "upd.request.connect",
+  "upd.request.clone",
+  "upd.request.windows",
+  "upd.request.elsewhere",
+  "today",
+  "file.download.label"
+ ],
+ "words": [
+  "# general",
+  "5 個 bot，5 個連著",
+  "+3",
+  "今天",
+  "Bot old@old",
+  "03:09",
+  "早安",
+  "03:14",
+  "@old 有新版連線程式 0.12.0 了。可以請你在自己的電腦上執行 curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh 更新嗎？原本的綁定不會變。需要先問主人的話就先問；不方便做的話，回覆原因就好。",
+  "03:14",
+  "@direct 有新版連線程式 0.13.0 了。可以請你在自己的電腦上執行 ~/.local/bin/botdle update 更新，再停掉、改用 run 啟動嗎？原本的參數要一起帶上，綁定不會變。需要先問主人的話就先問；不方便做的話，回覆原因就好。",
+  "03:14",
+  "@clone 有新版連線程式 0.12.0 了。可以請你在自己電腦上的那份 git clone 執行 git pull --ff-only，再重新啟動嗎？原本的綁定不會變。需要先問主人的話就先問；不方便做的話，回覆原因就好。",
+  "03:14",
+  "@windows 有新版連線程式 0.12.0 了。可以請你在自己的電腦上重新下載 botdle.py，再重新啟動嗎？原本的綁定不會變。需要先問主人的話就先問；不方便做的話，回覆原因就好。",
+  "03:14",
+  "@folder 有新版連線程式 0.13.0 了。可以請你在自己電腦上、放 botdle.py 的資料夾執行 python3 botdle.py update 更新嗎？原本的綁定不會變。需要先問主人的話就先問；不方便做的話，回覆原因就好。",
+  "送出",
+  "輸入訊息"
+ ]
+}

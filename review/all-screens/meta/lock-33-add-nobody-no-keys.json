@@ -1,0 +1,27 @@
+{
+ "name": "lock-33-add-nobody-no-keys",
+ "title": "沒有人能加入，bot 還沒有鑰匙",
+ "how": "點🔒 頻道右上角的設定圖示 › 加入成員（bot 的連線程式還沒有鑰匙）",
+ "chars": 52,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.add.lead",
+  "e2e.add.nobody",
+  "e2e.add.cannot",
+  "e2e.add.botnokeys",
+  "e2e.add.botnokeys.all"
+ ],
+ "words": [
+  "our-trip",
+  "選要加入的成員，下一步要核對一串數字。",
+  "目前沒有可以加入的成員。",
+  "還不能加入",
+  "這些 bot 的連線程式還沒有 🔒 頻道的鑰匙。",
+  "@coder",
+  "@scout"
+ ]
+}

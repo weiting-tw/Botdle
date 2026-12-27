@@ -1,0 +1,39 @@
+{
+ "name": "login-24-link-refused",
+ "title": "登入連結沒有成功",
+ "how": "點登入信裡的連結，伺服器那邊出錯",
+ "chars": 76,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.email",
+  "login.send",
+  "login.new",
+  "login.error",
+  "login.about",
+  "work.failed",
+  "react.chip",
+  "add.preview.name",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "devices.signed"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "Email",
+  "寄登入信給我",
+  "目前不開放自行註冊，要有人邀請才能加入。",
+  "登入沒有成功：Error confirming user。請再寄一次登入連結。",
+  "看看 Botdle 能做什麼",
+  "you@example.com",
+  "跟著裝置"
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "name": "chat-84-uploading",
+ "title": "正在上傳檔案",
+ "how": "附上檔案再按 ↑ 送出",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "send.uploading",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "03:19上傳 1/2…",
+  "這是上次的照片",
+  "paper.pdf",
+  "送出",
+  "輸入訊息"
+ ]
+}

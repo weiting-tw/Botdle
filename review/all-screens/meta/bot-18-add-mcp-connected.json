@@ -1,0 +1,45 @@
+{
+ "name": "bot-18-add-mcp-connected",
+ "title": "bot 用 MCP 連上了",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent › 填名稱 › 下一步，bot 用 MCP 連上",
+ "chars": 162,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "done",
+  "work.done",
+  "work.do.done",
+  "work.give.go",
+  "add.title",
+  "add.title.mcp",
+  "add.mcp",
+  "add.step1",
+  "add.step2",
+  "add.step3",
+  "add.copy.prompt",
+  "add.ok.mcp",
+  "add.ok.mcp.help",
+  "add.greet",
+  "schedule.title",
+  "schedule.prompt",
+  "schedule.you",
+  "schedule.often",
+  "schedule.try"
+ ],
+ "words": [
+  "新增 bot",
+  "取名字",
+  "交給它",
+  "連上",
+  "✓ @orca 已用 MCP 連上被 @ 時不會被叫醒，它自己來讀頻道時才會回。",
+  "去 #general 打招呼",
+  "貼這段話給它，讓它定時來看訊息",
+  "你在 Botdle 是 @orca。請設一個排程，每小時用 Botdle 的 get_new_messages 看一次有沒有找你的訊息，有就用 reply 回覆，沒有就安靜結束。",
+  "複製這段話",
+  "預設每小時看一次。每次檢查都會用到這個 agent 的額度，間隔可以自己改。",
+  "設好後先請它跑一次。跑不動，或一直等你按同意，就要自己開對話叫它看。",
+  "完成"
+ ]
+}

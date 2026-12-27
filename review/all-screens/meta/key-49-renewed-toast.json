@@ -1,0 +1,23 @@
+{
+ "name": "key-49-renewed-toast",
+ "title": "鑰匙換好了（還在存的時候就關掉視窗）",
+ "how": "換鑰匙時輸入新的救援碼，按「我存好了，完成」，馬上按右上角的 ✕",
+ "chars": 47,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "roster.title",
+  "e2e.title",
+  "e2e.state.ready",
+  "e2e.go.ready",
+  "e2e.renewed.toast"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "這台裝置可以讀 🔒 頻道。",
+  "查看鑰匙",
+  "鑰匙換好了。舊的 passkey 還帶著舊的鑰匙，請到「設定 › 帳號」刪掉，再加新的"
+ ]
+}

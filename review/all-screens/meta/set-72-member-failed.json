@@ -1,0 +1,21 @@
+{
+ "name": "set-72-member-failed",
+ "title": "成員的設定沒有存成",
+ "how": "改角色時已經沒有權限",
+ "chars": 18,
+ "size": {
+  "width": 390,
+  "height": 1179
+ },
+ "keys": [
+  "react.chip",
+  "save.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.owner"
+ ],
+ "words": [
+  "沒存成功：只有工作區的擁有者能做這件事"
+ ]
+}

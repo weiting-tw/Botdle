@@ -1,0 +1,22 @@
+{
+ "name": "lock-47-stop-two-ask",
+ "title": "確認自己的代碼是對的",
+ "how": "兩份名單的畫面 › 我這邊的代碼是對的",
+ "chars": 47,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "e2e.stop.same",
+  "e2e.stop.same.ask",
+  "e2e.stop.same.text"
+ ],
+ "words": [
+  "確定和管理者對過代碼了？",
+  "確定以後，這台裝置會繼續用現在的名單。沒對過就先不要按。",
+  "取消",
+  "我這邊的代碼是對的"
+ ]
+}

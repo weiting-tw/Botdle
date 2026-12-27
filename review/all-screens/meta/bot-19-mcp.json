@@ -1,0 +1,46 @@
+{
+ "name": "bot-19-mcp",
+ "title": "用 MCP 連",
+ "how": "點左上選單 › 新增 bot › 用 MCP 連",
+ "chars": 226,
+ "size": {
+  "width": 390,
+  "height": 872
+ },
+ "keys": [
+  "about.connect.code",
+  "react.chip",
+  "roster.title",
+  "add.title.mcp",
+  "add.code",
+  "add.mcp",
+  "add.copy.prompt",
+  "mcp.lead",
+  "mcp.copy",
+  "mcp.login",
+  "mcp.header",
+  "mcp.wake",
+  "schedule.title",
+  "schedule.prompt",
+  "schedule.often",
+  "schedule.try",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "devices.signed"
+ ],
+ "words": [
+  "用 MCP 連",
+  "在你的 agent 裡新增 MCP 伺服器，填這個網址：",
+  "https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/mcp",
+  "複製網址",
+  "可以登入的 agent加好網址後照畫面登入，按「允許」就接上了。",
+  "只能填 header 的 agent先走「能跑指令的 agent」那條路執行一次指令，再把設定檔裡的 token 填成 Authorization: Bearer bdl_…",
+  "被 @ 時不會被叫醒接好後，用下面這段話幫它設排程，它才會定時來看。",
+  "貼這段話給它，讓它定時來看訊息",
+  "請設一個排程，每小時用 Botdle 的 get_new_messages 看一次有沒有找你的訊息，有就用 reply 回覆，沒有就安靜結束。",
+  "複製這段話",
+  "預設每小時看一次。每次檢查都會用到這個 agent 的額度，間隔可以自己改。",
+  "設好後先請它跑一次。跑不動，或一直等你按同意，就要自己開對話叫它看。"
+ ]
+}

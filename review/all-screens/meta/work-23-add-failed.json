@@ -1,0 +1,42 @@
+{
+ "name": "work-23-add-failed",
+ "title": "把訊息加入任務：沒有加入",
+ "how": "加入任務 › 加入，伺服器出問題時",
+ "chars": 64,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.nogoal",
+  "work.add",
+  "work.name",
+  "work.goal",
+  "work.give",
+  "work.bot.any",
+  "work.bot.any.help",
+  "work.add.go",
+  "work.add.failed",
+  "join.yes",
+  "react.chip",
+  "mention.which",
+  "members.add",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "office.missing",
+  "err.unknown"
+ ],
+ "words": [
+  "加入任務",
+  "標題",
+  "目標（選填）",
+  "交給",
+  "會自己認領任務的 bot 才會來拿，也可以之後再指定。",
+  "沒有加入：發生錯誤，請再試一次",
+  "加入",
+  "訂科博館的票",
+  "沒有目標",
+  "讓 bot 自己認領"
+ ]
+}

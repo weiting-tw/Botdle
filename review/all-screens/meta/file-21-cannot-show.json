@@ -1,0 +1,43 @@
+{
+ "name": "file-21-cannot-show",
+ "title": "瀏覽器顯示不了、連結拿不到的附件",
+ "how": "打開有這些附件的對話",
+ "chars": 114,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "mention.which",
+  "limits.paused.since",
+  "today",
+  "file.cannot.image",
+  "file.cannot.video",
+  "file.cannot.audio",
+  "file.unsupported",
+  "file.failed",
+  "file.download",
+  "office.missing"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:18",
+  "這幾個瀏覽器打不開",
+  "HEICtrip.heicHEIC · 1 KB · 這個瀏覽器顯示不了這種圖片，請下載",
+  "下載",
+  "MOVclip.movMOV · 1 KB · 這個瀏覽器播不了這個影片的格式，請下載",
+  "下載",
+  "FLACsong.flacFLAC · 1 KB · 這個瀏覽器播不了這個音訊的格式，請下載",
+  "下載",
+  "這兩個連結拿不到",
+  "gone.pdf（無法載入）drawing.xyz（不支援的格式）",
+  "送出",
+  "輸入訊息"
+ ]
+}

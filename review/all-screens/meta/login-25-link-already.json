@@ -1,0 +1,29 @@
+{
+ "name": "login-25-link-already",
+ "title": "已經登入，又點了登入信",
+ "how": "已經登入時，點登入信裡的按鈕",
+ "chars": 43,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "login.already",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "devices.signed",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "你已經登入 demo@example.com。要換帳號，先登出，再按一次信裡的按鈕。",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,52 @@
+{
+ "name": "set-67-link-made",
+ "title": "邀請連結建立好了",
+ "how": "點左上選單 › 齒輪「設定」 › 成員 › 建立邀請連結",
+ "chars": 144,
+ "size": {
+  "width": 390,
+  "height": 950
+ },
+ "keys": [
+  "what.link",
+  "audit.role.member",
+  "people.title",
+  "link.title",
+  "link.help",
+  "link.once",
+  "link.copy",
+  "link.another",
+  "link.line",
+  "link.revoke",
+  "link.status.revoked",
+  "link.status.expired",
+  "link.status.used_up",
+  "member",
+  "devices.signed",
+  "approval.expired",
+  "e2e.member.person"
+ ],
+ "words": [
+  "成員",
+  "你",
+  "你擁有者",
+  "阿",
+  "阿德管理員",
+  "小",
+  "小美成員",
+  "邀請連結",
+  "拿到連結的人登入後就能加入，所以只傳給你要邀請的人。",
+  "連結只顯示這一次，現在就複製起來",
+  "http://127.0.0.1:37209/Botdle/#invite=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "複製邀請連結",
+  "再建立一個",
+  "# general你 建立・用了 0/1 次・1月3日 到期",
+  "收回",
+  "管理員你 建立・用了 1/1 次・1月3日 到期",
+  "已用完",
+  "# general你 建立・用了 0/1 次・12月26日 到期",
+  "已過期",
+  "# general你 建立・用了 0/1 次・1月3日 到期",
+  "已收回"
+ ]
+}

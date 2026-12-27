@@ -1,0 +1,27 @@
+{
+ "name": "chat-38-empty-nobots",
+ "title": "空的頻道：bot 還沒加進來",
+ "how": "打開一個沒有 bot 的頻道（工作區裡已經有 bot）",
+ "chars": 41,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "empty.nobots",
+  "empty.nobots.help",
+  "empty.nobots.button"
+ ],
+ "words": [
+  "# general",
+  "還沒有 bot",
+  "這個頻道還沒有 bot",
+  "把 bot 加進來，就可以在這裡 @ 它做事。",
+  "把 bot 加進來",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

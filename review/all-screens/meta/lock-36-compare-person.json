@@ -1,0 +1,30 @@
+{
+ "name": "lock-36-compare-person",
+ "title": "加人以前核對數字",
+ "how": "選要加入的成員 › 一個人旁邊的「加入」",
+ "chars": 93,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "roster.title",
+  "e2e.title",
+  "e2e.back",
+  "e2e.compare.person",
+  "e2e.compare.why",
+  "e2e.compare.manage",
+  "e2e.compare.history",
+  "e2e.compare.yes"
+ ],
+ "words": [
+  "our-trip",
+  "返回",
+  "請 美玲 到「我的帳號 › 🔒 頻道的鑰匙」點開「你的核對碼」，當面或打電話唸出來，看看和下面一不一樣。",
+  "671347075019439161980287061963",
+  "不一樣就不要加。 那代表鑰匙可能被掉包了。",
+  "讓他也能加人和移除成員",
+  "他加入後，看得到這個頻道以前的訊息。",
+  "一樣，加入頻道"
+ ]
+}

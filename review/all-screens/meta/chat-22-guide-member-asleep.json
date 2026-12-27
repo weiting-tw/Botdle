@@ -1,0 +1,31 @@
+{
+ "name": "chat-22-guide-member-asleep",
+ "title": "受邀的人：bot 現在都沒辦法回應",
+ "how": "接受邀請，第一次進到別人的工作區，那裡的 bot 都沒在線上",
+ "chars": 67,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "guide.skip",
+  "guide.member.title",
+  "guide.member.lead",
+  "guide.member.asleep"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，0 個連著",
+  "歡迎來到「小安的工作區」",
+  "bot 是 AI 幫手，用 @ 加名字就能叫它。",
+  "Helper @helper睡著了",
+  "你能叫的 bot 現在都沒辦法馬上回應，等它們回來再試。",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

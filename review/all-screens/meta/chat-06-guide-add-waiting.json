@@ -1,0 +1,39 @@
+{
+ "name": "chat-06-guide-add-waiting",
+ "title": "新手引導第 2 步：等 bot 連上",
+ "how": "新手引導 › 接上我的 bot › 取好名字、拿到連線碼後關掉視窗",
+ "chars": 99,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "guide.title",
+  "guide.lead",
+  "guide.skip",
+  "guide.hello",
+  "guide.add",
+  "guide.add.waiting",
+  "guide.add.waiting.go",
+  "guide.ask"
+ ],
+ "words": [
+  "# general",
+  "還沒有 bot",
+  "歡迎來到 Botdle",
+  "走完三步，就能跟你自己的 bot 說話。",
+  "跟內建的 bot 說句話",
+  "2",
+  "接上你自己的 bot",
+  "等 @helper 連上。把那段話貼給它，它會先問你，回它同意就好。連上時這裡會自己更新。",
+  "再看一次那段話",
+  "3",
+  "叫它做第一件事",
+  "先跳過",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

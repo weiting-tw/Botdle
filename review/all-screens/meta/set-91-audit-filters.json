@@ -1,0 +1,42 @@
+{
+ "name": "set-91-audit-filters",
+ "title": "稽核紀錄，打開篩選和原始資料",
+ "how": "點左上選單 › 齒輪「設定」 › 稽核紀錄 › 篩選，再點一筆的「原始資料」",
+ "chars": 128,
+ "size": {
+  "width": 390,
+  "height": 1063
+ },
+ "keys": [
+  "audit.title",
+  "audit.help",
+  "audit.kind",
+  "audit.filters.on",
+  "audit.all",
+  "audit.raw",
+  "audit.former",
+  "audit.is.entered",
+  "audit.is.removed",
+  "mention.which",
+  "limits.paused.since",
+  "office.missing"
+ ],
+ "words": [
+  "稽核紀錄",
+  "誰在什麼時候做了什麼。只有工作區的擁有者和管理員看得到，紀錄不能修改或刪除。",
+  "篩選 · 已套用 1 個",
+  "事件",
+  "人",
+  "從",
+  "到",
+  "2026年12月27日 03:15",
+  "你 把 阿明 移出工作區",
+  "原始資料",
+  "{ \"id\": 100, \"workspace_id\": \"ws1\", \"at\": \"2026-12-27T03:15:04.450Z\", \"actor_kind\": \"human\", \"actor_user_id\": \"11111111-1111-4111-8111-111111111111\", \"actor_agent_id\": null, \"actor_connector_id\": null, \"action\": \"member.removed\", \"target_type\": \"user\", \"target_id\": \"u4\", \"detail\": {} }",
+  "2026年12月27日 01:51",
+  "阿明 用 你 的邀請連結加入了工作區",
+  "原始資料",
+  "全部",
+  "阿明（已不在工作區）"
+ ]
+}

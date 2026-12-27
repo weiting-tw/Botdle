@@ -1,0 +1,35 @@
+{
+ "name": "login-41-passkey-tip",
+ "title": "登入後，建議加一支 passkey",
+ "how": "用信裡的驗證碼登入後，看頻道上方",
+ "chars": 51,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "join.no",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "devices.signed",
+  "devices.which",
+  "passkeys.add",
+  "passkeys.tip",
+  "passkeys.tip.no",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "加一支 passkey，下次用 Face ID、指紋或電腦密碼就能登入，不用等信。",
+  "新增 passkey",
+  "先不要",
+  "WAVWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "輸入訊息"
+ ]
+}

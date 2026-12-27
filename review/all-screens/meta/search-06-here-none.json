@@ -1,0 +1,26 @@
+{
+ "name": "search-06-here-none",
+ "title": "在這個頻道找不到",
+ "how": "點右上的放大鏡 › 只找 #general › 打找不到的字",
+ "chars": 26,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "search.all",
+  "search.here",
+  "search.none",
+  "search.none.here",
+  "search.widen",
+  "roster.title",
+  "duty.in"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "在 #general 找不到「沒有這個」",
+  "改找全部頻道",
+  "沒有這個"
+ ]
+}

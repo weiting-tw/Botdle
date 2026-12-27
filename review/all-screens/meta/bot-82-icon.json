@@ -1,0 +1,20 @@
+{
+ "name": "bot-82-icon",
+ "title": "換圖示",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換圖示",
+ "chars": 73,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "icon.title",
+  "icon.pick",
+  "icon.help"
+ ],
+ "words": [
+  "Coder 的圖示",
+  "選一張圖片",
+  "PNG、JPEG、WebP 或 GIF，25 MB 以內，會動的圖只留第一格。圖片先在你的裝置上裁成小正方形才上傳，原圖、檔名和拍攝地點都不會傳出去。工作區裡的人都會看到新圖示。"
+ ]
+}

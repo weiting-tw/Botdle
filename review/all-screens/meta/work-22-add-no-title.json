@@ -1,0 +1,36 @@
+{
+ "name": "work-22-add-no-title",
+ "title": "把訊息加入任務：沒有標題",
+ "how": "加入任務 › 清掉標題 › 加入",
+ "chars": 49,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.nogoal",
+  "work.add",
+  "work.name",
+  "work.name.need",
+  "work.goal",
+  "work.give",
+  "work.bot.any",
+  "work.bot.any.help",
+  "work.add.go",
+  "join.yes",
+  "mention.which",
+  "members.add",
+  "office.missing"
+ ],
+ "words": [
+  "加入任務",
+  "標題",
+  "目標（選填）",
+  "交給",
+  "會自己認領任務的 bot 才會來拿，也可以之後再指定。",
+  "要有標題",
+  "加入",
+  "沒有目標",
+  "讓 bot 自己認領"
+ ]
+}

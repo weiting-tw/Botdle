@@ -1,0 +1,45 @@
+{
+ "name": "login-16-code-wrong",
+ "title": "驗證碼不對",
+ "how": "打開 Botdle › 輸入 Email › 點「寄登入信給我」 › 打錯或用舊的驗證碼 › 點「登入」",
+ "chars": 133,
+ "size": {
+  "width": 390,
+  "height": 1224
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.sent",
+  "login.wait",
+  "login.other",
+  "login.code",
+  "login.code.go",
+  "login.code.none",
+  "login.code.wrong",
+  "login.about",
+  "about.signin",
+  "mention.which",
+  "add.preview.name",
+  "hours",
+  "every.hours",
+  "devices.signed",
+  "devices.which",
+  "office.missing"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "已寄到 demo@example.com。輸入信裡的驗證碼，1 小時內有效。找不到信的話，看一下垃圾郵件。",
+  "6 位數驗證碼",
+  "驗證碼不對，或已經失效。請看最新那封信。登入過、重寄過，或超過 1 小時，舊的都不能再用。",
+  "登入",
+  "信裡沒有驗證碼？直接按信裡的連結。",
+  "再寄一次（60 秒後）",
+  "換一個 email",
+  "看看 Botdle 能做什麼",
+  "跟著裝置"
+ ]
+}

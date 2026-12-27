@@ -1,0 +1,50 @@
+{
+ "name": "work-28-locked",
+ "title": "🔒 頻道的訊息不能加入任務",
+ "how": "在 🔒 頻道點訊息下面的 ⋯",
+ "chars": 190,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.add",
+  "latest",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "search.view.label",
+  "members.remove.this",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.bots",
+  "chain.failed",
+  "chain.wait.offline",
+  "why.not_in_channel",
+  "err.task.e2e",
+  "e2e.sub",
+  "e2e.bar.none",
+  "e2e.closed.plain"
+ ],
+ "words": [
+  "general",
+  "端對端加密，0 人和 4 個 bot",
+  "+2",
+  "🔒 頻道還沒開給這個帳號，或加密程式載入不了，所以這裡讀不到也發不了訊息。",
+  "阿",
+  "阿明03:19",
+  "這則訊息沒有加密，不是頻道成員寫的，內容已隱藏",
+  "👀@coder、@scout",
+  "這則訊息沒有加密，不是頻道成員寫的，內容已隱藏",
+  "03:19",
+  "這則訊息沒有加密，不是頻道成員寫的，內容已隱藏",
+  "查看 2 個 bot 狀態：2 已回覆",
+  "✗@planner失敗：這個 bot 沒有加入此頻道",
+  "@writer沒在線上，上線後會自動收到",
+  "回到最新訊息",
+  "送出",
+  "加入任務",
+  "🔒 頻道還不能加任務，因為標題會存成沒有加密的文字",
+  "輸入訊息"
+ ]
+}

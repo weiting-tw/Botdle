@@ -1,0 +1,36 @@
+{
+ "name": "room-03-new-bad-name",
+ "title": "新增頻道：名字用了中文",
+ "how": "點左上選單 › 頻道旁邊的 ＋ › 名字打中文 › 點「建立頻道」",
+ "chars": 92,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "mention.which",
+  "new.title",
+  "new.name.help",
+  "new.pick",
+  "new.pick.help",
+  "new.submit",
+  "new.badname",
+  "office.missing"
+ ],
+ "words": [
+  "新增頻道",
+  "頻道名稱#",
+  "用英文小寫、數字、- 或 _。空格會自動換成 -。",
+  "要放哪些 bot 進來（可以不選）",
+  "Ada",
+  "Coder",
+  "Newcomer",
+  "Planner",
+  "Scout",
+  "Writer",
+  "不選也能先建立，之後隨時可以在頻道設定裡加減。",
+  "頻道名稱只能用英文小寫、數字、- 和 _，開頭要是英文或數字。",
+  "建立頻道",
+  "週末旅行"
+ ]
+}

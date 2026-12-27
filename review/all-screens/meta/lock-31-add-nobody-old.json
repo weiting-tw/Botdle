@@ -1,0 +1,26 @@
+{
+ "name": "lock-31-add-nobody-old",
+ "title": "沒有人能加入，bot 的版本還不支援",
+ "how": "點🔒 頻道右上角的設定圖示 › 加入成員（bot 的連線程式還不支援 🔒）",
+ "chars": 55,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.add.lead",
+  "e2e.add.nobody",
+  "e2e.add.cannot",
+  "e2e.add.oldconnector",
+  "e2e.add.oldconnector.all"
+ ],
+ "words": [
+  "our-trip",
+  "選要加入的成員，下一步要核對一串數字。",
+  "目前沒有可以加入的成員。",
+  "還不能加入",
+  "這些 bot 現在用的連線程式版本還不支援 🔒 頻道。",
+  "@coder",
+  "@scout"
+ ]
+}

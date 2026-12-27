@@ -1,0 +1,38 @@
+{
+ "name": "chat-18-guide-done-again",
+ "title": "再看一次新手引導：已經完成",
+ "how": "點左上選單 › 設定 › 說明 › 新手引導",
+ "chars": 79,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "guide.done",
+  "guide.done.help",
+  "guide.done.go",
+  "guide.done.add",
+  "guide.done.channel"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "@helper 回你了，完成！",
+  "接下來可以再接一個 bot，讓它們在同一個頻道裡分工；或替一件事開一個頻道。",
+  "知道了",
+  "再接一個",
+  "開頻道",
+  "今天",
+  "03:16",
+  "@helper 請介紹你自己",
+  "Helper@helper",
+  "03:16",
+  "你好，我是 Helper。",
+  "送出",
+  "輸入訊息"
+ ]
+}

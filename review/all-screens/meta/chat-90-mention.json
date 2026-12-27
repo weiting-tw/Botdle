@@ -1,0 +1,47 @@
+{
+ "name": "chat-90-mention",
+ "title": "選要 @ 的 bot 或人",
+ "how": "點輸入框左邊的 @",
+ "chars": 96,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "send",
+  "react.chip",
+  "mention.all",
+  "mention.person",
+  "mention.since",
+  "health.mcp",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "4 個 bot，3 個連著",
+  "+2",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "@@all叫醒 3 個 bot",
+  "Ada@adaMCP 待命",
+  "Coder@coder在線",
+  "Scout@scout在線",
+  "Writer@writer只聽真人睡著了",
+  "小小美2026年3月4日 加入人・成員",
+  "小小美2026年4月4日 加入人・管理員",
+  "送出",
+  "@"
+ ]
+}

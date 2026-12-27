@@ -1,0 +1,37 @@
+{
+ "name": "chat-68-why-member",
+ "title": "bot 不在這個頻道（一般成員看到的）",
+ "how": "一般成員 @ 一個不在頻道裡的 bot，點開訊息下面的紅字",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "members.remove.this",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "chain.addit.ask",
+  "why.not_in_channel",
+  "approval.to"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:17",
+  "@ada 請把進度回報一下",
+  "✗@ada失敗：這個 bot 沒有加入此頻道",
+  "請擁有者或管理員把它加進來，再 @ 一次。",
+  "失敗 03:17:52 · not_in_channel",
+  "送出",
+  "輸入訊息"
+ ]
+}

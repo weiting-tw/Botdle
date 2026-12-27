@@ -1,0 +1,26 @@
+{
+ "name": "lock-35-add-each-reason",
+ "title": "沒有人能加入，每個 bot 的原因不同",
+ "how": "點🔒 頻道右上角的設定圖示 › 加入成員（bot 不能加入的原因不同）",
+ "chars": 64,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.add.lead",
+  "e2e.add.nobody",
+  "e2e.add.cannot",
+  "e2e.add.oldconnector",
+  "e2e.add.botnokeys"
+ ],
+ "words": [
+  "our-trip",
+  "選要加入的成員，下一步要核對一串數字。",
+  "目前沒有可以加入的成員。",
+  "還不能加入",
+  "@coder連線程式還沒有 🔒 頻道的鑰匙",
+  "@scout現在用的連線程式版本還不支援 🔒 頻道"
+ ]
+}

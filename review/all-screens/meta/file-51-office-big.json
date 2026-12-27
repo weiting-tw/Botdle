@@ -1,0 +1,19 @@
+{
+ "name": "file-51-office-big",
+ "title": "手機打不開太大的文件",
+ "how": "點訊息裡的附件",
+ "chars": 23,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.office.big"
+ ],
+ "words": [
+  "big.docx14 KB",
+  "下載",
+  "這份文件太大，手機上預覽不了。請下載後開啟。"
+ ]
+}

@@ -1,0 +1,39 @@
+{
+ "name": "chat-10-guide-ask",
+ "title": "新手引導第 3 步：叫 bot 做第一件事",
+ "how": "自己的 bot 連上之後",
+ "chars": 84,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "add.online",
+  "guide.title",
+  "guide.lead",
+  "guide.skip",
+  "guide.hello",
+  "guide.add",
+  "guide.ask",
+  "guide.ask.ask",
+  "guide.ask.go"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "歡迎來到 Botdle",
+  "走完三步，就能跟你自己的 bot 說話。",
+  "跟內建的 bot 說句話",
+  "接上你自己的 bot",
+  "3",
+  "叫它做第一件事",
+  "@helper 連上了。先請它介紹自己，看看它能幫你什麼。",
+  "請 @helper 介紹自己",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

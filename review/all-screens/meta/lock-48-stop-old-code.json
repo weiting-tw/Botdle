@@ -1,0 +1,41 @@
+{
+ "name": "lock-48-stop-old-code",
+ "title": "停住的畫面，輸入了舊的代碼",
+ "how": "兩份名單的畫面 › 貼上以前的代碼 › 確認代碼",
+ "chars": 141,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "react.chip",
+  "save.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.chcode.show",
+  "e2e.chcode.enter",
+  "e2e.chcode.go",
+  "e2e.stop.two",
+  "e2e.stop.who",
+  "e2e.stop.what",
+  "e2e.stop.same",
+  "e2e.stop.other",
+  "e2e.why.oldcode"
+ ],
+ "words": [
+  "our-trip",
+  "這個頻道出現了兩份不同的成員名單。可能是兩個人剛好同時改，也可能是有人想混進來。",
+  "另一份名單來自 美玲。",
+  "請用 Botdle 以外的方式問頻道的管理者，跟他對頻道代碼。對好之前，這台裝置不會送出訊息。",
+  "bdc1_WcthnuvpQXGFSimN9r1BEwAAAALxq5FDrAScWhaOVtynqF1ypzjBq03qn734nbE-0EXKlvoXSjM",
+  "複製",
+  "我這邊的代碼是對的",
+  "頻道代碼",
+  "如果管理者的代碼不一樣，在這裡輸入他的。",
+  "沒存成功：這組代碼是舊的，請對方給你現在的。",
+  "確認代碼",
+  "bdc1_WcthnuvpQXGFSimN9r1BEwAAAAEtafCXfKO4lXuRfSFoTLqlConDT0rx_p5HsAaV6F1UalGe5Zw"
+ ]
+}

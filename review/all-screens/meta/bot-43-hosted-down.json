@@ -1,0 +1,48 @@
+{
+ "name": "bot-43-hosted-down",
+ "title": "bot 的狀態：內建的 echo 沒有回應",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（內建的 echo 暫時停了）",
+ "chars": 67,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.hosted",
+  "bot.last.seen",
+  "bot.connection",
+  "fix.hosted",
+  "ago.days",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "睡著了@echo",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "內建的 bot 暫時沒有回應，過幾分鐘再看。",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "內建，跑在雲端",
+  "主人：你",
+  "最後回應 1 天前",
+  "在訊息裡叫它"
+ ]
+}

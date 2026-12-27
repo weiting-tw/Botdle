@@ -1,0 +1,19 @@
+{
+ "name": "file-49-office-old",
+ "title": "有密碼或舊版的 Office 檔",
+ "how": "點訊息裡的附件",
+ "chars": 31,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.office.old"
+ ],
+ "words": [
+  "old.docx1 KB",
+  "下載",
+  "這份文件有密碼，或是舊版 Office 格式，不能在這裡預覽。請下載後開啟。"
+ ]
+}

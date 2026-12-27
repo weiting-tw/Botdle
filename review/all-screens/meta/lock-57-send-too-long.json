@@ -1,0 +1,37 @@
+{
+ "name": "lock-57-send-too-long",
+ "title": "訊息太長，送不出去",
+ "how": "在 🔒 頻道貼上很長的內容 › 送出",
+ "chars": 86,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "send.failed",
+  "out.again",
+  "out.back",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "e2e.sub",
+  "e2e.why.long"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "今天",
+  "03:14",
+  "這是一段很長的內容。這是一段很長的內容。這是一段很長的內容。",
+  "沒送出：內容太長了，分成幾則再送。",
+  "重送",
+  "放回輸入框",
+  "送出",
+  "沒送出：內容太長了，分成幾則再送。",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

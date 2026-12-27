@@ -1,0 +1,52 @@
+{
+ "name": "bot-46-paused-rate",
+ "title": "bot 的狀態：發太多訊息，先暫停",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（一小時內發太多訊息）",
+ "chars": 93,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.at_once",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "members.remove.this",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "plan.pause.rate",
+  "plan.resume",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "bot.every",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder方案暫停",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "這個 bot 一小時內發太多訊息，已經先暫停。確認它沒有失控，再讓它繼續。",
+  "讓它繼續",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "最後回應 剛剛",
+  "約每 10 秒檢查一次",
+  "主人：你",
+  "被 @ 就會處理",
+  "在訊息裡叫它"
+ ]
+}

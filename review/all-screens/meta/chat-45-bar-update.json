@@ -1,0 +1,43 @@
+{
+ "name": "chat-45-bar-update",
+ "title": "提醒條：有新版本",
+ "how": "把 Botdle 裝在手機主畫面，有新版本時回到它",
+ "chars": 80,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "update.note",
+  "update.now",
+  "update.later",
+  "channel.sub",
+  "archived.at",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "upd.new",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "Botdle 有新版本v9002可以用名字或 @ 名字找 bot，封存的頻道也能還原。",
+  "立即更新",
+  "稍後提醒",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "送出",
+  "打到一半"
+ ]
+}

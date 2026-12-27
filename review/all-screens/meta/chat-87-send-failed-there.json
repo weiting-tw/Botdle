@@ -1,0 +1,33 @@
+{
+ "name": "chat-87-send-failed-there",
+ "title": "另一個頻道的訊息沒送出",
+ "how": "送出後馬上換到別的頻道，之後才失敗",
+ "chars": 53,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "send.failed.there",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "err.unknown"
+ ],
+ "words": [
+  "# trip",
+  "還沒有 bot",
+  "今天",
+  "Scout@scout",
+  "03:18",
+  "明天見",
+  "送出",
+  "#general 的訊息沒有送出：發生錯誤，請再試一次。訊息留在那個頻道，可以在那裡重送",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

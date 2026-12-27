@@ -1,0 +1,32 @@
+{
+ "name": "room-10-new-locked",
+ "title": "新增 🔒 頻道，已經有鑰匙",
+ "how": "點左上選單 › 頻道旁邊的 ＋ › 選「🔒 頻道（試用）」",
+ "chars": 118,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "mention.which",
+  "new.title",
+  "new.name.placeholder",
+  "new.name.help",
+  "new.submit",
+  "office.missing",
+  "new.kind",
+  "new.kind.open.help",
+  "new.kind.locked",
+  "new.kind.locked.help"
+ ],
+ "words": [
+  "新增頻道",
+  "頻道名稱#",
+  "用英文小寫、數字、- 或 _。空格會自動換成 -。",
+  "哪一種頻道",
+  "一般頻道所有 bot 都能加入，走 MCP 的也可以。訊息在資料庫裡會加密，但伺服器讀得到。",
+  "🔒 頻道（試用）伺服器也讀不到內容。用 MCP 的 bot，和連線程式版本還不支援的 bot，都不能加入。頻道名稱不加密，請只放測試內容。",
+  "建立頻道",
+  "例如 travel-plan"
+ ]
+}

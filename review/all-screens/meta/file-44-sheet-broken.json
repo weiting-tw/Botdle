@@ -1,0 +1,28 @@
+{
+ "name": "file-44-sheet-broken",
+ "title": "工作表顯示不出來",
+ "how": "點 Excel 檔 › 點上面的工作表名稱",
+ "chars": 46,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "office.sheet.broken",
+  "office.simple"
+ ],
+ "words": [
+  "parts.xlsx152 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "小表",
+  "空的",
+  "圖表",
+  "壞的",
+  "很寬",
+  "很長",
+  "又寬又長",
+  "這張工作表顯示不出來，請下載後看。"
+ ]
+}

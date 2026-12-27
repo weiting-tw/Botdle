@@ -1,0 +1,36 @@
+{
+ "name": "login-22-link-over",
+ "title": "登入連結失效",
+ "how": "點舊的登入信裡的按鈕 › 點「登入」",
+ "chars": 90,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.email",
+  "login.send",
+  "login.new",
+  "login.expired",
+  "login.about",
+  "add.preview.name",
+  "hours",
+  "every.hours",
+  "devices.signed"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "Email",
+  "寄登入信給我",
+  "目前不開放自行註冊，要有人邀請才能加入。",
+  "這個登入連結已經失效。登入過、重寄過，或超過 1 小時，都不能再用。請再寄一次。",
+  "看看 Botdle 能做什麼",
+  "you@example.com",
+  "跟著裝置"
+ ]
+}

@@ -1,0 +1,34 @@
+{
+ "name": "set-03-list",
+ "title": "設定的清單",
+ "how": "點左上選單 › 齒輪「設定」",
+ "chars": 32,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.title",
+  "archived.at",
+  "bot.tab.set",
+  "set.title",
+  "set.me",
+  "set.ws",
+  "set.help",
+  "set.people",
+  "look.title",
+  "push.title"
+ ],
+ "words": [
+  "設定",
+  "帳號",
+  "一般與外觀",
+  "通知",
+  "工作區",
+  "成員1 人",
+  "封存頻道1",
+  "方案Free",
+  "稽核紀錄",
+  "說明"
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "name": "work-27-added",
+ "title": "已加入任務",
+ "how": "加入任務 › 加入",
+ "chars": 68,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.add.done",
+  "channel.sub",
+  "latest",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "search.view.label",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.bots",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "4 個 bot，3 個連著",
+  "+2",
+  "👀@writer",
+  "🎉@coder",
+  "👌@scout",
+  "阿",
+  "阿明03:19",
+  "我看可以，@scout 你覺得呢？",
+  "👀@coder、@scout",
+  "👍@scout",
+  "阿",
+  "再加一站",
+  "03:19",
+  "@all 誰有空？",
+  "👀@coder",
+  "👌@scout",
+  "查看 2 個 bot 狀態：2 已回覆",
+  "回到最新訊息",
+  "送出",
+  "已加入任務",
+  "輸入訊息"
+ ]
+}

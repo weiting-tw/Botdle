@@ -1,0 +1,47 @@
+{
+ "name": "chat-46-update-wait",
+ "title": "還不能更新",
+ "how": "有檔案還沒送出時按「立即更新」",
+ "chars": 99,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "update.note",
+  "update.now",
+  "update.later",
+  "update.wait",
+  "channel.sub",
+  "archived.at",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "upd.new",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "Botdle 有新版本v9002可以用名字或 @ 名字找 bot，封存的頻道也能還原。",
+  "立即更新",
+  "稍後提醒",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "photo.png99 KB",
+  "×",
+  "送出",
+  "還有沒送出的內容。先送出或拿掉，再更新。",
+  "打到一半"
+ ]
+}

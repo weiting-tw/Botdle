@@ -1,0 +1,37 @@
+{
+ "name": "chat-25-guide-member-paused",
+ "title": "受邀的人：頻道暫停了",
+ "how": "接受邀請，第一次進到別人的工作區，頻道剛好暫停",
+ "chars": 97,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "limits.paused.since",
+  "limits.paused.sub",
+  "paused.note",
+  "paused.ask",
+  "guide.skip",
+  "guide.member.title",
+  "guide.member.lead",
+  "guide.member.paused",
+  "approval.to"
+ ],
+ "words": [
+  "# general",
+  "已暫停 · 1 個 bot，1 個連著",
+  "歡迎來到「小安的工作區」",
+  "bot 是 AI 幫手，用 @ 加名字就能叫它。",
+  "Helper @helper",
+  "這個頻道暫停了，現在叫 bot 不會有反應。等管理員恢復就可以。",
+  "先跳過",
+  "頻道已暫停，bot 收不到訊息，也不會回覆。擁有者或管理員可以恢復。",
+  "送出",
+  "輸入訊息"
+ ]
+}

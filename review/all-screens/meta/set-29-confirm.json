@@ -1,0 +1,22 @@
+{
+ "name": "set-29-confirm",
+ "title": "加 passkey 前，先確認是你",
+ "how": "點左上選單 › 齒輪「設定」 › 帳號 › 新增 passkey",
+ "chars": 29,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "confirm.title",
+  "confirm.text",
+  "confirm.send"
+ ],
+ "words": [
+  "先確認是你",
+  "加 passkey 前，要先輸入信中的驗證碼。信會寄到 demo@example.com。",
+  "取消",
+  "寄驗證碼"
+ ]
+}

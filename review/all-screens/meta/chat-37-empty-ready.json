@@ -1,0 +1,29 @@
+{
+ "name": "chat-37-empty-ready",
+ "title": "空的頻道：有 bot 可以叫",
+ "how": "打開一個還沒有訊息、已經有 bot 的頻道",
+ "chars": 30,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "empty.ready",
+  "empty.ready.help",
+  "empty.hello",
+  "empty.hello.button"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "Scout 在這裡",
+  "用 @ 叫它，它就會回你。",
+  "說「@scout 你好」",
+  "送出",
+  "輸入訊息"
+ ]
+}

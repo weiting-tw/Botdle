@@ -1,0 +1,36 @@
+{
+ "name": "lock-04-first-open-compare",
+ "title": "第一次打開，展開「和另一台裝置比對」",
+ "how": "第一次打開 🔒 頻道的畫面 › 點「想更放心：和另一台裝置比對」",
+ "chars": 133,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "react.chip",
+  "roster.title",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.confirm.removed",
+  "e2e.confirm.alone",
+  "e2e.confirm.alone.yes",
+  "e2e.confirm.alone.no",
+  "e2e.confirm.sure",
+  "e2e.confirm.sure.how"
+ ],
+ "words": [
+  "our-trip",
+  "這台裝置第一次打開這個頻道。名單裡只有你一個人，確認沒有別人就能開始用。",
+  "你",
+  "如果你加過別人或 bot，這裡卻沒有列出來，先不要開始。",
+  "移除過成員的話，先比對代碼再開始。",
+  "只有我，開始使用",
+  "想更放心：和另一台裝置比對",
+  "在另一台裝置打開這個頻道的「頻道設定 › 頻道代碼」，看看和下面一不一樣。不一樣就先不要開始。",
+  "bdc1_KTV6KLOIS8C309D6KYB0xwAAAAGSadVkDM86vI0ckOLWlzxLPFuBJ7RKpmRwGU6gkzx-018OAW4",
+  "複製"
+ ]
+}

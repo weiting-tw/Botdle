@@ -1,0 +1,37 @@
+{
+ "name": "login-30-passkey-gone",
+ "title": "passkey 已經刪除",
+ "how": "登入頁 › 點「用 passkey 登入」› 選了已經刪除的 passkey",
+ "chars": 80,
+ "size": {
+  "width": 390,
+  "height": 1018
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.email",
+  "login.send",
+  "login.new",
+  "login.about",
+  "add.preview.name",
+  "devices.signed",
+  "devices.which",
+  "passkeys.login",
+  "passkeys.login.gone"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "Email",
+  "寄登入信給我",
+  "用 passkey 登入",
+  "目前不開放自行註冊，要有人邀請才能加入。",
+  "這支 passkey 不能用了，可能已經刪除。請用信登入。",
+  "看看 Botdle 能做什麼",
+  "you@example.com",
+  "跟著裝置"
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "name": "bot-30-pair-elsewhere",
+ "title": "在別人的工作區不能連接 bot",
+ "how": "以一般成員身分打開 bot 給的配對連結",
+ "chars": 62,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "roster.title",
+  "members.remove.this",
+  "pair.elsewhere",
+  "pair.elsewhere.text",
+  "pair.elsewhere.go"
+ ],
+ "words": [
+  "要改到你自己的工作區連接這個 bot 嗎？",
+  "在「阿明的工作區」只有擁有者和管理員能連接 bot。會改開你自己的工作區，代碼也會帶過去。",
+  "取消",
+  "打開我的工作區"
+ ]
+}

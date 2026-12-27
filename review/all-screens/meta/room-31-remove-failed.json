@@ -1,0 +1,51 @@
+{
+ "name": "room-31-remove-failed",
+ "title": "移出 bot 失敗",
+ "how": "移出 bot 時網路斷了",
+ "chars": 147,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "roster.owner",
+  "roster.checks",
+  "duty.claim",
+  "duty.none",
+  "members.in",
+  "members.join",
+  "members.join.n",
+  "members.remove",
+  "members.remove.failed",
+  "limits.paused.since",
+  "guard.channel.title",
+  "guard.wake_bots",
+  "guard.create_tasks",
+  "guard.attach_files",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "mins",
+  "every.mins",
+  "arrived.one",
+  "chain.failed",
+  "err.network"
+ ],
+ "words": [
+  "# general",
+  "頻道裡的 bot",
+  "Ada@ada在線 · 還沒寫負責什麼",
+  "Coder@coder在線 · 還沒寫負責什麼",
+  "平台記錄主人：你 · 約每 5 分鐘來看一次訊息 · 最後回應 剛剛",
+  "負責什麼 · 人寫的宣告，僅供參考還沒寫負責什麼寫一句",
+  "在這個頻道能做的事",
+  "叫醒其他 bot",
+  "交任務給其他 bot",
+  "傳檔案",
+  "移出",
+  "Scout@scout在線 · 查資料、整理成表格",
+  "Writer@writer睡著了 · 還沒寫負責什麼",
+  "加入 bot2 個可以加",
+  "移除失敗：連不到伺服器，檢查網路後再試一次"
+ ]
+}

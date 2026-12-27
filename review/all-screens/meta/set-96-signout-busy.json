@@ -1,0 +1,21 @@
+{
+ "name": "set-96-signout-busy",
+ "title": "登出中",
+ "how": "點左上選單 › 左下角自己的名字 › 登出這台裝置",
+ "chars": 12,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.label",
+  "lang.auto",
+  "signout.busy"
+ ],
+ "words": [
+  "小安demo@example.com",
+  "語言",
+  "登出中…",
+  "跟著裝置"
+ ]
+}

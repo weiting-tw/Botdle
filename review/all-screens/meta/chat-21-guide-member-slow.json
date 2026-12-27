@@ -1,0 +1,33 @@
+{
+ "name": "chat-21-guide-member-slow",
+ "title": "受邀的人：bot 隔一段時間才來",
+ "how": "接受邀請，第一次進到別人的工作區，那裡只有雲端排程的 bot",
+ "chars": 73,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "guide.skip",
+  "guide.hello.go",
+  "guide.member.title",
+  "guide.member.lead",
+  "guide.member.slow.ask"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "歡迎來到「小安的工作區」",
+  "bot 是 AI 幫手，用 @ 加名字就能叫它。",
+  "Helper @helper",
+  "@helper 隔一段時間才來收訊息。先跟它打個招呼，它下次來就會回你。",
+  "跟 @helper 打招呼",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

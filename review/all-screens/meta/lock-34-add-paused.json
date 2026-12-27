@@ -1,0 +1,29 @@
+{
+ "name": "lock-34-add-paused",
+ "title": "頻道暫停時加成員",
+ "how": "點🔒 頻道右上角的設定圖示 › 加入成員（頻道已暫停）",
+ "chars": 89,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "err.channel.paused",
+  "e2e.title",
+  "e2e.add.lead",
+  "e2e.add.nobody",
+  "e2e.add.cannot",
+  "e2e.add.nokeys",
+  "e2e.add.mcp"
+ ],
+ "words": [
+  "our-trip",
+  "選要加入的成員，下一步要核對一串數字。",
+  "目前沒有可以加入的成員。",
+  "還不能加入",
+  "阿",
+  "阿哲還沒設定 🔒 頻道的鑰匙",
+  "@scout頻道已暫停，不能加入新的 bot。先恢復頻道再試一次",
+  "@coder沒有用連線程式，伺服器會讀到內容，所以進不來"
+ ]
+}

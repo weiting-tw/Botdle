@@ -1,0 +1,33 @@
+{
+ "name": "file-47-pptx-missing",
+ "title": "簡報裡有隱藏、讀不出來的頁",
+ "how": "點訊息裡的附件",
+ "chars": 78,
+ "size": {
+  "width": 390,
+  "height": 1000
+ },
+ "keys": [
+  "file.download",
+  "office.chart",
+  "office.embedded.object",
+  "office.slide",
+  "office.slide.broken",
+  "office.slide.hidden",
+  "office.simple"
+ ],
+ "words": [
+  "parts.pptx2 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "第 1 頁，共 4 頁",
+  "開場",
+  "第 2 頁，共 4 頁（隱藏的投影片）",
+  "備用的一頁",
+  "第 3 頁，共 4 頁",
+  "數字",
+  "（圖表，請下載後看）（嵌入的物件，請下載後看）",
+  "第 4 頁，共 4 頁",
+  "（這一頁讀不出來）"
+ ]
+}

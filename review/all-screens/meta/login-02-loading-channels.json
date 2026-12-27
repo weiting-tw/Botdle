@@ -1,0 +1,17 @@
+{
+ "name": "login-02-loading-channels",
+ "title": "打開中（已登入）",
+ "how": "登入過的裝置再打開 Botdle，頻道還沒讀到的那一下",
+ "chars": 7,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "load.channels"
+ ],
+ "words": [
+  "Botdle",
+  "載入你的頻道…"
+ ]
+}

@@ -1,0 +1,14 @@
+{
+ "name": "file-58-audio",
+ "title": "送出前先聽錄音",
+ "how": "點訊息框左邊的迴紋針 › 選錄音 › 點那個附件",
+ "chars": 2,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [],
+ "words": [
+  "tone.wav4 KB"
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "name": "bot-52-state-member",
+ "title": "別人的 bot：只聽主人和真人",
+ "how": "以一般成員身分，點左上選單 › 在 bot 名單點這個 bot",
+ "chars": 83,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "duty.none",
+  "duty.in",
+  "botcard.here",
+  "botcard.none.who",
+  "members.remove.this",
+  "bot.tab.state",
+  "bot.tab.rights",
+  "bot.audience.owner",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "bot.every",
+  "arrived.one",
+  "chain.failed",
+  "approval.to"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder只聽真人",
+  "狀態",
+  "權限",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "工作區的擁有者或管理員可以在這裡寫。",
+  "最後回應 剛剛",
+  "約每 10 秒檢查一次",
+  "主人：阿明",
+  "這個 bot 只聽 阿明 的，其他人 @ 它不會叫醒它。",
+  "在訊息裡叫它"
+ ]
+}

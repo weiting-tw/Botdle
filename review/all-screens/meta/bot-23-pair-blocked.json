@@ -1,0 +1,25 @@
+{
+ "name": "bot-23-pair-blocked",
+ "title": "配對碼輸錯太多次",
+ "how": "點左上選單 › 新增 bot › 我手上有配對碼 › 連續輸錯 › 查詢",
+ "chars": 23,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "add.title.pair",
+  "pair.code",
+  "pair.lookup",
+  "pair.blocked",
+  "mins",
+  "every.mins"
+ ],
+ "words": [
+  "用配對碼",
+  "配對碼",
+  "查詢",
+  "輸錯太多次了，請 10 分鐘後再試",
+  "ABCD-EFGH"
+ ]
+}

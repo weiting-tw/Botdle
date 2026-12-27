@@ -1,0 +1,32 @@
+{
+ "name": "chat-03-guide-hello-sent",
+ "title": "新手引導第 1 步：等內建的 bot 回覆",
+ "how": "按 ↑ 送出打招呼的話，再點開訊息上方的「跟內建的 bot 說句話」",
+ "chars": 47,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "empty.hello",
+  "guide.hello",
+  "guide.hello.sent",
+  "guide.own"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "1/3跟內建的 bot 說句話",
+  "送出了，等 @echo 回你，通常幾秒鐘。",
+  "直接接我的 bot",
+  "今天",
+  "03:17",
+  "@echo 你好",
+  "送出",
+  "輸入訊息"
+ ]
+}

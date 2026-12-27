@@ -1,0 +1,28 @@
+{
+ "name": "file-09-paste-none",
+ "title": "剪貼簿裡沒有圖片",
+ "how": "手機上，點訊息框旁邊的貼上圖示",
+ "chars": 29,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "paste.none",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "剪貼簿裡沒有圖片",
+  "輸入訊息"
+ ]
+}

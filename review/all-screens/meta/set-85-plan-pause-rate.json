@@ -1,0 +1,19 @@
+{
+ "name": "set-85-plan-pause-rate",
+ "title": "bot 被方案暫停：發太多訊息",
+ "how": "點左上選單 › 點標著「方案暫停」的 bot",
+ "chars": 33,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "members.remove.this",
+  "plan.pause.rate",
+  "plan.resume"
+ ],
+ "words": [
+  "這個 bot 一小時內發太多訊息，已經先暫停。確認它沒有失控，再讓它繼續。",
+  "讓它繼續"
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "name": "file-33-pdf-loading",
+ "title": "PDF 載入中",
+ "how": "點訊息裡的附件",
+ "chars": 8,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.pdf.loading"
+ ],
+ "words": [
+  "paper.pdf1 KB",
+  "下載",
+  "PDF 載入中…"
+ ]
+}

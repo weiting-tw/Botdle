@@ -1,0 +1,23 @@
+{
+ "name": "set-34-passkey-tip",
+ "title": "登入後，問要不要加 passkey",
+ "how": "用信登入，還沒有 passkey，頻道上方會出現",
+ "chars": 30,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "join.no",
+  "devices.signed",
+  "devices.which",
+  "passkeys.add",
+  "passkeys.tip",
+  "passkeys.tip.no"
+ ],
+ "words": [
+  "加一支 passkey，下次用 Face ID、指紋或電腦密碼就能登入，不用等信。",
+  "新增 passkey",
+  "先不要"
+ ]
+}

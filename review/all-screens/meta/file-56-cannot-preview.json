@@ -1,0 +1,17 @@
+{
+ "name": "file-56-cannot-preview",
+ "title": "選好的附件不能預覽",
+ "how": "點訊息框左邊的迴紋針 › 選影片 › 點那個附件",
+ "chars": 29,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "viewer.cannot"
+ ],
+ "words": [
+  "clip.mov1 KB",
+  "這個瀏覽器不能預覽這種格式，但還是可以傳出去，對方可以下載。"
+ ]
+}

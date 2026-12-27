@@ -1,0 +1,28 @@
+{
+ "name": "file-40-xlsx",
+ "title": "看 Excel 表格",
+ "how": "點訊息裡的附件",
+ "chars": 62,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "office.simple"
+ ],
+ "words": [
+  "b.xlsx14 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "銷售",
+  "第二張",
+  "很長",
+  "A\tB\tC\tD\tE",
+  "1\t品項\t數量\t單價\t日期\t占比",
+  "2\t=危險<img src=x>\t1234\tNT$1,234.50\t2026/12/22\t25.6%",
+  "3\t時間\t2026/01/02 03:04\t09:05:00",
+  "5\t合併",
+  "7\t\t=SUM(B2:B3)"
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "name": "bot-95-revoked",
+ "title": "已撤銷，可以刪除 bot 了",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 連線 › 撤銷 › 撤銷連線",
+ "chars": 73,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "members.remove.this",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "bot.connection",
+  "bot.revoke.done",
+  "bot.danger",
+  "bot.delete",
+  "bot.delete.help",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "已撤銷@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "危險區",
+  "刪除後它會離開所有頻道，@名字 可以給新的 bot 用；它發過的訊息會留著，顯示為已刪除的 bot。",
+  "刪除這個 bot",
+  "已撤銷，2 則未完成的訊息標為失敗。"
+ ]
+}

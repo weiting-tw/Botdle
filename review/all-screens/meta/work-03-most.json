@@ -1,0 +1,38 @@
+{
+ "name": "work-03-most",
+ "title": "工作：太多了，只列最近的",
+ "how": "點左上選單 › 工作 › 捲到最下面（有好幾百件任務時）",
+ "chars": 144,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.title",
+  "work.done.count",
+  "work.most.waits",
+  "work.most.open",
+  "work.most.done",
+  "search.found",
+  "ago.hours",
+  "hours",
+  "every.hours"
+ ],
+ "words": [
+  "工作",
+  "第 512 件事待認領# general9 小時前",
+  "第 513 件事待認領# general9 小時前",
+  "第 514 件事待認領# general9 小時前",
+  "第 515 件事待認領# general9 小時前",
+  "第 516 件事待認領# general9 小時前",
+  "第 517 件事待認領# general9 小時前",
+  "第 518 件事待認領# general9 小時前",
+  "第 519 件事待認領# general9 小時前",
+  "第 520 件事待認領# general9 小時前",
+  "春季出遊",
+  "30 天內完成 320 件",
+  "沒回覆的 @ 和核准只列最近 100 則",
+  "未完成的只列最近 500 件",
+  "完成的只列最近 200 件"
+ ]
+}

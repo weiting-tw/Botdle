@@ -1,0 +1,32 @@
+{
+ "name": "lock-19-join-other-channel",
+ "title": "輸入頻道代碼：別的頻道的代碼",
+ "how": "輸入頻道代碼的畫面 › 貼上另一個頻道的代碼 › 確認代碼",
+ "chars": 77,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "save.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.chcode.show",
+  "e2e.chcode.enter",
+  "e2e.chcode.go",
+  "e2e.join.lead",
+  "e2e.join.why",
+  "e2e.why.otherchannel"
+ ],
+ "words": [
+  "our-trip",
+  "有人把你加進這個 🔒 頻道了。跟他要頻道代碼，在這裡輸入。",
+  "頻道代碼",
+  "請對方當面、打電話或用別的 App 給你，不要用 Botdle 傳。這和你的救援碼不一樣。",
+  "沒存成功：這是另一個頻道的代碼。",
+  "確認代碼",
+  "bdc1_fE1_33v7RSC92HswJkpoeQAAAAEE2uFax7MxUkT90yx7YLtIpdB4x-Y4g6H2IaAbZzy4A1c4gHk"
+ ]
+}

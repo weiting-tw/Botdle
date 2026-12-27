@@ -1,0 +1,14 @@
+{
+ "name": "file-57-video",
+ "title": "送出前先看影片",
+ "how": "點訊息框左邊的迴紋針 › 選影片 › 點那個附件",
+ "chars": 2,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [],
+ "words": [
+  "film.webm1 KB"
+ ]
+}

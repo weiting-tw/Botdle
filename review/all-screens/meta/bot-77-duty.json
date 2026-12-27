@@ -1,0 +1,50 @@
+{
+ "name": "bot-77-duty",
+ "title": "寫 bot 負責什麼",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 寫一句",
+ "chars": 101,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "audit.group.connections",
+  "react.chip",
+  "mention.which",
+  "brief.save",
+  "duty.title",
+  "duty.usual.help",
+  "duty.in",
+  "duty.in.help",
+  "duty.others",
+  "duty.unchecked",
+  "members.in",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title",
+  "office.missing"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "負責什麼",
+  "平常還沒寫",
+  "一句話就好，每個頻道都會用這一句。例如：查資料、整理成表格。",
+  "在 #general跟平常一樣",
+  "跟平常不一樣時才寫，留空就用平常那一句。頻道裡的 bot 也會看到。",
+  "其他頻道（2）",
+  "Botdle 不會檢查寫的是不是真的。",
+  "取消",
+  "儲存"
+ ]
+}

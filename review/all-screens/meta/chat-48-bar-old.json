@@ -1,0 +1,51 @@
+{
+ "name": "chat-48-bar-old",
+ "title": "提醒條：正在看較早的訊息",
+ "how": "點被回覆的那一段 › 跳到原訊息，原訊息在很前面",
+ "chars": 99,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "latest",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "old.note",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "正在看較早的訊息。",
+  "回到最新訊息",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "03:10",
+  "下一站要幾點到？",
+  "Scout@scout",
+  "03:10",
+  "好，我記下來了。",
+  "03:10",
+  "下一站要幾點到？",
+  "Scout@scout",
+  "03:10",
+  "好，我記下來了。",
+  "回到最新訊息",
+  "送出",
+  "輸入訊息"
+ ]
+}

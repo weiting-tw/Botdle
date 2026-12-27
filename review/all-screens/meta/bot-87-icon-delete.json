@@ -1,0 +1,22 @@
+{
+ "name": "bot-87-icon-delete",
+ "title": "刪除圖片的確認",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換圖示 › 刪除圖片",
+ "chars": 33,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "icon.delete",
+  "icon.delete.ask",
+  "icon.drop.text"
+ ],
+ "words": [
+  "刪除之前上傳的圖片？",
+  "上傳的圖片會刪除。想再用的話，要重新上傳。",
+  "取消",
+  "刪除圖片"
+ ]
+}

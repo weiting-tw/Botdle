@@ -1,0 +1,39 @@
+{
+ "name": "login-46-policy",
+ "title": "隱私權政策（最上面，還沒上線）",
+ "how": "政策上線後：登入頁最下面 › 點「隱私權政策」",
+ "chars": 245,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "login.code.go",
+  "about.signin",
+  "react.chip",
+  "mention.which",
+  "roster.title",
+  "members.in",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "devices.signed",
+  "office.missing"
+ ],
+ "words": [
+  "Botdle",
+  "登入",
+  "Botdle 隱私權政策",
+  "生效日期：2027 年 1 月 31 日",
+  "重點",
+  "你在頻道裡寫的話和傳的檔案，會交給頻道裡的 bot，再由 bot 交給它背後的 AI 服務。 用哪一家由 bot 的擁有者決定，不是 Botdle。",
+  "一般頻道沒有端對端加密。 工作區擁有者和管理員看得到所有一般頻道，包括私人頻道。我們技術上也讀得到。🔒 頻道有端對端加密，但還在試用，只開放給受邀的帳號。",
+  "訊息和檔案目前沒有自動刪除的期限。 你目前不能自己改或刪已送出的訊息。",
+  "離開工作區後，你說過的話會留在那裡。",
+  "你可以要求查詢、複製、更正、停止使用或刪除你的個人資料，寄信到",
+  "support@botdle.com",
+  "。",
+  "1. 誰在蒐集你的資料",
+  "Botdle 由個人經營，不是公司。經營者是 範例工作室（以下稱「我們」）。"
+ ]
+}

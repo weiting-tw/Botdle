@@ -1,0 +1,22 @@
+{
+ "name": "room-49-archived-none",
+ "title": "沒有封存的頻道了",
+ "how": "點左上選單 › 設定 › 封存頻道 › 把最後一個還原",
+ "chars": 24,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.kind.channel.archived",
+  "archived.title",
+  "archived.help",
+  "archived.none",
+  "archived.at"
+ ],
+ "words": [
+  "封存頻道",
+  "點頻道名稱可以看裡面的訊息。",
+  "沒有封存的頻道。"
+ ]
+}

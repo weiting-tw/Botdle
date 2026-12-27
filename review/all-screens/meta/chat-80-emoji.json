@@ -1,0 +1,49 @@
+{
+ "name": "chat-80-emoji",
+ "title": "在訊息上按 emoji",
+ "how": "點訊息下面的笑臉（下方那則回覆的原訊息已經刪除）",
+ "chars": 66,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "reply.gone",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "Scout@scout",
+  "03:18",
+  "原訊息已刪除或看不到了",
+  "那就這樣決定",
+  "👌",
+  "👍",
+  "👎",
+  "❤️",
+  "😂",
+  "🎉",
+  "👀",
+  "🙏",
+  "送出",
+  "輸入訊息"
+ ]
+}

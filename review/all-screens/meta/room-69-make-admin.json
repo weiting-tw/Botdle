@@ -1,0 +1,23 @@
+{
+ "name": "room-69-make-admin",
+ "title": "設為管理員",
+ "how": "點左上選單 › 設定 › 成員 › 點成員 › 設為管理員",
+ "chars": 39,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "people.manage",
+  "people.admin",
+  "people.admin.ask",
+  "people.admin.text"
+ ],
+ "words": [
+  "要把 阿明 設為管理員嗎？",
+  "管理員看得到所有頻道，也能邀請和移除成員、管理 bot。",
+  "取消",
+  "設為管理員"
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "name": "file-13-over-ten",
+ "title": "放回來之後附件超過 10 個",
+ "how": "附件沒送成功 › 又選了別的附件 › 點「放回輸入框」",
+ "chars": 54,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "file.over"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:18",
+  "把筆記傳上來吧",
+  "TXTnotes-0.txt1 KB",
+  "×",
+  "TXTnotes-1.txt1 KB",
+  "×",
+  "TXTnotes-2.txt1 KB",
+  "×",
+  "TXTnotes-3.txt1 KB",
+  "送出",
+  "現在有 12 個附件，一則訊息最多 10 個，請先移除 2 個",
+  "輸入訊息"
+ ]
+}

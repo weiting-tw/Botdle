@@ -1,0 +1,43 @@
+{
+ "name": "set-35-look",
+ "title": "一般與外觀",
+ "how": "點左上選單 › 齒輪「設定」 › 一般與外觀",
+ "chars": 55,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "install.open",
+  "audit.system",
+  "me.menu.go",
+  "sound.label",
+  "install.go",
+  "look.part",
+  "look.general",
+  "look.title",
+  "look.mode",
+  "look.system",
+  "look.light",
+  "look.dark",
+  "look.theme",
+  "look.help",
+  "look.lang"
+ ],
+ "words": [
+  "一般與外觀",
+  "外觀",
+  "主題",
+  "系統",
+  "淺色",
+  "深色",
+  "主色",
+  "一般",
+  "新訊息音效",
+  "安裝成 app",
+  "安裝",
+  "只影響這台裝置。",
+  "要換語言，按左下角你的名字。",
+  "打開帳號選單"
+ ]
+}

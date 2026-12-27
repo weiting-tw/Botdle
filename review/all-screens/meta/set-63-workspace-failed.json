@@ -1,0 +1,26 @@
+{
+ "name": "set-63-workspace-failed",
+ "title": "讀不到工作區（成員頁也一樣）",
+ "how": "點左上選單 › 齒輪「設定」 › 工作區，伺服器沒有回應",
+ "chars": 20,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "load.failed",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "set.ws",
+  "err.unknown",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "工作區",
+  "載入失敗：發生錯誤，請再試一次",
+  "再試一次"
+ ]
+}

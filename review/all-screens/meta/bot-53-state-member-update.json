@@ -1,0 +1,51 @@
+{
+ "name": "bot-53-state-member-update",
+ "title": "別人的 bot：成員都能叫，有新版",
+ "how": "以一般成員身分，點左上選單 › 在 bot 名單點這個 bot",
+ "chars": 108,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.at_once",
+  "duty.none",
+  "duty.in",
+  "botcard.here",
+  "botcard.none.who",
+  "members.remove.this",
+  "bot.tab.state",
+  "bot.tab.rights",
+  "bot.audience.members",
+  "guard.cannot.why",
+  "upd.new",
+  "upd.why.old",
+  "upd.owner",
+  "bot.last.seen",
+  "bot.every",
+  "arrived.one",
+  "chain.failed",
+  "approval.to"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "權限",
+  "有新版 0.12.0",
+  "它的連線程式是舊版，還不會自己更新。",
+  "請它的主人更新。",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "工作區的擁有者或管理員可以在這裡寫。",
+  "最後回應 剛剛",
+  "約每 10 秒檢查一次",
+  "主人：阿明",
+  "被 @ 就會處理",
+  "工作區的成員都能叫這個 bot 做事。",
+  "在訊息裡叫它"
+ ]
+}

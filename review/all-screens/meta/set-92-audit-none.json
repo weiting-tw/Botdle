@@ -1,0 +1,22 @@
+{
+ "name": "set-92-audit-none",
+ "title": "稽核紀錄，沒有符合的",
+ "how": "點左上選單 › 齒輪「設定」 › 稽核紀錄，選了沒有紀錄的條件",
+ "chars": 48,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.title",
+  "audit.help",
+  "audit.filters",
+  "audit.none"
+ ],
+ "words": [
+  "稽核紀錄",
+  "誰在什麼時候做了什麼。只有工作區的擁有者和管理員看得到，紀錄不能修改或刪除。",
+  "篩選",
+  "沒有符合的紀錄。"
+ ]
+}

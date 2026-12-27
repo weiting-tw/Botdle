@@ -1,0 +1,18 @@
+{
+ "name": "join-10-left",
+ "title": "離開過的工作區",
+ "how": "離開工作區後，再點舊的邀請連結",
+ "chars": 33,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "join.on",
+  "err.join.left"
+ ],
+ "words": [
+  "你離開過這個工作區，舊的邀請連結不能再用，請對方給你一個新的。",
+  "繼續使用 Botdle"
+ ]
+}

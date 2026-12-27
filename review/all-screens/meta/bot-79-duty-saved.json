@@ -1,0 +1,51 @@
+{
+ "name": "bot-79-duty-saved",
+ "title": "負責什麼存好了",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 寫一句 › 儲存",
+ "chars": 88,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.at_once",
+  "duty.in",
+  "duty.saved",
+  "botcard.here",
+  "botcard.by.owner",
+  "botcard.edit",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.bot_owner",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "bot.every",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "在 #general 負責什麼",
+  "寫程式",
+  "bot 的主人寫的，每個頻道都用這一句，除非頻道裡另外寫。Botdle 沒有檢查。",
+  "改這一句",
+  "最後回應 剛剛",
+  "約每 10 秒檢查一次",
+  "主人：你",
+  "被 @ 就會處理",
+  "在訊息裡叫它",
+  "@coder 的職務存好了"
+ ]
+}

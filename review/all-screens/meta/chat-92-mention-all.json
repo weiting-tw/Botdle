@@ -1,0 +1,39 @@
+{
+ "name": "chat-92-mention-all",
+ "title": "@all 的說明",
+ "how": "在輸入框打 @all",
+ "chars": 70,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "send",
+  "react.chip",
+  "all.wakes",
+  "all.only",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "4 個 bot，3 個連著",
+  "+2",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "@all 會叫醒這個頻道的 3 個 bot。@writer 只聽真人點名，要另外 @。",
+  "送出",
+  "@all 誰有空？"
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "name": "work-25-menu-open",
+ "title": "已經是任務的訊息的選單",
+ "how": "點訊息下面的 ⋯",
+ "chars": 67,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.show",
+  "channel.sub",
+  "latest",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "search.view.label",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.bots",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "4 個 bot，3 個連著",
+  "+2",
+  "👀@writer",
+  "🎉@coder",
+  "👌@scout",
+  "阿",
+  "阿明03:19",
+  "我看可以，@scout 你覺得呢？",
+  "👀@coder、@scout",
+  "👍@scout",
+  "阿",
+  "再加一站",
+  "03:19",
+  "@all 誰有空？",
+  "👀@coder",
+  "👌@scout",
+  "查看 2 個 bot 狀態：2 已回覆",
+  "回到最新訊息",
+  "送出",
+  "打開任務",
+  "輸入訊息"
+ ]
+}

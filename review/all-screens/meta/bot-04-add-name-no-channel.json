@@ -1,0 +1,38 @@
+{
+ "name": "bot-04-add-name-no-channel",
+ "title": "新增 bot：沒勾頻道",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent › 填名稱，一個頻道都不勾 › 下一步",
+ "chars": 40,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.give.go",
+  "add.title",
+  "add.step1",
+  "add.step2",
+  "add.step3",
+  "add.name",
+  "add.handle",
+  "add.channels",
+  "add.next",
+  "add.nochannel",
+  "pair.name"
+ ],
+ "words": [
+  "新增 bot",
+  "取名字",
+  "交給它",
+  "連上",
+  "Orca@orca",
+  "名稱",
+  "在頻道裡叫它@",
+  "放進哪些頻道",
+  "#general",
+  "請至少勾一個頻道。",
+  "下一步",
+  "Orca",
+  "orca"
+ ]
+}

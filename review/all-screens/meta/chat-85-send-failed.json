@@ -1,0 +1,47 @@
+{
+ "name": "chat-85-send-failed",
+ "title": "訊息沒送出",
+ "how": "送出時伺服器出問題",
+ "chars": 87,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "send.failed",
+  "out.again",
+  "out.back",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "err.unknown"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "03:19",
+  "這是上次的照片",
+  "paper.pdf",
+  "沒送出：發生錯誤，請再試一次",
+  "重送",
+  "放回輸入框",
+  "送出",
+  "沒送出：發生錯誤，請再試一次",
+  "輸入訊息"
+ ]
+}

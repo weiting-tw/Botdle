@@ -1,0 +1,22 @@
+{
+ "name": "room-30-remove-bot",
+ "title": "把 bot 移出頻道",
+ "how": "點右上的調整圖示（頻道設定） › 點 bot › 移出",
+ "chars": 39,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "members.remove",
+  "members.remove.ask",
+  "members.remove.text"
+ ],
+ "words": [
+  "把 @coder 移出這個頻道？",
+  "之後在這裡 @ 它不會叫醒它。bot 本身不會被刪掉，隨時可以再加回來。",
+  "取消",
+  "移出"
+ ]
+}

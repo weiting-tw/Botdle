@@ -1,0 +1,18 @@
+{
+ "name": "set-12-device-done",
+ "title": "那台裝置登出了",
+ "how": "在上一個問題按「登出」",
+ "chars": 5,
+ "size": {
+  "width": 390,
+  "height": 1033
+ },
+ "keys": [
+  "roster.title",
+  "limits.paused.since",
+  "devices.done"
+ ],
+ "words": [
+  "「iPhone · Safari」登出了"
+ ]
+}

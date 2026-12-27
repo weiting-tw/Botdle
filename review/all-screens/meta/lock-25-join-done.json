@@ -1,0 +1,28 @@
+{
+ "name": "lock-25-join-done",
+ "title": "頻道代碼對了",
+ "how": "輸入頻道代碼的畫面 › 貼上對的代碼 › 確認代碼",
+ "chars": 61,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.empty",
+  "e2e.empty.help",
+  "e2e.chcode.ok"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，2 人和 1 個 bot",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "代碼對了，可以發言了",
+  "輸入訊息"
+ ]
+}

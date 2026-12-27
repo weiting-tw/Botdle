@@ -1,0 +1,26 @@
+{
+ "name": "login-44-moved-keys",
+ "title": "舊網址：瀏覽器裡有 🔒 頻道的鑰匙",
+ "how": "用過 🔒 頻道的瀏覽器，打開舊網址",
+ "chars": 96,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "devices.signed",
+  "devices.which",
+  "e2e.title",
+  "e2e.lost.go"
+ ],
+ "words": [
+  "Botdle",
+  "Botdle 搬到新網址了",
+  "這個瀏覽器裡有 🔒 頻道的鑰匙，不會跟著搬過去。先準備好救援碼，在新網址登入後輸入就能打開。",
+  "前往 app.botdle.com",
+  "救援碼不見了，先回舊網頁換一組。新網址打得開之後，也回舊網頁登出，把這裡的鑰匙刪掉。",
+  "打開舊網頁",
+  "跟著裝置"
+ ]
+}

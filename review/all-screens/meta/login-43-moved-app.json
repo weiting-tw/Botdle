@@ -1,0 +1,22 @@
+{
+ "name": "login-43-moved-app",
+ "title": "舊網址：裝在主畫面的 app",
+ "how": "打開從舊網址裝到主畫面的 Botdle",
+ "chars": 48,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "devices.signed",
+  "devices.which"
+ ],
+ "words": [
+  "Botdle",
+  "Botdle 搬到新網址了",
+  "請用瀏覽器打開新網址，登入後再加到主畫面一次。新的能用了，再刪掉這個舊的。",
+  "前往 app.botdle.com",
+  "跟著裝置"
+ ]
+}

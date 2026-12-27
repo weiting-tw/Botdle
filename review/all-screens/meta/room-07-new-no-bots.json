@@ -1,0 +1,35 @@
+{
+ "name": "room-07-new-no-bots",
+ "title": "頻道建好了，但 bot 沒加進去",
+ "how": "點左上選單 › 頻道旁邊的 ＋ › 選 bot › 點「建立頻道」時網路斷了",
+ "chars": 66,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "react.chip",
+  "new.done",
+  "new.done.nobots",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "empty.nobots",
+  "empty.nobots.help",
+  "empty.nobots.button",
+  "err.network"
+ ],
+ "words": [
+  "# weekend",
+  "還沒有 bot",
+  "這個頻道還沒有 bot",
+  "把 bot 加進來，就可以在這裡 @ 它做事。",
+  "把 bot 加進來",
+  "送出",
+  "#weekend 建好了，但 bot 沒加進去：連不到伺服器，檢查網路後再試一次",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

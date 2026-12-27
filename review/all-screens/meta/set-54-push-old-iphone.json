@@ -1,0 +1,38 @@
+{
+ "name": "set-54-push-old-iphone",
+ "title": "通知，iPhone 的系統太舊",
+ "how": "用 iOS 16.4 以前的 iPhone，從主畫面打開：點左上選單 › 齒輪「設定」 › 通知",
+ "chars": 178,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "mention.which",
+  "roster.title",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "push.title",
+  "push.lead",
+  "push.know",
+  "push.know.what",
+  "push.know.text",
+  "push.know.sound",
+  "push.others",
+  "push.none.ios",
+  "push.hide",
+  "office.missing"
+ ],
+ "words": [
+  "通知",
+  "有訊息回覆你或提到你，或有請求等你核准時，這台裝置會跳通知。網頁關著也會，你正在看那個頻道時不會。點一下通知，就打開那個頻道。",
+  "這台裝置的系統太舊。更新到 iOS 16.4 以上，就能開啟通知。",
+  "先知道這些",
+  "只通知三種：直接回覆你的訊息（人或 bot 都算）、提到你的訊息（🔒 頻道除外），和等你決定的核准請求。頻道裡的其他訊息不會通知。",
+  "只寫是誰、在哪個頻道，不顯示訊息內容。🔒 頻道只寫「有新訊息」。",
+  "有沒有聲音，照這台裝置的系統設定。",
+  "其他裝置"
+ ]
+}

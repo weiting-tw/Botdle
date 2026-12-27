@@ -1,0 +1,41 @@
+{
+ "name": "file-06-refused-together",
+ "title": "一次選的檔案裡有幾個不能傳：執行檔、太大、空的、超過 10 個",
+ "how": "點訊息框左邊的迴紋針 › 一次選很多檔案",
+ "chars": 61,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "mention.which",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "file.program",
+  "file.empty",
+  "file.toobig",
+  "file.toomany",
+  "office.missing",
+  "err.toomany"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "照片",
+  "TXTnotes-0.txt1 KB",
+  "×",
+  "TXTnotes-1.txt1 KB",
+  "×",
+  "TXTnotes-2.txt1 KB",
+  "×",
+  "TXTnotes-3.txt1 KB",
+  "送出",
+  "不能傳執行檔（setup.exe） photo-big.png 太大：這種檔案最多 10 MB empty.txt 是空的檔案，不能傳 一則訊息最多 10 個附件",
+  "輸入訊息"
+ ]
+}

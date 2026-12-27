@@ -1,0 +1,37 @@
+{
+ "name": "file-04-undo-too-many",
+ "title": "復原時附件已滿 10 個",
+ "how": "移除附件 › 再加到 10 個 › 點「復原」",
+ "chars": 40,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "file.undo.toomany",
+  "file.toomany",
+  "err.toomany"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "照片",
+  "WAVtone.wav4 KB",
+  "×",
+  "PDFpaper.pdf1 KB",
+  "×",
+  "DOCXa.docx37 KB",
+  "×",
+  "TXTnotes.txt1 KB",
+  "送出",
+  "有 2 個沒放回：一則訊息最多 10 個附件",
+  "輸入訊息"
+ ]
+}

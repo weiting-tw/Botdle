@@ -1,0 +1,47 @@
+{
+ "name": "bot-38-not-started",
+ "title": "bot 的狀態：還沒啟動",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（拿到憑證但沒啟動）",
+ "chars": 61,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "health.idle",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.connection",
+  "fix.idle",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "已拿到憑證，還沒啟動@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "還沒啟動。在那台電腦執行：",
+  "botdle run --profile coder",
+  "複製",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "主人：你",
+  "在訊息裡叫它"
+ ]
+}

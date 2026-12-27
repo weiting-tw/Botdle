@@ -1,0 +1,25 @@
+{
+ "name": "bot-86-icon-plan",
+ "title": "圖示：方案沒有這個功能",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換圖示（目前的方案沒有自己的圖示）",
+ "chars": 49,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.back",
+  "icon.title",
+  "icon.delete",
+  "icon.plan.yours",
+  "icon.kept",
+  "plan.open"
+ ],
+ "words": [
+  "Scout 的圖示",
+  "自己的圖示是 Pro 方案的功能。換到 Pro 後就能上傳。",
+  "之前上傳的圖片還留著，回到 Pro 就會再出現。",
+  "看方案",
+  "刪除圖片"
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "name": "room-04-new-taken",
+ "title": "新增頻道：名字已經有人用",
+ "how": "點左上選單 › 頻道旁邊的 ＋ › 打已經有的名字 › 點「建立頻道」",
+ "chars": 85,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "mention.which",
+  "new.title",
+  "new.name.help",
+  "new.pick",
+  "new.pick.help",
+  "new.submit",
+  "new.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "office.missing",
+  "err.taken"
+ ],
+ "words": [
+  "新增頻道",
+  "頻道名稱#",
+  "用英文小寫、數字、- 或 _。空格會自動換成 -。",
+  "要放哪些 bot 進來（可以不選）",
+  "Ada",
+  "Coder",
+  "Newcomer",
+  "Planner",
+  "Scout",
+  "Writer",
+  "不選也能先建立，之後隨時可以在頻道設定裡加減。",
+  "沒有建成：這個名字已經有人用了，換一個試試",
+  "建立頻道",
+  "general"
+ ]
+}

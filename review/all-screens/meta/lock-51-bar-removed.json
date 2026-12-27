@@ -1,0 +1,29 @@
+{
+ "name": "lock-51-bar-removed",
+ "title": "你被移出這個頻道",
+ "how": "管理者把你移除 › 點左上選單 › 選一個 🔒 頻道",
+ "chars": 73,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder.short",
+  "send",
+  "search.elsewhere",
+  "roster.title",
+  "e2e.sub",
+  "e2e.bar.removed",
+  "e2e.empty",
+  "e2e.empty.help"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 1 個 bot",
+  "你已經不在這個頻道的成員名單裡，讀不到新訊息。",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "輸入訊息"
+ ]
+}

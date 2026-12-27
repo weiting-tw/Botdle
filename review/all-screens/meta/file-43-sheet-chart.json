@@ -1,0 +1,29 @@
+{
+ "name": "file-43-sheet-chart",
+ "title": "工作表是圖表",
+ "how": "點 Excel 檔 › 點上面的工作表名稱",
+ "chars": 44,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "office.chart",
+  "office.sheet.chart",
+  "office.simple"
+ ],
+ "words": [
+  "parts.xlsx152 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "小表",
+  "空的",
+  "圖表",
+  "壞的",
+  "很寬",
+  "很長",
+  "又寬又長",
+  "這張工作表是圖表，請下載後看。"
+ ]
+}

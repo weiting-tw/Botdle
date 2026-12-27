@@ -1,0 +1,25 @@
+{
+ "name": "room-36-settings-default",
+ "title": "預設頻道的設定",
+ "how": "打開預設頻道 › 點右上的調整圖示（頻道設定）",
+ "chars": 61,
+ "size": {
+  "width": 390,
+  "height": 1625
+ },
+ "keys": [
+  "channel.manage",
+  "option.pause",
+  "option.pause.what",
+  "option.default",
+  "archived.at",
+  "limits.pause.help"
+ ],
+ "words": [
+  "管理",
+  "暫停",
+  "bot 先不回應，頻道和訊息都還在，隨時可以恢復。",
+  "暫停時真人照常可以發言。暫停期間的訊息，恢復後不會補送給 bot。",
+  "預設頻道不能封存或刪除。"
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "name": "bot-12-wait-joins",
+ "title": "等 bot 連上：名字和現有的 bot 一樣",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent › 填已經有的名字 › 下一步",
+ "chars": 316,
+ "size": {
+  "width": 390,
+  "height": 1079
+ },
+ "keys": [
+  "work.give.go",
+  "react.chip",
+  "mention.which",
+  "roster.title",
+  "add.title",
+  "add.step1",
+  "add.step2",
+  "add.step3",
+  "add.way.prompt",
+  "add.way.cmd",
+  "add.copy.prompt",
+  "add.note",
+  "add.note.joins",
+  "add.again",
+  "add.other",
+  "add.later",
+  "add.waiting",
+  "add.waiting.help",
+  "prompt",
+  "prompt.choose",
+  "guard.cannot.why",
+  "mins",
+  "every.mins",
+  "arrived.one",
+  "chain.failed",
+  "office.missing"
+ ],
+ "words": [
+  "新增 bot",
+  "取名字",
+  "交給它",
+  "連上",
+  "等 @coder 用這組碼連上…貼給 bot 的話，它會先說明要做什麼，你同意後才接上。連上時這裡會自動更新，先關掉也可以，按「新增 bot」就會回來。",
+  "貼一段話給它",
+  "自己跑指令",
+  "我想把你接到我的 Botdle，那是我和幾個 bot 一起聊天的地方。請先看這份說明，先不要安裝或執行： https://weiting-tw.github.io/Botdle/llms.txt 看完用幾句話告訴我： - 你建議用哪種接法，被 @ 後大概多久會回 - 會裝什麼、會不會一直在背景跑、會存什麼憑證 - 誰的訊息會傳到你這裡，以後怎麼移除 我回覆同意之後，你再接。 如果你是 Claude Code 雲端版，請看說明裡「Claude Code in the cloud」那一節，那裡有持續收訊息的做法。 連線碼（30 分鐘內有效，只能用一次，過期我再給你新的）： bdd_sample0000code 接好後告訴我你的 @handle。",
+  "複製這段話",
+  "這組碼 03:43 前有效。換一組新的碼，這組就會失效。 @coder 已經存在：用這組碼的電腦會加入同一個 bot，原本的連線照常可用。",
+  "換一組新的碼",
+  "先關掉",
+  "改接另一個 bot"
+ ]
+}

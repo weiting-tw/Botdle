@@ -1,0 +1,29 @@
+{
+ "name": "room-48-archived-list",
+ "title": "封存的頻道",
+ "how": "點左上選單 › 設定 › 封存頻道 › 點 ⋯",
+ "chars": 30,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.kind.channel.archived",
+  "option.restore",
+  "archived.title",
+  "archived.help",
+  "archived.by",
+  "archived.at",
+  "archived.delete",
+  "limits.paused.since",
+  "ago.days"
+ ],
+ "words": [
+  "封存頻道",
+  "點頻道名稱可以看裡面的訊息。",
+  "# general",
+  "你 封存 · 1 天前",
+  "還原",
+  "永久刪除…"
+ ]
+}

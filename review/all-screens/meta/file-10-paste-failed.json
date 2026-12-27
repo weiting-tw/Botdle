@@ -1,0 +1,28 @@
+{
+ "name": "file-10-paste-failed",
+ "title": "讀不到剪貼簿",
+ "how": "手機上，點貼上圖示 › 不允許貼上",
+ "chars": 35,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "paste.failed",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "讀不到剪貼簿，請改用迴紋針附加",
+  "輸入訊息"
+ ]
+}

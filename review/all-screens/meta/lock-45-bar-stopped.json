@@ -1,0 +1,33 @@
+{
+ "name": "lock-45-bar-stopped",
+ "title": "成員名單對不上，暫停發訊息",
+ "how": "兩個管理者同時改成員 › 點左上選單 › 選一個 🔒 頻道",
+ "chars": 80,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.bar.stopped",
+  "e2e.bar.stopped.go",
+  "e2e.empty",
+  "e2e.empty.help",
+  "e2e.empty.go",
+  "e2e.add"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，2 人和 1 個 bot",
+  "這個頻道的成員名單對不上，已暫停發訊息。",
+  "看看怎麼回事",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "加入成員",
+  "送出",
+  "輸入訊息"
+ ]
+}

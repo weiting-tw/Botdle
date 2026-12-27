@@ -1,0 +1,38 @@
+{
+ "name": "chat-93-mention-nobody",
+ "title": "@all 叫不醒任何 bot",
+ "how": "頻道裡的 bot 都只聽真人點名，在輸入框打 @all",
+ "chars": 70,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "send",
+  "react.chip",
+  "all.nobody",
+  "all.only",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "這個頻道沒有 @all 能叫醒的 bot。@coder、@scout 只聽真人點名，要另外 @。",
+  "送出",
+  "@all 誰有空？"
+ ]
+}

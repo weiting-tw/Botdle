@@ -1,0 +1,34 @@
+{
+ "name": "lock-10-bar-locked-passkey",
+ "title": "在別的裝置設定過，而且有 passkey",
+ "how": "新裝置登入 › 點左上選單 › 選一個 🔒 頻道（設定過用 passkey 打開）",
+ "chars": 78,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "roster.title",
+  "set.show",
+  "e2e.state.locked.passkey",
+  "e2e.go.locked.passkey",
+  "e2e.locked.go",
+  "e2e.sub",
+  "e2e.bar.locked.passkey",
+  "e2e.bar.locked.passkey.go",
+  "e2e.empty",
+  "e2e.empty.help"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "你設定過 🔒 頻道了。用 passkey 或救援碼，就能在這台裝置用。",
+  "打開",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

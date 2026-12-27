@@ -1,0 +1,36 @@
+{
+ "name": "key-23-lost-passkey",
+ "title": "救援碼不見了，先試試每支 passkey",
+ "how": "設定過 passkey 的人，在輸入救援碼的畫面按「救援碼不見了」",
+ "chars": 163,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.title",
+  "e2e.renew.try",
+  "e2e.renew.lead",
+  "e2e.renew.check",
+  "e2e.renew.alone",
+  "e2e.renew.old",
+  "e2e.renew.passkeys",
+  "e2e.renew.yes",
+  "e2e.back"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "返回",
+  "先試試你的每一支 passkey。有一支打得開，就不用換鑰匙。",
+  "只有在救援碼不見或裝置遺失時才需要。換了以後：",
+  "每個 🔒 頻道的管理者都要重新跟你核對，核對前你讀不到新訊息。",
+  "如果頻道只有你一位管理者，沒有別人能把你加回去。只有你和 bot 的頻道，舊訊息會永遠讀不到。",
+  "舊的救援碼打不開新的鑰匙，請把舊的丟掉。",
+  "能打開 🔒 頻道的 passkey 還帶著舊的鑰匙，要刪掉再加新的。",
+  "我知道，產生新的救援碼"
+ ]
+}

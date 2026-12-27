@@ -1,0 +1,31 @@
+{
+ "name": "chat-19-guide-skipped",
+ "title": "跳過新手引導之後的提示",
+ "how": "新手引導 › 先跳過",
+ "chars": 54,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "empty.ready",
+  "empty.ready.help",
+  "empty.hello",
+  "empty.hello.button",
+  "guide.skipped"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "Echo 在這裡",
+  "用 @ 叫它，它就會回你。",
+  "說「@echo 你好」",
+  "送出",
+  "好，之後想看，按左下角的齒輪打開「設定」，「說明」裡有「新手引導」。",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "name": "room-66-link-copied",
+ "title": "邀請連結複製好了",
+ "how": "點左上選單 › 設定 › 成員 › 建立邀請連結 › 複製邀請連結",
+ "chars": 89,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copied",
+  "copied.what",
+  "what.link",
+  "audit.role.member",
+  "people.title",
+  "link.title",
+  "link.help",
+  "link.once",
+  "link.copy",
+  "link.another",
+  "link.line",
+  "link.revoke",
+  "member",
+  "devices.signed",
+  "e2e.member.person"
+ ],
+ "words": [
+  "成員",
+  "你",
+  "你擁有者",
+  "阿",
+  "阿明成員",
+  "邀請連結",
+  "拿到連結的人登入後就能加入，所以只傳給你要邀請的人。",
+  "連結只顯示這一次，現在就複製起來",
+  "http://127.0.0.1:35519/Botdle/#invite=sample-sample-sample-sample-sample-sample-",
+  "已複製 ✓",
+  "再建立一個",
+  "# general你 建立・用了 0/1 次・1月3日 到期",
+  "收回",
+  "已複製邀請連結"
+ ]
+}

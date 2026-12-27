@@ -1,0 +1,32 @@
+{
+ "name": "lock-24-join-changed-keys",
+ "title": "輸入頻道代碼：有成員的鑰匙和你核對過的不同",
+ "how": "你核對過的人換了鑰匙 › 他把你加進頻道 › 貼上代碼 › 確認代碼",
+ "chars": 84,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "save.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.chcode.show",
+  "e2e.chcode.enter",
+  "e2e.chcode.go",
+  "e2e.join.lead",
+  "e2e.join.why",
+  "e2e.why.number"
+ ],
+ "words": [
+  "our-trip",
+  "有人把你加進這個 🔒 頻道了。跟他要頻道代碼，在這裡輸入。",
+  "頻道代碼",
+  "請對方當面、打電話或用別的 App 給你，不要用 Botdle 傳。這和你的救援碼不一樣。",
+  "沒存成功：鑰匙在你核對的時候換過了，請重新核對。",
+  "確認代碼",
+  "bdc1_d5Kp-9onSsKrefV_r-BGjgAAAAHhOJw0tB6RLghaWfzFMA3PS7GYvMlbBV-LkkB_IvDzWmM4qbw"
+ ]
+}

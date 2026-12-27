@@ -1,0 +1,17 @@
+{
+ "name": "set-59-workspace-renamed",
+ "title": "工作區改名了",
+ "how": "點左上選單 › 齒輪「設定」 › 工作區 › 改名稱 › 儲存",
+ "chars": 10,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "ws.renamed",
+  "roster.title"
+ ],
+ "words": [
+  "工作區現在叫「小安的家」"
+ ]
+}

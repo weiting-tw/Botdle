@@ -1,0 +1,24 @@
+{
+ "name": "search-12-in-locked",
+ "title": "在 🔒 頻道裡搜尋",
+ "how": "打開 🔒 頻道 › 點右上的放大鏡",
+ "chars": 43,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "search.placeholder.here",
+  "search.all",
+  "search.here",
+  "search.ask",
+  "search.seen.not"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #secret-trip",
+  "只在這台裝置上找，你打的字不會送出去。",
+  "輸入要找的字，只會找 #secret-trip 的訊息。",
+  "搜尋 #secret-trip 的訊息"
+ ]
+}

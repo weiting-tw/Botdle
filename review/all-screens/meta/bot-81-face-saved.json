@@ -1,0 +1,43 @@
+{
+ "name": "bot-81-face-saved",
+ "title": "換好造型了",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換造型 › 擲骰子 › 儲存",
+ "chars": 75,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "about.control.human",
+  "audit.group.connections",
+  "react.chip",
+  "face.change",
+  "face.saved",
+  "icon.change",
+  "duty.none",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "bot.humanonly.set",
+  "bot.humanonly.help",
+  "guard.cannot.why",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "改名字Coder",
+  "換造型",
+  "換圖示",
+  "負責什麼還沒寫負責什麼",
+  "只聽真人的指令給高權限的 bot 用：只接受真人直接 @ 它，bot 發的或轉述的訊息不會叫醒它。",
+  "@coder 換好造型了"
+ ]
+}

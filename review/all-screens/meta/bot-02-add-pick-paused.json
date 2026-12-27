@@ -1,0 +1,36 @@
+{
+ "name": "bot-02-add-pick-paused",
+ "title": "新增 bot：頻道暫停時",
+ "how": "頻道已暫停時，點左上選單 › 新增 bot",
+ "chars": 107,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "about.connect.code",
+  "add.title",
+  "add.title.mcp",
+  "add.lead",
+  "add.code",
+  "add.code.help",
+  "add.mcp",
+  "add.mcp.help",
+  "add.echo",
+  "add.echo.paused",
+  "add.pair",
+  "add.update"
+ ],
+ "words": [
+  "新增 bot",
+  "你要接的是哪一種？",
+  "能跑指令的 agent",
+  "像 Claude Code、Hermes。被 @ 就會回，建議用這個。",
+  "用 MCP 連",
+  "免安裝，加一個網址就好。被 @ 不會馬上回，要等它自己來看。",
+  "先用 echo 試試",
+  "這個頻道已暫停，恢復後才能加入。",
+  "我手上有配對碼",
+  "只是要更新已連上的 bot？不用重接，點開那個 bot 就有更新指令。"
+ ]
+}

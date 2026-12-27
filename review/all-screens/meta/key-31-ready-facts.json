@@ -1,0 +1,52 @@
+{
+ "name": "key-31-ready-facts",
+ "title": "鑰匙的頁面：打開「保護什麼、保護不了什麼」",
+ "how": "點左上選單 › 設定 › 帳號 › 🔒 頻道的鑰匙 › 查看鑰匙 › 🔒 頻道保護什麼、保護不了什麼",
+ "chars": 257,
+ "size": {
+  "width": 390,
+  "height": 926
+ },
+ "keys": [
+  "roster.title",
+  "e2e.title",
+  "e2e.does",
+  "e2e.does.server",
+  "e2e.does.bots",
+  "e2e.does.change",
+  "e2e.doesnt",
+  "e2e.doesnt.page",
+  "e2e.doesnt.model",
+  "e2e.doesnt.names",
+  "e2e.doesnt.people",
+  "e2e.passkey.open",
+  "e2e.passkey.first",
+  "e2e.ready.lead",
+  "e2e.facts",
+  "e2e.number",
+  "e2e.number.when",
+  "e2e.check.go",
+  "e2e.renew.go",
+  "e2e.renew.when"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "這台裝置可以讀 🔒 頻道，不用再做什麼。",
+  "你的核對碼",
+  "別人要加你進 🔒 頻道時才需要，平常不用管。",
+  "🔒 頻道保護什麼、保護不了什麼",
+  "保護什麼",
+  "Botdle 的伺服器、資料庫和備份都讀不到訊息內容。",
+  "透過 MCP 連線的 bot 進不來。",
+  "有人冒名或改過訊息，你的裝置會擋下來。",
+  "保護不了什麼",
+  "如果有人換掉這個網頁的程式，就可能在你的裝置上偷看。",
+  "頻道裡有 bot 的話，它會把讀到的內容交給背後的 AI 公司。",
+  "伺服器仍看得到頻道名稱、有誰在裡面、誰在什麼時候發言、@ 了誰。",
+  "頻道裡的人可以把內容轉給別人。",
+  "確認救援碼對不對",
+  "想用 passkey 打開 🔒 頻道，先到「設定 › 帳號」新增一支。",
+  "換一組新的鑰匙",
+  "救援碼不見或裝置遺失時才需要。換了以後，每個 🔒 頻道都要重新核對。"
+ ]
+}

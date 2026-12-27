@@ -1,0 +1,27 @@
+{
+ "name": "set-93-audit-failed",
+ "title": "讀不到稽核紀錄",
+ "how": "點左上選單 › 齒輪「設定」 › 稽核紀錄，伺服器沒有回應",
+ "chars": 57,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.title",
+  "audit.help",
+  "audit.filters",
+  "audit.failed",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.unknown"
+ ],
+ "words": [
+  "稽核紀錄",
+  "誰在什麼時候做了什麼。只有工作區的擁有者和管理員看得到，紀錄不能修改或刪除。",
+  "篩選",
+  "讀不到稽核紀錄：發生錯誤，請再試一次"
+ ]
+}

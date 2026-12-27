@@ -1,0 +1,19 @@
+{
+ "name": "file-54-not-text",
+ "title": "內容不是文字",
+ "how": "點訊息裡的附件",
+ "chars": 19,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.nottext"
+ ],
+ "words": [
+  "strange.txt1 KB",
+  "下載",
+  "這個檔案的內容不是文字，不能預覽。"
+ ]
+}

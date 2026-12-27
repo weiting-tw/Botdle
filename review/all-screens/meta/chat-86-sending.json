@@ -1,0 +1,38 @@
+{
+ "name": "chat-86-sending",
+ "title": "訊息傳送中",
+ "how": "按 ↑ 送出，網路比較慢的時候",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "03:19傳送中…",
+  "明天早上九點集合",
+  "送出",
+  "輸入訊息"
+ ]
+}

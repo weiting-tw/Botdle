@@ -1,0 +1,29 @@
+{
+ "name": "join-05-done",
+ "title": "加入工作區了",
+ "how": "點別人傳來的邀請連結 › 點「加入」",
+ "chars": 28,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "join.done",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "limits.paused.since",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "你加入「讀書會」了",
+  "輸入訊息"
+ ]
+}

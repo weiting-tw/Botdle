@@ -1,0 +1,24 @@
+{
+ "name": "oauth-06-invalid",
+ "title": "連線：要求過期",
+ "how": "太久才打開 agent 給的連線網址",
+ "chars": 37,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "work.back",
+  "oauth.failed",
+  "oauth.invalid",
+  "oauth.home"
+ ],
+ "words": [
+  "Botdle",
+  "沒辦法完成連線",
+  "授權要求無效或已過期。請回到 agent 那邊重新開始連線。",
+  "回到 Botdle",
+  "跟著裝置"
+ ]
+}

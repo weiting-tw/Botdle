@@ -1,0 +1,16 @@
+{
+ "name": "set-86-plan-pause-quota",
+ "title": "bot 被方案暫停：這個月的額度用完",
+ "how": "點左上選單 › 點標著「方案暫停」的 bot",
+ "chars": 29,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "plan.pause.quota"
+ ],
+ "words": [
+  "bot 擁有者這個月的 bot 訊息額度用完了。下個月或換方案後會自動恢復。"
+ ]
+}

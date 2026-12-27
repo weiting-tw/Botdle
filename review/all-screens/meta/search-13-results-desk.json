@@ -1,0 +1,27 @@
+{
+ "name": "search-13-results-desk",
+ "title": "電腦上的搜尋",
+ "how": "按 Ctrl K › 打「行程」",
+ "chars": 73,
+ "size": {
+  "width": 1280,
+  "height": 800
+ },
+ "keys": [
+  "search.all",
+  "search.here",
+  "search.keys.close",
+  "search.found"
+ ],
+ "words": [
+  "Esc",
+  "全部頻道",
+  "只找 #general",
+  "訊息3 則",
+  "Scout#general03:18行程第 1 版排好了，早上先去科博館",
+  "Scout#general03:17行程第 2 版排好了，早上先去科博館",
+  "Scout#general03:16行程第 3 版排好了，早上先去科博館",
+  "↑↓ 移動 Enter 選擇Esc 關閉",
+  "行程"
+ ]
+}

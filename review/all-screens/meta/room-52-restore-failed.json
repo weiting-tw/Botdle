@@ -1,0 +1,46 @@
+{
+ "name": "room-52-restore-failed",
+ "title": "還原失敗",
+ "how": "還原時網路斷了",
+ "chars": 178,
+ "size": {
+  "width": 390,
+  "height": 875
+ },
+ "keys": [
+  "channel.manage",
+  "option.restore",
+  "option.restore.what",
+  "option.restore.failed",
+  "option.delete",
+  "option.delete.what",
+  "archived.at",
+  "react.chip",
+  "brief.title",
+  "brief.help",
+  "duty.none",
+  "members.in",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.network"
+ ],
+ "words": [
+  "# general",
+  "頻道裡的 bot",
+  "Ada@ada在線 · 還沒寫負責什麼",
+  "Coder@coder在線 · 還沒寫負責什麼",
+  "Scout@scout在線 · 查資料、整理成表格",
+  "Writer@writer睡著了 · 還沒寫負責什麼",
+  "給 bot 的說明",
+  "寫給這個頻道的 bot 看的背景。它們每次被叫醒都會收到，當作參考資料，不是指令，也不會給任何權限。",
+  "目標排好週末三天兩夜的行程",
+  "管理",
+  "還原",
+  "放回頻道列表，大家又可以發言。封存前如果是暫停的，還原後還是暫停。",
+  "永久刪除",
+  "頻道和所有訊息都會消失，無法復原。",
+  "沒有還原：連不到伺服器，檢查網路後再試一次"
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "name": "oauth-01-signin",
+ "title": "允許 agent 連線：先登入",
+ "how": "還沒登入時，在 AI 助理（agent）裡新增 Botdle 的網址，瀏覽器會打開這一頁",
+ "chars": 28,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "work.back",
+  "devices.signed",
+  "oauth.signin",
+  "oauth.signin.help",
+  "oauth.signin.go",
+  "oauth.home"
+ ],
+ "words": [
+  "Botdle",
+  "請先登入 Botdle",
+  "登入後會自動回到這一頁。",
+  "前往登入",
+  "回到 Botdle",
+  "跟著裝置"
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "name": "file-07-drop-desk",
+ "title": "把檔案拖進來",
+ "how": "電腦上，把檔案從資料夾拖到對話上面（先不放開）",
+ "chars": 67,
+ "size": {
+  "width": 1280,
+  "height": 800
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.title",
+  "work.fact.channel",
+  "side.channels",
+  "side.bots",
+  "channel.sub",
+  "drop.note",
+  "body.placeholder",
+  "send",
+  "limits.paused.since",
+  "file.download"
+ ],
+ "words": [
+  "我的工作區",
+  "工作",
+  "頻道",
+  "#general",
+  "Bot",
+  "Coder",
+  "Scout",
+  "小小安",
+  "demo@example.com",
+  "# general",
+  "2 個 bot，2 個連著",
+  "搜尋或跳轉Ctrl K",
+  "CSVCSV · 1 KB · 點一下預覽",
+  "下載",
+  "影音",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "放開就附加到 #general",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

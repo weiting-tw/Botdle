@@ -1,0 +1,40 @@
+{
+ "name": "chat-27-guide-member-failed",
+ "title": "受邀的人：bot 這次沒辦法回",
+ "how": "跟 bot 打招呼，但它沒辦法回；點開訊息上方那一條",
+ "chars": 75,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "roster.title",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "why.budget_exceeded",
+  "empty.hello",
+  "guide.member.title",
+  "guide.member.lead",
+  "guide.member.failed"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "歡迎來到「小安的工作區」",
+  "bot 是 AI 幫手，用 @ 加名字就能叫它。",
+  "Helper @helper",
+  "@helper 這次沒辦法回你，原因寫在你那則訊息下面。",
+  "今天",
+  "03:17",
+  "@helper 你好",
+  "✗@helper失敗：頻道今日額度用完",
+  "送出",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "name": "login-31-passkey-slow",
+ "title": "passkey 等太久",
+ "how": "登入頁 › 點「用 passkey 登入」› 過了 5 分鐘才完成",
+ "chars": 71,
+ "size": {
+  "width": 390,
+  "height": 862
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.email",
+  "login.send",
+  "login.new",
+  "login.about",
+  "add.preview.name",
+  "devices.signed",
+  "passkeys.login",
+  "passkeys.slow"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "Email",
+  "寄登入信給我",
+  "用 passkey 登入",
+  "目前不開放自行註冊，要有人邀請才能加入。",
+  "等太久了，請再試一次。",
+  "看看 Botdle 能做什麼",
+  "you@example.com",
+  "跟著裝置"
+ ]
+}

@@ -1,0 +1,37 @@
+{
+ "name": "bot-03-add-name",
+ "title": "新增 bot：取名字（空白）",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent",
+ "chars": 37,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.give.go",
+  "add.title",
+  "add.step1",
+  "add.step2",
+  "add.step3",
+  "add.name",
+  "add.name.placeholder",
+  "add.handle",
+  "add.channels",
+  "add.next",
+  "add.preview.name",
+  "pair.name"
+ ],
+ "words": [
+  "新增 bot",
+  "取名字",
+  "交給它",
+  "連上",
+  "你的 bot@名字",
+  "名稱",
+  "在頻道裡叫它@",
+  "放進哪些頻道",
+  "#general",
+  "下一步",
+  "例如 Orca"
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "name": "file-05-program",
+ "title": "不能傳執行檔",
+ "how": "點訊息框左邊的迴紋針 › 選一個 .exe 檔",
+ "chars": 28,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "mention.which",
+  "limits.paused.since",
+  "file.download",
+  "file.program",
+  "office.missing"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "不能傳執行檔（setup.exe）",
+  "輸入訊息"
+ ]
+}

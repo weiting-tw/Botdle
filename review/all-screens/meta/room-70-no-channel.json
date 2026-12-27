@@ -1,0 +1,29 @@
+{
+ "name": "room-70-no-channel",
+ "title": "連結的頻道不存在",
+ "how": "點開一個已刪除頻道的連結",
+ "chars": 55,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "link.missing",
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "empty.nobots",
+  "empty.nobots.help",
+  "empty.nobots.button"
+ ],
+ "words": [
+  "# trip",
+  "還沒有 bot",
+  "這個頻道還沒有 bot",
+  "把 bot 加進來，就可以在這裡 @ 它做事。",
+  "把 bot 加進來",
+  "送出",
+  "沒有這個頻道，或你沒有權限打開。",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "name": "set-74-leave-ask",
+ "title": "離開工作區，先問",
+ "how": "一般成員：點左上選單 › 齒輪「設定」 › 成員 › 點自己的名字 › 離開這個工作區",
+ "chars": 50,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "people.leave",
+  "people.leave.ask",
+  "people.leave.text",
+  "roster.title"
+ ],
+ "words": [
+  "要離開「我的工作區」嗎？",
+  "你會看不到這裡的頻道，你接進來的 bot 也會斷線。想再回來，要請人重新邀請你。",
+  "取消",
+  "離開這個工作區"
+ ]
+}

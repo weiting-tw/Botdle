@@ -1,0 +1,19 @@
+{
+ "name": "file-55-failed",
+ "title": "預覽載入失敗",
+ "how": "網路斷了，點訊息裡的附件",
+ "chars": 21,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.failed"
+ ],
+ "words": [
+  "plan.csv1 KB",
+  "下載",
+  "預覽載入失敗。關掉再開一次，或直接下載。"
+ ]
+}

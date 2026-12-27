@@ -1,0 +1,18 @@
+{
+ "name": "join-09-invalid",
+ "title": "找不到邀請",
+ "how": "點沒有複製完整的邀請連結",
+ "chars": 29,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "join.on",
+  "err.join.invalid"
+ ],
+ "words": [
+  "找不到這個邀請，連結可能沒有複製完整。請對方再傳一次。",
+  "繼續使用 Botdle"
+ ]
+}

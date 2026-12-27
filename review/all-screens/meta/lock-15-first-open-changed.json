@@ -1,0 +1,30 @@
+{
+ "name": "lock-15-first-open-changed",
+ "title": "核對到一半，名單變了",
+ "how": "第一次打開 🔒 頻道的畫面停著 › 管理者這時移除了一個 bot",
+ "chars": 93,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "e2e.confirm.lead",
+  "e2e.confirm.yes",
+  "e2e.confirm.no",
+  "e2e.confirm.removed",
+  "e2e.confirm.anew"
+ ],
+ "words": [
+  "our-trip",
+  "名單剛剛變了，請重新看一次。",
+  "這台裝置第一次打開這個頻道。跟頻道裡的人對一下這組代碼，再看看成員對不對。",
+  "bdc1_vR1PbkWVRCWSWSw4gv7zdgAAAAJR7JjYi4EkTPtNOW16FuTVrQTVF4svtyNxuvvTN5mMy8lHqNQ",
+  "複製",
+  "你",
+  "美玲",
+  "移除過成員的話，先比對代碼再開始。",
+  "都對，開始使用",
+  "如果不一樣，先不要發言，並告訴頻道的管理者。"
+ ]
+}

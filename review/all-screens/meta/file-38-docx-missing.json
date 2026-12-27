@@ -1,0 +1,36 @@
+{
+ "name": "file-38-docx-missing",
+ "title": "Word 文件裡有不能預覽的東西",
+ "how": "點訊息裡的附件",
+ "chars": 92,
+ "size": {
+  "width": 390,
+  "height": 1100
+ },
+ "keys": [
+  "file.download",
+  "office.image.gone",
+  "office.image.format",
+  "office.image.external",
+  "office.image.broken",
+  "office.chart",
+  "office.smartart",
+  "office.embedded.file",
+  "office.embedded.doc",
+  "office.simple"
+ ],
+ "words": [
+  "parts.docx1 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "下面這些不會顯示：",
+  "（外部連結的圖片，沒有載入）",
+  "（這張圖的格式不能預覽）",
+  "（圖片不見了）",
+  "（這張圖顯示不出來）",
+  "（圖表，請下載後看）",
+  "（SmartArt 圖形，請下載後看）",
+  "（嵌入的檔案，請下載後看）",
+  "（嵌入的文件，請下載後看）"
+ ]
+}

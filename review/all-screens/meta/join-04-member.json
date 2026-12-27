@@ -1,0 +1,44 @@
+{
+ "name": "join-04-member",
+ "title": "要加入工作區嗎（成員）",
+ "how": "已經登入時點別人傳來的邀請連結",
+ "chars": 75,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.add.go",
+  "join.title",
+  "join.by",
+  "join.channels",
+  "join.as",
+  "join.other",
+  "join.yes",
+  "join.no",
+  "react.chip",
+  "roster.title",
+  "me.label",
+  "me.placeholder",
+  "members.add",
+  "add.preview.handle",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "devices.signed",
+  "passkeys.tip.no"
+ ],
+ "words": [
+  "要加入「讀書會」嗎？",
+  "小安 邀請你加入這個工作區，加入後你是成員。",
+  "你會看得到這些頻道，包括裡面先前的訊息和檔案：",
+  "# general",
+  "# trip",
+  "名字",
+  "你現在用 demo@example.com 登入。",
+  "改用別的帳號",
+  "先不要",
+  "加入",
+  "大家怎麼叫你"
+ ]
+}

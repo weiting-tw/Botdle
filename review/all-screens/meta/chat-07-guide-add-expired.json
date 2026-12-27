@@ -1,0 +1,39 @@
+{
+ "name": "chat-07-guide-add-expired",
+ "title": "新手引導第 2 步：連線碼過期",
+ "how": "拿到連線碼後超過 30 分鐘沒有用",
+ "chars": 90,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "guide.title",
+  "guide.lead",
+  "guide.skip",
+  "guide.hello",
+  "guide.add",
+  "guide.add.expired",
+  "guide.add.expired.go",
+  "guide.ask"
+ ],
+ "words": [
+  "# general",
+  "還沒有 bot",
+  "歡迎來到 Botdle",
+  "走完三步，就能跟你自己的 bot 說話。",
+  "跟內建的 bot 說句話",
+  "2",
+  "接上你自己的 bot",
+  "@helper 的連線碼過期了，它還沒連上。換一組新的再貼給它就好。",
+  "換一組連線碼",
+  "3",
+  "叫它做第一件事",
+  "先跳過",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

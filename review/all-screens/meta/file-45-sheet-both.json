@@ -1,0 +1,29 @@
+{
+ "name": "file-45-sheet-both",
+ "title": "工作表太大只顯示一部分（字幾乎都是假表格的內容）",
+ "how": "點 Excel 檔 › 點上面的工作表名稱",
+ "chars": 52,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "office.sheet.cols",
+  "office.sheet.both",
+  "office.simple"
+ ],
+ "words": [
+  "parts.xlsx152 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "小表",
+  "空的",
+  "圖表",
+  "壞的",
+  "很寬",
+  "很長",
+  "又寬又長",
+  "工作表比較大，只顯示前 500 列、60 欄。完整內容請下載。"
+ ]
+}

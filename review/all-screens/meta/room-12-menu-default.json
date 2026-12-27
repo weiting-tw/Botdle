@@ -1,0 +1,23 @@
+{
+ "name": "room-12-menu-default",
+ "title": "預設頻道的選單",
+ "how": "點左上選單 › 頻道右邊的 ⋯（預設頻道）",
+ "chars": 36,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.settings",
+  "option.pause",
+  "option.pause.what",
+  "option.default",
+  "archived.at"
+ ],
+ "words": [
+  "頻道設定",
+  "暫停",
+  "bot 先不回應，頻道和訊息都還在，隨時可以恢復。",
+  "預設頻道不能封存或刪除。"
+ ]
+}

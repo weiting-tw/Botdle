@@ -1,0 +1,35 @@
+{
+ "name": "set-33-confirm-failed",
+ "title": "沒有確認成功",
+ "how": "按「繼續」時伺服器沒有回應",
+ "chars": 72,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "login.wait",
+  "login.code",
+  "react.chip",
+  "mention.which",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "confirm.title",
+  "confirm.sent",
+  "confirm.go",
+  "confirm.failed",
+  "office.missing",
+  "err.server"
+ ],
+ "words": [
+  "先確認是你",
+  "已寄到 demo@example.com。輸入信裡的驗證碼，就會接著加 passkey。找不到信的話，看一下垃圾郵件。",
+  "6 位數驗證碼",
+  "沒有確認成功：伺服器現在有問題，等一下再試",
+  "取消",
+  "繼續",
+  "再寄一次（59 秒後）"
+ ]
+}

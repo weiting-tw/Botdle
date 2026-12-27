@@ -1,0 +1,34 @@
+{
+ "name": "lock-30-add-list",
+ "title": "選要加入的成員",
+ "how": "點🔒 頻道右上角的設定圖示 › 加入成員",
+ "chars": 81,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.add.go",
+  "join.yes",
+  "members.add",
+  "e2e.title",
+  "e2e.member.bot",
+  "e2e.add.lead",
+  "e2e.add.cannot",
+  "e2e.add.nokeys",
+  "e2e.add.oldconnector"
+ ],
+ "words": [
+  "our-trip",
+  "選要加入的成員，下一步要核對一串數字。",
+  "美",
+  "美玲成員",
+  "加入",
+  "@scoutbot，在自己的電腦上解密，內容會交給它的 AI 公司",
+  "加入",
+  "還不能加入",
+  "阿",
+  "阿哲還沒設定 🔒 頻道的鑰匙",
+  "@coder現在用的連線程式版本還不支援 🔒 頻道"
+ ]
+}

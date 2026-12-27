@@ -1,0 +1,37 @@
+{
+ "name": "chat-29-guide-member-locked",
+ "title": "受邀的人：第一個頻道是 🔒 頻道",
+ "how": "接受邀請，第一次進到別人的工作區，進到 🔒 頻道",
+ "chars": 93,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "guard.box",
+  "guide.skip",
+  "guide.member.title",
+  "guide.member.lead",
+  "guide.member.locked",
+  "e2e.go.new",
+  "e2e.sub",
+  "e2e.bar.nokeys",
+  "e2e.bar.nokeys.go"
+ ],
+ "words": [
+  "general",
+  "端對端加密，0 人和 1 個 bot",
+  "這台裝置還打不開 🔒 頻道，要先設定。",
+  "開始設定",
+  "歡迎來到「小安的工作區」",
+  "bot 是 AI 幫手，用 @ 加名字就能叫它。",
+  "Helper @helper",
+  "這是 🔒 頻道，完成這裡的設定後就能說話。想叫 bot，可以先到別的頻道試試。",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

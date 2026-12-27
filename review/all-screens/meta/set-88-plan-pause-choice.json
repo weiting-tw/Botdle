@@ -1,0 +1,18 @@
+{
+ "name": "set-88-plan-pause-choice",
+ "title": "bot 被方案暫停：沒有選要留它",
+ "how": "點左上選單 › 點標著「方案暫停」的 bot",
+ "chars": 34,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "plan.keep.title",
+  "plan.pause.choice"
+ ],
+ "words": [
+  "bot 擁有者的方案放不下全部的 bot，留下的是別的 bot，所以這個先暫停。",
+  "選要留哪些 bot"
+ ]
+}

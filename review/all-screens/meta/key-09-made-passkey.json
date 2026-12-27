@@ -1,0 +1,24 @@
+{
+ "name": "key-09-made-passkey",
+ "title": "鑰匙做好了，passkey 也能打開",
+ "how": "勾著「以後用這支 passkey 登入…」，輸入救援碼，按「我存好了，完成」",
+ "chars": 39,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "devices.signed",
+  "devices.which",
+  "e2e.title",
+  "e2e.state.ready",
+  "e2e.go.ready",
+  "e2e.made.also"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "這台裝置可以讀 🔒 頻道。",
+  "查看鑰匙",
+  "鑰匙做好了，下次用這支 passkey 登入就能打開 🔒 頻道"
+ ]
+}

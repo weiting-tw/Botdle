@@ -1,0 +1,22 @@
+{
+ "name": "join-11-down",
+ "title": "邀請讀不到，可以再試",
+ "how": "伺服器有問題時點別人傳來的邀請連結",
+ "chars": 20,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "join.no",
+  "passkeys.tip.no",
+  "err.server",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "伺服器現在有問題，等一下再試",
+  "先不要",
+  "再試一次"
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "name": "search-09-failed",
+ "title": "搜尋失敗",
+ "how": "網路斷了的時候搜尋",
+ "chars": 30,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "search.all",
+  "search.here",
+  "search.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.network"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "訊息搜尋失敗：連不到伺服器，檢查網路後再試一次",
+  "行程"
+ ]
+}

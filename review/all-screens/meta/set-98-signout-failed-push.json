@@ -1,0 +1,22 @@
+{
+ "name": "set-98-signout-failed-push",
+ "title": "登出失敗，通知已經關掉",
+ "how": "開著通知的裝置：點左上選單 › 左下角自己的名字 › 登出這台裝置，伺服器沒有回應",
+ "chars": 38,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "signout.failed",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "push.signout.failed",
+  "err.server"
+ ],
+ "words": [
+  "登出失敗：伺服器現在有問題，等一下再試 這台裝置的通知已經關掉，要用的話請到設定再開。"
+ ]
+}

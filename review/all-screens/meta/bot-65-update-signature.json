@@ -1,0 +1,52 @@
+{
+ "name": "bot-65-update-signature",
+ "title": "更新失敗：沒通過簽章檢查",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（下載到的新版有問題）",
+ "chars": 107,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.at_once",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.new",
+  "upd.new",
+  "upd.why.signature",
+  "bot.last.seen",
+  "bot.every",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "有新版",
+  "下載到的新版沒通過簽章檢查，所以沒有換上。目前的版本照常使用，請先不要手動更新，並跟發佈連線程式的人確認。",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "最後回應 剛剛",
+  "約每 10 秒檢查一次",
+  "主人：你",
+  "被 @ 就會處理",
+  "在訊息裡叫它"
+ ]
+}

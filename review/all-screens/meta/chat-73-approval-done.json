@@ -1,0 +1,49 @@
+{
+ "name": "chat-73-approval-done",
+ "title": "核准之後",
+ "how": "在核准請求按「核准」",
+ "chars": 102,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "approval.approved",
+  "approval.to",
+  "approval.to.you",
+  "approval.decided",
+  "approval.note",
+  "approval.details",
+  "approval.done.approved",
+  "approval.said.approved"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:17",
+  "核准請求已核准",
+  "@scout → 你、擁有者或管理員",
+  "訂兩張科博館的票",
+  "旅行社說今天訂有早鳥價。",
+  "你在 2026/12/27 03:18 核准",
+  "理由：在預算內",
+  "詳細資料",
+  "{ \"金額\": 1200, \"張數\": 2 }",
+  "03:18",
+  "@scout03:17旅行社說今天訂有早鳥價。",
+  "核准了這個請求在預算內",
+  "送出",
+  "已核准",
+  "輸入訊息"
+ ]
+}

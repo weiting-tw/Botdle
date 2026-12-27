@@ -1,0 +1,21 @@
+{
+ "name": "file-32-pdf",
+ "title": "看 PDF",
+ "how": "點訊息裡的附件",
+ "chars": 7,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "pdf.where"
+ ],
+ "words": [
+  "paper.pdf1 KB",
+  "下載",
+  "−",
+  "1 / 1 頁",
+  "＋"
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "name": "search-02-results",
+ "title": "找到訊息",
+ "how": "點右上的放大鏡 › 打「行程」",
+ "chars": 64,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "search.all",
+  "search.here",
+  "search.found"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "訊息3 則",
+  "Scout#general03:18行程第 1 版排好了，早上先去科博館",
+  "Scout#general03:17行程第 2 版排好了，早上先去科博館",
+  "Scout#general03:16行程第 3 版排好了，早上先去科博館",
+  "行程"
+ ]
+}

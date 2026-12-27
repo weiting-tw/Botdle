@@ -1,0 +1,28 @@
+{
+ "name": "file-41-sheet-drawing",
+ "title": "工作表裡的圖表不在預覽裡",
+ "how": "點 Excel 檔 › 點上面的工作表名稱",
+ "chars": 48,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "office.sheet.drawing",
+  "office.simple"
+ ],
+ "words": [
+  "parts.xlsx152 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "小表",
+  "空的",
+  "圖表",
+  "壞的",
+  "很寬",
+  "很長",
+  "又寬又長",
+  "這張工作表裡的圖表和圖片不在預覽裡。"
+ ]
+}

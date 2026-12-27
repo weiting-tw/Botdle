@@ -1,0 +1,39 @@
+{
+ "name": "work-21-add-goal",
+ "title": "把訊息加入任務：新增目標，還沒填名稱",
+ "how": "加入任務 › 目標選「新增目標…」› 加入",
+ "chars": 67,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.add",
+  "work.name",
+  "work.goal.need",
+  "work.goal",
+  "work.goal.new",
+  "work.goal.name",
+  "work.give",
+  "work.bot.any",
+  "work.bot.any.help",
+  "work.add.go",
+  "join.yes",
+  "mention.which",
+  "members.add",
+  "office.missing"
+ ],
+ "words": [
+  "加入任務",
+  "標題",
+  "目標（選填）",
+  "新目標的名稱",
+  "交給",
+  "會自己認領任務的 bot 才會來拿，也可以之後再指定。",
+  "新目標要有名稱",
+  "加入",
+  "我看可以，@scout 你覺得呢？",
+  "新增目標…",
+  "讓 bot 自己認領"
+ ]
+}

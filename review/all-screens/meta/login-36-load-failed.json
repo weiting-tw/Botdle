@@ -1,0 +1,24 @@
+{
+ "name": "login-36-load-failed",
+ "title": "載入失敗",
+ "how": "登入後，沒有網路時打開 Botdle",
+ "chars": 23,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "load.failed",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.network",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "載入失敗：連不到伺服器，檢查網路後再試一次",
+  "再試一次"
+ ]
+}

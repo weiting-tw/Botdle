@@ -1,0 +1,21 @@
+{
+ "name": "bot-21-pair",
+ "title": "用配對碼",
+ "how": "點左上選單 › 新增 bot › 我手上有配對碼",
+ "chars": 10,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "add.title.pair",
+  "pair.code",
+  "pair.lookup"
+ ],
+ "words": [
+  "用配對碼",
+  "配對碼",
+  "查詢",
+  "XXXX-XXXX"
+ ]
+}

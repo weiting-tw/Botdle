@@ -1,0 +1,30 @@
+{
+ "name": "search-11-locked-none",
+ "title": "有 🔒 頻道時，沒找到訊息",
+ "how": "點右上的放大鏡 › 打「trip」",
+ "chars": 49,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.locked",
+  "work.fact.channel",
+  "side.channels",
+  "search.all",
+  "search.here",
+  "search.e2e",
+  "search.seen"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "找全部頻道時，伺服器看得到你打的字。",
+  "頻道",
+  "#trip",
+  "secret-trip",
+  "訊息🔒 頻道的訊息，只找得到這次打開頁面後讀過的",
+  "trip"
+ ]
+}

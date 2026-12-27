@@ -1,0 +1,38 @@
+{
+ "name": "chat-42-bar-live",
+ "title": "提醒條：即時更新斷線",
+ "how": "即時連線斷了 8 秒以上",
+ "chars": 72,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "live.lost",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "即時更新斷線了，正在重新連線。這段時間約每 15 秒更新一次。",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "送出",
+  "輸入訊息"
+ ]
+}

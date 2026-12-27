@@ -1,0 +1,31 @@
+{
+ "name": "lock-11-bar-failed",
+ "title": "讀不到 🔒 的設定",
+ "how": "點左上選單 › 選一個 🔒 頻道（連線有問題時）",
+ "chars": 79,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "body.placeholder",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.bar.failed",
+  "e2e.bar.failed.go",
+  "e2e.empty",
+  "e2e.empty.help"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "現在讀不到你的 🔒 頻道設定，所以打不開這個頻道。",
+  "再試一次",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

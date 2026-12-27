@@ -1,0 +1,42 @@
+{
+ "name": "login-23-link-offline",
+ "title": "從信裡登入：沒有網路",
+ "how": "點登入信裡的按鈕 › 沒有網路時點「登入」",
+ "chars": 112,
+ "size": {
+  "width": 390,
+  "height": 994
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.code.go",
+  "login.code.failed",
+  "login.link",
+  "login.link.else",
+  "login.link.no",
+  "login.about",
+  "about.signin",
+  "react.chip",
+  "add.preview.name",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "devices.signed",
+  "devices.which",
+  "err.network"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "沒有登入成功：連不到伺服器，檢查網路後再試一次",
+  "按下面的按鈕，就會在這個瀏覽器登入。這封信是你自己要的才按。",
+  "登入",
+  "要在主畫面的 app 或別台裝置登入？到那裡輸入信裡的驗證碼。",
+  "改用 email 登入",
+  "看看 Botdle 能做什麼",
+  "跟著裝置"
+ ]
+}

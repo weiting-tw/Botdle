@@ -1,0 +1,47 @@
+{
+ "name": "chat-88-send-unsure",
+ "title": "還不知道有沒有送到",
+ "how": "斷線時送出失敗，再按「放回輸入框」",
+ "chars": 116,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "send.failed",
+  "out.again",
+  "out.back",
+  "out.unsure",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "err.network"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "03:19",
+  "明天早上九點集合",
+  "沒送出：連不到伺服器，檢查網路後再試一次",
+  "重送",
+  "放回輸入框",
+  "送出",
+  "還不能放回輸入框，因為查不到這則有沒有送到：連不到伺服器，檢查網路後再試一次",
+  "輸入訊息"
+ ]
+}

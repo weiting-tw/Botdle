@@ -1,0 +1,39 @@
+{
+ "name": "chat-08-guide-add-left",
+ "title": "新手引導第 2 步：取好名字還沒連上",
+ "how": "上次取了名字就離開，再打開網頁",
+ "chars": 74,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "guide.title",
+  "guide.lead",
+  "guide.skip",
+  "guide.hello",
+  "guide.add",
+  "guide.add.left",
+  "guide.add.left.go",
+  "guide.ask"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，0 個連著",
+  "歡迎來到 Botdle",
+  "走完三步，就能跟你自己的 bot 說話。",
+  "跟內建的 bot 說句話",
+  "2",
+  "接上你自己的 bot",
+  "@helper 取好名字了，還沒連上。",
+  "繼續接 @helper",
+  "3",
+  "叫它做第一件事",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "name": "key-58-left-ask",
+ "title": "刪掉留著的鑰匙前再問一次",
+ "how": "在登入畫面按「刪掉鑰匙」",
+ "chars": 43,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "devices.signed",
+  "e2e.out.text",
+  "e2e.left.go",
+  "e2e.left.ask"
+ ],
+ "words": [
+  "刪掉這台裝置上的鑰匙？",
+  "下次登入後，要輸入救援碼才讀得到 🔒 頻道。請先確定你還找得到它。",
+  "取消",
+  "刪掉鑰匙"
+ ]
+}

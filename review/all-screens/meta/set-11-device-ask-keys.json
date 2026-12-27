@@ -1,0 +1,40 @@
+{
+ "name": "set-11-device-ask-keys",
+ "title": "登出一台裝置，先問（有 🔒 鑰匙的人）",
+ "how": "用過 🔒 頻道的人：點左上選單 › 齒輪「設定」 › 帳號 › 其他裝置旁的「登出」",
+ "chars": 96,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "side.signout",
+  "react.chip",
+  "roster.title",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "ago.hours",
+  "hours",
+  "every.hours",
+  "arrived.one",
+  "chain.failed",
+  "devices.signed",
+  "devices.used",
+  "devices.ask",
+  "devices.ask.text",
+  "devices.ask.passkeys",
+  "devices.ask.keys",
+  "passkeys.title",
+  "passkeys.used"
+ ],
+ "words": [
+  "登出「iPhone · Safari」？",
+  "12月26日 00:13登入 · 最近使用：2 小時前",
+  "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。",
+  "passkey 不會跟著刪掉。裝置弄丟了，也要到下面的「Passkey」刪掉它那一支。",
+  "裝置弄丟了？也換一組 🔒 鑰匙",
+  "取消",
+  "登出"
+ ]
+}

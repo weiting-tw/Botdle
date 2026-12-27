@@ -1,0 +1,34 @@
+{
+ "name": "file-03-removed-many",
+ "title": "移除了好幾個附件",
+ "how": "連續點幾個附件的 ×",
+ "chars": 33,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "file.removed",
+  "file.removed.many",
+  "file.undo"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "照片",
+  "WAVtone.wav4 KB",
+  "×",
+  "PDFpaper.pdf1 KB",
+  "×",
+  "DOCXa.docx37 KB",
+  "×",
+  "TXTnotes.txt1 KB",
+  "送出",
+  "已移除 2 個附件",
+  "復原",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "name": "file-31-photo-failed",
+ "title": "照片載入失敗",
+ "how": "照片的檔案已經不見了，點訊息裡的照片",
+ "chars": 21,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.image.failed"
+ ],
+ "words": [
+  "photo.png99 KB",
+  "下載",
+  "圖片載入失敗。關掉再開一次，或直接下載。"
+ ]
+}

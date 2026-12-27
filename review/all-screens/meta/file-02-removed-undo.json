@@ -1,0 +1,33 @@
+{
+ "name": "file-02-removed-undo",
+ "title": "移除附件後可以復原",
+ "how": "附件的右上角點 ×",
+ "chars": 30,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "file.removed",
+  "file.undo"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "照片",
+  "film.webm1 KB",
+  "×",
+  "WAVtone.wav4 KB",
+  "×",
+  "PDFpaper.pdf1 KB",
+  "×",
+  "DOCXa.docx37 KB",
+  "送出",
+  "已移除 photo.png",
+  "復原",
+  "輸入訊息"
+ ]
+}

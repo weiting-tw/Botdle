@@ -1,0 +1,29 @@
+{
+ "name": "lock-37-compare-bot",
+ "title": "加 bot 以前核對數字",
+ "how": "選要加入的成員 › bot 旁邊的「加入」",
+ "chars": 84,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "e2e.back",
+  "e2e.compare.bot",
+  "e2e.compare.why",
+  "e2e.compare.model",
+  "e2e.compare.yes"
+ ],
+ "words": [
+  "our-trip",
+  "返回",
+  "在 @scout 的電腦上執行這個指令，看看顯示的數字和下面一不一樣。",
+  "~/.local/bin/botdle key",
+  "複製",
+  "540883956544116497388868585161",
+  "不一樣就不要加。 那代表鑰匙可能被掉包了。",
+  "它加入後只讀得到新訊息，讀到的內容會交給它背後的 AI 公司。",
+  "一樣，加入頻道"
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "key-08-made",
+ "title": "鑰匙做好了",
+ "how": "再輸入一次救援碼，按「我存好了，完成」，回到設定",
+ "chars": 25,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.state.ready",
+  "e2e.go.ready",
+  "e2e.made"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "這台裝置可以讀 🔒 頻道。",
+  "查看鑰匙",
+  "鑰匙做好了"
+ ]
+}

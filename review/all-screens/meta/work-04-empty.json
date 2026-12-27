@@ -1,0 +1,21 @@
+{
+ "name": "work-04-empty",
+ "title": "工作：還沒有任務",
+ "how": "點左上選單 › 工作",
+ "chars": 16,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.title",
+  "work.none",
+  "work.back",
+  "mention.since"
+ ],
+ "words": [
+  "工作",
+  "還沒有任務，從訊息的 ⋯ 加入",
+  "回到 #general"
+ ]
+}

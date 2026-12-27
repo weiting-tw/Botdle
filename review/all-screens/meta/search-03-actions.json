@@ -1,0 +1,30 @@
+{
+ "name": "search-03-actions",
+ "title": "找功能",
+ "how": "點右上的放大鏡 › 打「頻道」",
+ "chars": 36,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.fact.channel",
+  "side.channels",
+  "search.all",
+  "search.here",
+  "search.actions",
+  "search.found",
+  "new.title"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "功能",
+  "新增頻道",
+  "頻道設定#general",
+  "訊息1 則",
+  "Scout#general03:18行程移到另一個頻道了",
+  "頻道"
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "name": "chat-17-guide-done",
+ "title": "新手引導完成：bot 回覆了",
+ "how": "自己的 bot 第一次回覆的時候",
+ "chars": 69,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "guide.done",
+  "guide.done.toast"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "今天",
+  "03:17",
+  "@helper 請介紹你自己",
+  "Helper@helper",
+  "03:17",
+  "你好，我是 Helper，可以幫你查資料和整理表格。",
+  "送出",
+  "@helper 回你了，完成！接下來可以再接一個 bot，或替一件事開一個頻道。",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "lock-29-code",
+ "title": "看頻道代碼",
+ "how": "點🔒 頻道右上角的設定圖示 › 頻道代碼",
+ "chars": 55,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "e2e.chcode.lead",
+  "e2e.chcode.help"
+ ],
+ "words": [
+  "our-trip",
+  "這是這個頻道現在的代碼。成員用它確認大家看到的是同一份名單。",
+  "bdc1_fxMQOyKiQQaifFvWJNlv2gAAAAFWNMVQojNysfZoVrRUAARvBaBI_h8OBZCpB_TdTMuTEh5fip8",
+  "複製",
+  "代碼不是秘密，也打不開訊息。成員一有變動，代碼就會換。"
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "name": "login-20-link-opening",
+ "title": "從信裡打開登入",
+ "how": "點登入信裡的按鈕，程式還在下載的那一下",
+ "chars": 7,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "login.opening",
+  "devices.signed"
+ ],
+ "words": [
+  "Botdle",
+  "正在打開登入…"
+ ]
+}

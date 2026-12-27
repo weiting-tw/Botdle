@@ -1,0 +1,28 @@
+{
+ "name": "set-30-confirm-code",
+ "title": "輸入信裡的驗證碼",
+ "how": "按「寄驗證碼」",
+ "chars": 53,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "login.wait",
+  "login.code",
+  "mention.which",
+  "confirm.title",
+  "confirm.sent",
+  "confirm.go",
+  "office.missing"
+ ],
+ "words": [
+  "先確認是你",
+  "已寄到 demo@example.com。輸入信裡的驗證碼，就會接著加 passkey。找不到信的話，看一下垃圾郵件。",
+  "6 位數驗證碼",
+  "取消",
+  "繼續",
+  "再寄一次（60 秒後）"
+ ]
+}

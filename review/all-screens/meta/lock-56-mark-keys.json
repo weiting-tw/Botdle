@@ -1,0 +1,28 @@
+{
+ "name": "lock-56-mark-keys",
+ "title": "寫訊息的鑰匙和核對過的不同",
+ "how": "成員換了鑰匙、你在別的頻道重新核對過 › 收到他用舊鑰匙寫的訊息",
+ "chars": 50,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder.short",
+  "send",
+  "today",
+  "e2e.sub",
+  "e2e.mark.keys"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，2 人和 1 個 bot",
+  "今天",
+  "美",
+  "美玲03:00",
+  "週六早上九點半集合",
+  "寫這則訊息的鑰匙，和你核對過的不一樣",
+  "送出",
+  "輸入訊息"
+ ]
+}

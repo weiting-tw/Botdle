@@ -1,0 +1,43 @@
+{
+ "name": "chat-66-typing-one",
+ "title": "一個 bot 正在處理",
+ "how": "bot 收到訊息、還沒回覆的時候，看最下面",
+ "chars": 64,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "typing.one",
+  "typing.some",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "3 個 bot，3 個連著",
+  "+1",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "03:18",
+  "@all 請把進度回報一下",
+  "👀@ada",
+  "Ada 正在處理",
+  "送出",
+  "輸入訊息"
+ ]
+}

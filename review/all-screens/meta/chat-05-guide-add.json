@@ -1,0 +1,39 @@
+{
+ "name": "chat-05-guide-add",
+ "title": "新手引導第 2 步：接上自己的 bot",
+ "how": "內建的 bot 回覆之後，點開訊息上方的「接上你自己的 bot」",
+ "chars": 119,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "empty.hello",
+  "guide.add",
+  "guide.add.add",
+  "guide.add.add.go"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "2/3接上你自己的 bot",
+  "取個名字，再把一段話貼給它。它會先說明要做什麼，你同意後就會自己接好。跑在一直開著的電腦上會馬上回，像 Claude Code、Hermes，安靜一陣子後第一則最多等約 60 秒；跑在雲端的可能一小時才收一次訊息。",
+  "接上我的 bot",
+  "今天",
+  "03:16",
+  "@echo 你好",
+  "Echo@echo",
+  "03:16",
+  "你說：你好",
+  "送出",
+  "輸入訊息"
+ ]
+}

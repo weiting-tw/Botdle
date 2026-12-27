@@ -1,0 +1,51 @@
+{
+ "name": "work-17-act-failed",
+ "title": "工作：按「完成」或「退回」沒有成功",
+ "how": "點左上選單 › 工作 › 退回，伺服器出問題時",
+ "chars": 181,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "done",
+  "work.title",
+  "work.you",
+  "work.done",
+  "work.replied",
+  "work.do.done",
+  "work.do.return",
+  "work.do.answer",
+  "work.do.give",
+  "work.add",
+  "work.failed",
+  "react.chip",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "ago.minutes",
+  "mins",
+  "every.mins",
+  "arrived.one",
+  "chain.failed",
+  "chain.left.why",
+  "why.processing_timeout",
+  "err.unknown"
+ ],
+ "words": [
+  "工作",
+  "等你處理",
+  "把三天兩夜的行程排出來待你確認@scout# general10 分鐘前",
+  "完成",
+  "退回",
+  "整理訂房網站的評價回覆了，請看是不是做完待你確認@coder# general15 分鐘前",
+  "完成",
+  "退回",
+  "訂高鐵票不知道要坐哪一班，早上八點或十點都有位子 · 在等你卡住@scout# general20 分鐘前",
+  "回答",
+  "把首頁的圖換成新的✗ 逾時：它收到了，但到時限還沒回進行中@writer睡著了# general10 分鐘前",
+  "改交給 @coder",
+  "比較三家旅館的價錢，列成表✗ @coder逾時：它收到了，但到時限還沒回# general10 分鐘前",
+  "加入任務",
+  "沒有成功：發生錯誤，請再試一次"
+ ]
+}

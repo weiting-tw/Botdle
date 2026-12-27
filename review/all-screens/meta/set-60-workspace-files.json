@@ -1,0 +1,23 @@
+{
+ "name": "set-60-workspace-files",
+ "title": "換工作區，還有檔案沒送出，先問",
+ "how": "選了檔案還沒送出，再到設定 › 工作區 › 切換",
+ "chars": 36,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "ws.go",
+  "ws.files",
+  "ws.files.text",
+  "people.leave"
+ ],
+ "words": [
+  "要離開這個工作區的畫面嗎？",
+  "打好的文字會留著，但還沒送出的檔案不會保留。",
+  "取消",
+  "切換"
+ ]
+}

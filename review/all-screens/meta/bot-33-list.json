@@ -1,0 +1,46 @@
+{
+ "name": "bot-33-list",
+ "title": "bot 名單：每一種狀態",
+ "how": "點左上選單，看 bot 名單",
+ "chars": 154,
+ "size": {
+  "width": 390,
+  "height": 1000
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.title",
+  "work.fact.channel",
+  "side.channels",
+  "side.bots",
+  "health.idle",
+  "health.mcp",
+  "health.auth",
+  "upd.new",
+  "bot.waiting"
+ ],
+ "words": [
+  "我的工作區",
+  "工作",
+  "頻道",
+  "#general",
+  "Bot",
+  "在線的@bot-1",
+  "用 MCP 的@bot-10MCP 待命",
+  "定時來的@bot-11定時來收",
+  "太久沒來的@bot-12很久沒來收",
+  "撤銷的@bot-13已撤銷",
+  "方案暫停的@bot-14方案暫停",
+  "有訊息在等的@bot-15睡著了 ·2 則等它來收",
+  "睡著的@bot-2睡著了",
+  "金鑰失效的@bot-3模型認證失敗",
+  "忙碌的@bot-4忙碌中",
+  "回應慢的@bot-5回應變慢",
+  "只聽真人的@bot-6只聽真人",
+  "要更新的@bot-7有新版",
+  "沒連過的@bot-8還沒連上",
+  "沒啟動的@bot-9已拿到憑證，還沒啟動",
+  "小小安",
+  "demo@example.com"
+ ]
+}

@@ -1,0 +1,42 @@
+{
+ "name": "lock-53-closed-no-keys",
+ "title": "這台裝置沒有鑰匙時的訊息",
+ "how": "新裝置登入 › 點左上選單 › 選一個 🔒 頻道",
+ "chars": 126,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder.short",
+  "send",
+  "today",
+  "e2e.state.locked",
+  "e2e.go.locked",
+  "e2e.locked.lead",
+  "e2e.sub",
+  "e2e.bar.locked",
+  "e2e.bar.locked.go",
+  "e2e.closed.plain",
+  "e2e.closed.nokeys"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，2 人和 1 個 bot",
+  "你設定過 🔒 頻道了。輸入當時存下的救援碼，就能在這台裝置用。",
+  "輸入救援碼",
+  "今天",
+  "美",
+  "美玲03:00",
+  "這台裝置沒有鑰匙，讀不到這則訊息",
+  "Scout@scout",
+  "03:01",
+  "這則訊息沒有加密，不是頻道成員寫的，內容已隱藏",
+  "這台裝置沒有鑰匙，讀不到這則訊息",
+  "美",
+  "美玲03:03",
+  "這台裝置沒有鑰匙，讀不到這則訊息",
+  "送出",
+  "輸入訊息"
+ ]
+}

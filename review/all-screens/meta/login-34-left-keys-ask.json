@@ -1,0 +1,23 @@
+{
+ "name": "login-34-left-keys-ask",
+ "title": "確認刪掉 🔒 頻道的鑰匙",
+ "how": "被登出後的登入頁 › 點「刪掉鑰匙」",
+ "chars": 43,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "devices.signed",
+  "e2e.out.text",
+  "e2e.left.go",
+  "e2e.left.ask"
+ ],
+ "words": [
+  "刪掉這台裝置上的鑰匙？",
+  "下次登入後，要輸入救援碼才讀得到 🔒 頻道。請先確定你還找得到它。",
+  "取消",
+  "刪掉鑰匙"
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "set-62-workspace-own-invite",
+ "title": "建立自己的工作區要邀請碼",
+ "how": "點左上選單 › 齒輪「設定」 › 工作區 › 建立自己的工作區",
+ "chars": 20,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "invite.needed",
+  "invite.send",
+  "add.back"
+ ],
+ "words": [
+  "輸入邀請碼，就可以開始用 Botdle",
+  "開始使用",
+  "回上一步"
+ ]
+}

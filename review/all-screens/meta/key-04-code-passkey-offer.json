@@ -1,0 +1,33 @@
+{
+ "name": "key-04-code-passkey-offer",
+ "title": "顯示救援碼，也可以讓 passkey 打開",
+ "how": "帳號裡有 passkey，這次用電子郵件登入；設定 › 帳號 › 🔒 頻道的鑰匙 › 開始設定 › 產生我的救援碼",
+ "chars": 137,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "e2e.title",
+  "e2e.code.lead",
+  "e2e.code.lost",
+  "e2e.code.again",
+  "e2e.code.done",
+  "e2e.never",
+  "e2e.passkey.go",
+  "e2e.passkey.too"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "這是你的救援碼，只會顯示這一次。請存進密碼管理員，或抄在紙上收好。",
+  "MD3S-GDRQ-PBCZ-5365-ZQKL-E4AL-V5RN-7GNE",
+  "複製",
+  "換手機、清掉瀏覽器資料或登出之後，要用它打開 🔒 頻道；設定過的 passkey 也可以。兩樣都沒了，沒有人能幫你找回來，Botdle 也沒有副本。",
+  "從你存的地方再輸入一次",
+  "Botdle 不會用通知、訊息或電子郵件跟你要救援碼，bot 也不需要它。",
+  "也讓 passkey 打開 🔒 頻道",
+  "我存好了，完成",
+  "XXXX-XXXX-…"
+ ]
+}

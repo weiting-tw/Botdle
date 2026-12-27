@@ -1,0 +1,29 @@
+{
+ "name": "bot-97-deleted",
+ "title": "已刪除 bot，舊訊息留著",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 連線 › 刪除這個 bot › 刪除",
+ "chars": 32,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "mention.which",
+  "bot.delete.done",
+  "bot.gone",
+  "office.missing"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "照片",
+  "Coder（已刪除的 bot）03:15",
+  "程式改好了。",
+  "送出",
+  "已刪除 @coder。",
+  "輸入訊息"
+ ]
+}

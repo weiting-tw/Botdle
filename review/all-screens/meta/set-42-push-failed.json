@@ -1,0 +1,49 @@
+{
+ "name": "set-42-push-failed",
+ "title": "通知沒有開成功",
+ "how": "打開通知時沒有網路或伺服器沒有回應",
+ "chars": 220,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "react.chip",
+  "mention.which",
+  "roster.title",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "push.title",
+  "push.lead",
+  "push.on",
+  "push.each",
+  "push.know",
+  "push.know.what",
+  "push.know.text",
+  "push.know.android",
+  "push.know.private",
+  "push.know.sound",
+  "push.others",
+  "push.failed",
+  "push.hide",
+  "office.missing",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "通知",
+  "有訊息回覆你或提到你，或有請求等你核准時，這台裝置會跳通知。網頁關著也會，你正在看那個頻道時不會。點一下通知，就打開那個頻道。",
+  "先知道這些",
+  "只通知三種：直接回覆你的訊息（人或 bot 都算）、提到你的訊息（🔒 頻道除外），和等你決定的核准請求。頻道裡的其他訊息不會通知。",
+  "只寫是誰、在哪個頻道，不顯示訊息內容。🔒 頻道只寫「有新訊息」。",
+  "Android：瀏覽器關著也收得到。手機省電時可能晚一點到。",
+  "無痕視窗收不到。",
+  "有沒有聲音，照這台裝置的系統設定。",
+  "在這台裝置通知我",
+  "每台裝置要各自開啟。",
+  "沒有開成功。請確認網路後再試一次。",
+  "再試一次",
+  "其他裝置"
+ ]
+}

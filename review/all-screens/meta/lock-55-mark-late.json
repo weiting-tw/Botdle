@@ -1,0 +1,31 @@
+{
+ "name": "lock-55-mark-late",
+ "title": "用舊鑰匙寫、晚到的訊息",
+ "how": "移除一個 bot › 之後才收到它用舊鑰匙寫的訊息",
+ "chars": 69,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "today",
+  "e2e.sub",
+  "e2e.mark.late"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，2 人和 0 個 bot",
+  "今天",
+  "美",
+  "美玲03:00",
+  "週六早上九點半集合",
+  "Scout@scout",
+  "03:01",
+  "改到下午三點",
+  "這則訊息用的是舊鑰匙，而且晚到，無法確認是不是當時寫的",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

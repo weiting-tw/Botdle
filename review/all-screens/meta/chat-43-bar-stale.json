@@ -1,0 +1,38 @@
+{
+ "name": "chat-43-bar-stale",
+ "title": "提醒條：讀不到最新內容",
+ "how": "網路或伺服器出問題時，切換到看過的頻道",
+ "chars": 68,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "stale.note",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "讀不到最新內容，畫面上的可能是舊的。會自動再試。",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "送出",
+  "輸入訊息"
+ ]
+}

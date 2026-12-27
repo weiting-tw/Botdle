@@ -1,0 +1,20 @@
+{
+ "name": "key-50-row-replaced",
+ "title": "設定裡的那一列：鑰匙在別的地方換過",
+ "how": "在別台裝置換過鑰匙以後，回到原本這台，點左上選單 › 設定 › 帳號",
+ "chars": 33,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.state.replaced",
+  "e2e.go.replaced"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "你的鑰匙在別的地方換過，這台裝置上的是舊的。",
+  "查看怎麼處理"
+ ]
+}

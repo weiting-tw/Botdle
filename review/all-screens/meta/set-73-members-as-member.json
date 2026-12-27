@@ -1,0 +1,25 @@
+{
+ "name": "set-73-members-as-member",
+ "title": "成員（一般成員看到的）",
+ "how": "一般成員：點左上選單 › 齒輪「設定」 › 成員 › 點自己的名字",
+ "chars": 19,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.role.member",
+  "people.title",
+  "people.leave",
+  "member",
+  "e2e.member.person"
+ ],
+ "words": [
+  "成員",
+  "阿",
+  "阿德擁有者",
+  "你",
+  "你成員",
+  "離開這個工作區"
+ ]
+}

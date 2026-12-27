@@ -1,0 +1,39 @@
+{
+ "name": "bot-14-add-not-started",
+ "title": "bot 拿到連線碼，但程式沒跑",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent › 填名稱 › 下一步，bot 用了這組碼但還沒啟動",
+ "chars": 56,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "done",
+  "copy",
+  "work.done",
+  "work.do.done",
+  "work.give.go",
+  "react.chip",
+  "mention.which",
+  "add.title",
+  "add.step1",
+  "add.step2",
+  "add.step3",
+  "add.idle",
+  "add.idle.help",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "office.missing"
+ ],
+ "words": [
+  "新增 bot",
+  "取名字",
+  "交給它",
+  "連上",
+  "@orca 拿到憑證了，但程式還沒跑起來所以現在 @ 它不會回。請它在那台機器執行（或重裝時加 --autostart）：",
+  "botdle run --profile orca",
+  "複製",
+  "完成"
+ ]
+}

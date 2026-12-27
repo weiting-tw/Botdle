@@ -1,0 +1,20 @@
+{
+ "name": "set-84-plan-note-price",
+ "title": "試營運價快結束，頻道上方的提醒",
+ "how": "付費的人在漲價前 30 天內打開頻道",
+ "chars": 35,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "plan.open",
+  "plan.leave",
+  "plan.note.price",
+  "plan.price"
+ ],
+ "words": [
+  "Pro 試營運價 US$3／月到 2027年1月16日，之後是 US$5／月。可以繼續用，也可以改回 Free。",
+  "看方案"
+ ]
+}

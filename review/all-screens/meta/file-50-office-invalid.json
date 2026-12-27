@@ -1,0 +1,19 @@
+{
+ "name": "file-50-office-invalid",
+ "title": "壞掉的 Office 檔",
+ "how": "點訊息裡的附件",
+ "chars": 20,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.office.invalid"
+ ],
+ "words": [
+  "broken.docx1 KB",
+  "下載",
+  "這個檔案不是正常的 Office 文件，不能預覽。"
+ ]
+}

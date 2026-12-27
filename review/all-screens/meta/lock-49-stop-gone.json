@@ -1,0 +1,27 @@
+{
+ "name": "lock-49-stop-gone",
+ "title": "伺服器說沒有成員名單",
+ "how": "伺服器的資料不見時，提醒條上點「看看怎麼回事」",
+ "chars": 85,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.chcode.show",
+  "e2e.chcode.enter",
+  "e2e.chcode.go",
+  "e2e.stop.gone",
+  "e2e.stop.what",
+  "e2e.stop.other"
+ ],
+ "words": [
+  "our-trip",
+  "伺服器說這個頻道沒有成員名單，但這台裝置上有。",
+  "請用 Botdle 以外的方式問頻道的管理者，跟他對頻道代碼。對好之前，這台裝置不會送出訊息。",
+  "頻道代碼",
+  "如果管理者的代碼不一樣，在這裡輸入他的。",
+  "確認代碼",
+  "bdc1_…"
+ ]
+}

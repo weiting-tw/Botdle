@@ -1,0 +1,30 @@
+{
+ "name": "room-47-archived-done",
+ "title": "頻道封存了，回到預設頻道",
+ "how": "點右上的調整圖示（頻道設定） › 封存 › 封存",
+ "chars": 45,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "option.archive.done",
+  "archived.at",
+  "body.placeholder",
+  "send",
+  "empty.nobots",
+  "empty.nobots.help",
+  "empty.nobots.button"
+ ],
+ "words": [
+  "# trip",
+  "還沒有 bot",
+  "這個頻道還沒有 bot",
+  "把 bot 加進來，就可以在這裡 @ 它做事。",
+  "把 bot 加進來",
+  "送出",
+  "#general 已封存",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

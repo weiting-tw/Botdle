@@ -1,0 +1,24 @@
+{
+ "name": "key-17-row-locked-passkey",
+ "title": "設定裡的那一列：可以用 passkey 打開",
+ "how": "設定過 passkey 的人，在另一台裝置用電子郵件登入後，點左上選單 › 設定 › 帳號",
+ "chars": 30,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "set.show",
+  "e2e.title",
+  "e2e.state.locked.passkey",
+  "e2e.go.locked.passkey",
+  "e2e.locked.go",
+  "e2e.bar.locked.passkey",
+  "e2e.bar.locked.passkey.go"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "你設定過 🔒 頻道了。用 passkey 或救援碼，就能在這台裝置用。",
+  "打開"
+ ]
+}

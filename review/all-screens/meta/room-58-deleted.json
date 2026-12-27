@@ -1,0 +1,29 @@
+{
+ "name": "room-58-deleted",
+ "title": "頻道已永久刪除",
+ "how": "點右上的調整圖示（頻道設定） › 永久刪除 › 打對名稱 › 點「永久刪除」",
+ "chars": 47,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "option.delete.done",
+  "body.placeholder",
+  "send",
+  "empty.nobots",
+  "empty.nobots.help",
+  "empty.nobots.button"
+ ],
+ "words": [
+  "# trip",
+  "還沒有 bot",
+  "這個頻道還沒有 bot",
+  "把 bot 加進來，就可以在這裡 @ 它做事。",
+  "把 bot 加進來",
+  "送出",
+  "#general 已永久刪除",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

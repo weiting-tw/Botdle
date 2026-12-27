@@ -1,0 +1,33 @@
+{
+ "name": "chat-44-unread",
+ "title": "讀不到這個頻道的訊息",
+ "how": "網路或伺服器出問題時，切換到還沒看過的頻道",
+ "chars": 46,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "load.failed",
+  "unread.title",
+  "unread.help",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.unknown",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "# trip",
+  "讀不到這個頻道的訊息",
+  "會自動再試，也可以現在就試。",
+  "再試一次",
+  "送出",
+  "載入失敗：發生錯誤，請再試一次",
+  "輸入訊息"
+ ]
+}

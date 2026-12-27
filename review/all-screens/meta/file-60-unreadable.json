@@ -1,0 +1,17 @@
+{
+ "name": "file-60-unreadable",
+ "title": "選好的檔案讀不出來",
+ "how": "點訊息框左邊的迴紋針 › 選檔案 › 在電腦上刪掉那個檔案 › 點附件",
+ "chars": 10,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "viewer.unreadable"
+ ],
+ "words": [
+  "plan.txt1 KB",
+  "這個檔案讀不出來。"
+ ]
+}

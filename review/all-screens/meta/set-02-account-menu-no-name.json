@@ -1,0 +1,26 @@
+{
+ "name": "set-02-account-menu-no-name",
+ "title": "帳號選單，還沒設定名字",
+ "how": "還沒取名字時，點左上選單 › 左下角「設定你的名字」",
+ "chars": 27,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.label",
+  "lang.auto",
+  "signout.here",
+  "search.signout",
+  "me.none"
+ ],
+ "words": [
+  "人設定你的名字",
+  "demo@example.com",
+  "設定你的名字",
+  "demo@example.com",
+  "語言",
+  "登出這台裝置",
+  "跟著裝置"
+ ]
+}

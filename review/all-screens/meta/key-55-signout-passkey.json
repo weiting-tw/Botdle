@@ -1,0 +1,25 @@
+{
+ "name": "key-55-signout-passkey",
+ "title": "登出前：會刪掉鑰匙（設定過 passkey）",
+ "how": "設定過 passkey 的人，這台裝置有鑰匙；點左上選單 › 左下自己的名字 › 登出這台裝置",
+ "chars": 57,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "side.signout",
+  "devices.signed",
+  "devices.which",
+  "e2e.out.ask",
+  "e2e.out.text.passkey",
+  "e2e.left.ask"
+ ],
+ "words": [
+  "登出並刪掉這台裝置上的鑰匙？",
+  "下次用設定過的 passkey 登入，就能再打開 🔒 頻道；用別的方式登入，要輸入救援碼。請先確定你還找得到它。",
+  "取消",
+  "登出"
+ ]
+}

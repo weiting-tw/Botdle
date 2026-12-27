@@ -1,0 +1,26 @@
+{
+ "name": "work-05-unread",
+ "title": "工作：讀不到",
+ "how": "點左上選單 › 工作，伺服器出問題時",
+ "chars": 19,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "work.title",
+  "load.failed",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.unknown",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "工作",
+  "⚠ 載入失敗：發生錯誤，請再試一次",
+  "再試一次"
+ ]
+}

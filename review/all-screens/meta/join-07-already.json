@@ -1,0 +1,28 @@
+{
+ "name": "join-07-already",
+ "title": "已經在這個工作區",
+ "how": "已經是成員時點別人傳來的邀請連結",
+ "chars": 32,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "join.already",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "你已經在這個工作區裡了",
+  "輸入訊息"
+ ]
+}

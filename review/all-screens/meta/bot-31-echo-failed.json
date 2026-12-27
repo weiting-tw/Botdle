@@ -1,0 +1,43 @@
+{
+ "name": "bot-31-echo-failed",
+ "title": "echo 沒有加成功",
+ "how": "點左上選單 › 新增 bot › 先用 echo 試試，伺服器出錯",
+ "chars": 129,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "about.connect.code",
+  "react.chip",
+  "members.add.failed",
+  "add.title",
+  "add.title.mcp",
+  "add.lead",
+  "add.code",
+  "add.code.help",
+  "add.mcp",
+  "add.mcp.help",
+  "add.echo",
+  "add.echo.help",
+  "add.pair",
+  "add.update",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.server"
+ ],
+ "words": [
+  "新增 bot",
+  "你要接的是哪一種？",
+  "能跑指令的 agent",
+  "像 Claude Code、Hermes。被 @ 就會回，建議用這個。",
+  "用 MCP 連",
+  "免安裝，加一個網址就好。被 @ 不會馬上回，要等它自己來看。",
+  "先用 echo 試試",
+  "不用準備任何東西，它會把你說的話重複一次。",
+  "我手上有配對碼",
+  "只是要更新已連上的 bot？不用重接，點開那個 bot 就有更新指令。",
+  "加入失敗：伺服器現在有問題，等一下再試"
+ ]
+}

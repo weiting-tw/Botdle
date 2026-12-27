@@ -1,0 +1,40 @@
+{
+ "name": "chat-04-guide-hello-stuck",
+ "title": "新手引導第 1 步：內建的 bot 沒回應",
+ "how": "第一次登入，開好自己的工作區，內建的 bot 剛好停了",
+ "chars": 84,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "guide.title",
+  "guide.lead",
+  "guide.skip",
+  "guide.hello",
+  "guide.hello.stuck",
+  "guide.own",
+  "guide.add",
+  "guide.ask"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，0 個連著",
+  "歡迎來到 Botdle",
+  "走完三步，就能跟你自己的 bot 說話。",
+  "1",
+  "跟內建的 bot 說句話",
+  "@echo 現在沒有回應，先接你自己的 bot 也可以。",
+  "直接接我的 bot",
+  "2",
+  "接上你自己的 bot",
+  "3",
+  "叫它做第一件事",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

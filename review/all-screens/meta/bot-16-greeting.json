@@ -1,0 +1,27 @@
+{
+ "name": "bot-16-greeting",
+ "title": "幫你寫好的第一句話",
+ "how": "bot 連上後 › 去 #general 打招呼",
+ "chars": 27,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "send",
+  "limits.paused.since",
+  "add.greeting",
+  "empty.hello",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "@orca 你好，介紹一下你自己"
+ ]
+}

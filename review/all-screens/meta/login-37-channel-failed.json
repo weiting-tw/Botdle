@@ -1,0 +1,33 @@
+{
+ "name": "login-37-channel-failed",
+ "title": "頻道的訊息讀不到",
+ "how": "登入後，讀訊息時斷線",
+ "chars": 55,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "load.failed",
+  "unread.title",
+  "unread.help",
+  "body.placeholder",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.network",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "# general",
+  "讀不到這個頻道的訊息",
+  "會自動再試，也可以現在就試。",
+  "再試一次",
+  "送出",
+  "載入失敗：連不到伺服器，檢查網路後再試一次",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

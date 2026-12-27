@@ -1,0 +1,25 @@
+{
+ "name": "chat-54-archived-empty",
+ "title": "已封存、沒有訊息的頻道",
+ "how": "設定 › 封存頻道 › 點一個沒有訊息的頻道",
+ "chars": 24,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "option.restore",
+  "archived.at",
+  "archived.note",
+  "archived.sub",
+  "archived.pill",
+  "archived.empty"
+ ],
+ "words": [
+  "# draft",
+  "已封存",
+  "這個頻道沒有訊息。",
+  "這個頻道已封存，只能看",
+  "還原"
+ ]
+}

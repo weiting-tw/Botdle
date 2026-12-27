@@ -1,0 +1,24 @@
+{
+ "name": "room-40-pause",
+ "title": "暫停頻道",
+ "how": "點右上的調整圖示（頻道設定） › 暫停",
+ "chars": 53,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "option.pause",
+  "option.pause.what",
+  "option.pause.ask",
+  "limits.pause.help"
+ ],
+ "words": [
+  "暫停 #general？",
+  "bot 先不回應，頻道和訊息都還在，隨時可以恢復。",
+  "暫停時真人照常可以發言。暫停期間的訊息，恢復後不會補送給 bot。",
+  "取消",
+  "暫停"
+ ]
+}

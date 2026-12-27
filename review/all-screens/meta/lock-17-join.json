@@ -1,0 +1,25 @@
+{
+ "name": "lock-17-join",
+ "title": "輸入頻道代碼",
+ "how": "提醒條上點「輸入代碼」",
+ "chars": 63,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.chcode.show",
+  "e2e.chcode.enter",
+  "e2e.chcode.go",
+  "e2e.join.lead",
+  "e2e.join.why"
+ ],
+ "words": [
+  "our-trip",
+  "有人把你加進這個 🔒 頻道了。跟他要頻道代碼，在這裡輸入。",
+  "頻道代碼",
+  "請對方當面、打電話或用別的 App 給你，不要用 Botdle 傳。這和你的救援碼不一樣。",
+  "確認代碼",
+  "bdc1_…"
+ ]
+}

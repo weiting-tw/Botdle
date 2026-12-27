@@ -1,0 +1,17 @@
+{
+ "name": "set-08-name-saved",
+ "title": "名字改好了的提示",
+ "how": "點左上選單 › 齒輪「設定」 › 帳號 › 改名字 › 儲存",
+ "chars": 9,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "roster.title",
+  "me.saved"
+ ],
+ "words": [
+  "你的名字改成「安安」了"
+ ]
+}

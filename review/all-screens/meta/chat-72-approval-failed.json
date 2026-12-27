@@ -1,0 +1,53 @@
+{
+ "name": "chat-72-approval-failed",
+ "title": "核准沒有成功",
+ "how": "按「核准」時伺服器出問題",
+ "chars": 88,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.approvals",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "pair.deny",
+  "pair.approve",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "approval.to",
+  "approval.to.you",
+  "approval.until",
+  "approval.details",
+  "approval.do.approved",
+  "approval.do.rejected",
+  "approval.failed",
+  "err.unknown",
+  "oauth.deny",
+  "oauth.notdone"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:17",
+  "核准請求待核准",
+  "@scout → 你、擁有者或管理員",
+  "訂兩張科博館的票",
+  "旅行社說今天訂有早鳥價。",
+  "期限 2026/12/27 04:18",
+  "詳細資料",
+  "{ \"金額\": 1200, \"張數\": 2 }",
+  "核准",
+  "拒絕",
+  "送出",
+  "沒有完成：發生錯誤，請再試一次",
+  "在預算內",
+  "輸入訊息"
+ ]
+}

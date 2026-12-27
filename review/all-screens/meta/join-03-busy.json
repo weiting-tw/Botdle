@@ -1,0 +1,17 @@
+{
+ "name": "join-03-busy",
+ "title": "正在讀取邀請",
+ "how": "已經登入時點別人傳來的邀請連結",
+ "chars": 7,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "join.busy"
+ ],
+ "words": [
+  "Botdle",
+  "正在讀取邀請…"
+ ]
+}

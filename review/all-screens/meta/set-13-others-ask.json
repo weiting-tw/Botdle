@@ -1,0 +1,29 @@
+{
+ "name": "set-13-others-ask",
+ "title": "登出其他所有裝置，先問",
+ "how": "點左上選單 › 齒輪「設定」 › 帳號 › 登出其他所有裝置",
+ "chars": 79,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "roster.title",
+  "hours",
+  "every.hours",
+  "devices.signed",
+  "devices.others.go",
+  "devices.ask.passkeys",
+  "devices.others.ask",
+  "devices.others.text",
+  "passkeys.title"
+ ],
+ "words": [
+  "登出其他所有裝置？",
+  "另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。",
+  "passkey 不會跟著刪掉。裝置弄丟了，也要到下面的「Passkey」刪掉它那一支。",
+  "取消",
+  "登出其他所有裝置"
+ ]
+}

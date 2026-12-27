@@ -1,0 +1,28 @@
+{
+ "name": "bot-22-pair-not-found",
+ "title": "找不到配對碼",
+ "how": "點左上選單 › 新增 bot › 我手上有配對碼 › 輸入錯的碼 › 查詢",
+ "chars": 30,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "add.title.pair",
+  "pair.code",
+  "pair.lookup",
+  "pair.notfound",
+  "pair.gone",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "用配對碼",
+  "配對碼",
+  "查詢",
+  "找不到這組配對碼：這組碼已經失效或處理過了",
+  "ABCD-EFGH"
+ ]
+}

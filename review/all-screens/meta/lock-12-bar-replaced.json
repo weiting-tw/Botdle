@@ -1,0 +1,30 @@
+{
+ "name": "lock-12-bar-replaced",
+ "title": "在別的裝置換過鑰匙",
+ "how": "在另一台裝置換新鑰匙 › 回到這台 › 點左上選單 › 選一個 🔒 頻道",
+ "chars": 81,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.bar.replaced",
+  "e2e.bar.replaced.go",
+  "e2e.empty",
+  "e2e.empty.help"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "你的鑰匙在別的地方換過，這台裝置還打不開 🔒 頻道。",
+  "看看怎麼做",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

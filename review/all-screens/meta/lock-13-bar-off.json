@@ -1,0 +1,28 @@
+{
+ "name": "lock-13-bar-off",
+ "title": "這個帳號不能用 🔒",
+ "how": "點左上選單 › 選一個 🔒 頻道（帳號沒有開放 🔒，或加密程式載入不了）",
+ "chars": 87,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.bar.none",
+  "e2e.empty",
+  "e2e.empty.help"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "🔒 頻道還沒開給這個帳號，或加密程式載入不了，所以這裡讀不到也發不了訊息。",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

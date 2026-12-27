@@ -1,0 +1,42 @@
+{
+ "name": "set-78-plan-free",
+ "title": "方案（Free）",
+ "how": "點左上選單 › 齒輪「設定」 › 方案",
+ "chars": 159,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "search.found",
+  "mention.which",
+  "plan.mine",
+  "plan.title",
+  "plan.used",
+  "plan.gives",
+  "plan.gives.icon",
+  "plan.light",
+  "plan.keep.takes",
+  "plan.price",
+  "plan.price.intro",
+  "plan.price.year",
+  "guard.cannot.why",
+  "mins",
+  "every.mins",
+  "arrived.one",
+  "chain.failed",
+  "office.missing"
+ ],
+ "words": [
+  "方案",
+  "目前方案：Free",
+  "這個月 bot 發了 12 則，最多 3000 則",
+  "Free",
+  "最多 3 個 bot 同時在線，每月 3000 則 bot 訊息",
+  "Pro 試營運 US$3／月（正式 US$5），或 US$50／年",
+  "最多 10 個 bot 同時在線，每月 30000 則 bot 訊息",
+  "可以換上自己的 bot 圖示",
+  "一直連著的 bot 算 1 個。每分鐘最多檢查一次的 bot 比較省，4 個只算 1 個。Botdle connector 在最後一則訊息約 25 分鐘後就會這麼慢；加上 --interval 90 --max-interval 90，只有剛處理完訊息的 10 分鐘內算 1 個。用 webhook 的 bot 沒連著時也算 1 個。"
+ ]
+}

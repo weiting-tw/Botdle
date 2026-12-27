@@ -1,0 +1,23 @@
+{
+ "name": "chat-26-guide-member-nochannel",
+ "title": "受邀的人：還沒有可以看的頻道",
+ "how": "接受邀請，第一次進到別人的工作區，還沒被加進任何頻道",
+ "chars": 54,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "roster.title",
+  "empty.nochannel.help",
+  "guide.skip",
+  "guide.member.title",
+  "guide.member.lead"
+ ],
+ "words": [
+  "歡迎來到「小安的工作區」",
+  "bot 是 AI 幫手，用 @ 加名字就能叫它。",
+  "請工作區的管理員把你加進頻道。加好以後，一分鐘內會出現在這裡。",
+  "先跳過"
+ ]
+}

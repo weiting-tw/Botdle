@@ -1,0 +1,47 @@
+{
+ "name": "bot-92-connection",
+ "title": "bot 的連線",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 連線",
+ "chars": 95,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "members.remove.this",
+  "limits.paused.since",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "bot.connection",
+  "bot.conn.id",
+  "bot.conn.since",
+  "bot.version",
+  "bot.revoke",
+  "bot.revoke.keep",
+  "bot.revoke.help",
+  "bot.revoke.past",
+  "bot.danger",
+  "bot.delete",
+  "ago.hours",
+  "hours",
+  "every.hours",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "連線",
+  "連線 k2 · 11 小時前連上版本 botdle-py/0.12.0",
+  "更新程式不用撤銷、刪除，也不用重新產生連線碼。",
+  "以前撤銷過 1 個連線。",
+  "危險區",
+  "撤銷後它的憑證立刻失效，要再用得重新產生連線碼。要刪除這個 bot，先撤銷它的連線。",
+  "撤銷"
+ ]
+}

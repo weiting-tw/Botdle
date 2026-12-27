@@ -1,0 +1,22 @@
+{
+ "name": "search-05-here",
+ "title": "只找這個頻道，還沒打字",
+ "how": "點右上的放大鏡 › 只找 #general",
+ "chars": 26,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "search.placeholder.here",
+  "search.all",
+  "search.here",
+  "search.ask"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "輸入要找的字，只會找 #general 的訊息。",
+  "搜尋 #general 的訊息"
+ ]
+}

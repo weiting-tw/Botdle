@@ -1,0 +1,33 @@
+{
+ "name": "key-32-ready-passkey",
+ "title": "鑰匙的頁面（帳號裡有 passkey）",
+ "how": "帳號裡有 passkey；點左上選單 › 設定 › 帳號 › 🔒 頻道的鑰匙 › 查看鑰匙",
+ "chars": 103,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.doesnt",
+  "e2e.passkey.go",
+  "e2e.ready.lead",
+  "e2e.facts",
+  "e2e.number",
+  "e2e.number.when",
+  "e2e.check.go",
+  "e2e.renew.go",
+  "e2e.renew.when"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "這台裝置可以讀 🔒 頻道，不用再做什麼。",
+  "你的核對碼",
+  "別人要加你進 🔒 頻道時才需要，平常不用管。",
+  "🔒 頻道保護什麼、保護不了什麼",
+  "確認救援碼對不對",
+  "讓 passkey 打開 🔒 頻道",
+  "換一組新的鑰匙",
+  "救援碼不見或裝置遺失時才需要。換了以後，每個 🔒 頻道都要重新核對。"
+ ]
+}

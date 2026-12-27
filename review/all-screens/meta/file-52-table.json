@@ -1,0 +1,18 @@
+{
+ "name": "file-52-table",
+ "title": "看 CSV",
+ "how": "點訊息裡的附件",
+ "chars": 12,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download"
+ ],
+ "words": [
+  "plan.csv1 KB",
+  "下載",
+  "時間,地點 09:30,科博館"
+ ]
+}

@@ -1,0 +1,50 @@
+{
+ "name": "bot-44-revoked",
+ "title": "bot 的狀態：已撤銷",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（撤銷過連線）",
+ "chars": 70,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.not_connected",
+  "roster.title",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "add.title",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "bot.connection",
+  "fix.revoked",
+  "ago.days",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "已撤銷@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "要再用它，到「新增 bot」用同一個 @名字 拿新的連線碼。",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "主人：你",
+  "還沒連線過",
+  "最後回應 1 天前",
+  "在訊息裡叫它"
+ ]
+}

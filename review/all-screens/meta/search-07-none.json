@@ -1,0 +1,24 @@
+{
+ "name": "search-07-none",
+ "title": "全部頻道都找不到",
+ "how": "點右上的放大鏡 › 打找不到的字",
+ "chars": 22,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "search.all",
+  "search.here",
+  "search.none",
+  "search.clear",
+  "roster.title"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "找不到「沒有這個」",
+  "清除文字",
+  "沒有這個"
+ ]
+}

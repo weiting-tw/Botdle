@@ -1,0 +1,20 @@
+{
+ "name": "search-08-busy",
+ "title": "正在找",
+ "how": "點右上的放大鏡 › 打字的當下",
+ "chars": 14,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "search.all",
+  "search.here"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "訊息正在找…",
+  "行程"
+ ]
+}

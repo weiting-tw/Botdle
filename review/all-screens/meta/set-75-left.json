@@ -1,0 +1,17 @@
+{
+ "name": "set-75-left",
+ "title": "離開了工作區",
+ "how": "在上一個問題按「離開這個工作區」",
+ "chars": 16,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "ws.left",
+  "roster.title"
+ ],
+ "words": [
+  "你已經不在「我的工作區」這個工作區了"
+ ]
+}

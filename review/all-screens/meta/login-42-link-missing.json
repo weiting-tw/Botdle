@@ -1,0 +1,28 @@
+{
+ "name": "login-42-link-missing",
+ "title": "打開的頻道連結不能用",
+ "how": "點別人傳的頻道連結，但你沒有加入那個頻道",
+ "chars": 35,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "link.missing",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "沒有這個頻道，或你沒有權限打開。",
+  "輸入訊息"
+ ]
+}

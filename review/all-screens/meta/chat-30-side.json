@@ -1,0 +1,51 @@
+{
+ "name": "chat-30-side",
+ "title": "側邊欄",
+ "how": "點左上選單",
+ "chars": 70,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.fact.channel",
+  "side.channels",
+  "side.bots",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "我的工作區",
+  "工作1",
+  "頻道",
+  "#budget已暫停",
+  "#general",
+  "#trip",
+  "Bot",
+  "Coder",
+  "Scout",
+  "小小安",
+  "demo@example.com",
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:09",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "送出",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "name": "key-51-replaced",
+ "title": "鑰匙在別的地方換過",
+ "how": "在別台裝置換過鑰匙以後，回到原本這台，點左上選單 › 設定 › 帳號 › 🔒 頻道的鑰匙 › 查看怎麼處理",
+ "chars": 99,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "set.show",
+  "devices.signed",
+  "devices.which",
+  "what.code",
+  "e2e.title",
+  "e2e.go.locked.passkey",
+  "e2e.code.enter",
+  "e2e.never",
+  "e2e.locked.go",
+  "e2e.lost.go",
+  "e2e.replaced.lead",
+  "e2e.bar.locked.passkey.go"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "你的帳號換過一組新的鑰匙，這台裝置上的是舊的。如果不是你換的，代表有人登入過你的帳號，請先不要在 🔒 頻道發言，並告訴頻道的管理者。",
+  "救援碼",
+  "Botdle 不會用通知、訊息或電子郵件跟你要救援碼，bot 也不需要它。",
+  "打開",
+  "救援碼不見了",
+  "XXXX-XXXX-…"
+ ]
+}

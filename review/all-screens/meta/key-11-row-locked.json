@@ -1,0 +1,23 @@
+{
+ "name": "key-11-row-locked",
+ "title": "設定裡的那一列：這台裝置還沒打開",
+ "how": "在另一台裝置登入後，點左上選單 › 設定 › 帳號",
+ "chars": 37,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.state.locked",
+  "e2e.go.locked",
+  "e2e.locked.lead",
+  "e2e.bar.locked",
+  "e2e.bar.locked.go"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "你設定過 🔒 頻道了。輸入當時存下的救援碼，就能在這台裝置用。",
+  "輸入救援碼"
+ ]
+}

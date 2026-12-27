@@ -1,0 +1,40 @@
+{
+ "name": "login-33-left-keys",
+ "title": "被登出，🔒 頻道的鑰匙還在",
+ "how": "用過 🔒 頻道的裝置，被別台登出後再打開 Botdle",
+ "chars": 120,
+ "size": {
+  "width": 390,
+  "height": 1104
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.email",
+  "login.send",
+  "login.new",
+  "login.about",
+  "login.out",
+  "add.preview.name",
+  "devices.signed",
+  "devices.which",
+  "e2e.title",
+  "e2e.left",
+  "e2e.left.go"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "Email",
+  "寄登入信給我",
+  "目前不開放自行註冊，要有人邀請才能加入。",
+  "這台裝置已經登出了。可能是你從別台裝置把它登出，或登入過期了。請重新登入。",
+  "看看 Botdle 能做什麼",
+  "這台裝置上還留著 🔒 頻道的鑰匙。如果這不是你的裝置，請刪掉。",
+  "刪掉鑰匙",
+  "you@example.com",
+  "跟著裝置"
+ ]
+}

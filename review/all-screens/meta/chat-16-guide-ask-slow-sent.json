@@ -1,0 +1,29 @@
+{
+ "name": "chat-16-guide-ask-slow-sent",
+ "title": "新手引導第 3 步：等隔一段時間才來的 bot",
+ "how": "新手引導 › 請 @helper 介紹自己 › 按 ↑ 送出 › 點開訊息上方那一條",
+ "chars": 56,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "guide.ask",
+  "guide.ask.slow.sent"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "3/3叫它做第一件事",
+  "送出了。@helper 下次來收訊息時就會回你，先關掉網頁也沒關係。",
+  "今天",
+  "03:17",
+  "@helper 請介紹你自己",
+  "送出",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "name": "file-01-attached",
+ "title": "選好的附件排在訊息框上面",
+ "how": "點訊息框左邊的迴紋針 › 選幾個檔案",
+ "chars": 24,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "照片",
+  "photo.png99 KB",
+  "×",
+  "film.webm1 KB",
+  "×",
+  "WAVtone.wav4 KB",
+  "×",
+  "PDFpaper.pdf1 KB",
+  "送出",
+  "輸入訊息"
+ ]
+}

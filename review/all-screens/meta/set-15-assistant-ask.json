@@ -1,0 +1,25 @@
+{
+ "name": "set-15-assistant-ask",
+ "title": "撤銷 AI 助理，先問",
+ "how": "點左上選單 › 齒輪「設定」 › 帳號 › 用你帳號登入的 AI 助理 › 撤銷",
+ "chars": 47,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "audit.kind.connector.revoked",
+  "bot.revoke.ask",
+  "bot.revoke.yes",
+  "devices.signed",
+  "devices.which",
+  "devices.revoke.text"
+ ],
+ "words": [
+  "撤銷 @scout 的連線？",
+  "它的憑證會立刻失效，還沒處理的訊息會標成失敗。要再用它，得從那個助理重新登入。",
+  "取消",
+  "撤銷連線"
+ ]
+}

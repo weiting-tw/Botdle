@@ -1,0 +1,31 @@
+{
+ "name": "lock-08-bar-no-keys",
+ "title": "還沒設定過 🔒，打開 🔒 頻道",
+ "how": "點左上選單 › 選一個 🔒 頻道（這個帳號還沒設定過）",
+ "chars": 73,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "roster.title",
+  "e2e.go.new",
+  "e2e.sub",
+  "e2e.bar.nokeys",
+  "e2e.bar.nokeys.go",
+  "e2e.empty",
+  "e2e.empty.help"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "這台裝置還打不開 🔒 頻道，要先設定。",
+  "開始設定",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

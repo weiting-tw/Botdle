@@ -1,0 +1,25 @@
+{
+ "name": "room-11-menu",
+ "title": "一個頻道的選單",
+ "how": "點左上選單 › 頻道右邊的 ⋯",
+ "chars": 46,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.settings",
+  "option.pause",
+  "option.pause.what",
+  "option.archive",
+  "option.archive.what",
+  "archived.at"
+ ],
+ "words": [
+  "頻道設定",
+  "暫停",
+  "bot 先不回應，頻道和訊息都還在，隨時可以恢復。",
+  "封存",
+  "從列表收起來，bot 停止回應，訊息保留，可以還原。"
+ ]
+}

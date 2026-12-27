@@ -1,0 +1,29 @@
+{
+ "name": "lock-06-empty",
+ "title": "🔒 頻道剛開好，還沒有訊息",
+ "how": "點左上選單 › 「頻道」旁的 + › 選「🔒 頻道」› 建立",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.empty",
+  "e2e.empty.help",
+  "e2e.empty.go",
+  "e2e.add"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "加入成員",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

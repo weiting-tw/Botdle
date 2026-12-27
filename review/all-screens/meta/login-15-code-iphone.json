@@ -1,0 +1,43 @@
+{
+ "name": "login-15-code-iphone",
+ "title": "信已寄出，輸入驗證碼（iPhone 主畫面的 app）",
+ "how": "在 iPhone 主畫面的 Botdle 裡，打開 Botdle › 輸入 Email › 點「寄登入信給我」",
+ "chars": 117,
+ "size": {
+  "width": 390,
+  "height": 1154
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.sent",
+  "login.wait",
+  "login.other",
+  "login.code",
+  "login.code.go",
+  "login.code.none.ios",
+  "login.about",
+  "about.signin",
+  "mention.which",
+  "roster.title",
+  "add.preview.name",
+  "hours",
+  "every.hours",
+  "devices.signed",
+  "office.missing"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "已寄到 demo@example.com。輸入信裡的驗證碼，1 小時內有效。找不到信的話，看一下垃圾郵件。",
+  "6 位數驗證碼",
+  "登入",
+  "信裡沒有驗證碼？長按信裡的連結，選「拷貝連結」，貼到上面。先不要點開，連結只能用一次。",
+  "再寄一次（60 秒後）",
+  "換一個 email",
+  "看看 Botdle 能做什麼",
+  "跟著裝置"
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "name": "bot-45-never",
+ "title": "bot 的狀態：還沒連上，也不在這個頻道",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（新增後還沒連上）",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "roster.title",
+  "duty.title",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.away",
+  "add.title",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "bot.connection",
+  "fix.none",
+  "why.agent_not_running.fix",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "還沒連上@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "把「新增 bot」給的那段話貼給它，就會連上。",
+  "負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "它現在不在 #general，在這裡 @ 它不會叫醒它。"
+ ]
+}

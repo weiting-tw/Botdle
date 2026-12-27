@@ -1,0 +1,24 @@
+{
+ "name": "set-99-signout-keys",
+ "title": "登出這台裝置，先問（有 🔒 鑰匙的人）",
+ "how": "用過 🔒 頻道的人：點左上選單 › 左下角自己的名字 › 登出這台裝置",
+ "chars": 44,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "side.signout",
+  "devices.signed",
+  "e2e.out.ask",
+  "e2e.out.text",
+  "e2e.left.ask"
+ ],
+ "words": [
+  "登出並刪掉這台裝置上的鑰匙？",
+  "下次登入後，要輸入救援碼才讀得到 🔒 頻道。請先確定你還找得到它。",
+  "取消",
+  "登出"
+ ]
+}

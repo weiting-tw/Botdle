@@ -1,0 +1,21 @@
+{
+ "name": "set-20-passkey-rename-failed",
+ "title": "passkey 沒有改成",
+ "how": "改名後按「儲存」，伺服器沒有回應",
+ "chars": 17,
+ "size": {
+  "width": 390,
+  "height": 1267
+ },
+ "keys": [
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "passkeys.rename.failed",
+  "err.server"
+ ],
+ "words": [
+  "沒有改成：伺服器現在有問題，等一下再試"
+ ]
+}

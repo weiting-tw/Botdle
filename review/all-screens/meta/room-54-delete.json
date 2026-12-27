@@ -1,0 +1,35 @@
+{
+ "name": "room-54-delete",
+ "title": "永久刪除頻道",
+ "how": "點右上的調整圖示（頻道設定） › 永久刪除",
+ "chars": 120,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "copy",
+  "option.delete",
+  "option.delete.what",
+  "option.delete.more",
+  "option.delete.audit",
+  "option.delete.ask",
+  "option.delete.type",
+  "option.delete.instead",
+  "archived.at",
+  "archived.delete.label"
+ ],
+ "words": [
+  "永久刪除 #general？",
+  "頻道和所有訊息都會消失，無法復原。",
+  "每個人的訊息和附件都會刪掉，在 Botdle 裡救不回來。檔案通常在一天左右清除，資料庫備份到期前可能還留著訊息。",
+  "稽核紀錄會留下誰在什麼時候刪了哪個頻道，不會留下訊息內容。",
+  "輸入頻道名稱來確認",
+  "general",
+  "複製",
+  "取消",
+  "永久刪除",
+  "只想收起來？改成封存"
+ ]
+}

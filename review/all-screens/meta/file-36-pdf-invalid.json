@@ -1,0 +1,19 @@
+{
+ "name": "file-36-pdf-invalid",
+ "title": "壞掉的 PDF",
+ "how": "點壞掉的 PDF",
+ "chars": 18,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.pdf.invalid"
+ ],
+ "words": [
+  "broken.pdf1 KB",
+  "下載",
+  "這個檔案不是正常的 PDF，不能預覽。"
+ ]
+}

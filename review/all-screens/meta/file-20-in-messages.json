@@ -1,0 +1,44 @@
+{
+ "name": "file-20-in-messages",
+ "title": "訊息裡的各種附件",
+ "how": "打開有附件的對話",
+ "chars": 91,
+ "size": {
+  "width": 390,
+  "height": 1616
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "today",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:18",
+  "照片",
+  "影片和錄音",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "文件",
+  "PDFpaper.pdfPDF · 1 KB · 點一下預覽",
+  "下載",
+  "DOCXa.docxDOCX · 37 KB · 點一下預覽",
+  "下載",
+  "XLSXb.xlsxXLSX · 14 KB · 點一下預覽",
+  "下載",
+  "PPTXc.pptxPPTX · 30 KB · 點一下預覽",
+  "下載",
+  "CSVplan.csvCSV · 1 KB · 點一下預覽",
+  "下載",
+  "ZIPphotos.zipZIP · 1 KB · 不能預覽",
+  "下載",
+  "送出",
+  "輸入訊息"
+ ]
+}

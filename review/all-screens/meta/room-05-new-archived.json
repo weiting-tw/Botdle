@@ -1,0 +1,38 @@
+{
+ "name": "room-05-new-archived",
+ "title": "新增頻道：封存的頻道已用這個名字",
+ "how": "點左上選單 › 頻道旁邊的 ＋ › 打一個封存頻道的名字 › 點「建立頻道」",
+ "chars": 96,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "archived.at",
+  "mention.which",
+  "roster.title",
+  "new.title",
+  "new.name.help",
+  "new.pick",
+  "new.pick.help",
+  "new.submit",
+  "new.archived",
+  "office.missing"
+ ],
+ "words": [
+  "新增頻道",
+  "頻道名稱#",
+  "用英文小寫、數字、- 或 _。空格會自動換成 -。",
+  "要放哪些 bot 進來（可以不選）",
+  "Ada",
+  "Coder",
+  "Newcomer",
+  "Planner",
+  "Scout",
+  "Writer",
+  "不選也能先建立，之後隨時可以在頻道設定裡加減。",
+  "有一個封存的頻道叫 #spring。到「已封存」把它還原或永久刪除，或是換一個名字。",
+  "建立頻道",
+  "spring"
+ ]
+}

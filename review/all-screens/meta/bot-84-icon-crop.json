@@ -1,0 +1,28 @@
+{
+ "name": "bot-84-icon-crop",
+ "title": "圖示：選要露出的部分",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換圖示 › 選一張圖片",
+ "chars": 29,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "brief.save",
+  "icon.title",
+  "icon.crop",
+  "icon.zoom",
+  "icon.small",
+  "pdf.in"
+ ],
+ "words": [
+  "Coder 的圖示",
+  "拖曳圖片，選要露出的部分",
+  "放大",
+  "在對話裡的樣子",
+  "取消",
+  "儲存",
+  "1"
+ ]
+}

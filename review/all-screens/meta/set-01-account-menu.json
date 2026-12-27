@@ -1,0 +1,22 @@
+{
+ "name": "set-01-account-menu",
+ "title": "帳號選單",
+ "how": "點左上選單 › 左下角自己的名字",
+ "chars": 15,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.label",
+  "lang.auto",
+  "signout.here",
+  "search.signout"
+ ],
+ "words": [
+  "小安demo@example.com",
+  "語言",
+  "登出這台裝置",
+  "跟著裝置"
+ ]
+}

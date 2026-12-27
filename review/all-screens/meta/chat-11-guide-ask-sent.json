@@ -1,0 +1,29 @@
+{
+ "name": "chat-11-guide-ask-sent",
+ "title": "新手引導第 3 步：等 bot 回覆",
+ "how": "新手引導 › 請 @helper 介紹自己 › 按 ↑ 送出 › 點開訊息上方那一條",
+ "chars": 66,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "guide.ask",
+  "guide.ask.sent"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "3/3叫它做第一件事",
+  "送出了，等 @helper 回你。安靜一陣子後，第一則最多等約 60 秒。訊息下面會寫它做到哪一步。",
+  "今天",
+  "03:17",
+  "@helper 請介紹你自己",
+  "送出",
+  "輸入訊息"
+ ]
+}

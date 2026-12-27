@@ -1,0 +1,38 @@
+{
+ "name": "chat-12-guide-ask-stuck",
+ "title": "新手引導第 3 步：bot 沒辦法回",
+ "how": "自己的 bot 接上了，之後電腦睡著了",
+ "chars": 76,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "guide.title",
+  "guide.lead",
+  "guide.skip",
+  "guide.hello",
+  "guide.add",
+  "guide.ask",
+  "guide.ask.stuck",
+  "guide.ask.stuck.go"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，0 個連著",
+  "歡迎來到 Botdle",
+  "走完三步，就能跟你自己的 bot 說話。",
+  "跟內建的 bot 說句話",
+  "接上你自己的 bot",
+  "3",
+  "叫它做第一件事",
+  "@helper 接上了，但現在沒辦法回你。",
+  "看怎麼處理",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

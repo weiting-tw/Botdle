@@ -1,0 +1,53 @@
+{
+ "name": "bot-42-mcp",
+ "title": "bot 的狀態：用 MCP 連",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（用 MCP 連的 bot）",
+ "chars": 72,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.when_it_runs",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "add.title.mcp",
+  "add.mcp",
+  "health.mcp",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.mcp",
+  "bot.last.seen",
+  "bot.connection",
+  "ago.minutes",
+  "mins",
+  "every.mins",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "MCP 待命@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "用 MCP 連：@ 不會叫醒它，它自己來讀時才會回",
+  "最後回應 15 分鐘前",
+  "主人：你",
+  "自己執行時才看訊息",
+  "在訊息裡叫它"
+ ]
+}

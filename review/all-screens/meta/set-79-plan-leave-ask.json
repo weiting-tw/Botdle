@@ -1,0 +1,22 @@
+{
+ "name": "set-79-plan-leave-ask",
+ "title": "改回 Free，先問",
+ "how": "付費的人：點左上選單 › 齒輪「設定」 › 方案 › 改回 Free",
+ "chars": 23,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "plan.leave",
+  "plan.leave.ask",
+  "plan.leave.text"
+ ],
+ "words": [
+  "現在改回 Free？",
+  "Pro 會馬上結束，不能自己改回來。",
+  "取消",
+  "改回 Free"
+ ]
+}

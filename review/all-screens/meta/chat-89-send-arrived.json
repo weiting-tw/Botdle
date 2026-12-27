@@ -1,0 +1,38 @@
+{
+ "name": "chat-89-send-arrived",
+ "title": "其實已經送到了",
+ "how": "連線恢復後，再按一次「放回輸入框」",
+ "chars": 60,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "out.arrived",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "送出",
+  "這則其實已經送到了，不用重送",
+  "輸入訊息"
+ ]
+}

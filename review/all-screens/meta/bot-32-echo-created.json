@@ -1,0 +1,28 @@
+{
+ "name": "bot-32-echo-created",
+ "title": "echo 建好了",
+ "how": "點左上選單 › 新增 bot › 先用 echo 試試",
+ "chars": 35,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "limits.paused.since",
+  "echo.created",
+  "file.download"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "內建的 echo 建好了，在頻道裡 @echo 試試",
+  "輸入訊息"
+ ]
+}

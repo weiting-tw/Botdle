@@ -1,0 +1,45 @@
+{
+ "name": "chat-13-guide-ask-mcp",
+ "title": "新手引導第 3 步：用 MCP 連的 bot",
+ "how": "用 MCP 接上 bot 之後",
+ "chars": 95,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "add.title.mcp",
+  "add.mcp",
+  "add.online",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "guide.title",
+  "guide.lead",
+  "guide.skip",
+  "guide.hello",
+  "guide.add",
+  "guide.ask",
+  "guide.ask.go",
+  "guide.ask.mcp.ask"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "歡迎來到 Botdle",
+  "走完三步，就能跟你自己的 bot 說話。",
+  "跟內建的 bot 說句話",
+  "接上你自己的 bot",
+  "3",
+  "叫它做第一件事",
+  "@helper 連上了。它用 MCP 連，被 @ 不會馬上回：先在這裡留話，再到它那邊請它來看 Botdle。",
+  "請 @helper 介紹自己",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

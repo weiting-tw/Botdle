@@ -1,0 +1,23 @@
+{
+ "name": "bot-29-pair-gone",
+ "title": "配對碼已經失效",
+ "how": "點左上選單 › 新增 bot › 我手上有配對碼 › 查詢 › 拒絕，這組碼已在別處處理過",
+ "chars": 22,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "add.title.pair",
+  "pair.code",
+  "pair.lookup",
+  "pair.gone"
+ ],
+ "words": [
+  "用配對碼",
+  "配對碼",
+  "查詢",
+  "這組碼已經失效或處理過了",
+  "ABCD-EFGH"
+ ]
+}

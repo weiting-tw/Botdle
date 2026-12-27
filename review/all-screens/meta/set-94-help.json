@@ -1,0 +1,36 @@
+{
+ "name": "set-94-help",
+ "title": "說明",
+ "how": "點左上選單 › 齒輪「設定」 › 說明",
+ "chars": 37,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "login.about",
+  "policy.privacy",
+  "policy.terms",
+  "policy.use",
+  "policy.support",
+  "licenses.title",
+  "guide.open",
+  "set.help",
+  "set.show",
+  "e2e.go.locked.passkey",
+  "e2e.locked.go",
+  "e2e.bar.locked.passkey.go"
+ ],
+ "words": [
+  "說明",
+  "新手引導",
+  "打開",
+  "看看 Botdle 能做什麼",
+  "打開",
+  "隱私權政策",
+  "服務條款",
+  "使用規範",
+  "支援",
+  "第三方授權"
+ ]
+}

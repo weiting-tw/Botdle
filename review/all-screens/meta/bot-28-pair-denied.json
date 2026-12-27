@@ -1,0 +1,23 @@
+{
+ "name": "bot-28-pair-denied",
+ "title": "已拒絕配對",
+ "how": "點左上選單 › 新增 bot › 我手上有配對碼 › 查詢 › 拒絕",
+ "chars": 17,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "add.title.pair",
+  "pair.code",
+  "pair.lookup",
+  "pair.denied"
+ ],
+ "words": [
+  "用配對碼",
+  "配對碼",
+  "查詢",
+  "已拒絕這次配對。",
+  "ABCD-EFGH"
+ ]
+}

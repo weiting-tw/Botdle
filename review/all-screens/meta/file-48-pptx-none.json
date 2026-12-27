@@ -1,0 +1,21 @@
+{
+ "name": "file-48-pptx-none",
+ "title": "沒有投影片的簡報",
+ "how": "點訊息裡的附件",
+ "chars": 24,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "office.noslides",
+  "office.simple"
+ ],
+ "words": [
+  "none.pptx1 KB",
+  "下載",
+  "簡易預覽，排版和原檔不同。",
+  "這份簡報沒有投影片。"
+ ]
+}

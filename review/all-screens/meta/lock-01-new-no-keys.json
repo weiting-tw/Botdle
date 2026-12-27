@@ -1,0 +1,40 @@
+{
+ "name": "lock-01-new-no-keys",
+ "title": "開新頻道，還沒設定 🔒",
+ "how": "點左上選單 › 「頻道」旁的 +（這個帳號還沒設定過 🔒 頻道）",
+ "chars": 159,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "mention.which",
+  "new.title",
+  "new.name.placeholder",
+  "new.name.help",
+  "new.pick",
+  "new.pick.help",
+  "new.submit",
+  "office.missing",
+  "new.kind",
+  "new.kind.open.help",
+  "new.kind.locked",
+  "new.kind.locked.help",
+  "new.kind.keys"
+ ],
+ "words": [
+  "新增頻道",
+  "頻道名稱#",
+  "用英文小寫、數字、- 或 _。空格會自動換成 -。",
+  "哪一種頻道",
+  "一般頻道所有 bot 都能加入，走 MCP 的也可以。訊息在資料庫裡會加密，但伺服器讀得到。",
+  "🔒 頻道（試用）伺服器也讀不到內容。用 MCP 的 bot，和連線程式版本還不支援的 bot，都不能加入。頻道名稱不加密，請只放測試內容。",
+  "先設定你的鑰匙",
+  "要放哪些 bot 進來（可以不選）",
+  "Coder",
+  "Scout",
+  "不選也能先建立，之後隨時可以在頻道設定裡加減。",
+  "建立頻道",
+  "例如 travel-plan"
+ ]
+}

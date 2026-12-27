@@ -1,0 +1,35 @@
+{
+ "name": "login-32-signed-out",
+ "title": "這台裝置被登出了",
+ "how": "在別台裝置把這台登出，再回到這台用 Botdle",
+ "chars": 91,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.email",
+  "login.send",
+  "login.new",
+  "login.about",
+  "login.out",
+  "add.preview.name",
+  "devices.signed",
+  "devices.which"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "Email",
+  "寄登入信給我",
+  "目前不開放自行註冊，要有人邀請才能加入。",
+  "這台裝置已經登出了。可能是你從別台裝置把它登出，或登入過期了。請重新登入。",
+  "看看 Botdle 能做什麼",
+  "you@example.com",
+  "跟著裝置"
+ ]
+}

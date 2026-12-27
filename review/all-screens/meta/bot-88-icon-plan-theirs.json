@@ -1,0 +1,18 @@
+{
+ "name": "bot-88-icon-plan-theirs",
+ "title": "圖示：要 bot 的主人有這個方案",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換圖示（別人的 bot）",
+ "chars": 31,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "icon.title",
+  "icon.plan.theirs"
+ ],
+ "words": [
+  "Coder 的圖示",
+  "自己的圖示是 Pro 方案的功能，要 bot 的擁有者用這個方案才能上傳。"
+ ]
+}

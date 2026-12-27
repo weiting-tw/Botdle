@@ -1,0 +1,28 @@
+{
+ "name": "key-16-opened-not-read",
+ "title": "打開了，但現在讀不到",
+ "how": "輸入正確的救援碼，按「打開」，這時伺服器出錯",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.unknown",
+  "e2e.title",
+  "e2e.state.failed",
+  "e2e.kept.failed",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "讀不到鑰匙的狀態：發生錯誤，請再試一次",
+  "再試一次",
+  "已經存在這台裝置了，但現在讀不到 🔒 頻道，請再試一次：發生錯誤，請再試一次"
+ ]
+}

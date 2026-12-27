@@ -1,0 +1,51 @@
+{
+ "name": "bot-34-state-online",
+ "title": "bot 的狀態：在線，寫好負責什麼",
+ "how": "在對話裡點 bot 的臉或名字",
+ "chars": 83,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.at_once",
+  "duty.default",
+  "duty.in",
+  "botcard.here",
+  "botcard.by.channel",
+  "botcard.edit",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "bot.every",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title",
+  "approval.to"
+ ],
+ "words": [
+  "Scout",
+  "在線@scout",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "在 #general 負責什麼",
+  "排行程、訂票",
+  "工作區的擁有者或管理員替這個頻道寫的，Botdle 沒有檢查。",
+  "平常：查資料",
+  "改這一句",
+  "最後回應 剛剛",
+  "約每 10 秒檢查一次",
+  "主人：你",
+  "被 @ 就會處理",
+  "在訊息裡叫它"
+ ]
+}

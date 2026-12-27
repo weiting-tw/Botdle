@@ -1,0 +1,32 @@
+{
+ "name": "key-06-code-malformed",
+ "title": "救援碼少打了幾個字",
+ "how": "在顯示救援碼的畫面，再輸入一次時漏掉幾個字，按「我存好了，完成」",
+ "chars": 150,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "e2e.title",
+  "e2e.code.lead",
+  "e2e.code.lost",
+  "e2e.code.again",
+  "e2e.code.done",
+  "e2e.code.form",
+  "e2e.never"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "這是你的救援碼，只會顯示這一次。請存進密碼管理員，或抄在紙上收好。",
+  "XI4C-KPMV-YRG7-2OIE-JA45-KM3M-4S7Q-KBD3",
+  "複製",
+  "換手機、清掉瀏覽器資料或登出之後，要用它打開 🔒 頻道；設定過的 passkey 也可以。兩樣都沒了，沒有人能幫你找回來，Botdle 也沒有副本。",
+  "從你存的地方再輸入一次",
+  "Botdle 不會用通知、訊息或電子郵件跟你要救援碼，bot 也不需要它。",
+  "救援碼是 32 個英文字母和數字，檢查有沒有漏掉。",
+  "我存好了，完成",
+  "XI4C-KPMV-YRG7-2OIE-JA45-KM3M-4S7Q-K"
+ ]
+}

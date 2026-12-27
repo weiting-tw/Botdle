@@ -1,0 +1,24 @@
+{
+ "name": "lock-41-added-bot",
+ "title": "加了 bot 以後，要在它的電腦上輸入代碼",
+ "how": "加 bot 的核對畫面 › 一樣，加入頻道",
+ "chars": 64,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "e2e.chcode.bot",
+  "e2e.chcode.trust",
+  "e2e.chcode.help"
+ ],
+ "words": [
+  "our-trip",
+  "最後一步，在 @scout 的電腦上輸入這組代碼，它才會開始在這個頻道回答。",
+  "bdc1__cmfZ8VmQ0etvdNyvHiEcwAAAAKQL64PvFpJpe6kDgrq5YYLuklziuhbuXDTeMCXv2gr9yQaPi0",
+  "複製",
+  "執行 ~/.local/bin/botdle trust 再貼上代碼。",
+  "代碼不是秘密，也打不開訊息。成員一有變動，代碼就會換。"
+ ]
+}

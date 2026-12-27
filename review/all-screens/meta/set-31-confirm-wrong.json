@@ -1,0 +1,34 @@
+{
+ "name": "set-31-confirm-wrong",
+ "title": "驗證碼不對或過期",
+ "how": "輸入錯的驗證碼，按「繼續」",
+ "chars": 89,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "login.wait",
+  "login.code",
+  "login.code.wrong",
+  "mention.which",
+  "hours",
+  "every.hours",
+  "devices.signed",
+  "devices.which",
+  "confirm.title",
+  "confirm.sent",
+  "confirm.go",
+  "office.missing"
+ ],
+ "words": [
+  "先確認是你",
+  "已寄到 demo@example.com。輸入信裡的驗證碼，就會接著加 passkey。找不到信的話，看一下垃圾郵件。",
+  "6 位數驗證碼",
+  "驗證碼不對，或已經失效。請看最新那封信。登入過、重寄過，或超過 1 小時，舊的都不能再用。",
+  "取消",
+  "繼續",
+  "再寄一次（60 秒後）"
+ ]
+}

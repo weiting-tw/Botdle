@@ -1,0 +1,32 @@
+{
+ "name": "file-08-folder",
+ "title": "不能附加資料夾",
+ "how": "把一個資料夾貼上或拖進訊息框",
+ "chars": 45,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "file.download",
+  "file.folder"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "旅行照片：資料夾不能附加，請選裡面的檔案，或先壓縮成 zip",
+  "輸入訊息"
+ ]
+}

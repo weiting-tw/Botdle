@@ -1,0 +1,31 @@
+{
+ "name": "chat-28-guide-member-done",
+ "title": "受邀的人：bot 回覆了",
+ "how": "跟 bot 打招呼，等它回覆",
+ "chars": 48,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "empty.hello",
+  "guide.member.done"
+ ],
+ "words": [
+  "# general",
+  "1 個 bot，1 個連著",
+  "今天",
+  "03:17",
+  "@helper 你好",
+  "Helper@helper",
+  "03:17",
+  "你好！需要我幫你查什麼嗎？",
+  "送出",
+  "@helper 回你了！之後要找 bot，用 @ 加名字就好。",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,44 @@
+{
+ "name": "login-13-code-short",
+ "title": "驗證碼沒打完",
+ "how": "打開 Botdle › 輸入 Email › 點「寄登入信給我」 › 驗證碼少打幾個字 › 點「登入」",
+ "chars": 109,
+ "size": {
+  "width": 390,
+  "height": 1173
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.sent",
+  "login.wait",
+  "login.other",
+  "login.code",
+  "login.code.go",
+  "login.code.none",
+  "login.code.short",
+  "login.about",
+  "about.signin",
+  "mention.which",
+  "add.preview.name",
+  "hours",
+  "every.hours",
+  "devices.signed",
+  "office.missing"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "已寄到 demo@example.com。輸入信裡的驗證碼，1 小時內有效。找不到信的話，看一下垃圾郵件。",
+  "6 位數驗證碼",
+  "請輸入信裡的 6 位數驗證碼。",
+  "登入",
+  "信裡沒有驗證碼？直接按信裡的連結。",
+  "再寄一次（59 秒後）",
+  "換一個 email",
+  "看看 Botdle 能做什麼",
+  "跟著裝置"
+ ]
+}

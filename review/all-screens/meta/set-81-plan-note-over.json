@@ -1,0 +1,18 @@
+{
+ "name": "set-81-plan-note-over",
+ "title": "bot 超過方案，頻道上方的提醒",
+ "how": "接的 bot 比方案能用的多，打開頻道就會看到",
+ "chars": 28,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "plan.open",
+  "plan.note.choose"
+ ],
+ "words": [
+  "你的方案最多 1 個 bot 同時在線，現在的 bot 超過了。選要留哪些。",
+  "看方案"
+ ]
+}

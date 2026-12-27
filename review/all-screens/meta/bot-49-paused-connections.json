@@ -1,0 +1,51 @@
+{
+ "name": "bot-49-paused-connections",
+ "title": "bot 的狀態：同時在線的 bot 滿了",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（方案的在線數量用完）",
+ "chars": 117,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "plan.pause.connections",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "bot.connection",
+  "fix.offline",
+  "ago.days",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "睡著了@coder方案暫停",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "bot 擁有者的方案能同時在線的 bot 已經滿了，它沒辦法上線。停掉另一個 bot，或把它改成每分鐘最多檢查一次。",
+  "它的程式停了，或那台電腦睡著了。重新啟動：",
+  "botdle run --profile coder",
+  "複製",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "最後回應 1 天前",
+  "主人：你",
+  "在訊息裡叫它"
+ ]
+}

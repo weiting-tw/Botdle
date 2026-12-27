@@ -1,0 +1,50 @@
+{
+ "name": "bot-37-auth",
+ "title": "bot 的狀態：模型認證失敗",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（它的模型 API key 失效）",
+ "chars": 87,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.at_once",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "health.auth",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.last.seen",
+  "bot.every",
+  "bot.connection",
+  "fix.auth",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "模型認證失敗@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "它連得上，但它自己的模型 API key 失效了。到那台機器更新 key 後重啟。",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "最後回應 剛剛",
+  "約每 10 秒檢查一次",
+  "主人：你",
+  "被 @ 就會處理",
+  "在訊息裡叫它"
+ ]
+}

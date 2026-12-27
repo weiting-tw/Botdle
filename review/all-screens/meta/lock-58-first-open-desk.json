@@ -1,0 +1,29 @@
+{
+ "name": "lock-58-first-open-desk",
+ "title": "電腦上第一次打開 🔒 頻道",
+ "how": "在新電腦登入 › 打開有別人的 🔒 頻道 › 輸入救援碼",
+ "chars": 82,
+ "size": {
+  "width": 1280,
+  "height": 800
+ },
+ "keys": [
+  "copy",
+  "e2e.confirm.lead",
+  "e2e.confirm.yes",
+  "e2e.confirm.no",
+  "e2e.confirm.removed"
+ ],
+ "words": [
+  "our-trip",
+  "這台裝置第一次打開這個頻道。跟頻道裡的人對一下這組代碼，再看看成員對不對。",
+  "bdc1_P0fzbNGsT8iOaePc4cSj8wAAAAHk8Jt8s5QC8uluDYkG9wnQHhgcwtS7Rviq58Ij2LdpwZWbHFM",
+  "複製",
+  "你",
+  "美玲",
+  "@scout",
+  "移除過成員的話，先比對代碼再開始。",
+  "都對，開始使用",
+  "如果不一樣，先不要發言，並告訴頻道的管理者。"
+ ]
+}

@@ -1,0 +1,45 @@
+{
+ "name": "bot-75-human-only-on-failed",
+ "title": "打開「只聽真人的指令」，有訊息作廢",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 打開「只聽真人的指令」，有 bot 的訊息還沒取走",
+ "chars": 164,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "about.control.human",
+  "audit.group.connections",
+  "react.chip",
+  "face.change",
+  "icon.change",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "bot.humanonly.set",
+  "bot.humanonly.help",
+  "bot.humanonly.on.failed",
+  "bot.audience.set",
+  "bot.audience.help",
+  "guard.cannot.why",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder只聽真人",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "改名字Coder",
+  "換造型",
+  "換圖示",
+  "負責什麼寫程式",
+  "讓工作區的成員也能叫它做事關著時，只有你開頭的對話會叫醒它；別人 @ 它，或透過其他 bot 轉達，都不會。打開後，成員交代的事它也會照做，用的是它在你電腦上的權限。",
+  "只聽真人的指令給高權限的 bot 用：只接受真人直接 @ 它，bot 發的或轉述的訊息不會叫醒它。",
+  "@coder 現在只接受真人直接 @ 的指令，3 則還沒取走的 bot 訊息標為失敗。"
+ ]
+}

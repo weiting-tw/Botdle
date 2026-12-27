@@ -1,0 +1,30 @@
+{
+ "name": "key-38-passkey-none",
+ "title": "選了不能用的 passkey",
+ "how": "在這個畫面按「選 passkey」，選了一支不支援這個功能的",
+ "chars": 89,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "devices.signed",
+  "devices.which",
+  "e2e.title",
+  "e2e.passkey.reads",
+  "e2e.passkey.lead",
+  "e2e.passkey.code.first",
+  "e2e.passkey.pick",
+  "e2e.passkey.none",
+  "e2e.back"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "返回",
+  "設定好以後，用這支 passkey 登入就直接打開 🔒 頻道，不用輸入救援碼。",
+  "能用這支 passkey 的人，也讀得到你的 🔒 頻道。",
+  "先選 passkey，再輸入一次救援碼。",
+  "選 passkey",
+  "這支 passkey 在這台裝置上不能用來打開 🔒 頻道。可以換一支，或繼續用救援碼。"
+ ]
+}

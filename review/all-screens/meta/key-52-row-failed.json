@@ -1,0 +1,26 @@
+{
+ "name": "key-52-row-failed",
+ "title": "設定裡的那一列：讀不到狀態",
+ "how": "伺服器出錯時，點左上選單 › 設定 › 帳號",
+ "chars": 28,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "retry",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.unknown",
+  "e2e.title",
+  "e2e.state.failed",
+  "e2e.bar.failed.go"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "讀不到鑰匙的狀態：發生錯誤，請再試一次",
+  "再試一次"
+ ]
+}

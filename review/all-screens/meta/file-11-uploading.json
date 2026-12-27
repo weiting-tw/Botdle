@@ -1,0 +1,30 @@
+{
+ "name": "file-11-uploading",
+ "title": "附件上傳中",
+ "how": "選附件 › 點送出",
+ "chars": 38,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "send.uploading",
+  "today"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:18",
+  "把照片傳上來吧",
+  "03:23上傳 1/2…",
+  "昨天的照片和行程",
+  "paper.pdf",
+  "送出",
+  "輸入訊息"
+ ]
+}

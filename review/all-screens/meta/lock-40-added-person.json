@@ -1,0 +1,25 @@
+{
+ "name": "lock-40-added-person",
+ "title": "加了一個人以後，要給對方的代碼",
+ "how": "加人的核對畫面 › 一樣，加入頻道",
+ "chars": 68,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "copy",
+  "mention.since",
+  "e2e.added",
+  "e2e.chcode.person",
+  "e2e.chcode.help"
+ ],
+ "words": [
+  "our-trip",
+  "把這組代碼給 美玲，請用 Botdle 以外的方式，例如當面或電話簡訊。他輸入後就能讀和發訊息。",
+  "bdc1_iJuDWxUbTnOZYD91L2Sq-gAAAAJc12ZalX2OfvEx0T8eIlMByuI-duHuQsf1ghxn-8AHsPG3jwo",
+  "複製",
+  "代碼不是秘密，也打不開訊息。成員一有變動，代碼就會換。",
+  "美玲 加入了"
+ ]
+}

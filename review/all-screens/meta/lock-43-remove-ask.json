@@ -1,0 +1,24 @@
+{
+ "name": "lock-43-remove-ask",
+ "title": "確認移除成員",
+ "how": "點🔒 頻道右上角的設定圖示 › 點成員 › 移出",
+ "chars": 35,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "members.remove",
+  "members.remove.label",
+  "e2e.remove.label",
+  "e2e.remove.ask",
+  "e2e.remove.text"
+ ],
+ "words": [
+  "把 @scout 移出頻道？",
+  "之後的訊息會換新鑰匙，他讀不到。之前讀過的內容收不回來。",
+  "取消",
+  "移出"
+ ]
+}

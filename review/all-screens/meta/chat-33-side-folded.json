@@ -1,0 +1,50 @@
+{
+ "name": "chat-33-side-folded",
+ "title": "側邊欄：收起 bot 清單，有 bot 出狀況",
+ "how": "點左上選單 › 點「Bot」把清單收起來",
+ "chars": 68,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.title",
+  "work.fact.channel",
+  "side.channels",
+  "side.trouble",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "我的工作區",
+  "工作",
+  "頻道",
+  "#general",
+  "Bot14 · 3 個有狀況",
+  "小小安",
+  "demo@example.com",
+  "# general",
+  "14 個 bot，9 個連著",
+  "+12",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:09",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "送出",
+  "輸入訊息"
+ ]
+}

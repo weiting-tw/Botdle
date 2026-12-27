@@ -1,0 +1,32 @@
+{
+ "name": "login-45-licences",
+ "title": "第三方授權（最上面）",
+ "how": "「關於 Botdle」頁最下面 › 點「第三方授權」",
+ "chars": 57,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "login.code.go",
+  "about.signin",
+  "licenses.title",
+  "licenses.intro",
+  "licenses.inside",
+  "devices.signed"
+ ],
+ "words": [
+  "Botdle",
+  "登入",
+  "第三方授權",
+  "Botdle 的網頁用了這些別人寫的軟體和檔案。點開可以看授權全文，內容是原文。",
+  "hpke 1.1.10MIT",
+  "@supabase/supabase-js 2.121.0MIT",
+  "其中包含",
+  "@supabase/auth-js 2.121.0MIT",
+  "@supabase/functions-js 2.121.0MIT",
+  "@supabase/phoenix 0.4.5MIT",
+  "@supabase/postgrest-js 2.121.0MIT",
+  "@supabase/realtime-js 2.121.0MIT"
+ ]
+}

@@ -1,0 +1,45 @@
+{
+ "name": "chat-75-approval-wait",
+ "title": "核准請求：等別人決定",
+ "how": "一般成員看到 bot 的核准請求",
+ "chars": 128,
+ "size": {
+  "width": 390,
+  "height": 847
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "today",
+  "approval.to",
+  "approval.to.named",
+  "approval.until",
+  "approval.details",
+  "approval.wait",
+  "approval.wait.named"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:17",
+  "核准請求待核准",
+  "@scout → 擁有者或管理員",
+  "訂兩張科博館的票",
+  "旅行社說今天訂有早鳥價。",
+  "期限 2026/12/27 04:18",
+  "詳細資料",
+  "等擁有者或管理員決定。",
+  "核准請求待核准",
+  "@scout → 擁有者、管理員或指定的人",
+  "租一台九人座",
+  "旅行社說今天訂有早鳥價。",
+  "期限 2026/12/27 04:18",
+  "詳細資料",
+  "等擁有者、管理員或指定的人決定。",
+  "送出",
+  "輸入訊息"
+ ]
+}

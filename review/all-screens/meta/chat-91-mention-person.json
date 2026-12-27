@@ -1,0 +1,41 @@
+{
+ "name": "chat-91-mention-person",
+ "title": "@ 一個人時的說明",
+ "how": "點輸入框左邊的 @ › 選一個人",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "send",
+  "react.chip",
+  "mention.since",
+  "mention.which",
+  "mention.tells",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "office.missing"
+ ],
+ "words": [
+  "# general",
+  "4 個 bot，3 個連著",
+  "+2",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "會通知 小美（2026年3月4日 加入）。",
+  "送出",
+  "@小美"
+ ]
+}

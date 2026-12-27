@@ -1,0 +1,48 @@
+{
+ "name": "bot-80-face",
+ "title": "換造型",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換造型",
+ "chars": 70,
+ "size": {
+  "width": 390,
+  "height": 872
+ },
+ "keys": [
+  "cancel",
+  "audit.group.connections",
+  "brief.save",
+  "face.random",
+  "face.original",
+  "face.head",
+  "face.top",
+  "face.ears",
+  "face.eyes",
+  "face.mouth",
+  "face.plate",
+  "face.help",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "bot.connection",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "擲骰子",
+  "換回原本的臉",
+  "頭形",
+  "頭頂",
+  "耳朵",
+  "眼睛",
+  "嘴巴",
+  "面板",
+  "工作區裡的每個人都會看到這張臉。顏色由 Botdle 分配，讓同一個工作區的 bot 好分辨。",
+  "取消",
+  "儲存"
+ ]
+}

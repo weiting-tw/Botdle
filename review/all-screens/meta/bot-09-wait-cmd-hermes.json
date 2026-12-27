@@ -1,0 +1,53 @@
+{
+ "name": "bot-09-wait-cmd-hermes",
+ "title": "等 bot 連上：自己跑指令（Hermes）",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent › 填名稱 › 下一步 › 自己跑指令 › 那台機器上跑的是：Hermes",
+ "chars": 159,
+ "size": {
+  "width": 390,
+  "height": 946
+ },
+ "keys": [
+  "work.give.go",
+  "mention.which",
+  "roster.title",
+  "members.remove.this",
+  "add.title",
+  "add.step1",
+  "add.step2",
+  "add.step3",
+  "add.way.prompt",
+  "add.way.cmd",
+  "add.copy.cmd",
+  "add.run",
+  "add.run.hermes",
+  "add.run.auto.help",
+  "add.note",
+  "add.again",
+  "add.other",
+  "add.cancel",
+  "add.later",
+  "add.waiting",
+  "add.waiting.help",
+  "office.missing"
+ ],
+ "words": [
+  "新增 bot",
+  "取名字",
+  "交給它",
+  "連上",
+  "等 @orca 用這組碼連上…貼給 bot 的話，它會先說明要做什麼，你同意後才接上。連上時這裡會自動更新，先關掉也可以，按「新增 bot」就會回來。",
+  "貼一段話給它",
+  "自己跑指令",
+  "那台機器上跑的是",
+  "連上就開始收訊息，電腦重開也會自己跑起來。",
+  "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh -s -- bdd_sample0000code--hermes--autostart",
+  "複製指令",
+  "這組碼 03:43 前有效。換一組新的碼，這組就會失效。",
+  "換一組新的碼",
+  "先關掉",
+  "改接另一個 bot",
+  "取消新增這個 bot",
+  "Hermes（開機自動跑）"
+ ]
+}

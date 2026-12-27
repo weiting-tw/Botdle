@@ -1,0 +1,32 @@
+{
+ "name": "key-14-lost",
+ "title": "救援碼不見了，換一組新的鑰匙",
+ "how": "在輸入救援碼的畫面按「救援碼不見了」",
+ "chars": 121,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.title",
+  "e2e.renew.lead",
+  "e2e.renew.check",
+  "e2e.renew.alone",
+  "e2e.renew.old",
+  "e2e.renew.yes",
+  "e2e.back"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "返回",
+  "只有在救援碼不見或裝置遺失時才需要。換了以後：",
+  "每個 🔒 頻道的管理者都要重新跟你核對，核對前你讀不到新訊息。",
+  "如果頻道只有你一位管理者，沒有別人能把你加回去。只有你和 bot 的頻道，舊訊息會永遠讀不到。",
+  "舊的救援碼打不開新的鑰匙，請把舊的丟掉。",
+  "我知道，產生新的救援碼"
+ ]
+}

@@ -1,0 +1,48 @@
+{
+ "name": "search-01-open",
+ "title": "打開搜尋",
+ "how": "點右上的放大鏡",
+ "chars": 92,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.title",
+  "work.fact.channel",
+  "side.channels",
+  "side.bots",
+  "search.placeholder",
+  "search.all",
+  "search.here",
+  "search.common",
+  "search.mention",
+  "search.elsewhere",
+  "search.view",
+  "limits.paused.since",
+  "new.title",
+  "add.title"
+ ],
+ "words": [
+  "全部頻道",
+  "只找 #general",
+  "頻道",
+  "#trip",
+  "#general目前頻道",
+  "Bot",
+  "Ada在線 · @ada在訊息裡叫它",
+  "查看",
+  "Coder在線 · @coder在訊息裡叫它",
+  "查看",
+  "Planner在線 · @planner不在這個頻道查看",
+  "Scout在線 · @scout在訊息裡叫它",
+  "查看",
+  "常用功能",
+  "工作",
+  "新增頻道",
+  "新增 bot",
+  "頻道設定#general",
+  "搜尋訊息、頻道、bot 或功能"
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "name": "chat-50-paused",
+ "title": "頻道已暫停，寫訊息給 bot",
+ "how": "打開已暫停的頻道，在輸入框 @ 一個 bot",
+ "chars": 92,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "option.resume",
+  "send",
+  "react.chip",
+  "limits.paused.since",
+  "limits.paused.sub",
+  "paused.note",
+  "paused.who",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "已暫停 · 2 個 bot，2 個連著",
+  "今天",
+  "03:09",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "頻道已暫停，bot 收不到訊息，也不會回覆。",
+  "恢復",
+  "@scout 收不到這則訊息：頻道已暫停，恢復後也不會補送。",
+  "送出",
+  "@scout 明天幾點出發？"
+ ]
+}

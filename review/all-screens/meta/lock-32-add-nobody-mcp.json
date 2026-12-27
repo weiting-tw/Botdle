@@ -1,0 +1,26 @@
+{
+ "name": "lock-32-add-nobody-mcp",
+ "title": "沒有人能加入，bot 沒有用連線程式",
+ "how": "點🔒 頻道右上角的設定圖示 › 加入成員（bot 都是用 MCP 接的）",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.add.lead",
+  "e2e.add.nobody",
+  "e2e.add.cannot",
+  "e2e.add.mcp",
+  "e2e.add.mcp.all"
+ ],
+ "words": [
+  "our-trip",
+  "選要加入的成員，下一步要核對一串數字。",
+  "目前沒有可以加入的成員。",
+  "還不能加入",
+  "這些 bot 沒有用連線程式，伺服器會讀到內容，所以進不來。",
+  "@coder",
+  "@scout"
+ ]
+}

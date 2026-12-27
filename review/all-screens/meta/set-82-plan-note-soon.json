@@ -1,0 +1,19 @@
+{
+ "name": "set-82-plan-note-soon",
+ "title": "再過幾天 bot 會超過方案，頻道上方的提醒",
+ "how": "方案兩週內會變小，打開頻道就會看到",
+ "chars": 52,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "plan.open",
+  "plan.note.choose.from",
+  "plan.note.auto"
+ ],
+ "words": [
+  "2027年1月5日起，你的方案最多 1 個 bot 同時在線。請在那之前選要留哪些。沒選的話，2027年1月5日起只留先建立的幾個。",
+  "看方案"
+ ]
+}

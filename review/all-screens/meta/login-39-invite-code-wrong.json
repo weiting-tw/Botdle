@@ -1,0 +1,21 @@
+{
+ "name": "login-39-invite-code-wrong",
+ "title": "邀請碼不對",
+ "how": "第一次登入 › 打錯邀請碼 › 點「開始使用」",
+ "chars": 34,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "invite.needed",
+  "invite.send",
+  "err.invite.unknown"
+ ],
+ "words": [
+  "輸入邀請碼，就可以開始用 Botdle",
+  "開始使用",
+  "找不到這組邀請碼，檢查一下有沒有打錯",
+  "AAAA"
+ ]
+}

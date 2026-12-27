@@ -1,0 +1,31 @@
+{
+ "name": "set-21-passkey-delete-opens",
+ "title": "刪除 passkey，先問（也能打開 🔒 頻道的那支）",
+ "how": "點左上選單 › 齒輪「設定」 › 帳號 › Passkey › 有「也能打開 🔒 頻道」的那支按「刪除」",
+ "chars": 73,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "roster.title",
+  "bot.delete.yes",
+  "devices.title",
+  "devices.signed",
+  "devices.which",
+  "passkeys.delete",
+  "passkeys.delete.ask",
+  "passkeys.delete.text",
+  "passkeys.delete.opens",
+  "passkeys.delete.more"
+ ],
+ "words": [
+  "刪除「舊筆電」？",
+  "以後不能用它登入。用信登入照常可以。",
+  "它打開 🔒 頻道用的備份也會一起刪掉。救援碼照常可以用。",
+  "已經登入的裝置不會因此登出，要的話在「登入中的裝置」登出。",
+  "取消",
+  "刪除"
+ ]
+}

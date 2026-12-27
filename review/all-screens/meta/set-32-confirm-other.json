@@ -1,0 +1,31 @@
+{
+ "name": "set-32-confirm-other",
+ "title": "貼了另一個帳號的登入連結",
+ "how": "把寄給別的信箱的登入連結貼進來，按「繼續」",
+ "chars": 74,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "login.wait",
+  "login.code",
+  "mention.which",
+  "devices.signed",
+  "confirm.title",
+  "confirm.sent",
+  "confirm.go",
+  "confirm.other",
+  "office.missing"
+ ],
+ "words": [
+  "先確認是你",
+  "已寄到 demo@example.com。輸入信裡的驗證碼，就會接著加 passkey。找不到信的話，看一下垃圾郵件。",
+  "6 位數驗證碼",
+  "這是另一個帳號的登入連結。請用寄到 demo@example.com 的那封信。",
+  "取消",
+  "繼續",
+  "再寄一次（60 秒後）"
+ ]
+}

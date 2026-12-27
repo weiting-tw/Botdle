@@ -1,0 +1,39 @@
+{
+ "name": "file-12-upload-failed",
+ "title": "附件沒有上傳完成",
+ "how": "送出附件時網路斷了",
+ "chars": 56,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "send.failed",
+  "out.again",
+  "out.back",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed",
+  "err.upload"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "Scout@scout",
+  "03:18",
+  "把照片傳上來吧",
+  "03:23",
+  "這是昨天的照片",
+  "沒送出：附件沒有上傳完成，請再送一次",
+  "重送",
+  "放回輸入框",
+  "送出",
+  "輸入訊息"
+ ]
+}

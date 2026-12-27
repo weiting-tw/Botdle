@@ -1,0 +1,21 @@
+{
+ "name": "set-97-signout-failed",
+ "title": "登出失敗",
+ "how": "點左上選單 › 左下角自己的名字 › 登出這台裝置，伺服器沒有回應",
+ "chars": 17,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "signout.failed",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.server"
+ ],
+ "words": [
+  "登出失敗：伺服器現在有問題，等一下再試"
+ ]
+}

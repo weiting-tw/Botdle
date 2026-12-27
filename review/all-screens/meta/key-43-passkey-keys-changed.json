@@ -1,0 +1,35 @@
+{
+ "name": "key-43-passkey-keys-changed",
+ "title": "鑰匙剛剛在別的地方換過",
+ "how": "選好 passkey、輸入救援碼，按「完成設定」，但剛剛在別台裝置換了鑰匙",
+ "chars": 81,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "save.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "what.code",
+  "e2e.title",
+  "e2e.code.enter",
+  "e2e.never",
+  "e2e.passkey.code",
+  "e2e.passkey.add",
+  "e2e.passkey.why.keys",
+  "e2e.back"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "返回",
+  "最後一步：輸入救援碼，確認是你本人。",
+  "救援碼",
+  "Botdle 不會用通知、訊息或電子郵件跟你要救援碼，bot 也不需要它。",
+  "沒存成功：你的鑰匙剛剛在別的地方換過，請重新整理再看一次。",
+  "完成設定",
+  "BZL3-RR4B-TWLW-6T5H-ATIT-TG4N-6B3Z-VDK2"
+ ]
+}

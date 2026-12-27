@@ -1,0 +1,32 @@
+{
+ "name": "oauth-07-session",
+ "title": "連線：登入過期",
+ "how": "登入過期後，打開 agent 給的連線網址",
+ "chars": 34,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "work.back",
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "devices.signed",
+  "devices.which",
+  "approval.failed",
+  "err.session",
+  "oauth.failed",
+  "oauth.notdone",
+  "oauth.home"
+ ],
+ "words": [
+  "Botdle",
+  "沒辦法完成連線",
+  "沒有完成：登入過期了，請重新整理頁面再登入",
+  "回到 Botdle",
+  "跟著裝置"
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "name": "set-76-archived",
+ "title": "封存頻道",
+ "how": "點左上選單 › 齒輪「設定」 › 封存頻道 › 點「⋯」",
+ "chars": 38,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.kind.channel.archived",
+  "option.restore",
+  "archived.title",
+  "archived.help",
+  "archived.by",
+  "archived.at",
+  "archived.delete",
+  "limits.paused.since",
+  "ago.days"
+ ],
+ "words": [
+  "封存頻道",
+  "點頻道名稱可以看裡面的訊息。",
+  "# old-trip",
+  "你 封存 · 5 天前",
+  "還原",
+  "永久刪除…",
+  "# party",
+  "40 天前封存",
+  "還原"
+ ]
+}

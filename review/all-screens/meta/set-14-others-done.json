@@ -1,0 +1,17 @@
+{
+ "name": "set-14-others-done",
+ "title": "其他裝置都登出了",
+ "how": "在上一個問題按「登出其他所有裝置」",
+ "chars": 7,
+ "size": {
+  "width": 390,
+  "height": 1033
+ },
+ "keys": [
+  "devices.signed",
+  "devices.others.done"
+ ],
+ "words": [
+  "登出了 2 個登入"
+ ]
+}

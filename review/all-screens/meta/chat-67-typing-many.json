@@ -1,0 +1,45 @@
+{
+ "name": "chat-67-typing-many",
+ "title": "好幾個 bot 正在處理",
+ "how": "bot 收到訊息、還沒回覆的時候，看最下面",
+ "chars": 76,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.others",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "typing.one",
+  "typing.some",
+  "typing.more",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "7 個 bot，7 個連著",
+  "+5",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:10",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "03:18",
+  "@all 請把進度回報一下",
+  "👀@ada、@writer、@daily、@nova、@leo",
+  "Ada、Writer、Daily 和另外 2 個 bot 正在處理",
+  "送出",
+  "輸入訊息"
+ ]
+}

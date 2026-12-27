@@ -1,0 +1,46 @@
+{
+ "name": "key-48-renewed",
+ "title": "鑰匙換好了，還要換掉舊的 passkey",
+ "how": "按「我知道，產生新的救援碼」，再輸入一次新的救援碼，按「我存好了，完成」",
+ "chars": 117,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "roster.title",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "passkeys.title",
+  "passkeys.add",
+  "e2e.title",
+  "e2e.passkey.go",
+  "e2e.renewed",
+  "e2e.renewed.lead",
+  "e2e.renewed.which",
+  "e2e.renewed.delete",
+  "e2e.renewed.device",
+  "e2e.renewed.add",
+  "e2e.renewed.let",
+  "e2e.renewed.until",
+  "e2e.renewed.go",
+  "e2e.renewed.later"
+ ],
+ "words": [
+  "鑰匙換好了",
+  "舊的 passkey 還帶著舊的鑰匙，請刪掉，再加一支新的。",
+  "要刪掉的 passkey：",
+  "Windows · Chrome",
+  "iCloud Keychain",
+  "到「設定 › 帳號」的 Passkey，刪掉舊的。",
+  "手機、電腦或密碼管理員裡存的那一支，也要刪掉。",
+  "回到「設定 › 帳號」，新增 passkey。",
+  "在同一頁的「🔒 頻道的鑰匙」按「查看鑰匙」，再按「讓 passkey 打開 🔒 頻道」。",
+  "做完之前，用新的救援碼打開 🔒 頻道。",
+  "去換 passkey",
+  "晚點再說"
+ ]
+}

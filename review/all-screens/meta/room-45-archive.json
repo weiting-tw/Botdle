@@ -1,0 +1,26 @@
+{
+ "name": "room-45-archive",
+ "title": "封存頻道",
+ "how": "點右上的調整圖示（頻道設定） › 封存",
+ "chars": 54,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "option.archive",
+  "option.archive.what",
+  "option.archive.more",
+  "option.archive.ask",
+  "archived.at",
+  "roster.title"
+ ],
+ "words": [
+  "封存 #general？",
+  "從列表收起來，bot 停止回應，訊息保留，可以還原。",
+  "封存時每個人都只能看，不能發言。要還原，到頻道列表下面的「已封存」。",
+  "取消",
+  "封存"
+ ]
+}

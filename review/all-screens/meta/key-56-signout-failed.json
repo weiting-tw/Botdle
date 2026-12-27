@@ -1,0 +1,47 @@
+{
+ "name": "key-56-signout-failed",
+ "title": "鑰匙刪不掉，還沒登出",
+ "how": "按「登出這台裝置」並確認，但瀏覽器刪不掉存著的鑰匙",
+ "chars": 58,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.channels",
+  "work.title",
+  "work.fact.channel",
+  "side.channels",
+  "side.bots",
+  "channel.sub",
+  "body.placeholder.short",
+  "send",
+  "react.chip",
+  "limits.paused.since",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "file.download",
+  "err.unknown",
+  "e2e.out.failed"
+ ],
+ "words": [
+  "我的工作區",
+  "工作",
+  "頻道",
+  "#general",
+  "Bot",
+  "Coder",
+  "Scout",
+  "小小安",
+  "demo@example.com",
+  "# general",
+  "2 個 bot，2 個連著",
+  "WAVtone.wavWAV · 4 KB",
+  "下載",
+  "照片",
+  "送出",
+  "鑰匙刪不掉，所以還沒登出：發生錯誤，請再試一次",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "name": "bot-85-icon-drop",
+ "title": "換回內建圖示的確認",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 換圖示 › 換回內建圖示",
+ "chars": 32,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "icon.builtin",
+  "icon.drop.ask",
+  "icon.drop.text"
+ ],
+ "words": [
+  "換回內建圖示？",
+  "上傳的圖片會刪除。想再用的話，要重新上傳。",
+  "取消",
+  "換回內建圖示"
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "name": "bot-76-rename",
+ "title": "改 bot 的名字",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 設定 › 改名字",
+ "chars": 49,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "audit.group.connections",
+  "brief.save",
+  "rename.label",
+  "rename.help",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "bot.connection",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "顯示的名字",
+  "舊訊息上的名字也會一起換。@coder 不會變，所以之前的 @ 和連線都照常。",
+  "取消",
+  "儲存",
+  "Coder"
+ ]
+}

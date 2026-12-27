@@ -1,0 +1,18 @@
+{
+ "name": "login-19-signing-in",
+ "title": "正在登入",
+ "how": "打開 Botdle › 輸入 Email › 點「寄登入信給我」 › 輸入驗證碼 › 點「登入」",
+ "chars": 5,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "login.busy",
+  "devices.signed"
+ ],
+ "words": [
+  "Botdle",
+  "正在登入…"
+ ]
+}

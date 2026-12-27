@@ -1,0 +1,38 @@
+{
+ "name": "chat-94-mention-toomany",
+ "title": "@ 太多人",
+ "how": "在同一則訊息 @ 超過 10 個人",
+ "chars": 97,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.sub",
+  "send",
+  "react.chip",
+  "mention.tells",
+  "mention.toomany",
+  "guard.cannot.why",
+  "today",
+  "arrived.one",
+  "chain.failed"
+ ],
+ "words": [
+  "# general",
+  "2 個 bot，2 個連著",
+  "今天",
+  "03:10",
+  "@scout 週末有什麼室內的展覽？",
+  "Scout@scout",
+  "03:11",
+  "有兩個：",
+  "•",
+  "科博館的恐龍展",
+  "•",
+  "美術館的攝影展",
+  "會通知 小美、Ben、阿德、小玲、Amy、老王、小林、Tom、阿珍、小胖。一則訊息最多通知 10 人，其餘只是文字。",
+  "送出",
+  "@小美 @Ben @阿德 @小玲 @Amy @老王 @小林 @Tom @阿珍 @小胖 @Eva"
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "lock-52-removed-send",
+ "title": "被移出後還想發訊息",
+ "how": "被移出的頻道 › 打字 › 送出",
+ "chars": 40,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "search.elsewhere",
+  "e2e.bar.removed",
+  "err.e2e.stopped"
+ ],
+ "words": [
+  "our-trip",
+  "你已經不在這個頻道的成員名單裡，讀不到新訊息。",
+  "這個 🔒 頻道現在不能發訊息，先看上面的說明"
+ ]
+}

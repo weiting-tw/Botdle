@@ -1,0 +1,29 @@
+{
+ "name": "room-08-new-done",
+ "title": "頻道建好了",
+ "how": "點左上選單 › 頻道旁邊的 ＋ › 取名字 › 點「建立頻道」",
+ "chars": 45,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "new.done",
+  "empty.nobots",
+  "empty.nobots.help",
+  "empty.nobots.button"
+ ],
+ "words": [
+  "# weekend",
+  "還沒有 bot",
+  "這個頻道還沒有 bot",
+  "把 bot 加進來，就可以在這裡 @ 它做事。",
+  "把 bot 加進來",
+  "送出",
+  "#weekend 建好了",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

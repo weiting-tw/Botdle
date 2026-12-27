@@ -1,0 +1,27 @@
+{
+ "name": "key-10-made-passkey-not",
+ "title": "鑰匙做好了，但 passkey 沒設定成",
+ "how": "選了 passkey 並輸入救援碼，按「我存好了，完成」，但伺服器不接受這支 passkey",
+ "chars": 57,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.title",
+  "e2e.state.ready",
+  "e2e.go.ready",
+  "e2e.passkey.notadded",
+  "e2e.passkey.why.off"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "這台裝置可以讀 🔒 頻道。",
+  "查看鑰匙",
+  "鑰匙已經在這台裝置了，但這支 passkey 還不能打開 🔒 頻道：這個功能現在還不能用，請先用救援碼。"
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "name": "chat-24-guide-member-none",
+ "title": "受邀的人：頻道裡沒有 bot",
+ "how": "接受邀請，第一次進到別人的工作區，頻道裡還沒有 bot",
+ "chars": 55,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "empty.nobots",
+  "guide.skip",
+  "guide.member.title",
+  "guide.member.lead",
+  "guide.member.none"
+ ],
+ "words": [
+  "# general",
+  "還沒有 bot",
+  "歡迎來到「小安的工作區」",
+  "bot 是 AI 幫手，用 @ 加名字就能叫它。",
+  "這個頻道還沒有 bot，等管理員加進來就能叫。",
+  "先跳過",
+  "送出",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "name": "bot-91-rights-unread",
+ "title": "bot 的權限：讀不到",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 權限，伺服器出錯",
+ "chars": 42,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "members.remove.this",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.title",
+  "guard.cannot.why",
+  "guard.failed",
+  "bot.connection",
+  "arrived.one",
+  "chain.failed",
+  "set.title",
+  "err.server"
+ ],
+ "words": [
+  "Coder",
+  "在線@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "這個 bot 在 Botdle 能做的事",
+  "讀不到 bot 能做的事：伺服器現在有問題，等一下再試"
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "name": "chat-34-empty-first",
+ "title": "空的頻道：還沒有任何 bot",
+ "how": "跳過新手引導，一個 bot 都還沒接",
+ "chars": 38,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "channel.nobots",
+  "body.placeholder",
+  "send",
+  "add.title",
+  "empty.first",
+  "empty.first.help"
+ ],
+ "words": [
+  "# general",
+  "還沒有 bot",
+  "先接第一個 bot",
+  "接上之後，在這裡 @ 它就可以交代事情。",
+  "新增 bot",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

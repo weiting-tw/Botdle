@@ -1,0 +1,37 @@
+{
+ "name": "lock-39-compare-not-manager",
+ "title": "加不進去，因為已經不是管理者",
+ "how": "核對數字的畫面 › 一樣，加入頻道（管理權限剛被拿掉）",
+ "chars": 109,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "react.chip",
+  "roster.title",
+  "members.add.failed",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "e2e.title",
+  "e2e.back",
+  "e2e.compare.person",
+  "e2e.compare.why",
+  "e2e.compare.manage",
+  "e2e.compare.history",
+  "e2e.compare.yes",
+  "e2e.why.notmanager"
+ ],
+ "words": [
+  "our-trip",
+  "返回",
+  "請 美玲 到「我的帳號 › 🔒 頻道的鑰匙」點開「你的核對碼」，當面或打電話唸出來，看看和下面一不一樣。",
+  "671347075019439161980287061963",
+  "不一樣就不要加。 那代表鑰匙可能被掉包了。",
+  "讓他也能加人和移除成員",
+  "他加入後，看得到這個頻道以前的訊息。",
+  "加入失敗：只有頻道的管理者能改成員。",
+  "一樣，加入頻道"
+ ]
+}

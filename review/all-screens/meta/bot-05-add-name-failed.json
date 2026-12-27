@@ -1,0 +1,43 @@
+{
+ "name": "bot-05-add-name-failed",
+ "title": "新增 bot：沒有產生成功",
+ "how": "點左上選單 › 新增 bot › 能跑指令的 agent › 下一步，伺服器不接受這個名字",
+ "chars": 59,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "work.give.go",
+  "react.chip",
+  "add.title",
+  "add.step1",
+  "add.step2",
+  "add.step3",
+  "add.name",
+  "add.handle",
+  "add.channels",
+  "add.next",
+  "add.failed",
+  "pair.name",
+  "guard.cannot.why",
+  "arrived.one",
+  "chain.failed",
+  "err.handle"
+ ],
+ "words": [
+  "新增 bot",
+  "取名字",
+  "交給它",
+  "連上",
+  "Orca@orca",
+  "名稱",
+  "在頻道裡叫它@",
+  "放進哪些頻道",
+  "#general",
+  "沒有產生成功：@ 後面的名字只能用英文小寫、數字、- 或 _，開頭要是英數",
+  "下一步",
+  "Orca",
+  "orca"
+ ]
+}

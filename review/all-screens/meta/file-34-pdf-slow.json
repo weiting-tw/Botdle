@@ -1,0 +1,19 @@
+{
+ "name": "file-34-pdf-slow",
+ "title": "PDF 等很久還沒好",
+ "how": "打開 PDF 等 15 秒",
+ "chars": 19,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "file.download",
+  "viewer.pdf.slow"
+ ],
+ "words": [
+  "paper.pdf1 KB",
+  "下載",
+  "PDF 還在載入。等太久的話可以先下載。"
+ ]
+}

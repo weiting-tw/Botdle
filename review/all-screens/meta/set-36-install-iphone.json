@@ -1,0 +1,27 @@
+{
+ "name": "set-36-install-iphone",
+ "title": "在 iPhone 把 Botdle 放到主畫面",
+ "how": "用 iPhone：點左上選單 › 齒輪「設定」 › 一般與外觀 › 安裝",
+ "chars": 86,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "install.title",
+  "install.step1",
+  "install.step2",
+  "install.after",
+  "install.done",
+  "roster.title",
+  "devices.signed",
+  "devices.which"
+ ],
+ "words": [
+  "把 Botdle 放到主畫面",
+  "按瀏覽器的「分享」。沒看到的話，先按「⋯」。",
+  "往下滑，按「加入主畫面」，再按「加入」。",
+  "之後從主畫面的 Botdle 圖示打開，第一次要在裡面再登入一次。如果你是在 LINE 之類的 app 裡看到這一頁，請先改用 Safari 打開。",
+  "不用再顯示"
+ ]
+}

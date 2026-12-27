@@ -1,0 +1,33 @@
+{
+ "name": "lock-05-bar-confirm",
+ "title": "還沒核對就關掉，輸入框上方的提醒",
+ "how": "第一次打開 🔒 頻道的畫面 › 按 ✕ 關掉",
+ "chars": 82,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.bar.confirm",
+  "e2e.bar.confirm.go",
+  "e2e.empty",
+  "e2e.empty.help",
+  "e2e.empty.go",
+  "e2e.add"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，1 人和 0 個 bot",
+  "這台裝置第一次打開這個頻道，先核對再發言。",
+  "核對頻道",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "加入成員",
+  "送出",
+  "輸入訊息，@ 人或 bot"
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "name": "bot-93-revoke-ask",
+ "title": "撤銷連線的確認",
+ "how": "點左上選單 › 在 bot 名單點這個 bot › 連線 › 撤銷",
+ "chars": 46,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "cancel",
+  "audit.kind.connector.revoked",
+  "bot.revoke.ask",
+  "bot.revoke.text",
+  "bot.revoke.yes"
+ ],
+ "words": [
+  "撤銷 @coder 的連線？",
+  "它的憑證會立刻失效，還沒處理的訊息會標成失敗。要再用它，得重新拿一組連線碼。",
+  "取消",
+  "撤銷連線"
+ ]
+}

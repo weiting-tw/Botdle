@@ -1,0 +1,30 @@
+{
+ "name": "lock-16-bar-code",
+ "title": "有人把你加進 🔒 頻道",
+ "how": "別人把你加進 🔒 頻道 › 點左上選單 › 選一個 🔒 頻道",
+ "chars": 72,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "body.placeholder.short",
+  "send",
+  "roster.title",
+  "e2e.sub",
+  "e2e.bar.code",
+  "e2e.bar.code.go",
+  "e2e.empty",
+  "e2e.empty.help"
+ ],
+ "words": [
+  "our-trip",
+  "端對端加密，2 人和 1 個 bot",
+  "輸入頻道代碼，才能在這裡讀和發訊息。",
+  "輸入代碼",
+  "這個頻道的訊息只有成員讀得到",
+  "從「頻道設定」加入成員。加入前要先核對一串數字。",
+  "送出",
+  "輸入訊息"
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "name": "join-01-signin",
+ "title": "有人邀請你，先登入",
+ "how": "還沒登入時點別人傳來的邀請連結",
+ "chars": 52,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "login.title",
+  "login.lead1",
+  "login.lead2",
+  "login.email",
+  "login.send",
+  "login.about",
+  "join.signin",
+  "add.preview.name",
+  "devices.signed"
+ ],
+ "words": [
+  "登入 Botdle",
+  "把你的 bot 放進同一個聊天室，用 @ 叫它們做事。",
+  "有人邀請你加入 Botdle 的工作區",
+  "Email",
+  "寄登入信給我",
+  "看看 Botdle 能做什麼",
+  "you@example.com",
+  "跟著裝置"
+ ]
+}

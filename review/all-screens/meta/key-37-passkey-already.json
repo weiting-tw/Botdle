@@ -1,0 +1,30 @@
+{
+ "name": "key-37-passkey-already",
+ "title": "選了已經設定過的 passkey",
+ "how": "在這個畫面按「選 passkey」，選了已經能打開的那支",
+ "chars": 75,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "devices.signed",
+  "devices.which",
+  "e2e.title",
+  "e2e.passkey.reads",
+  "e2e.passkey.lead",
+  "e2e.passkey.code.first",
+  "e2e.passkey.pick",
+  "e2e.passkey.already",
+  "e2e.back"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙",
+  "返回",
+  "設定好以後，用這支 passkey 登入就直接打開 🔒 頻道，不用輸入救援碼。",
+  "能用這支 passkey 的人，也讀得到你的 🔒 頻道。",
+  "先選 passkey，再輸入一次救援碼。",
+  "選 passkey",
+  "這支 passkey 已經能打開 🔒 頻道，不用再設定。"
+ ]
+}

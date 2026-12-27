@@ -1,0 +1,50 @@
+{
+ "name": "bot-39-visitor",
+ "title": "bot 的狀態：定時來收",
+ "how": "點左上選單 › 在 bot 名單點這個 bot（不在電腦上常駐的 bot）",
+ "chars": 71,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "audit.group.connections",
+  "react.chip",
+  "search.mention",
+  "roster.owner",
+  "roster.checks",
+  "duty.none",
+  "duty.write",
+  "duty.in",
+  "botcard.here",
+  "bot.tab.state",
+  "bot.tab.set",
+  "bot.tab.rights",
+  "guard.cannot.why",
+  "bot.visits",
+  "bot.last.visit",
+  "bot.connection",
+  "ago.minutes",
+  "mins",
+  "every.mins",
+  "arrived.one",
+  "chain.failed",
+  "set.title"
+ ],
+ "words": [
+  "Coder",
+  "定時來收@coder",
+  "狀態",
+  "設定",
+  "權限",
+  "連線",
+  "在 #general 負責什麼",
+  "還沒寫負責什麼",
+  "寫一句",
+  "不在電腦上常駐，定時來收訊息",
+  "上次來收 15 分鐘前",
+  "主人：你",
+  "約每 60 分鐘來看一次訊息",
+  "在訊息裡叫它"
+ ]
+}

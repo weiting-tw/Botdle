@@ -1,0 +1,24 @@
+{
+ "name": "oauth-05-no-id",
+ "title": "連線：網址不完整",
+ "how": "打開的連線網址少了後面一段",
+ "chars": 36,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "lang.auto",
+  "work.back",
+  "oauth.failed",
+  "oauth.noid",
+  "oauth.home"
+ ],
+ "words": [
+  "Botdle",
+  "沒辦法完成連線",
+  "網址裡沒有授權編號。請回到 agent 那邊重新開始連線。",
+  "回到 Botdle",
+  "跟著裝置"
+ ]
+}

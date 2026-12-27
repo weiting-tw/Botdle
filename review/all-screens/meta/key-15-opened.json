@@ -1,0 +1,22 @@
+{
+ "name": "key-15-opened",
+ "title": "救援碼對了，打開了",
+ "how": "輸入正確的救援碼，按「打開」，回到設定",
+ "chars": 32,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "e2e.title",
+  "e2e.state.ready",
+  "e2e.go.ready",
+  "e2e.opened"
+ ],
+ "words": [
+  "🔒 頻道的鑰匙試用",
+  "這台裝置可以讀 🔒 頻道。",
+  "查看鑰匙",
+  "打開了，這台裝置可以讀 🔒 頻道"
+ ]
+}

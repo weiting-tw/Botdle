@@ -1,0 +1,23 @@
+{
+ "name": "bot-27-pair-approved",
+ "title": "已核准",
+ "how": "點左上選單 › 新增 bot › 我手上有配對碼 › 查詢 › 核准",
+ "chars": 26,
+ "size": {
+  "width": 390,
+  "height": 844
+ },
+ "keys": [
+  "add.title.pair",
+  "pair.code",
+  "pair.lookup",
+  "pair.approved"
+ ],
+ "words": [
+  "用配對碼",
+  "配對碼",
+  "查詢",
+  "已核准 @helper。connector 幾秒內會拿到憑證並上線。",
+  "XXXX-XXXX"
+ ]
+}
