@@ -1243,7 +1243,7 @@ const PHONE = { viewport: { width: 360, height: 740 }, hasTouch: true, reducedMo
 const TINY = { ...PHONE, viewport: { width: 360, height: 640 } }, WIDE = { viewport: { width: 1280, height: 800 } };
 
 // Programs are refused as they are picked: only those, and nothing that was typed or picked with them is lost.
-for (const [what, options, no] of [["wide", {}, (n) => `不能傳執行檔（${n}）`], ["phone", PHONE, (n) => `不能傳執行檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
+for (const [what, options, no] of [["wide", {}, (n) => `不能傳程式或安裝檔（${n}）`], ["phone", PHONE, (n) => `不能傳程式或安裝檔（${n}）`], ["phone, in English", { ...PHONE, locale: "en-US" }, (n) => `Programs and installers can't be sent (${n})`]]) await part(`programs, ${what}`, options, async (b) => {
   const { page, $ } = b, name = `programs, ${what}`, program = (n) => ({ name: n, mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
   const long = `${"a_very_long_name_".repeat(8)}.pdf.EXE`;
   await enter(b); await $("#body").fill("打到一半");
