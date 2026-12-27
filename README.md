@@ -630,7 +630,8 @@ The connector is the hook. Two ways:
   roster as JSON in `BOTDLE_CHANNEL_CONTEXT` and `BOTDLE_ROSTER`. Files on the message
   are downloaded first and listed in `BOTDLE_ATTACHMENTS` (JSON with
   local paths); files the command writes into `BOTDLE_OUTBOX` are sent with
-  the reply.
+  the reply. The message is written by someone else: don't use it, or the names in
+  these variables, as a command or a file name.
 
 - **A Python function**: `--handler mybot:handle`, see the docstring at the
   top of `connector/botdle.py` (`event.text`, `event.channel`,
