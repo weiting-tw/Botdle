@@ -115,6 +115,7 @@ function answer(p, req) { // -> [status, body, headers]
   if (path === "/auth/v1/settings") return [200, { passkeys_enabled: !!p.passkeys }]; // p.passkeys: the list of them, where they are on
   if (path === "/auth/v1/passkeys" && p.passkeys) return [200, p.passkeys];
   if (path === "/auth/v1/passkeys/authentication/options" && p.passkeys) return [200, { challenge_id: "ch1", options: { challenge: "Y2hhbGxlbmdl", rpId: "127.0.0.1", timeout: 300000, userVerification: "preferred" }, expires_at: expires_at }];
+  if (path === "/auth/v1/passkeys/authentication/verify" && p.passkeys) return [200, session];
   if (path === "/auth/v1/user") return [200, user];
   if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
   if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
@@ -131,7 +132,7 @@ function answer(p, req) { // -> [status, body, headers]
     if (row) tell(p, "UPDATE", row.message_id);
     return [method === "POST" ? 201 : 204, ""];
   }
-  if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
+  if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], reply_to_id: null, created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
   let rows = (p.tables[table] ?? []).filter(kept);
   const keys = (url.searchParams.get("order") ?? "").split(",").filter(Boolean).map((k) => k.split("."));
   if (keys.length) rows = rows.toSorted((a, b) => { for (const [by, way] of keys) if (a[by] !== b[by]) return (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1); return 0; });
@@ -139,10 +140,10 @@ function answer(p, req) { // -> [status, body, headers]
 }
 // The server's side of 🔒 channels, for an account that may use them: it stores the keys and the lists of members it is sent.
 function lockable(p) {
-  const T = Object.assign(p.tables, { e2e_identities: [], e2e_backups: [], e2e_bot_keys: [], e2e_states: [], e2e_channels: [], e2e_grants: [], e2e_roster: [], e2e_history: [] });
+  const T = Object.assign(p.tables, { e2e_identities: [], e2e_backups: [], e2e_passkey_backups: [], e2e_bot_keys: [], e2e_states: [], e2e_channels: [], e2e_grants: [], e2e_roster: [], e2e_history: [] });
   for (const c of T.channels) c.e2e = false;
   Object.assign(p.rpc, {
-    e2e_enabled: true,
+    e2e_access: { open: true, keys: true, plan: "Pro" },
     e2e_set_identity: ({ p_enc: enc, p_sig: sig, p_backup: backup, p_replaces }) => {
       const now = T.e2e_identities.find((i) => !i.retired_at), id = `i${T.e2e_identities.length + 1}`;
       if ((now?.id ?? null) !== p_replaces) return [400, { code: "55000", message: "e2e_identity_changed: other keys" }];
@@ -150,6 +151,14 @@ function lockable(p) {
       T.e2e_identities.push({ id, user_id: U, enc, sig, created_at: iso(), retired_at: null });
       T.e2e_backups.push({ identity_id: id, backup, created_at: iso() });
       return [200, JSON.stringify(id)];
+    },
+    // The passkeys of this account are k1, k2, ... in the list, and "credential-k1" and so on for the browser.
+    e2e_add_passkey_backup: ({ p_identity_id: identity_id, p_backup: backup, p_replaces }) => {
+      const passkey_id = Buffer.from(backup.passkey, "base64url").toString().slice(11), all = T.e2e_passkey_backups.filter((c) => c.passkey_id === passkey_id);
+      if (!p.passkeys.some((x) => x.id === passkey_id)) return [400, { code: "55000", message: "e2e_passkey_gone: not one of yours" }];
+      if ((all.length < 5 ? null : all[0].id) !== p_replaces) return [400, { code: "54000", message: "e2e_limit: 5 already" }];
+      T.e2e_passkey_backups = [...T.e2e_passkey_backups.filter((c) => c.id !== p_replaces), { id: `b${p.calls.length}`, identity_id, passkey_id, backup, created_at: iso() }];
+      return [200, JSON.stringify("b")];
     },
     e2e_create_channel: ({ p_workspace_id: workspace_id, p_channel_id: channel_id, p_name: name, p_upload: { h, s, wraps } }) => {
       const { epoch, issuer, roster } = JSON.parse(Buffer.from(h, "base64url")), hash = createHash("sha256").update(Buffer.from(h, "base64url")).digest("base64url");
@@ -162,6 +171,7 @@ function lockable(p) {
       }
       return [200, { epoch, grant: hash, duplicate: false }];
     },
+    e2e_joinable: () => [200, p.joinable ?? T.workspace_members.map((m) => m.user_id)], // who may be in one, by their plan
     e2e_save_state: ({ p_version: version, p_state: state }) => { T.e2e_states.push({ version, state }); return [200, null]; },
   });
 }
@@ -272,7 +282,7 @@ const plays = (media) => media.evaluate(async (n) => { n.muted = true; await n.p
 const enter = async ({ page, $ }) => { await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); }; // idle: what is drawn stays while it is pressed
 // ---- 🔒 channels, with the real encryption ----
 const drawn = ({ $ }) => $("#me-e2e").waitFor({ state: "attached" }); // the keys are read, after the messages are there
-const typeCode = async ({ $ }, code) => { await $("#e2e-body form input").fill(code); await $("#e2e-body form .primary").click(); };
+const typeCode = async ({ $ }, code) => { await $("#e2e-body form input[type=text]").fill(code); await $("#e2e-body form > button").click(); };
 // From the page that says what 🔒 protects to the end: the code is shown, and typed again from where it was kept.
 const makeKeys = async (b) => {
   await b.$("#e2e-body .primary").click();
@@ -608,6 +618,120 @@ await part("messages", {}, async (b) => {
   }
   const [text, ...style] = await page.evaluate(() => window.copied ?? []);
   check("messages: the old way's text field has the text and its styles", text === await $("#mcp-url").innerText() && style.join() === "fixed,0", [text, ...style]);
+});
+
+// A day's plan, written as a table, is drawn as a timeline (tableView in app.js).
+const UNBROKEN = "Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamtengesellschaft";
+const DAY = `| 時間 | 地點 | 說明 | 交通 |\n|---|---|---|---|\n| 10:00 | 🦕 科博館 | 看恐龍，[訂票](https://example.com/a) | @scout 開車 |\n| 10:00 AM – 12:30 PM | 🖼️ ${"國立臺灣美術館與旁邊的綠園道還有".repeat(4)} | ${"慢慢看。".repeat(20)} | |\n| 14:00–16:00 | ${UNBROKEN} | | ${UNBROKEN} |\n| 9:30 | 🎭 歌劇院 | | |`;
+const plans = (p, ...bodies) => { p.tables.messages = bodies.flatMap((body, i) => { const m = { ...p.tables.messages[0], id: `i${i}`, body, created_at: iso(300 - i) }; return [m, { ...m, id: `own${i}`, sender_kind: "human", sender_agent_id: null, sender_user_id: U }]; }); };
+for (const [size, widths, options] of [["a phone", [320, 390], { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }) }], ["wide", [1280], {}]]) await part(`itinerary, ${size}`, { ...options, viewport: { width: widths[0], height: 800 }, reducedMotion: "reduce" }, async (b) => {
+  const { p, page, $ } = b;
+  plans(p, DAY);
+  await enter(b);
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
+    await until(() => page.evaluate((w) => document.documentElement.clientWidth === w, width));
+    const { count, bad } = await page.evaluate((width) => {
+      const bad = [], cards = [...document.querySelectorAll("#messages .itinerary")], say = (ok, ...what) => { if (!ok) bad.push(what.join(" ")); };
+      const near = (a, b) => Math.abs(a - b) <= 1, box = (n) => n.getBoundingClientRect();
+      const words = (n) => { // where its text is, without the picture
+        const all = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), range = document.createRange(), rects = [];
+        for (let text; (text = all.nextNode());) if (!text.parentElement.closest(".picture")) { range.selectNodeContents(text); rects.push(...range.getClientRects()); }
+        return rects.filter((r) => r.width > 1);
+      };
+      for (const n of [document.documentElement, document.querySelector("#messages"), ...cards, ...cards.map((c) => c.parentElement)]) say(n.scrollWidth <= Math.min(n.clientWidth, width), n.id || n.className || n.localName, "scrolls sideways", n.scrollWidth, n.clientWidth);
+      for (const card of cards) {
+        const own = card.closest(".me") ? "own" : "a bot's", c = box(card), pills = [...card.querySelectorAll(".hours")].map(box);
+        say(c.left >= 0 && c.right <= width, own, "card is cut off", c.left, c.right);
+        [...card.querySelectorAll("tbody tr")].forEach((tr, i, rows) => {
+          const which = `${own} row ${i + 1}:`, [time, place, ...notes] = tr.cells, pill = pills[i], hours = words(time), name = words(place), picture = place.querySelector(".picture");
+          say(new Set(hours.map((r) => Math.round(r.top))).size === 1 && near(pill.height, 24), which, "the time is on more than one line", pill.height);
+          say(hours.every((r) => r.left >= pill.left && r.right <= pill.right) && pill.left > c.left && pill.right < c.right, which, "the time is cut off");
+          say(near(pill.left, pills[0].left) && near(pill.width, pills[0].width), which, "the times differ in width", pill.width, pills[0].width);
+          say(name.length && name.every((r) => r.left >= pill.right && r.right <= c.right) && near(box(place).top, pill.top), which, "the place is not right of the time");
+          if (picture) say(name.every((r) => r.right <= box(picture).left || (r.top + r.bottom) / 2 > box(picture).bottom) && box(picture).right < c.right && near(box(picture).top, pill.top), which, "the picture is on the place, or outside");
+          let under = box(place).bottom;
+          for (const note of notes) { const r = box(note); say(r.top >= under - 1 && words(note).every((w) => w.left >= pill.right && w.right <= c.right), which, "a note is not below the place"); under = r.bottom; }
+          say(under <= box(tr).bottom && box(tr).bottom <= (rows[i + 1] ? box(rows[i + 1]).top : c.bottom) + 1, which, "lies over what is below");
+          const line = getComputedStyle(time, "::after"), t = box(time), top = t.top + parseFloat(line.top), left = t.left + parseFloat(line.left) + parseFloat(line.width) / 2;
+          if (rows[i + 1]) say(near(top, pill.bottom) && near(top + parseFloat(line.height), pills[i + 1].top) && near(left, pill.left + pill.width / 2), which, "the line does not go from this time to the next", top, line.height, left);
+          else say(line.content === "none", which, "a line after the last time");
+        });
+      }
+      return { count: cards.length, bad };
+    }, width);
+    check(`itinerary, ${width} wide: nothing cut off, on top of another or scrolling sideways`, count === 2 && !bad.length, [count, ...bad].join("\n  "));
+    await shot(b, `itinerary-${width}`);
+  }
+  if (size !== "wide") return;
+  for (const device of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: device });
+    const on = await until(() => page.evaluate((x) => document.documentElement.dataset.mode === x, device));
+    const { count, bad } = await page.evaluate(() => {
+      const pen = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+      const light = (...colours) => { // as they are seen, one over the other
+        for (const x of ["#fff", ...colours]) { pen.fillStyle = x; pen.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const bad = []; let count = 0;
+      for (const theme of ["green", "pink", "purple", "amber", "blue"]) {
+        document.documentElement.dataset.theme = theme;
+        for (const [what, pseudo] of [[".hours"], ["td:nth-child(2)"], ["td:nth-child(3)"], ["td[data-label]", "::before"], ["td a"], ["td .at-bot"]]) {
+          const all = document.querySelectorAll(`.itinerary :is(${what})`);
+          if (!all.length) bad.push(`${what}: not there`);
+          for (const n of all) {
+            const ground = [getComputedStyle(n.closest(".itinerary")).backgroundColor, getComputedStyle(n).backgroundColor], colour = getComputedStyle(n, pseudo).color;
+            const [x, y] = [light(...ground), light(...ground, colour)].sort((a, b) => b - a), got = (x + .05) / (y + .05);
+            count++; if (got < 4.5) bad.push(`${theme}: ${what} ${colour} on ${ground.join(", ")}: ${got.toFixed(2)}`);
+          }
+        }
+      }
+      return { count, bad: [...new Set(bad)] };
+    });
+    check(`itinerary, ${device}, every set of colours: 4.5 for all there is to read`, on && count && !bad.length, [count, ...bad].join("\n  "));
+    await shot(b, `itinerary-${device}`);
+  }
+});
+await part("itinerary, read out, copied and changed", {}, async (b) => {
+  const { p, page, $ } = b, row = (id) => $(`.msg[data-id="${id}"]`), table = (...rows) => ["| 時間 | 地點 | 說明 |", "|---|---|---|", ...rows].join("\n");
+  const STOPS = ["| 10:00 | 🦕 科博館 | 看恐龍 |", "| 14:00–16:00 | **國美館** | |", "| 18:30 | 🎭 歌劇院 | 晚餐 |"];
+  plans(p, `明天這樣走：\n\n${table(...STOPS)}\n\n要改再說。`, table(STOPS[0], "| 15:00 之後 | 國美館 | |"), table("| 10:00:01 | 啟動 | |", "| 10:00:02 | 完成 | |"), table(STOPS[0]));
+  await enter(b);
+  const kinds = (id) => row(id).locator(".table").evaluateAll((all) => all.map((n) => n.className).join());
+  check("itinerary: what only looks like one stays a table", await kinds("i0") === "table itinerary" && await kinds("i1") === "table" && await kinds("i2") === "table", [await kinds("i0"), await kinds("i1"), await kinds("i2")]);
+
+  const heard = await row("i0").locator("table").ariaSnapshot(), lines = heard.split("\n").map((s) => s.trim().replace(/^- /, ""));
+  const cells = lines.filter((s) => /^(columnheader|cell)\b/.test(s)).map((s) => s.replace(/^(columnheader|cell)( "(.*?)")?.*$/, "$1 $3").trim());
+  check("itinerary: read out as a table, in order", lines[0].startsWith("table") && lines.filter((s) => /^row\b/.test(s)).length === 4 && cells.join(" / ").replace(/ +/g, " ") === "columnheader 時間 / columnheader 地點 / columnheader 說明 / cell 10:00 / cell 🦕 科博館 / cell 說明 看恐龍 / cell 14:00–16:00 / cell 國美館 / cell / cell 18:30 / cell 🎭 歌劇院 / cell 說明 晚餐", heard);
+
+  for (const part of [false, true]) {
+    const got = await page.evaluate((part) => {
+      const text = document.querySelector('.msg[data-id="i0"] .text'), card = text.querySelector(".itinerary"), chosen = getSelection(), cells = card.querySelectorAll("td"), at = () => [chosen.anchorNode, chosen.anchorOffset, chosen.focusNode, chosen.focusOffset];
+      if (part) chosen.setBaseAndExtent(cells[1].lastChild, 1, cells[7].lastChild, 2); else chosen.selectAllChildren(text);
+      card.classList.remove("itinerary"); const plain = String(chosen); card.classList.add("itinerary");
+      const before = at(); let copied = {};
+      addEventListener("copy", (e) => { copied = { text: e.clipboardData.getData("text/plain"), html: e.clipboardData.getData("text/html") }; }, { once: true }); // after the page's own
+      document.execCommand("copy");
+      return { plain, ...copied, back: card.className, same: at().every((x, i) => x === before[i]) };
+    }, part);
+    const says = part ? /館\s+看恐龍\s+14:00–16:00\s+國美館\s+18:30\s+🎭 歌$/ : /^明天這樣走：\s+時間\t地點\t說明\s*\n\s*10:00\t🦕 科博館\t看恐龍\s*\n\s*14:00–16:00\t國美館[^]*要改再說。\s*$/;
+    check(`itinerary: ${part ? "a piece of one" : "a message with one"} is copied as the table it is`, got.text === got.plain && says.test(got.text) && /<table/.test(got.html) && !/itinerary/.test(got.html) && got.back === "table itinerary" && got.same, JSON.stringify(got));
+  }
+
+  // Written line by line: a table, and from the second stop on a timeline.
+  await until(() => p.sockets.some((s) => s.joined.length));
+  const rows = () => row("i3").locator("tbody tr").count(), write = (...stops) => { p.tables.messages.find((m) => m.id === "i3").body = table(...stops); tell(p, "UPDATE", "i3"); };
+  const first = await kinds("i3");
+  write(...STOPS.slice(0, 2));
+  check("itinerary: a table with one stop is one from the second", first === "table" && await until(async () => await rows() === 2 && await kinds("i3") === "table itinerary"), [first, await kinds("i3")]);
+  await page.evaluate(() => { window.back = 0; new MutationObserver(() => { for (const id of ["i0", "i3"]) if (!document.querySelector(`.msg[data-id="${id}"] .itinerary`)) window.back++; }).observe(document.querySelector("#messages"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] }); });
+  write(...STOPS);
+  const grown = await until(async () => await rows() === 3);
+  p.tables.message_reactions.push({ message_id: "i0", channel_id: CH, emoji: "👍", user_id: null, agent_id: "a2", created_at: iso() }); tell(p, "UPDATE", "i0");
+  arrive(p, { ...p.tables.messages[0], id: "next", body: "好", created_at: iso() });
+  const redrawn = await until(async () => await row("i0").locator(".reaction").count() && await row("next").count());
+  check("itinerary: it stays one while the message grows and others change", grown && redrawn && await kinds("i0") === "table itinerary" && await kinds("i3") === "table itinerary" && await page.evaluate(() => window.back) === 0, [grown, redrawn, await kinds("i0"), await kinds("i3"), await page.evaluate(() => window.back)]);
 });
 
 // An open file has a step of its own in the history, which knows the channel it was opened in.
@@ -2154,7 +2278,9 @@ await part("🔒 keys from the settings", LOCK, async (b) => {
   await fits(b, "the page of the keys", "#e2e-sheet", "summary", ".small-btn", ".e2e-last .link-btn");
   await $("#e2e-body summary").first().click(); await number.waitFor();
   check(`${what}: the number is there when it is asked for`, /^\d{5}( \d{5}){5}$/.test((await number.textContent()).trim()), await number.textContent());
-  await $("#e2e-body summary").nth(1).click(); await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
+  await $("#e2e-body summary").nth(1).click();
+  check(`${what}: what 🔒 protects, opened: also that nobody outside has reviewed the encryption`, await $("#e2e-body").getByText(zhHant.text["e2e.unreviewed"], { exact: true }).isVisible());
+  await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
   await $("#e2e-sheet .sheet-close").click();
   check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
 
@@ -2968,6 +3094,102 @@ await part("signed out from elsewhere", { answers: REFUSES, fine: /Failed to loa
   check("signed out from elsewhere: Auth was asked once, no error was shown on the way", call("GET", "/auth/v1/user").length === before + 1 && !await page.evaluate(() => sessionStorage.getItem("toasts")), [call("GET", "/auth/v1/user").length - before, await page.evaluate(() => sessionStorage.getItem("toasts"))]);
   check("signed out from elsewhere: the message is not left there", !await $("#body").inputValue() && !await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not for them")));
 });
+// An account that may not make 🔒 channels: it sees that there are some, and why not here. Then with the plan, and after it.
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 without the plan, ${size}`, options, async (b) => {
+  const { page, $, p, call } = b, what = `🔒 without the plan, ${size}`, t = (k) => words.text[k].replaceAll("{name}", "Pro"), files = [];
+  page.on("request", (r) => { if (/\/(secret|secret-rooms)\.js|\/e2e\//.test(new URL(r.url()).pathname)) files.push(r.url()); });
+  const access = (open, keys) => { p.rpc.e2e_access = { open, keys, plan: "Pro" }; }, note = $("#new-kind-note"), submit = $("#new-channel-submit");
+  const wide = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("#new-sheet, #new-channel, #new-channel *")].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline").map((n) => n.id || n.className || n.tagName));
+  lockable(p); access(false, false); p.hub["/owner/plan"] = () => ({ enforced: false });
+  await enter(b); await openNew(b); await $("#new-kind-plan").waitFor();
+  check(`${what}: listed with the name of the plan, nothing explained yet, and nothing came up by itself`, await $("#new-kind-plan").innerText() === "Pro" && !await note.innerText() && await $("#new-kind-keys").isHidden() && await page.locator("dialog[open]").count() === 1);
+  await $("#new-channel-name").fill("secret-trip");
+  await $("#new-kind-open").focus(); await page.keyboard.press("ArrowDown"); // as with a keyboard
+  const says = await note.innerText();
+  check(`${what}: picked with the keyboard, it says what it protects and whose it is, and no more`, await $("#new-kind-locked").isChecked() && says.replace(/\s+/g, " ").trim() === `${t("new.kind.why")} ${t("e2e.unreviewed")} ${t("new.kind.plan")}` && !await note.locator("button, a").count(), says);
+  check(`${what}: the button says to a screen reader that it is off, and why`, await until(async () => { const tree = await submit.ariaSnapshot(); return tree.includes("[disabled]"); }) && await submit.evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent) === `${t("new.kind.why")}${t("e2e.unreviewed")}${t("new.kind.plan")}` && await page.getByRole("status").filter({ hasText: "Pro" }).count() === 1);
+  await $("#new-channel-name").press("Enter"); await submit.click({ force: true });
+  check(`${what}: neither Enter nor a press makes anything`, await $("#new-sheet").isVisible() && await page.evaluate(() => document.activeElement.id) === "new-channel-submit" && !call("POST", "/rest/v1/channels").length && !call("POST", "/rest/v1/rpc/e2e_create_channel").length);
+  check(`${what}: nothing sticks out sideways`, !(await wide()).length, await wide());
+  if (options.hasTouch) await fits(b, `${what}: a new channel`, "#new-sheet", ".kind", "#new-channel-submit", "#new-channel-name");
+  await sweeper(b, size, ["light", "dark"])("🔒 without the plan", "#new-sheet", ["#new-kind-plan", "#new-kind-note .fix"]);
+  check(`${what}: none of the code for the encryption was loaded`, !files.length, files);
+  await $("#new-kind-open").check();
+  check(`${what}: back to a normal one, with the name`, !await note.innerText() && await submit.getAttribute("aria-disabled") === "false" && await $("#new-channel-name").inputValue() === "secret-trip" && await $("#new-channel-bots").isVisible());
+  // On the plan now, in the same page.
+  await $("#new-sheet .sheet-close").click(); access(true, true); await openNew(b);
+  check(`${what}: with the plan since: the way to the keys, and Pro isn't written there`, await until(() => $("#new-kind-keys").isVisible()) && await $("#new-kind-plan").isHidden() && await $("#new-kind-keys").innerText() === t("new.kind.keys"));
+  await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click();
+  check(`${what}: where keys are made it says that nobody outside has reviewed this, and nothing of a trial`, (await $("#e2e-body").innerText()).includes(t("e2e.unreviewed")) && !/試用|trial/i.test(await $("#e2e-sheet").innerText()));
+  await makeKeys(b); await chosen(b, "secret-trip");
+  // Who may make one is told as well: under the kind that is picked, small and without a box.
+  const plain = note.locator("p.help");
+  check(`${what}: with keys and 🔒 picked: the same there, and nothing else`, (await note.innerText()).trim() === t("e2e.unreviewed") && await plain.isVisible() && await plain.evaluate((n) => getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(n).color === getComputedStyle(document.querySelector(".kind .help")).color), await note.innerText());
+  check(`${what}: that fits as well`, !(await wide()).length, await wide());
+  await sweeper(b, size, ["light", "dark"])("🔒 with the plan", "#new-sheet", ["#new-kind-note .help"]);
+  await makesIt(b, "secret-trip", what);
+  // And over again: what is there goes on.
+  access(false, true); await page.reload(); await drawn(b); await $("#e2e-note").waitFor({ state: "hidden" });
+  if (!(await $("#channel-title").innerText()).includes("secret-trip")) { if (options.hasTouch) await $("#menu").click(); await $("#channels button", { hasText: "secret-trip" }).first().click(); }
+  await $("#body").fill("still here"); await $("#send-btn").click();
+  const sent = await until(() => p.tables.messages.find((m) => m.e2e));
+  check(`${what}: the plan over: writing in the 🔒 channel goes on, encrypted`, !!sent && !sent.body && await until(async () => (await $("#messages").innerText()).includes("still here")) && await $("#e2e-note").isHidden(), sent);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await page.waitForLoadState("networkidle"); // now as the server has it
+  check(`${what}: ... and is read again from what was sent`, (await $("#messages").innerText()).includes("still here"), await $("#messages").innerText());
+  await openNew(b); await $("#new-kind-plan").waitFor(); await $("#new-kind-locked").check();
+  check(`${what}: the plan over: no new ones, and that what they have stays`, (await note.innerText()).includes(t("new.kind.kept")) && await submit.getAttribute("aria-disabled") === "true" && await $("#new-kind-keys").isHidden(), await note.innerText());
+  check(`${what}: that fits too`, !(await wide()).length, await wide());
+});
+// Something of 🔒 can't be read, and is tried again: with a keyboard, first in vain.
+const NO_READ = (p, req) => p.down && new URL(req.url()).pathname.endsWith(`/${p.down}`) ? [500, { message: "internal error" }] : answer(p, req);
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["desktop, in English", { ...WIDE, locale: "en-US" }, en]]) await part(`🔒 tried again, ${size}`, { ...options, answers: NO_READ, fine: /Failed to load resource: .* status of 500/ }, async (b) => {
+  const { page, $, p } = b, t = (k) => words.text[k], button = $("#e2e-note button"), at = () => page.evaluate(() => document.activeElement.outerHTML.slice(0, 160)), on = (loc) => loc.evaluate((n) => n === document.activeElement);
+  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", `🔒 tried again, ${size}`);
+  const T = p.tables; T.channels = T.channels.filter((c) => c.name === "secret-trip");
+  for (const [down, bar, still] of [["e2e_access", "e2e.bar.unloaded", "e2e.still"], ["e2e_states", "e2e.bar.failed", "e2e.state.still"]]) {
+    const what = `🔒 tried again, ${size}, ${down}`, says = t(still).split("{why}")[0];
+    p.down = down; await page.reload(); await $("#e2e-note", { hasText: t(bar) }).waitFor(); await page.waitForLoadState("networkidle");
+    await $("#toast").evaluate((n) => n.replaceChildren());
+    await button.evaluate((n) => { n.old = true; }); await button.focus(); await page.keyboard.press("Enter");
+    check(`${what}: in vain: it says so where it can be seen`, await until(async () => await $("#toast").isVisible() && (await $("#toast").innerText()).includes(says)) && (await $("#e2e-note").innerText()).includes(t(bar)), await $("#toast").textContent());
+    await page.waitForLoadState("networkidle");
+    check(`${what}: the keyboard is on the button that took its place`, await button.evaluate((n) => !n.old) && await on(button), await at());
+    p.down = null; await page.keyboard.press("Enter"); await $("#e2e-note").waitFor({ state: "hidden" }); await page.waitForLoadState("networkidle");
+    // A phone would open its keyboard in the box.
+    check(`${what}: read: the keyboard goes on to ${options.hasTouch ? "the channel's settings" : "the box to write in"}`, await on($(options.hasTouch ? "#channel-gear" : "#body")) && await $("#e2e-sheet").isHidden(), await at());
+  }
+  p.down = "e2e_joinable"; await $("#channel-gear").click(); await $("#e2e-add").click(); const list = $("#e2e-body .e2e-pick"); await list.locator("[role=alert]").waitFor();
+  check(`🔒 tried again, ${size}: who may join can't be read: that and why, nobody to add and not that there is nobody`, (await list.innerText()).trim() === t("e2e.add.failed").replace("{why}", t("err.server")) && !await list.locator("button, .member").count(), await list.innerText());
+});
+// Who can't be added for their plan is told apart before any number is compared, and who manages it alone reads what that means.
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 members and plans, ${size}`, options, async (b) => {
+  const { page, $, p, call } = b, what = `🔒 members and plans, ${size}`, t = (k) => words.text[k].replaceAll("{name}", "Pro").replaceAll("{manage}", words.text["e2e.compare.manage"]).replaceAll("**", "");
+  const [MEI, BO, KAI] = [1, 2, 3].map((n) => `${String(n).repeat(8)}-2222-4222-8222-222222222222`), sweep = sweeper(b, size, ["light", "dark"]);
+  const wide = (within) => page.evaluate((s) => [document.documentElement, ...document.querySelectorAll(`${s}, ${s} *`)].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline" && !n.closest(".face")).map((n) => n.id || n.className || n.tagName), within);
+  lockable(p); p.tables.workspace_members.push(...[[MEI, "Mei"], [BO, "Bo"], [KAI, "Kai"]].map(([user_id, display_name]) => ({ user_id, workspace_id: WS, role: "member", display_name })));
+  p.joinable = [U, MEI, KAI];
+  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
+  // Mei and Bo have keys, Kai has none; Bo isn't on a plan.
+  for (const id of [MEI, BO]) p.tables.e2e_identities.push({ id: `i-${id}`, user_id: id, retired_at: null, created_at: iso(), ...await page.evaluate(async (id) => { const { identity } = await (await import(performance.getEntriesByType("resource").find((r) => r.name.endsWith("/e2e/e2e.js")).name)).createIdentity({ id, kind: "person" }); return { enc: identity.contact.enc, sig: identity.contact.sig }; }, id) });
+  await $("#channel-gear").click(); await $("#e2e-sole").scrollIntoViewIfNeeded();
+  check(`${what}: the only manager reads what that means and what to do, and nothing came up`, (await $("#e2e-sole").innerText()).replace(/\s+/g, " ").trim() === `${t("e2e.sole")} ${t("e2e.sole.alone")}` && await page.locator("dialog[open]").count() === 1, await $("#e2e-sole").innerText());
+  check(`${what}: that fits`, !(await wide("#channel-sheet")).length, await wide("#channel-sheet"));
+  await sweep("🔒 the only manager", "#channel-sheet", ["#e2e-sole"]);
+  await whoCan(b); const row = (name) => $(".e2e-pick .member", { hasText: name }), at = async (name) => ({ text: await row(name).innerText(), buttons: await row(name).locator("button").count() + await row(name).evaluate((n) => +n.matches("button")) });
+  const [mei, bo, kai] = [await at("Mei"), await at("Bo"), await at("Kai")];
+  check(`${what}: who isn't on the plan: that beside the name, and no button, though they have keys`, bo.text.includes(t("e2e.add.plan")) && !bo.buttons && !bo.text.includes(t("e2e.add.nokeys")), bo);
+  check(`${what}: who has no keys and who can be added are as before`, kai.text.includes(t("e2e.add.nokeys")) && !kai.buttons && mei.buttons === 1, [mei, kai]);
+  check(`${what}: the list fits`, !(await wide("#e2e-sheet")).length, await wide("#e2e-sheet"));
+  await sweep("🔒 who can be added", "#e2e-sheet", [".e2e-pick .member"]);
+  // Mei's plan ends while the numbers are compared.
+  p.rpc.e2e_grant = () => [400, { code: "42501", message: `e2e_member: ${MEI} can't be added on their plan` }];
+  await row("Mei").locator("button").click(); const go = $("#e2e-body .primary"); await until(() => go.isEnabled()); await go.click();
+  const said = async () => await $("#e2e-body .error").innerText();
+  await until(said);
+  check(`${what}: refused after comparing: what they need and what to do then, not that keys changed`, call("POST", "/rest/v1/rpc/e2e_grant").length && (await said()).includes(t("err.e2e.guest")) && !/鑰匙|keys/.test(await said()) && await go.isEnabled(), await said());
+  check(`${what}: and that fits too`, !(await wide("#e2e-sheet")).length, await wide("#e2e-sheet"));
+  b.log.splice(0, b.log.length, ...b.log.filter((x) => !/status of 400/.test(x))); // that refusal
+});
 // The question before a device is signed out, for an account without 🔒 keys and for one that has them.
 const LOST = "裝置弄丟了？也換一組 🔒 鑰匙";
 for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`signing out a device, ${size}`, { ...options, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
@@ -2978,7 +3200,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   const when = () => $("#devices li", { hasText: "iPhone" }).locator("small").textContent(), TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。";
   await account(); await phone.click(); await $("#ask").waitFor(); await pictures("plain");
   check(`signing out a device, ${size}: which one and what happens, nothing about keys for who has none`, await lines() === `${await when()}|${TEXT}`, await lines());
-  p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
+  p.rpc.e2e_access = { open: true, keys: true, plan: "Pro" }; p.tables.e2e_identities = [];
   await account(); await $("#me-e2e").waitFor(); await phone.click(); await $("#ask").waitFor();
   check(`signing out a device, ${size}: nor for who may have keys and made none`, await lines() === `${await when()}|${TEXT}`, await lines());
   p.tables.e2e_identities = [{ id: "i1", enc: "x", sig: "y", user_id: U, created_at: iso(90000) }];
@@ -3025,6 +3247,8 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
 const PASSKEYS = [["k1", "Windows · Chrome", 4000, null], ["k2", "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer", 90000, 3000], ["k3", "iCloud Keychain", 9000000, 86400]]
   .map(([id, friendly_name, ago, used]) => ({ id, friendly_name, created_at: iso(ago), ...(used !== null && { last_used_at: iso(used) }) }));
 // WebKit on Linux knows none. Whether this one suggests any for the address is not what is looked at here: it doesn't.
+// What stands in for the browser's own window goes on navigator.credentials, which `window.kept` holds on to: WebKit
+// throws away such an object when nobody has it, makes a new one the next time, and the real function is back.
 await part("passkeys, where there are none", { signedIn: false }, async (b) => {
   const { page, $, call, p, context } = b, about = () => p.calls.filter((r) => /passkeys|\/settings$/.test(new URL(r.url()).pathname)).map((r) => new URL(r.url()).pathname);
   await context.addInitScript(knowsPasskeys, [true]);
@@ -3125,7 +3349,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
     if (options.hasTouch) await fits(b, `${what}: the sign-in page`, "#login", "#email", "#login-send", "#login-passkey");
     await sweep("the sign-in page with passkeys", "#login-card", ["#login-send", "#login-passkey"], undefined, "button");
     // Someone who never added one sees the button, presses it, and the browser says only that nothing came of it.
-    await page.evaluate(() => { navigator.credentials.get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
+    await page.evaluate(() => { (window.kept = navigator.credentials).get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
     await $("#login-passkey").click(); await until(async () => await $("#login-msg").innerText());
     const [how, sets, account] = await page.evaluate(() => ["#login-msg", '[data-i18n="set.title"]', '[data-i18n="set.me"]'].map((s) => document.querySelector(s).textContent));
     check(`${what}: no passkey yet: it says to sign in by email first, and where to add one, by the names that are there`, /email|信/.test(how) && how.includes(`${sets} › ${account}`), how);
@@ -3158,6 +3382,142 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
   });
 }
 
+// 🔒 with a passkey, from the first time to a device that can't open them with it. The browser's own window is played:
+// what a passkey gives depends on the device and on which one it is. For real: ONLY=locked in flows.mjs.
+const devicePasskeys = ([device, id]) => {
+  window.device = { device, id, says: null, gave: [] };
+  const four = new Uint8Array(4).buffer, base64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+  (window.kept = navigator.credentials).get = async (o) => {
+    const { device, id, says } = window.device;
+    if (says) throw new DOMException("not now", says);
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(device + id), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const first = await crypto.subtle.sign("HMAC", key, o.publicKey.extensions.prf.eval.first);
+    window.device.gave.push(base64(first));
+    return { id: btoa(`credential-${id}`).replaceAll("=", ""), type: "public-key", response: { clientDataJSON: four, authenticatorData: four, signature: four, userHandle: null }, getClientExtensionResults: () => ({ prf: { results: { first } } }) };
+  };
+};
+for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const locale of ["zh-TW", "en-US"]) {
+  const what = `🔒 with a passkey, ${size}, ${locale}`, { text } = locale === "en-US" ? en : zhHant, how = { ...options, locale, reducedMotion: "reduce", deviceScaleFactor: 2 };
+  await part(what, { ...how, signedIn: false }, async (first) => {
+    const gave = [];
+    const helpers = (b) => {
+      const { page, $ } = b, look = sweeper(b, what, ["light", "dark"]);
+      return { ...b, go: (key, box = "#e2e-body") => $(`${box} button`, { hasText: text[key] }).first().click(),
+        at: async (key) => { await $("#e2e-body p", { hasText: text[key].slice(0, 30) }).first().waitFor(); },
+        // Pictures, sizes for a finger, contrast, and that nothing is cut off.
+        see: async (name, within, ...must) => {
+          for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `lock-passkey-${name}-${size}-${locale}-${colorScheme}`); }
+          if (options.hasTouch) await fits(b, `${what}: ${name}`, within, ...must);
+          await page.evaluate(() => document.activeElement?.blur()); // pressed with the mouse: it has the focus without a ring
+          await look(name, within, must, undefined, "button");
+          check(`${what}: ${name}: nothing sticks out`, await $(within).evaluate((n) => { const box = n.getBoundingClientRect(); return n.scrollWidth <= n.clientWidth && [...n.querySelectorAll("*")].filter((x) => x.checkVisibility()).every((x) => x.getBoundingClientRect().right <= box.right + 1); }));
+        },
+        settings: async () => { if (await $("#settings-sheet").isVisible()) return; if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); await $("#me-e2e button").waitFor(); } };
+    };
+    const signIn = async (b) => { await b.page.goto(home); await b.$("#login-passkey").waitFor(); await b.$("#login-passkey").click(); await b.$("#app").waitFor(); await b.$("#me-e2e").waitFor({ state: "attached" }); };
+    const there = async (device, signedIn, walk) => { // another device of this person, with the same server
+      const b = await open({ ...how, signedIn }); lockable(b.p); b.p.passkeys = first.p.passkeys;
+      for (const t of ["e2e_identities", "e2e_backups", "e2e_passkey_backups"]) b.p.tables[t] = structuredClone(first.p.tables[t]);
+      await b.context.addInitScript(knowsPasskeys, [true]); await b.context.addInitScript(devicePasskeys, [device, "k1"]);
+      if (signedIn) { await enter(b); await drawn(b); } else await signIn(b);
+      await walk(helpers(b)); gave.push([b, await b.page.evaluate(() => window.device.gave)]); await b.close(`${what}: another device`);
+    };
+
+    // The first device: keys and passkey in one go.
+    first.p.passkeys = PASSKEYS.slice(0, 2); lockable(first.p);
+    await first.context.addInitScript(knowsPasskeys, [true]); await first.context.addInitScript(devicePasskeys, ["desk", "k1"]);
+    await signIn(first); const one = helpers(first), { $ } = first;
+    await one.settings(); await $("#me-e2e button").click(); await $("#e2e-body .primary").click();
+    const code = await $("#e2e-body .e2e-code code").textContent(), box = $("#e2e-body form input[type=checkbox]");
+    check(`${what}: with the code, this passkey is offered and ticked`, await box.isChecked() && (await $("#e2e-body").innerText()).includes(text["e2e.passkey.reads"]));
+    await box.scrollIntoViewIfNeeded(); await one.see("first", "#e2e-body", "form .primary", "label.check");
+    await typeCode(first, code); await $("#e2e-sheet").waitFor({ state: "hidden" });
+    check(`${what}: done, and it says so`, (await $("#toast").innerText()) === text["e2e.made.also"] && first.p.tables.e2e_passkey_backups.length === 1, await $("#toast").innerText());
+    const marked = $("#passkeys li", { hasText: text["passkeys.opens"] });
+    check(`${what}: in the list, the row of this passkey says that it opens them too, and no other`, await until(async () => await marked.count() === 1 && await marked.getAttribute("data-id") === "k1", 5000), await $("#passkeys").innerText());
+    await marked.scrollIntoViewIfNeeded(); await one.see("row", "#passkeys", "li button", "#passkeys-add");
+
+    // The same passkey where it gives the same: signed in and open at once.
+    await there("desk", false, async (b) => {
+      await b.$("#toast").waitFor(); const said = await b.$("#toast").innerText(); // the row is there before the keys are read
+      check(`${what}: another device, one press: signed in, and they are open`, said === text["e2e.opened"], said);
+      await shot(b, `lock-passkey-opened-${size}-${locale}`);
+      await b.settings(); check(`${what}: ... and the row says that this device reads them`, (await b.$("#me-e2e").innerText()).includes(text["e2e.state.ready"]), await b.$("#me-e2e").innerText());
+    });
+    // Where it gives something else: signed in, and the recovery code with why.
+    await there("laptop", false, async (b) => {
+      await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.unopened");
+      check(`${what}: it doesn't open here: the code is asked for, and nothing was written`, await b.$("#e2e-body form input").first().isVisible() && !b.call("POST", "/rest/v1/rpc/e2e_add_passkey_backup").length);
+      await b.see("unopened", "#e2e-body", "form .primary", "label.check");
+      b.p.tables.e2e_passkey_backups = [1, 2, 3, 4, 5].map((n) => ({ ...first.p.tables.e2e_passkey_backups[0], id: `old${n}`, created_at: iso(9e6 - n * 9e5) }));
+      await b.page.reload(); await b.$("#me-e2e").waitFor({ state: "attached" }); // reloaded, what the passkey gave is gone
+      await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.unopened");
+      check(`${what}: five copies: it says that the oldest one goes`, (await b.$("#e2e-body .e2e-also").innerText()).includes(text["e2e.passkey.full"].split("{day}")[0]), await b.$("#e2e-body").innerText());
+      await b.see("full", "#e2e-body", "form .primary", "label.check");
+      await typeCode(b, code); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+      check(`${what}: ... and it did, and it opens here from now on`, (await b.$("#toast").innerText()) === text["e2e.opened.also"] && b.p.tables.e2e_passkey_backups.length === 5 && !b.p.tables.e2e_passkey_backups.some((c) => c.id === "old1"), await b.$("#toast").innerText());
+    });
+    // Signed in by mail: a button, and what it says when it is cancelled.
+    await there("desk", true, async (b) => {
+      await b.settings(); await b.see("locked-row", "#me-e2e", "button"); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead");
+      await b.see("locked", "#e2e-body", ".e2e-way .primary", "form button", "form input");
+      await b.page.evaluate(() => { window.device.says = "NotAllowedError"; }); await b.go("e2e.passkey.open"); await b.$("#e2e-body .e2e-way .error", { hasText: /./ }).waitFor();
+      check(`${what}: cancelled: words, and the button is there again with the keyboard on it`, (await b.$("#e2e-body .e2e-way .error").innerText()) === text["e2e.passkey.stopped"] && await b.$("#e2e-body .e2e-way .primary").isEnabled() && await b.page.evaluate(() => document.activeElement.closest(".e2e-way") !== null));
+      await b.see("stopped", "#e2e-body", ".e2e-way .primary", ".error");
+      await b.page.evaluate(() => { window.device.says = null; }); await b.go("e2e.passkey.open"); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+      check(`${what}: again: open, without the code`, (await b.$("#toast").innerText()) === text["e2e.opened"] && !b.call("POST", "/auth/v1/passkeys/authentication/verify").length);
+      // This device has the keys now: another passkey is let open them.
+      await b.$("#me-e2e button").click(); await b.$("#e2e-body button", { hasText: text["e2e.passkey.go"] }).waitFor(); await b.see("ready", "#e2e-body", ".e2e-more button");
+      await b.go("e2e.passkey.go"); await b.at("e2e.passkey.lead"); await b.see("add", "#e2e-body", ".primary");
+      await b.go("e2e.passkey.pick"); await b.$("#e2e-body .error", { hasText: /./ }).waitFor();
+      check(`${what}: one that opens them already: it says so`, (await b.$("#e2e-body .error").innerText()) === text["e2e.passkey.already"]);
+      await b.page.evaluate(() => { window.device.id = "k2"; }); await b.go("e2e.passkey.pick"); await b.at("e2e.passkey.code"); await b.see("add-code", "#e2e-body", "form .primary", "form input");
+      await typeCode(b, code); await b.$("#e2e-body .e2e-more").waitFor();
+      check(`${what}: with the code, the other one is added`, (await b.$("#toast").innerText()) === text["e2e.passkey.added"] && b.p.tables.e2e_passkey_backups.length === 2, await b.$("#toast").innerText());
+      check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
+    });
+    // One was picked that opens nothing, while another one does: that one is offered, also before new keys.
+    await there("tablet", true, async (b) => {
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.lead");
+      await b.see("other", "#e2e-body", ".e2e-way .primary", "form button", "form input", "label.check");
+      await b.$("#e2e-body > .link-btn").last().click(); await b.$("#e2e-body .warn-box").waitFor(); check(`${what}: before new keys it says to try the others`, (await b.$("#e2e-body").innerText()).includes(text["e2e.renew.try"].split("**")[1]));
+      await b.see("renew-other", "#e2e-body", ".primary");
+    });
+    // Signed in by mail, for the first time: the passkey is asked for on the page of the code.
+    for (const b of [await open({ ...how, signedIn: true })]) {
+      lockable(b.p); b.p.passkeys = first.p.passkeys; await b.context.addInitScript(knowsPasskeys, [true]); await b.context.addInitScript(devicePasskeys, ["desk", "k1"]);
+      await enter(b); await drawn(b); const mail = helpers(b); await mail.settings(); await b.$("#me-e2e button").click(); await b.$("#e2e-body .primary").click();
+      const also = b.$("#e2e-body .e2e-also button"), code = await b.$("#e2e-body .e2e-code code").textContent(); await also.waitFor(); await also.scrollIntoViewIfNeeded();
+      await mail.see("first-mail", "#e2e-body", "form > .primary", ".e2e-also button");
+      await b.$("#e2e-body form input[type=text]").fill(code); await also.click(); await b.$("#e2e-body input[type=checkbox]").waitFor(); await mail.see("first-mail-picked", "#e2e-body", "form > .primary", "label.check");
+      check(`${what}: signed in by mail: the passkey is picked, and the code and what was typed stay`, await b.$("#e2e-body .e2e-code code").textContent() === code && await b.$("#e2e-body form input[type=text]").inputValue() === code);
+      await b.$("#e2e-body form > button").click(); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+      check(`${what}: ... and both are done at once`, (await b.$("#toast").innerText()) === text["e2e.made.also"] && b.p.tables.e2e_passkey_backups.length === 1);
+      gave.push([b, await b.page.evaluate(() => window.device.gave)]); await b.close(`${what}: signed in by mail`);
+    }
+    // New keys on the first device: the last page names the passkeys to replace, and leads to them.
+    first.p.tables.e2e_passkey_backups.push({ ...first.p.tables.e2e_passkey_backups[0], id: "second", passkey_id: "k2" });
+    await first.page.reload(); await $("#me-e2e").waitFor({ state: "attached" }); await one.settings(); await $("#me-e2e button").click(); await one.go("e2e.renew.go"); await $("#e2e-body .warn-box").waitFor();
+    check(`${what}: before new keys: the passkeys that open them are to be deleted and added anew`, (await $("#e2e-body").innerText()).includes(text["e2e.renew.passkeys"]));
+    await one.go("e2e.renew.yes"); const newer = await $("#e2e-body .e2e-code code").textContent();
+    check(`${what}: with the new code no passkey is offered`, !await $("#e2e-body .e2e-also").count());
+    await typeCode(first, newer); await $("#e2e-body .e2e-old li").first().waitFor();
+    // It comes only once: a second press of the button before it must not put it away.
+    const last = await $("#e2e-body .wide:not(.primary)").boundingBox(); await first.page.mouse.click(last.x + last.width / 2, last.y + last.height / 2); await first.page.waitForTimeout(200);
+    check(`${what}: new keys: a second press at once doesn't close the last page`, await $("#e2e-body .e2e-old").isVisible());
+    await until(async () => !await $("#e2e-body .wide:disabled").count());
+    check(`${what}: new keys: it names the old passkeys, and says why they have to go`, (await $("#e2e-body .e2e-old li").allInnerTexts()).join() === PASSKEYS.slice(0, 2).map((x) => x.friendly_name).join() && (await $("#e2e-sheet").innerText()).includes(text["e2e.renewed.lead"]) && await $("#e2e-title").innerText() === text["e2e.renewed"], await $("#e2e-sheet").innerText());
+    await one.see("renewed", "#e2e-body", ".primary", "button.wide:not(.primary)");
+    await one.go("e2e.renewed.go"); await until(() => first.page.evaluate(() => document.activeElement?.id === "passkeys"));
+    const box_ = await $("#passkeys").evaluate((n) => { const r = n.querySelector("li").getBoundingClientRect(), s = document.getElementById("set-body").getBoundingClientRect(); return [document.activeElement === n, r.top >= s.top && r.top < s.bottom]; });
+    check(`${what}: its button leads to the list of passkeys, in sight`, box_.every(Boolean) && await $("#e2e-sheet").isHidden(), box_);
+    await shot(first, `lock-passkey-renewed-list-${size}-${locale}`);
+    gave.push([first, await first.page.evaluate(() => window.device.gave)]);
+    const sent = gave.flatMap(([b]) => b.p.calls.map((r) => `${r.url()} ${r.postData() ?? ""} ${JSON.stringify(r.headers())}`)).join("\n"), all = gave.flatMap(([, x]) => x);
+    check(`${what}: what the passkeys gave is in no request`, all.length >= 3 && !all.some((x) => sent.includes(x) || sent.includes(x.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""))), all.length);
+  });
+}
+
 // The account in the settings, with more sign-ins than fit: several that say the same of themselves, some long unused.
 const MANY = () => { const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", [, phone] = SIGN_INS().devices, DAY = 86400;
   return { devices: [["m1", MAC, 0, 3 * DAY], ["m2", MAC, 2 * 3600, 5 * DAY], ["m3", MAC, 2 * DAY, 9 * DAY + 5000], ["m4", phone.user_agent, 3 * DAY, 30 * DAY], ["m5", MAC, 20 * DAY, 21 * DAY], ["m6", MAC, 33 * DAY, 40 * DAY], ["m7", phone.user_agent, 60 * DAY, 90 * DAY]]
@@ -3171,7 +3531,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
   const { page, $, p, context } = b;
   const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `account-${name}-${size}-${locale}-${colorScheme}`); } };
   await context.addInitScript(knowsPasskeys, [true]); p.passkeys = PASSKEYS.slice(0, 1); p.rpc.my_sign_ins = MANY();
-  p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
+  p.rpc.e2e_access = { open: true, keys: true, plan: "Pro" }; p.tables.e2e_identities = [];
   await accountPage(b); await $("#passkeys li").waitFor();
   await pictures("top");
   const what = `the account page, ${size}, ${locale}`, rows = $("#devices > ul > li"), box = $("#set-body"), red = () => page.evaluate(() => { const bad = getComputedStyle(document.getElementById("signout")).color; return [...document.querySelectorAll("#devices button, #assistants button")].filter((n) => getComputedStyle(n).color === bad).map((n) => n.textContent); });

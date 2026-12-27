@@ -60,7 +60,10 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
-  mayLock: false, // the server lets this account use 🔒 channels
+  mayLock: false, // the server lets this account have keys for 🔒 channels
+  // What it may do with 🔒 channels: { open: make new ones, keys: have keys, plan: the name of a plan that lets one
+  // make them }. Only the server decides; this is for what the page offers. null: it couldn't be told.
+  lock: null,
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
   points: null, // the main points of long messages, see NO_POINTS
@@ -189,6 +192,7 @@ const ERRORS = [
   [/^e2e_member/, "err.e2e.member"],
   [/^e2e_(not_yet|required)/, "err.e2e.notyet"],
   [/^e2e_off/, "err.e2e.off"],
+  [/^e2e_plan/, "err.e2e.plan"],
   [/^e2e_limit/, "err.e2e.limit"],
   [/^e2e_identity_changed/, "err.e2e.keys"],
   [/^e2e_too_large/, "e2e.why.long"],
@@ -297,6 +301,7 @@ function friendly(err) {
   if (full) return full[1] && myWorkspace() ? t("err.task.limit", { n: Number(full[1]), plan: full[2] }) : t("work.full.others");
   const cant = raw.match(/^(\w+): this bot can't be given the task/); // why it can't, as under a message
   if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
+  if (/^e2e_member: .* on their plan$/.test(raw)) return S.lock?.plan ? t("err.e2e.guest", { name: S.lock.plan }) : t("err.e2e.guest.noplan");
   const known = ERRORS.find(([re]) => re.test(raw));
   if (known) return t(known[1]);
   if (err?.name === "AuthRetryableFetchError" && err.status >= 500) return t("err.server"); // of Auth, in whatever words
@@ -748,12 +753,21 @@ function calledIn(text, ch) {
   const all = names(text, "all");
   return S.agents.filter((a) => inside.has(a.id) && ((all && !a.human_only) || names(text, literal(a.handle)))).map((a) => a.id);
 }
+// Without the code for the keys: this account may not have any, or it couldn't be loaded.
+const noKeysSay = () => t(S.lock?.keys === false ? "e2e.bar.none" : "e2e.bar.unloaded");
+const noKeysBar = () => [el("span", {}, noKeysSay()), S.lock?.keys === false ? null
+  : el("button", { type: "button", class: "link-btn", onclick: async () => {
+    await askLock(); renderLocked();
+    if (S.session && !S.secret && S.lock?.keys !== false) toast(t("e2e.still")); // the bar says the same as before
+  } }, t("retry"))].filter(Boolean);
 function renderLocked() {
-  const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note");
+  const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note"), had = note.contains(document.activeElement);
   $("channel").classList.toggle("locked", locked);
-  const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : [el("span", {}, t("e2e.bar.none"))];
+  const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : noKeysBar();
   note.hidden = !bar;
   note.replaceChildren(...bar ?? []);
+  // Its button is drawn anew, or there is nothing left to press: then on to writing. A phone would open its keyboard for that.
+  if (had) (note.querySelector("button") ?? $(touch || $("composer").hidden ? "channel-gear" : "body")).focus({ preventScroll: true });
 }
 
 function renderChannels() {
@@ -1272,7 +1286,8 @@ function renderPlanSheet() {
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
     x.tasks !== undefined ? el("div", { class: "muted small" }, x.tasks === null ? t("plan.gives.tasks.all") : t("plan.gives.tasks", { n: x.tasks })) : null,
-    x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null)),
+    x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null,
+    x.e2e_channels ? el("div", { class: "muted small" }, t("plan.gives.e2e")) : null)),
   el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
@@ -1721,8 +1736,9 @@ function openSet(id = null) {
     renderSetNav();
     openSheet("settings-sheet");
   }
-  showSet(id ?? "me", !!id);
+  const read = showSet(id ?? "me", !!id);
   if (!id && narrow.matches) $("me-open").focus();
+  return read;
 }
 function showSet(id, into = true) {
   const other = openSet.at !== id || !into;
@@ -1735,11 +1751,11 @@ function showSet(id, into = true) {
   say($("set-heading"), () => t(SET_TITLE[id]));
   if (other) $("set-body").scrollTop = 0;
   if (into && narrow.matches) $("set-heading").focus(); // what was pressed is out of sight now
-  SET_READ[id]?.();
+  return SET_READ[id]?.();
 }
 const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
-  me: () => { readDevices(); readPasskeys(); },
+  me: () => { askLock(); return Promise.all([readDevices(), readPasskeys()]); }, // waited for by toPasskeys
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
   push: () => S.push?.open(),
@@ -1763,6 +1779,14 @@ let keysPart = null;
 const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
   : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
 let passkeyLogin = null, passkeys = null;
+// What a passkey they signed in with brought along to open 🔒 channels: in memory only, as a key that can't be read out.
+// It waits here for loadSecret(), and nowhere else, until that has used it, the server says that this account has no keys,
+// or they sign out. While there is no answer it stays, or they would have to be asked for the passkey again.
+let withPasskey = null;
+function takeHeld() {
+  const before = withPasskey; // still there when loading is tried again
+  if (passkeyLogin) withPasskey = passkeysPart().then((m) => m?.takeHeld() ?? before);
+}
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
@@ -1772,9 +1796,16 @@ async function offerPasskey() {
 async function openKeys() {
   const m = await passkeysPart();
   if (!m || !S.session) return null;
-  return passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn, added: endPasskeyTip });
+  return passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn, added: endPasskeyTip,
+    opens: () => S.secret?.opens() ?? null, changed: () => S.secret?.lookCopies() });
 }
 const readPasskeys = async () => { await (await openKeys())?.load(); };
+// The devices stand above them, so both have to be there first.
+async function toPasskeys() {
+  await openSet("me");
+  if (!setOpen("me") || $("passkeys").hidden) return;
+  $("passkeys").scrollIntoView(); $("passkeys").focus({ preventScroll: true });
+}
 // Right after signing in by mail, an account without a passkey is asked whether to add one: once. The answer goes with
 // the account, like that of the guide, as a passkey does: who said no on the phone is not asked again on the computer.
 const PASSKEY_TIP = "botdle.passkey-tip."; // by person: "off" on this device, until the account has it
@@ -2317,7 +2348,7 @@ function renderChannelPanel(ch) {
   panelFor(ch);
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
-  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, t("e2e.bar.none"))] : []);
+  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, noKeysSay())] : []);
   fill($("channel-push"), ch && !ch.archived_at && S.push ? S.push.muteRow(ch) : []); // nothing new comes in an archived one
   if (ch) $("channel-sheet-title").replaceChildren(...hashName(ch));
   if (!ch || ch.archived_at) return fill($("channel-settings"), []);
@@ -2990,18 +3021,54 @@ function gapTable(each, i) {
   return { head: titled ? rows[0] : null, rows: titled ? rows.slice(1) : rows, align: [], end };
 }
 const tableAt = (each, i) => pipeTable(each, i) ?? gapTable(each, i);
+// A day's plan is drawn as a timeline: 2 to 20 rows that each start with a time, under "時間" or "Time", and then a
+// place, under one of a few words: the timeline does not show that heading, and a timetable or a report needs it.
+// Strict on purpose. The text alone decides, so every render says the same.
+const CLOCK = "(?:(?:[01]?\\d|2[0-3]):[0-5]\\d|24:00|(?:0?[1-9]|1[0-2]):[0-5]\\d ?[ap]\\.?m\\.?)";
+const HOURS = new RegExp(`^${CLOCK}(?: ?[-\u2013\u2014~\uff5e] ?${CLOCK})?$`, "i");
+const PLACES = ["\u5730\u9ede", "\u666f\u9ede", "\u5730\u65b9", "\u884c\u7a0b", "\u6d3b\u52d5", "Place", "Location", "Stop", "Activity"];
+const isItinerary = (head, rows) => ["\u6642\u9593", "Time"].includes(head?.[0]) && PLACES.includes(head[1]) && head.length <= 4 && rows.length >= 2 && rows.length <= 20
+  && rows.every((r) => r.length <= head.length && r[1] && HOURS.test(r[0]));
+// The emoji a place starts with, and the rest; also when both are in bold. None when no name comes right after it.
+const EMOJI_FIRST = /^\p{Emoji_Presentation}|^(?=[\u{1f000}-\u{1faff}])\p{Extended_Pictographic}|^\p{Extended_Pictographic}.*\ufe0f|\u20e3$/u;
+function pictured(text) {
+  const bold = /^\*\*(?=(?:(?!<br)[^*\n])+\*\*)/i.exec(text)?.[0] ?? "", said = text.slice(bold.length);
+  const first = signs?.segment(said).containing(0)?.segment ?? "", rest = said.slice(first.length);
+  if (first.length > 32 || !EMOJI_FIRST.test(first) || !rest.replaceAll("*", "").trim() || /^\s*<br/i.test(rest) || (bold && /^\s*\*/.test(rest))) return [null, text];
+  return [first, bold + rest];
+}
+// The same table either way, so it is read out and found the same: a timeline is only another look (style.css), and says
+// what it is because some browsers forget that of a table that is laid out differently.
 function tableView({ head, rows, align }, everyone) {
-  const n = (head ?? rows[0]).length;
+  const n = (head ?? rows[0]).length, trip = isItinerary(head, rows), role = (name) => trip ? name : null;
+  // The heading of a note as it reads: marks and people in it are drawn first.
+  const labels = trip && head.map((c) => el("span", {}, inline(c.replace(/<br ?\/?>/gi, " "), everyone)).textContent);
   // What a short row lacks is one empty cell: 20 columns of nothing in each of
   // thousands of rows would hold the page up.
-  const row = (tag) => (cells) => el("tr", {}, Array.from({ length: Math.min(n, cells.length) }, (_, k) => {
-    const text = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "";
+  const row = (tag) => (cells) => el("tr", { role: role("row") }, Array.from({ length: Math.min(n, cells.length) }, (_, k) => {
+    const all = (k < n - 1 ? cells[k] : cells.slice(k).join(" | ")) ?? "", stop = trip && tag === "td";
+    const [picture, text] = stop && k === 1 ? pictured(all) : [null, all];
+    const said = text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]);
     // A time or a name stays on one line; longer words wrap, but not to a sliver.
-    return el(tag, { class: [wide(text) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" "), scope: tag === "th" ? "col" : null },
-      text.split(/<br ?\/?>/i).flatMap((part, j) => [j ? el("br") : null, ...inline(part, everyone)]));
-  }), cells.length < n ? el(tag, { colspan: n - cells.length }) : null);
-  return el("div", { class: "table" }, el("table", {}, head ? el("thead", {}, row("th")(head)) : null, el("tbody", {}, rows.map(row("td")))));
+    return el(tag, { class: [wide(all) <= (k ? 10 : 14) ? "short" : null, align[k]].filter(Boolean).join(" "), scope: tag === "th" ? "col" : null,
+      role: role(tag === "th" ? "columnheader" : "cell"), "data-label": stop && k > 1 && text && labels[k] || null },
+      picture && el("span", { class: "picture" }, picture), stop && !k ? el("span", { class: "hours" }, said) : said);
+  }), cells.length < n ? el(tag, { colspan: n - cells.length, role: role("cell") }) : null);
+  return el("div", { class: trip ? "table itinerary" : "table" }, el("table", { role: role("table") }, head ? el("thead", { role: role("rowgroup") }, row("th")(head)) : null, el("tbody", { role: role("rowgroup") }, rows.map(row("td")))));
 }
+// Copied, a timeline is the table it was written as.
+document.addEventListener("copy", (e) => {
+  const chosen = getSelection(), drawn = inField(e.target) || !chosen.rangeCount ? [] : [...document.querySelectorAll(".itinerary")].filter((n) => chosen.containsNode(n, true));
+  if (!drawn.length) return;
+  for (const n of drawn) n.classList.remove("itinerary");
+  const range = chosen.getRangeAt(0), text = String(chosen);
+  let part = range.cloneContents(), at = range.commonAncestorContainer;
+  for (; at.matches?.("table, thead, tbody, tr"); at = at.parentNode) { const around = at.cloneNode(false); around.append(part); part = around; } // rows alone are no table
+  const box = el("div", {}, part);
+  for (const n of drawn) n.classList.add("itinerary");
+  e.clipboardData.setData("text/plain", text); e.clipboardData.setData("text/html", box.innerHTML);
+  e.preventDefault();
+});
 function blocks(text, everyone) {
   const each = text.split("\n"), out = [];
   let from = 0;
@@ -5900,12 +5967,22 @@ function openNewChannel() {
   mayPickLocked(); newKind();
   $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
+  askLock().then(() => { if ($("new-sheet").open) { mayPickLocked(); newKind(); } });
 }
+// Everyone sees that there are 🔒 channels. Who may not make one can pick it all the same, and reads why
+// (newKind); who may but has no keys here yet can't, and gets the way to them.
 function mayPickLocked() {
-  const secret = S.secret, may = !!secret?.vault.rooms && S.channels.some((c) => "e2e" in c);
-  $("new-channel-kind").hidden = !secret;
-  $("new-kind-locked").disabled = !may;
-  $("new-kind-keys").hidden = may;
+  const { lock, secret } = S, open = !!lock?.open, may = open && !!secret?.vault.rooms && S.channels.every((c) => "e2e" in c);
+  const locked = $("new-kind-locked"), keys = $("new-kind-keys");
+  $("new-channel-kind").hidden = !lock;
+  $("new-kind-plan").hidden = open || !lock?.plan; $("new-kind-plan").textContent = lock?.plan ?? "";
+  keys.hidden = !open || may || (!secret && secretBusy);
+  say(keys, () => t(!S.secret || S.secret.failed ? "retry" : "new.kind.keys"));
+  locked.disabled = open && !may;
+  if (locked.disabled && locked.checked) { // allowed since it was picked, but no keys yet
+    locked.checked = false; $("new-kind-open").checked = true;
+    if (!keys.hidden && (document.activeElement === locked || document.activeElement === document.body)) keys.focus();
+  }
   return may;
 }
 // The keys are here now. Whoever went back before that keeps the kind that is picked.
@@ -5917,10 +5994,27 @@ function keysMade(here) {
   if (here || lost) $("new-kind-locked").focus();
 }
 const wantsLocked = () => !$("new-channel-kind").hidden && $("new-kind-locked").checked;
-function newKind() { $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); } // bots come into a 🔒 one after comparing keys
+const refused = () => wantsLocked() && !S.lock?.open;
+function newKind() {
+  $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); // bots come into a 🔒 one after comparing keys
+  // Not disabled: the keyboard still gets to the button, and a screen reader then says why it does nothing.
+  $("new-channel-submit").setAttribute("aria-disabled", String(refused()));
+  const { plan: name } = S.lock ?? {}, note = $("new-kind-note"), next = !wantsLocked() ? [] : !refused() ? [el("p", { class: "help" }, t("e2e.unreviewed"))] : [el("div", { class: "fix quiet" },
+    el("div", {}, t("new.kind.why")), el("div", {}, t("e2e.unreviewed")), el("div", {}, t(name ? "new.kind.plan" : "new.kind.noplan", { name })),
+    S.secret?.hasKeys ? el("div", {}, t("new.kind.kept")) : null,
+    planNow() ? el("div", {}, el("button", { type: "button", class: "small-btn", onclick: openPlan }, t("plan.open"))) : null)];
+  if (note.textContent !== next.map((n) => n.textContent).join("")) note.replaceChildren(...next); // the same again would be read out again
+}
+// The keys couldn't be read or loaded, or there are none yet.
+async function getKeys() {
+  if (!S.secret) await askLock();
+  if (!S.secret) { toast(t("e2e.still")); return; }
+  if (S.secret.vault.rooms) keysMade(true); else S.secret.open(keysMade);
+}
 async function newChannel(e) {
   e.preventDefault();
   const msg = $("new-channel-msg"), btn = $("new-channel-submit");
+  if (refused()) { btn.focus(); return; } // also after Enter in the name
   const name = $("new-channel-name").value.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "-");
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(name)) {
     msg.textContent = t(name ? "new.badname" : "new.noname");
@@ -5946,6 +6040,7 @@ async function newChannel(e) {
   } catch (err) {
     const taken = err.code === "23505" && S.archived.some((c) => c.name === name);
     msg.textContent = taken ? t("new.archived", { channel: name }) : t("new.failed", { why: friendly(err) });
+    if (/^e2e_plan/.test(err.message) && S.lock) { S.lock.open = false; mayPickLocked(); newKind(); } // over since the page asked
   }
   finally { btn.disabled = false; say(btn, () => t("new.submit")); }
 }
@@ -7045,6 +7140,7 @@ function sayOut() {
 const SAYS_MAIL = ["me-mail", "me-line", "account-mail"];
 async function signedIn(session) {
   S.session = session;
+  takeHeld();
   leftHere(false);
   clearTyped(); // going back can bring what someone typed on an earlier page of this tab, and nothing says who
   resume(); useLink();
@@ -7100,24 +7196,45 @@ async function signedIn(session) {
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
   else offerPasskeyTip(guided);
 }
-// The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
-let secretRun = 0;
+// The keys for 🔒 channels, for an account the server lets have some. Everyone else loads none of it.
+// Having them doesn't depend on a plan that is over: whoever made keys can always read, write and repair what they are in.
+let secretRun = 0, secretBusy = false;
 async function loadSecret(session) {
   // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
   const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
   S.secret?.stop(); S.secret = null; // loading was tried again
+  secretBusy = true;
   try {
-    if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
+    const { data: lock } = await sb.rpc("e2e_access");
+    if (gone()) return;
+    if (lock) S.lock = lock;
+    if (!S.lock?.keys) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
-    const { openSecret } = await import("./secret.js");
-    const made = await openSecret({ sb, user: session.user.id, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+    const { openSecret } = await import("./secret.js"), held = await withPasskey;
+    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
-    if (gone()) made.stop(); else S.secret = made;
+      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, plan: S.lock?.plan ?? null, paused: (id) => isPaused(channelById(id)) }) });
+    if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
+  finally {
+    if (run === secretRun) secretBusy = false;
+    if (!gone() && (S.secret || S.lock?.keys === false)) withPasskey = null; // another run that has begun still needs it
+  }
+}
+// Asked again where the answer shows, while it is no or nothing came of it: since the page was loaded their plan may
+// have changed. Quietly, and nothing once they may do everything.
+let asksLock = null;
+const askLock = () => asksLock ??= lookLock().finally(() => { asksLock = null; });
+async function lookLock() {
+  await S.secretReady;
+  const { session } = S;
+  if (!session || (S.secret && S.lock?.open)) return;
+  if (!S.secret) { await (S.secretReady = loadSecret(session)); return; }
+  const { data: lock } = await sb.rpc("e2e_access");
+  if (lock && S.session?.user.id === session.user.id) S.lock = lock;
 }
 // Notifications (push.js), once the page is there: only where the server offers them, and only at the address they are
 // for. Everyone else loads none of it, but for taking away what somebody left in this browser.
@@ -7164,11 +7281,11 @@ async function offerLeftKeys() {
 }
 function signedOut() {
   pushRun++; S.push?.stop(); S.push = null; $("push-open").hidden = true;
-  secretRun++; S.secret?.stop(); S.secret = S.secretReady = null; S.mayLock = false; unsealed.clear();
+  secretRun++; S.secret?.stop(); S.secret = S.secretReady = withPasskey = null; S.mayLock = false; unsealed.clear();
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
-  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null }); // sig: the next person's bots are not news
+  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null, lock: null }); // sig: the next person's bots are not news
   globalThis.caches?.delete(ICON_STORE).catch(() => { /* storage may be blocked */ });
   renderPlan(); renderPlanSheet();
   showLoading(null);
@@ -7427,9 +7544,33 @@ $("login-link-no").addEventListener("click", () => {
   say($("login-msg"), () => ""); if (mailed) saySent();
   showLogin();
 });
+// The keys of 🔒 channels go first. A passkey may be opening them just now, so this waits for that, but not for a
+// server that never answers. False when the person stays.
+async function leaveKeysHere() {
+  const { user } = S.session;
+  if (!S.secret && S.secretReady) {
+    $("signout").disabled = true; say($("signout"), () => t("signout.busy"));
+    let timer;
+    await Promise.race([S.secretReady, new Promise((ok) => { timer = setTimeout(ok, KEYS_WAIT); })]);
+    clearTimeout(timer); $("signout").disabled = false; say($("signout"), () => t("signout.here"));
+    if (S.session?.user.id !== user.id) return false;
+  }
+  if (S.secret) return S.secret.leave();
+  secretRun++; // what is still on its way opens nothing any more
+  if (!globalThis.indexedDB) return true;
+  try { if (!(await indexedDB.databases()).some((d) => d.name === "botdle-e2e")) { withPasskey = null; return true; } } catch { /* a browser that can't list them: look */ }
+  let gone = false;
+  try { gone = await (await import("./secret.js")).leaveKeys(user.id, { ask, toast, friendly }); } catch (e) { toast(t("e2e.out.failed", { why: friendly(e) }), 8000); }
+  if (gone) withPasskey = null; else if (S.session) S.secretReady = loadSecret(S.session);
+  return gone;
+}
+const KEYS_WAIT = 5000;
+let leavingKeys = false; // a second press, also from the search, waits for the first
 // Pressed in the account's menu, or found by the search.
 async function signOut() {
-  if (S.secret && !await S.secret.leave()) return;
+  if (leavingKeys) return;
+  leavingKeys = true;
+  try { if (!await leaveKeysHere()) return; } finally { leavingKeys = false; }
   let hadPush = false;
   $("signout").disabled = true; say($("signout"), () => t("signout.busy")); // offline this can take half a minute
   // From the search, or once the menu made room for the question about the keys, the button is not in sight.
@@ -7456,7 +7597,7 @@ async function signOut() {
     // A session that was already refused ends with an error too, but it ends: onAuthStateChange has done the rest.
     if (S.session) leftHere(false);
     if (S.session) toast(t("signout.failed", { why: friendly(err) }), 8000); // a toast: the search panel gets here with the window closed
-    S.secret?.reload(); // its keys are gone from here by now
+    if (S.secret) S.secret.reload(); else if (S.session) S.secretReady = loadSecret(S.session); // its keys are gone from here by now
     if (S.session && hadPush) toast(`${t("signout.failed", { why: friendly(err) })} ${t("push.signout.failed")}`, 8000); // instead of the one above
   }
   if (busy && $("toast").textContent === busy) $("toast").hidden = true;
@@ -7545,8 +7686,8 @@ $("delete-no").addEventListener("click", () => closeSheet("delete-sheet"));
 $("delete-instead").addEventListener("click", () => { const { c } = deleting; closeSheet("delete-sheet"); archiveChannel(c); });
 $("delete-sheet").addEventListener("close", () => { deleting = null; });
 $("new-channel").addEventListener("submit", newChannel);
-$("new-channel-kind").addEventListener("change", newKind);
-$("new-kind-keys").addEventListener("click", () => S.secret?.open(keysMade));
+$("new-channel-kind").addEventListener("change", () => { $("new-channel-msg").textContent = ""; newKind(); });
+$("new-kind-keys").addEventListener("click", getKeys);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);
@@ -7807,7 +7948,7 @@ onLang(() => {
   if (S.session && setOpen("audit")) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
-  S.secret?.redraw();
+  S.secret?.redraw(); newKind();
   devices?.draw(); passkeys?.draw();
   if (deleting) renderDelete();
 });

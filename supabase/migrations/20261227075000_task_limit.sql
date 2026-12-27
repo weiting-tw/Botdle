@@ -234,7 +234,7 @@ $function$;
 -- From supabase/db-functions/public.hub_plan_status.sql
 do $guard$
 begin
-  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_plan_status(uuid)'::regprocedure) is distinct from '991d8087c89e4343674afff1f1cf03a4' then
+  if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = 'public.hub_plan_status(uuid)'::regprocedure) is distinct from '15992b728fa4b9a94bba176662c9be84' then
     raise exception 'public.hub_plan_status is not as it was when this migration was written: see "Functions kept in full" in supabase/README.md';
   end if;
 end
@@ -284,11 +284,11 @@ begin
         'price_month', p.price_month, 'price_year', p.price_year,
         'intro_price_month', case when e.ends <= now() then null else p.intro_price_month end,
         'intro_until', case when e.ends <= now() or p.intro_price_month is null then null else e.ends end,
-        'bots', floor(p.connection_units / s.realtime_units), 'connection_units', p.connection_units, 'bot_messages_per_month', p.bot_messages_per_month, 'tasks', p.tasks_at_once, 'own_icon', p.own_icon) order by p.price_month, p.id)
+        'bots', floor(p.connection_units / s.realtime_units), 'connection_units', p.connection_units, 'bot_messages_per_month', p.bot_messages_per_month, 'tasks', p.tasks_at_once, 'own_icon', p.own_icon, 'e2e_channels', p.e2e_channels) order by p.price_month, p.id)
       from private.plans p cross join lateral (select private.intro_ends(p, p_user_id) as ends) e),
     'bot_messages', jsonb_build_object('used', private.bot_messages_used(p_user_id), 'limit', plan.bot_messages_per_month,
       'resets_at', (private.usage_month(now()) + interval '1 month') at time zone 'UTC'),
-    -- On the list and not done, in all the workspaces they own (20261227042000). No limit: null.
+    -- On the list and not done, in all the workspaces they own (20261227075000). No limit: null.
     'tasks', jsonb_build_object('used', private.tasks_used(p_user_id), 'limit', plan.tasks_at_once),
     'connection_units', jsonb_build_object('limit', private.unit_limit(p_user_id),
       'used', (select coalesce(sum(l.units), 0) from private.live_seats(p_user_id) l),
@@ -567,7 +567,7 @@ begin
 
   return jsonb_build_object('message_id', msg.id, 'channel_id', msg.channel_id,
                             'hop', msg.hop, 'duplicate', dup, 'attachments', msg.attachments) || people
-    -- A task_request that found the task list full (20261227042000).
+    -- A task_request that found the task list full (20261227075000).
     || case when msg.task_listed is false then '{"task_listed": false}' else '{}' end::jsonb;
 end;
 $function$;

@@ -8,7 +8,7 @@
 
 | # | 要做什麼 | 為什麼 | 現在的狀況 |
 |---|---|---|---|
-| T1 | **刪除帳號：** 先在測試環境演練人工步驟，再補上用過 🔒 頻道的帳號，之後做成按鈕 | 個資法第 3、11 條；隱私權政策的保留和刪除、你的權利 | **部分完成。** 經營者可以用 `scripts/delete-account.py` 刪除，步驟在 [account-deletion.md](../account-deletion.md)，會刪和會留的在[資料清單](data-inventory.md#帳號刪除)。網頁沒有按鈕；用過 🔒 頻道的帳號會被拒絕（`supabase/migrations/20261226115000_account_deletion.sql:291-293`） |
+| T1 | **刪除帳號：** 先在測試環境演練人工步驟，再補上用過 🔒 頻道的帳號，之後做成按鈕 | 個資法第 3、11 條；隱私權政策的保留和刪除、你的權利 | **部分完成。** 經營者可以用 `scripts/delete-account.py` 刪除，步驟在 [account-deletion.md](../account-deletion.md)，會刪和會留的在[資料清單](data-inventory.md#帳號刪除)。網頁沒有按鈕；設定過 🔒 頻道鑰匙的帳號會被拒絕（`supabase/migrations/20261226115000_account_deletion.sql:291-293`） |
 | T2 | 同意畫面，並記錄誰在何時同意哪一版 | 證明有告知和同意 | **部分完成。** 四個頁面和三處連結這次做好，填完 [values.json](values.json) 才會發佈。同意勾選和紀錄還沒有，設計在 [README](README.md#之後另外做使用者的同意) |
 | T3 | 處理申請的流程：確認本人、記下期限（15 天、30 天）、留紀錄 | 個資法第 13 條；四份文件都用到 | **部分完成。** 信箱 support@botdle.com 已建好，由 Cloudflare Email Routing 收信，再轉到經營者自己管理的郵件伺服器；上線前要核對。刪除帳號的流程寫好了；查詢、更正、複製本和檢舉還沒有流程 |
 | T4 | 設定自己的寄信服務（SMTP），並和它確認資料處理條件 | 外部使用者收不到登入信；隱私權政策要寫是哪一家 | 登入信的範本和驗證碼做好了。[README](../../README.md)「Email sending」寫內建寄信只給組織成員。已決定用 SMTP2GO，還沒設定完，上線前要核對 |

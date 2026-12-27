@@ -37,7 +37,7 @@
 | 外部服務 | webhook 收件方要先證明網址是它的。模型供應商會看到 bot 讀到的內容。有人按「看重點」時，Cloudflare 會收到那一則訊息的內文，不會收到是誰按的、哪個頻道或工作區 |
 | 能改 Botdle 的 Cloudflare 帳號或 `botdle.com` 網域的人 | 要信任：安裝指令和網頁從那裡來。走 `mcp.botdle.com` 的 bot token 和訊息也會經過 `proxy/mcp-worker.js`，它不看也不記錄內容 |
 | 能合併到 `main`，或推 `site-app`、`site-www`、`gh-pages` 的人 | 要信任：安裝指令和網頁都從那裡來。`gh-pages` 是舊網址，仍有安裝指令和舊網頁 |
-| 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道還在試用，也還沒經過專業的密碼學審查，見 [e2e-review.md](e2e-review.md) |
+| 資料庫管理者（Supabase 專案擁有者、有 service role key 的人） | 目前要信任：**他們讀得到訊息**，開了伺服器端加密也一樣。只有 🔒 頻道有端對端加密，一般頻道仍要信任他們。🔒 頻道是 Pro 的功能，2026-12-27 由主人決定在**專業的密碼學審查做完之前**先開放（[e2e-encryption.md 第 13 節](e2e-encryption.md#13-已決定2026-12-24weiting)第 7 點）；審查還沒做，要請人審的內容見 [e2e-review.md](e2e-review.md) |
 
 ## 3. 一定要守住的
 
@@ -83,7 +83,7 @@
 | B14 | 登出的裝置，下一次讀寫資料庫就被拒絕（401 `signed_out`）。已經連著的即時更新，從下一則異動起什麼都收不到；新的檔案連結、上傳和圖示下載也馬上被拒絕。沒登入的請求、service role、還登入著的裝置和 AI 助理不受影響。檢查本身出錯時放行，並在 log 留警告，不會把所有人鎖在外面 | `private.sign_in_ended`、`check_sign_in`（PostgREST 每個請求先問）、policy `sign_in_not_ended`（即時更新的每張表和 `storage.objects`）（`M/20261226150000_sign_out_now.sql`） | `T/sign_out_now.sql`；`T/http_sign_out_now.py` |
 | B15 | 加 passkey 前要先確認是本人：10 分鐘內用信登入過（連結或驗證碼）。用密碼、passkey 或 AI 助理登入不算，更新 token 也不算。檢查本身出錯時不能加，但登入、寄信、更新 token、登出和 passkey 的其他用法不受影響 | trigger `confirm_first`（`auth.webauthn_credentials`，只有 INSERT）、`private.confirmed_lately`（`M/20261226200000_confirm_first_passkey.sql`） | `T/confirm_first.sql`；`T/http_confirm_first.py` |
 | B16 | 網頁加 passkey 前先問資料庫要不要確認，答案和 B15 的規則相同。只有登入中的本人問得到自己的，AI 助理和已經登出的裝置問不到。確認用的登入只放在記憶體，加好就結束 | `must_confirm`（`M/20261226220000_must_confirm.sql`）、`confirmMe`（`web/passkeys.js`） | `T/must_confirm.sql`；`W/passkeys.test.mjs`「its sign-in is kept nowhere」「and has ended, that one alone」 |
-| B17 | passkey 只給已經有帳號的人，不能用來註冊，也不會打開 🔒 鑰匙。刪除帳號時一起刪掉 | `web/passkeys.js`；Supabase Auth 的 `auth.webauthn_credentials` 跟著帳號刪除 | `T/http_account_deletion.py`「and with the account its passkey」 |
+| B17 | passkey 只給已經有帳號的人，不能用來註冊。新增和登入都要指紋、臉或 PIN。刪除帳號時一起刪掉。**本人用救援碼設定過的 passkey 也能打開 🔒 鑰匙**，規則見 E28 | `web/passkeys.js`、`web/e2e/prf.js`；Supabase Auth 的 `auth.webauthn_credentials` 跟著帳號刪除 | `T/http_account_deletion.py`「and with the account its passkey」；`W/prf.test.mjs`「with a finger, a face or a PIN」 |
 | B18 | 用密碼登入只開放給清單上的帳號，其他人用信或 passkey。更新登入時也會檢查。被擋時的訊息是 `Invalid login credentials`。檢查本身出錯時照常發登入憑證，不會把人鎖在外面。hook 打開後才生效 | `public.password_sign_in`、`private.password_sign_in_allowed`（`M/20261227010000_password_sign_in.sql`） | `T/password_sign_in.sql`；`T/http_password_sign_in.py` |
 
 ### 人的決定、bot 的上限
@@ -125,7 +125,7 @@
 | E15 | 🔒 頻道的訊息只交給安裝在自己電腦、鑰匙在最新名單裡的連線程式；MCP、webhook、內建和舊版的都不行。進過 🔒 頻道的 bot 不能再進一般頻道 | `e2e_computers`、`hub_e2e_key`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「an older connector is not woken」「not MCP」「its bot joins no normal channel」 |
 | E19 | 檔案金鑰啟用後，新檔案加密後才離開伺服器，金鑰不和檔案放在同一個服務；金鑰或設定不見時拒收，不改存明文。伺服器仍解得開，不能說成「只有你看得到」 | `F/_shared/seal.ts`、`F/_shared/files.ts`；`M/20261226120000_files_r2.sql`（說明見 [files-r2.md](files-r2.md)） | `T/http_files_r2.py`「no part of the file is in it」「another workspace's key does not」「no key at all: refused too」；`T/files_r2.sql`「one stored in the clear since then can''t」 |
 | E16 | 🔒 頻道的成員只跟著簽過的名單變，每一期只收一份；工作區管理員能移除人，不能把自己或別人加進去 | `e2e_store_grant`、`channel_members_e2e`（同上） | `T/e2e_channels.sql`「nobody joins beside the roster」「one roster per epoch」「an admin of the workspace can''t take it over」 |
-| E17 | 試用期間，只有 `private.e2e_people` 裡的帳號能用 🔒 頻道，由資料庫擋 | `e2e_set_identity`、`e2e_create_channel`（同上） | `T/e2e_channels.sql`「nobody else in the workspace」「only who has the trial」 |
+| E17 | 只有兩種帳號能開或被加進 🔒 頻道，也只有他們能第一次登記鑰匙：方案有這個功能（Pro，贈送和試用的也算），或在 `private.e2e_people` 裡（🔒 頻道成為 Pro 功能時已經註冊的帳號）。由資料庫擋，不看額度的總開關。方案結束或離開名單，只是不能開新的，也不能進別的：已經在的 🔒 頻道照樣能讀、發言、換鑰匙、移除成員，也照樣能加和移除打開鑰匙用的 passkey，別人換鑰匙時也不會被他們擋住。被移出後要有方案才能加回來。要不要放寬給免費帳號，只看 `private.plan_settings.e2e_guests`，預設 false | `e2e_may_open`、`e2e_may_join`、`e2e_joinable`、`e2e_may_have_keys`、`e2e_set_identity`、`e2e_create_channel`、`e2e_store_grant`、`hub_e2e_key`（`M/20261227070000_e2e_pro.sql`）；`e2e_add_passkey_backup` 問 `e2e_enabled()`，規則相同（`M/20261227050000_e2e_passkeys.sql`） | `T/e2e_pro.sql`「who may opens one」「with keys, still none to open」「so no keys either」「nobody new on Free」「who can be added is told before」「nor to who manages it by the members only」「nor to who manages it but left the workspace」「: opens none, keeps keys」「and somebody on Pro, with those in it whose plan ended」；`T/e2e_channels.sql`「nobody else in the workspace」「only who may, on the web page」；`T/e2e_passkeys.sql`「never had keys: refused」「off the list, with keys: added all the same」 |
 | E18 | 「看重點」只給讀得到那則訊息的人，已經做好的也一樣；🔒 頻道一律拒絕。存下來的重點和訊息用同一把金鑰加密，訊息的內文改了或刪了就一起刪。訊息是資料，模型的回答只當文字，多出來的連結不收。金鑰和內文不進 log。每人和每個工作區每天有上限，不能拿掉 | `hub_summary_open`、`hub_summary_save`、`message_summaries_drop`（`M/20261226110000_message_summaries.sql`）；`request`、`clean`（`F/api/summary.ts`） | `T/message_summaries.sql`「a kept one is given to someone who can''t read the message」「a 🔒 channel」「it outlives an edit」「not encrypted」；`F/api/summary_test.ts`「a link that is not in the message」；`T/http_message_summaries.py`「the service heard of none of these」「summary_person_limit」 |
 | E20 | 推播不帶訊息內容，佇列只存編號；選了「只寫有新訊息」的人和 🔒 頻道，連誰和哪個頻道都不寫。每則加密前補到同樣長度 | `hub_push_claim`（從 `M/20261226140000_push_notifications.sql` 起）；`payload`（`F/api/push.ts`） | `T/push.sql`「the words never leave」「🔒 only that there is something new」「hide names: neither who nor where」 |
 | E21 | 推播送出前再查一次：讀得到頻道、沒靜音、沒看過、收件人就是訂閱的主人；核准請求還沒決定、沒過期，而且這個人能決定 | `push_why_not`（同上） | `T/push.sql`「can no longer read the channel」「the subscription is not the recipient's」「no longer an admin: may not decide, not told」 |
@@ -135,6 +135,7 @@
 | E25 | 推播只送到已知的推播服務（Google、Mozilla、Microsoft、Apple），只用 https，不跟轉址 | `push_known_service`（同上）；`pushUrl`（`F/api/push.ts`） | `T/push.sql`「only a known push service」；`F/api/push_test.ts`「only the known push services」 |
 | E26 | 沒執行 `private.push_start()` 就不排入、不送出；執行後開放給所有人。`open_to_all` 改成 `false`，就只剩 `private.push_people` 裡的帳號 | `push_offered`（同上）；`M/20261226170000_push_for_all.sql` | `T/push.sql`「off: nothing is queued」「on for everyone by default」 |
 | E27 | 訊息只能提到讀得到那個頻道的人。`mentioned_people` 只存編號和位置，不存名字，由資料庫寫，用戶端不能寫；🔒 頻道不找提到了誰。換上的人名不會叫醒同名的 bot | `messages_people`、`messages_resolve_mentions`（`M/20261227030000_mention_people.sql`） | `T/http_mention_people.py`「and what called nobody」「mentioned_people can't be sent: 403」 |
+| E28 | 用 passkey 打開 🔒：PRF 的結果不離開裝置，請求、錯誤、紀錄、網址和儲存空間都不能有。伺服器只存它鎖住的備份。沒有救援碼就設定不了，設定的畫面要寫明「能用這支 passkey 的人，也讀得到 🔒 頻道」。打開後的檢查和救援碼相同。刪掉 passkey 或換一組個人鑰匙，備份就刪掉；原本的備份不會自動換掉 | `web/e2e/prf.js`、`web/e2e/vault.js`；`e2e_add_passkey_backup`（`M/20261227050000_e2e_passkeys.sql`） | `W/prf.test.mjs`；`W/e2e-passkey.test.mjs`「without the recovery code」「it is as after the recovery code」；`T/http_e2e_passkeys.py`「and its copies go」；`W/flows.mjs`「what they gave is in no request」 |
 
 CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時才跑（[.github/workflows](../.github/workflows)）。`T/` 要照 [supabase/README.md 的 Tests](../supabase/README.md#tests) 在本機跑，並把結果寫在 PR。
 
@@ -146,8 +147,10 @@ CI 會跑 `C/`、`W/`、`F/` 的測試，`tests/e2e/` 在相關檔案有改時�
 |---|---|
 | 走 MCP 的 bot 不能進端對端頻道，留在伺服器讀得到內容的一般頻道 | [e2e-encryption.md 第 13 節](e2e-encryption.md#13-已決定2026-12-24weiting)第 1 點 |
 | 人可以把端對端頻道的訊息分享到一般頻道，送出去的那份伺服器讀得到。每次都要人看過預覽，並留下紀錄 | 同上，第 6 點和[第 15 節](e2e-encryption.md#15-分享給一般頻道的-bot) |
+| 能用某支 passkey 的人，若本人設定過，也讀得到他的 🔒 頻道。passkey 會跟著 Apple、Google 或密碼管理程式的帳號同步。設定的畫面會寫明 | 同上，第 8 點 |
 | 新加入的人看得到以前的訊息（端對端頻道的 bot 看不到） | 同上，第 2 點 |
 | 舊訊息不搬進端對端頻道，伺服器看過的就是看過了 | 同上，第 3 點 |
+| 🔒 頻道在專業的密碼學審查做完之前就開放。畫面和政策要寫明還沒審過 | 同上，第 7 點，2026-12-27 |
 | bot 請人核准時，核准的人要自己看清楚是誰、要做什麼。系統不代替人判斷該不該核准 | 擁有者 2026-12-25 決定，記在這裡 |
 | 成員被移出後，先前拿到的附件網址最多還能開 1 小時 | 同上 |
 | 按「登出」只登出這一台裝置，其他裝置不受影響。要登出別台，到「設定」逐一登出，或登出其他所有裝置；AI 助理和 bot 不受影響 | [push-notifications.md](push-notifications.md#要-weiting-決定的事)第 4、5 題 |
