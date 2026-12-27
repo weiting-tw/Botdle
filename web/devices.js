@@ -16,10 +16,10 @@ export function deviceName(ua) {
 
 const UNUSED = 14; // days: after that a device is folded away
 
-// what: { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn, lifetime(), passkeys(), renewKeys() }: passkeys(): whether there are any; renewKeys() gives what opens the page for
+// what: { sb, el, ask, learnMore, ago, howLong, friendly, toast, revoke, stillIn, lifetime(), passkeys(), renewKeys() }: passkeys(): whether there are any; renewKeys() gives what opens the page for
 // making new 🔒 keys, or null for an account without any.
 export function openDevices(what) {
-  const { sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn } = what;
+  const { sb, el, ask, learnMore, ago, howLong, friendly, toast, revoke, stillIn } = what;
   const box = document.getElementById("devices"), helpers = document.getElementById("assistants");
   let got = null, why = null, run = 0, lost = null;
 
@@ -96,16 +96,17 @@ export function openDevices(what) {
     return renew ? [el("button", { type: "button", class: "link-btn", onclick: () => { lost = renew; ask.answer(false); } }, t("devices.ask.keys"))] : [];
   }
   // Nor does it take a passkey away: with that one could just sign in again.
+  const files = () => learnMore(el("p", {}, t("ask.files")));
   const stays = () => what.passkeys?.() ? [t("devices.ask.passkeys")] : [];
   async function signOut(x) {
     const name = deviceName(x.user_agent);
-    if (!await ask(t("devices.ask", { name }), [times(x), t("devices.ask.text"), ...stays(), ...keys()], t("side.signout"))) return false;
+    if (!await ask(t("devices.ask", { name }), [times(x), t("devices.ask.text"), ...stays(), ...keys(), files()], t("side.signout"))) return false;
     const { signed_out: n } = await call("sign_out_device", { p_session_id: x.id });
     toast(t(n ? "devices.done" : "devices.already", { name }));
     return true;
   }
   async function signOutOthers(n) {
-    if (!await ask(t("devices.others.ask"), [t("devices.others.text", { n }), ...stays(), ...keys()], t("devices.others.go"))) return false;
+    if (!await ask(t("devices.others.ask"), [t("devices.others.text", { n }), ...stays(), ...keys(), files()], t("devices.others.go"))) return false;
     toast(t("devices.others.done", { n: (await call("sign_out_other_devices")).signed_out }));
     return true;
   }
