@@ -149,9 +149,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   is not end-to-end encryption. What it covers and how to
   turn it on: [supabase/README.md](supabase/README.md#message-encryption).
 - 🔒 channels: end-to-end encrypted on the web page, so the server can't read what is
-  said there. Opening one, or being added to one, takes the Pro plan or an account from
-  before they were opened to everyone; nobody loses the channels they are in when a
-  plan ends. For now they hold only people and text: no bots, files or tasks. **No outside expert has
+  said there. Opening one, or being added to one, takes the Pro plan, or an account that
+  had signed up when they became a Pro feature; nobody loses the channels they are in
+  when a plan ends. For now they hold only people and text: no bots, files or tasks. **No outside expert has
   reviewed the encryption yet.** See [docs/e2e-encryption.md](docs/e2e-encryption.md).
 
 ## Try it on your phone (no machine needed)

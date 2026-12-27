@@ -5,7 +5,12 @@ ones exactly, or the migration's own guard stops it.
 
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' python3 supabase/tests/e2e_pro_migration.py
 
-Locks private.plans until it is done: a scratch database only.
+What it needs: a scratch database with every migration applied, which nobody else uses meanwhile, as it locks
+private.plans until it is done. Accounts, keys and channels that other tests left there do no harm: taking the
+migration back puts people with keys on the list, and here that counts as done the day before, as it would be
+in earnest. It says so and stops when the migration is not there. When a later migration writes one of these
+functions anew, taking this one back stops with "... has changed since": then the block in README.md no longer
+fits, and it and this test have to go or change together.
 """
 import os
 import re
@@ -37,7 +42,7 @@ def inside(text):
 
 
 back = inside(block("take it back"))
-listed, plain, deleted, anonymous, guest, later = (str(uuid.uuid4()) for _ in range(6))
+listed, plain, deleted, anonymous, guest, later, early = (str(uuid.uuid4()) for _ in range(7))
 owner_b = str(uuid.uuid4())
 
 
@@ -51,7 +56,7 @@ def key(letter):
 
 def names(where="true"):
     """Which of ours are on the list."""
-    ours = {"listed": listed, "plain": plain, "deleted": deleted, "anonymous": anonymous, "guest": guest, "later": later, "bot owner": owner_b}
+    ours = {"listed": listed, "plain": plain, "deleted": deleted, "anonymous": anonymous, "guest": guest, "later": later, "early": early, "bot owner": owner_b}
     values = ", ".join(f"('{n}', '{i}'::uuid)" for n, i in ours.items())
     return f"select string_agg(v.n, ',' order by v.n) from (values {values}) v (n, i) join private.e2e_people p on p.user_id = v.i where {where}"
 
@@ -61,8 +66,24 @@ FUNCTIONS = """select md5(string_agg(pg_get_functiondef(p.oid) || coalesce(p.pro
  where n.nspname in ('public', 'private') and (p.proname ~ 'e2e' or p.proname = 'hub_plan_status')"""
 user = "insert into auth.users (id, email, aud, role, created_at, deleted_at, is_anonymous) values ('{0}', '{0}@example.test', 'authenticated', 'authenticated', {1}, {2}, {3});\n"
 apply = "\\o /dev/null\n" + migration + "\n\\o\n"
+def psql(text):
+    return subprocess.run([*PSQL, "-qtAX", "-v", "ON_ERROR_STOP=1"], input=text, capture_output=True, text=True)
+
+
+r = psql("select to_regprocedure('public.e2e_access()') is not null;")
+if r.returncode:
+    sys.exit(f"can't ask the database (PSQL says how to reach it): {r.stderr.strip()}")
+if r.stdout.strip() != "t":
+    sys.exit("20261227070000_e2e_pro is not applied to this database: this test starts from one that has every migration")
+
 script = (
-    "begin;\n" + tell("functions now", FUNCTIONS) + back + tell("functions old", FUNCTIONS)
+    "begin;\n" + tell("functions now", FUNCTIONS)
+    # Keys, but not on the list: what is there when other tests ran before, so it is always there.
+    + user.format(early, "now() - interval '9 days'", "null", "false")
+    + f"insert into public.e2e_identities (user_id, enc, sig) values ('{early}', '{key('s')}', '{key('t')}');\n"
+    + back + tell("functions old", FUNCTIONS)
+    # Taken back the day before. All of this is one transaction, so now() is also when the migration is applied.
+    + "update private.e2e_people set added_at = now() - interval '1 day' where added_at >= now();\n"
     + user.format(listed, "now() - interval '9 days'", "null", "false") + user.format(plain, "now() - interval '9 days'", "null", "false")
     + user.format(deleted, "now() - interval '9 days'", "now() - interval '1 day'", "false")
     + user.format(anonymous, "now() - interval '9 days'", "null", "true").replace(f"'{anonymous}@example.test'", "null")
@@ -87,9 +108,9 @@ script = (
     + back + tell("functions back", FUNCTIONS) + tell("on the list after", names())
     + tell("columns left", "select count(*) from information_schema.columns where table_schema = 'private' and column_name in ('e2e_channels', 'e2e_guests')")
     + "rollback;\n")
-r = subprocess.run([*PSQL, "-qtAX", "-v", "ON_ERROR_STOP=1"], input=script, capture_output=True, text=True)
+r = psql(script)
 if r.returncode:
-    sys.exit(r.stderr.strip())
+    sys.exit(r.stderr.strip() + ("\nsomebody else is using this database: this test needs it alone" if "lock timeout" in r.stderr else ""))
 out = r.stdout
 said = dict(line.split("=", 1) for line in out.splitlines() if re.match(r"[a-z ]+=", line))
 before, after = (re.search(rf"{part}\n(.*?)\nEND", out, re.S).group(1).splitlines() for part in ("BEFORE", "AFTER"))
@@ -106,13 +127,13 @@ check("before: everything is as the migration expects", before[0], "t|t|t")
 at, *who = before[1].split("|")
 check("after: nobody who was on the list is gone", after[0].split("|"), who)
 check("after: nobody is left out, Pro has them, no guests, only people ask", after[1], "0|{pro}|f|t|f")
-check("everyone with an account is on it, not a deleted or anonymous one", said["on the list"], "listed,plain")
+check("everyone with an account is on it, not a deleted or anonymous one", said["on the list"], "early,listed,plain")
 check("who was on it keeps the day", said["since"], "2026-01-02 03:04:05")
 check("they may open one, who signs up later may not", said["open"], "true,true,false")
 check("a function that changed meanwhile stops it", said["guard"], "public.e2e_enabled() is not as it was when this migration was written")
 check("taken back and applied again it is the same", said["functions again"], said["functions now"])
 check("taken back, the functions and who may call them are the old ones", (said["functions back"], said["functions old"] != said["functions now"]), (said["functions old"], True))
-check("taken back, everyone stays on the list, with who has keys or a bot with keys", said["on the list after"], "bot owner,guest,listed,plain")
+check("taken back, everyone stays on the list, with who has keys or a bot with keys", said["on the list after"], "bot owner,early,guest,listed,plain")
 check("taken back, no column is left", said["columns left"], "0")
 print(f"{len(failed)} failed" if failed else "all checks passed")
 sys.exit(bool(failed))

@@ -73,7 +73,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 | Your own icons for bots | No | Yes |
 | Opening or joining 🔒 channels | No | Yes |
 
-**“Opening or joining 🔒 channels” is not a limit and already applies as shown.** The exception is accounts that had signed up when the feature opened in December 2026: they can do both on any plan. Other accounts on Free cannot open one or be added to one. When Pro ends, you can still read and write in the 🔒 channels you are already in. You just cannot open new ones or join others. If you are removed from one, you need Pro to be added back.
+**“Opening or joining 🔒 channels” is not a limit and already applies as shown.** The exception is accounts that had signed up when 🔒 channels became a Pro feature: they can do both on any plan. Other accounts on Free cannot open one or be added to one. When Pro ends, you can still read and write in the 🔒 channels you are already in. You just cannot open new ones or join others. If you are removed from one, you need Pro to be added back.
 
 Once they are in effect:
 

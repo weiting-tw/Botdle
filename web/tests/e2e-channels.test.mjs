@@ -108,6 +108,7 @@ async function put(id, upload, h = parse(upload), hash = null) {
 }
 async function rpc(name, a) {
   wire.push([name, structuredClone(a)]);
+  if (name === server.down) return { data: null, error: { message: "Failed to fetch" } };
   if (name === "e2e_access") return { data: structuredClone(server.access), error: null };
   if (name === "e2e_create_channel") {
     if (server.noPlan) return refuse("e2e_plan: opening a 🔒 channel needs a plan that has them", "42501");
@@ -222,8 +223,11 @@ S.secret.rooms.roster = mineToo; $("e2e-sheet").close();
 // Keys that can't be read, and keys that were changed: neither is "not set up".
 for (const table of ["e2e_identities", "e2e_states"]) {
   server.down = table; await S.secret.reload(); await read(true);
-  const bar = $("e2e-note").textContent; $("e2e-note").querySelector("button").click(); await wait(150);
-  check(`${table} can't be read: the channel says so and offers nothing to set up`, bar.includes("現在讀不到") && !bar.includes("要先設定") && bar.includes("再試一次") && !$("e2e-sheet").open && $("toast").textContent.includes("讀不到"), `${bar} / ${$("toast").textContent}`);
+  const bar = $("e2e-note").textContent, pressed = $("e2e-note").querySelector("button"), goes = () => $("e2e-note").querySelector("button");
+  $("toast").replaceChildren(); pressed.focus(); pressed.click(); await wait(150);
+  check(`${table} can't be read: the channel says so and offers nothing to set up`, bar.includes("現在讀不到") && !bar.includes("要先設定") && bar.includes("再試一次") && !$("e2e-sheet").open && $("toast").textContent.includes("還是讀不到"), `${bar} / ${$("toast").textContent}`);
+  await read(true);
+  check("... the keyboard is still on the button, which was drawn anew", goes() !== pressed && d.activeElement === goes(), d.activeElement.outerHTML.slice(0, 160));
   $("new-open").click(); await wait(); check("... a new channel can't be a 🔒 one meanwhile", $("new-kind-locked").disabled); $("new-sheet").close();
   server.down = null; $("e2e-note").querySelector("button").click();
   check("... tried again when it can: straight to what is left to do", await until(() => $("e2e-sheet").open && $("e2e-body").textContent.includes("只有你一個人")), $("e2e-body").textContent); $("e2e-sheet").close();
@@ -508,6 +512,31 @@ check("plan over: and one is added after comparing", S.secret.rooms.roster(TWO).
 $("e2e-sheet").close(); S.secret.renew(); await wait();
 check("plan over: new keys can still be made", $("e2e-body").textContent.includes("我知道，產生新的救援碼"));
 $("e2e-sheet").close();
+
+// Who can be in it can't be read: that is not "nobody".
+{
+  await openChannel(TWO); await wait(300);
+  const page = async () => { S.secret.openRoom(TWO, "add"); await until(() => !$("e2e-body").textContent.includes("載入中")); const box = $("e2e-body").querySelector(".e2e-pick"); return { says: box.textContent, buttons: box.querySelectorAll("button").length, rows: box.querySelectorAll(".member").length, aloud: box.querySelector("[role=alert]")?.textContent }; };
+  server.down = "e2e_joinable"; const bad = await page(); $("e2e-sheet").close();
+  check("who may join can't be read: it says that and why, also aloud", bad.says === "讀不到誰能加入：連不到伺服器，檢查網路後再試一次" && bad.aloud === bad.says, bad.says);
+  check("... no button to add anyone, no names, and not that there is nobody", !bad.buttons && !bad.rows && !/沒有可以加入|還不能加入|方案/.test(bad.says), JSON.stringify(bad));
+  server.down = null; const good = await page(); $("e2e-sheet").close();
+  check("... opened again when it can be read: the list", good.rows > 0 && !good.says.includes("讀不到"), JSON.stringify(good));
+}
+
+// The code for the keys isn't here, and the bar over the box offers to try again.
+{
+  const button = () => $("e2e-note").querySelector("button");
+  S.secret.stop(); S.secret = S.lock = null; server.down = "e2e_access"; await read(true);
+  const before = $("e2e-note").textContent, old = button(); $("toast").replaceChildren(); old.focus(); old.click(); await until(() => $("toast").textContent);
+  check("not loaded, tried again, and still not: it says so", before.includes("沒有載入") && $("toast").textContent.includes("還是沒有載入") && $("e2e-note").textContent === before, `${before} / ${$("toast").textContent}`);
+  check("... and the keyboard is on the button that is there now", button() !== old && d.activeElement === button(), d.activeElement.outerHTML.slice(0, 160));
+  server.down = null; $("toast").replaceChildren(); button().click(); await until(() => $("e2e-note").hidden); await wait(300);
+  check("... tried again when it can: nothing is left over the box, and the keyboard is in the box", $("e2e-note").hidden && d.activeElement === $("body") && !$("toast").textContent && S.secret.status(TWO).state === "ready", `${d.activeElement.outerHTML.slice(0, 160)} ${$("toast").textContent} ${$("e2e-note").textContent}`);
+  // Someone who writes meanwhile isn't taken away from it.
+  $("search-open").focus(); await read(true);
+  check("... and a read that is not theirs leaves the keyboard where it is", d.activeElement === $("search-open"), d.activeElement.id);
+}
 
 // --- signing out
 $("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);

@@ -282,6 +282,16 @@ begin
   update public.channel_members set permission = 'post' where channel_id = ch and user_id = trial;
   update public.channel_members set permission = 'admin' where channel_id = ch and user_id = gift;
   reset session_replication_role;
+  -- In another workspace now, and still in both of those. Leaving takes a person out of the channels too: past that here.
+  set local session_replication_role = replica;
+  update public.workspace_members set workspace_id = ws_alone where workspace_id = ws and user_id = gift;
+  reset session_replication_role;
+  perform pg_temp.same('nor to who manages it but left the workspace', concat_ws(',', pg_temp.as_user(gift, format('select public.e2e_joinable(%L)', ch)), pg_temp.grant_(gift, ch, pg_temp.roster(ch, 2, gift, array[ends, gift]))),
+    '42501 only who manages this channel changes its roster,42501 only who manages this channel changes its roster');
+  perform pg_temp.same('who left the workspace can not be added, also when the roster still names them', pg_temp.joinable(ends, ch, names) || ' ' || pg_temp.taken(ends, ch, names), 'ends,listed,pro,trial ends,listed,pro,trial');
+  set local session_replication_role = replica;
+  update public.workspace_members set workspace_id = ws where workspace_id = ws_alone and user_id = gift;
+  reset session_replication_role;
   perform pg_temp.same('nor about a normal channel or one that is not there', pg_temp.as_user(alone, format('select public.e2e_joinable(%L)', x)) || pg_temp.as_user(ends, format('select public.e2e_joinable(%L)', gen_random_uuid())),
     repeat('42501 only who manages this channel changes its roster', 2));
   perform pg_temp.same('nor without signing in, and the rule itself to nobody', has_function_privilege('anon', 'public.e2e_joinable(uuid)', 'execute')::text || has_function_privilege('authenticated', 'private.e2e_may_join(uuid, uuid)', 'execute'), 'falsefalse');
@@ -343,6 +353,15 @@ begin
   perform pg_temp.same('its owner may have no keys', private.bot_owner(bot)::text || private.e2e_may_have_keys(private.bot_owner(bot)), pro::text || 'false');
   perform pg_temp.same('the bot still registers', pg_temp.as_service(format('select public.hub_e2e_key(%L, %L, %L, %L)', t, dev, k.enc, k.sig)), 'ok 1') from keys k where k.device = dev;
   n := n + 1; perform pg_temp.same('and is let in again', pg_temp.grant_(ends, ch, pg_temp.roster(ch, n, ends, array[ends, listed, gift], array[trial, free], array[dev])) || ' ' || pg_temp.members(ch), 'ok 1 6');
+  -- Managed it in an earlier roster, and the members still say so: past the triggers again.
+  set local session_replication_role = replica;
+  insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission) values (ws, ch, 'human', pro, 'admin');
+  reset session_replication_role;
+  perform pg_temp.same('who managed it before is told nothing and changes nothing', concat_ws(',', pg_temp.as_user(pro, format('select public.e2e_joinable(%L)', ch)), pg_temp.grant_(pro, ch, pg_temp.roster(ch, n + 1, pro, array[ends]))),
+    '42501 only who manages this channel changes its roster,42501 only who manages this channel changes its roster');
+  set local session_replication_role = replica;
+  delete from public.channel_members where channel_id = ch and user_id = pro;
+  reset session_replication_role;
   perform pg_temp.same('with a lock of its own', pg_temp.as_service(format('select 1 from (select public.hub_e2e_grants(%L, %L, %s) as g) x where g->''grants''->0->>''w'' is not null', t, ch, n - 1)), 'ok 1');
   t2 := public.hub_pair_token(public.hub_connect_create(pro, ws, 'newbot', null, '{}', '[]')->>'connect_code')->>'token';
   perform public.hub_register(t2, 'botdle-py/0.17.0', '["e2e"]', true, false);

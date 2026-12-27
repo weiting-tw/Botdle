@@ -109,7 +109,8 @@ check("signing out a device: nothing about keys for who has made none", await as
 // --- setting up
 press("開始設定", $("me-e2e"));
 const first = $("e2e-body").textContent;
-check("first it says what 🔒 protects and what it doesn't", $("e2e-sheet").open && ["保護什麼", "保護不了什麼", "頻道名稱", "換掉這個網頁", "AI 公司", "還沒請外部專家審查"].every((x) => first.includes(x)), first);
+check("first it says what 🔒 protects and what it doesn't", $("e2e-sheet").open && ["保護什麼", "保護不了什麼", "頻道名稱", "換掉這個網頁", "AI 公司"].every((x) => first.includes(x)), first);
+check("... and, once, that nobody outside has reviewed the encryption", first.split("加密方式還沒請外部專家審查。").length === 2, first);
 press("產生我的救援碼"); await until(() => $("e2e-body").querySelector(".e2e-code"));
 const code = $("e2e-body").querySelector(".e2e-code code").textContent;
 check("the code is shown in groups of four, with what happens when it is lost", /^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$/.test(code) && $("e2e-body").textContent.includes("沒有人能幫你找回來") && $("e2e-body").textContent.includes("不會用通知"), code);
@@ -133,6 +134,7 @@ const folds = [...$("e2e-body").querySelectorAll("details")], [aNumber, facts] =
 check("the page of the keys: first that nothing is left to do", $("e2e-body").firstElementChild.textContent === "這台裝置可以讀 🔒 頻道，不用再做什麼。");
 check("the number is put away, with when it is needed", folds.length === 2 && !aNumber.open && !!aNumber.querySelector(".e2e-number") && aNumber.querySelector("summary").textContent.includes("平常不用管") && !aNumber.querySelector("summary .e2e-number"));
 check("what 🔒 protects is put away too, all of it", !facts.open && facts.querySelectorAll("li").length === 7 && !$("e2e-body").querySelector(".e2e-facts"));
+check("... with what nobody outside has reviewed, once", facts.textContent.split("加密方式還沒請外部專家審查。").length === 2 && $("e2e-body").textContent.split("外部專家").length === 2, facts.textContent);
 const [checkIt, renewIt] = ["確認救援碼對不對", "換一組新的鑰匙"].map((x) => [...$("e2e-body").querySelectorAll("button")].find((b) => b.textContent === x));
 check("new keys: last, apart from the check of the code, and no button like it", checkIt.className === "small-btn" && renewIt.className === "link-btn" && checkIt.parentElement !== renewIt.parentElement && $("e2e-body").lastElementChild.contains(renewIt) && $("e2e-body").lastElementChild.textContent.includes("重新核對"));
 
@@ -301,6 +303,8 @@ await someone(true); press("輸入救援碼", $("me-e2e")); db.down = true; awai
 const half = $("toast").textContent;
 check("opened, and the channels can't be read: it says that, not that nothing was saved", !$("e2e-sheet").open && kept.keys.size === 1 && half.includes("已經存在這台裝置了") && !half.includes("沒存成功") && !said(), `${half} / ${said()}`);
 check("... and nothing says that all is well", $("me-e2e").textContent.includes("讀不到") && $("me-e2e").textContent.includes("再試一次") && !$("me-e2e").textContent.includes("可以讀"), $("me-e2e").textContent);
+$("toast").replaceChildren(); $("me-e2e").querySelector("button").focus(); press("再試一次", $("me-e2e")); await until(() => $("toast").textContent);
+check("... tried again and still not: it says so, and the keyboard is on the button that is there now", $("toast").textContent.includes("還是讀不到") && d.activeElement === $("me-e2e").querySelector("button") && $("me-e2e").textContent.includes("再試一次"), `${$("toast").textContent} ${d.activeElement.outerHTML.slice(0, 120)}`);
 db.down = false; press("再試一次", $("me-e2e")); await until(() => $("me-e2e").textContent.includes("可以讀"));
 check("... tried again, it is there, without the code", $("me-e2e").textContent.includes("這台裝置可以讀"), $("me-e2e").textContent);
 
@@ -365,13 +369,13 @@ const out = async () => { closeAll(); $("settings-sheet").close(); authCb("SIGNE
 const enters = async () => { await signIn(); };
 const opens = async (name = "") => { $("new-open").click(); $("new-channel-name").value = name; await wait(); };
 const pick = (id) => { $(id).checked = true; $(id).dispatchEvent(new w.Event("change", { bubbles: true })); };
-const note = () => $("new-kind-note").textContent, stopped = () => $("new-channel-submit").getAttribute("aria-disabled") === "true";
+const UNREVIEWED = "加密方式還沒請外部專家審查。", note = () => $("new-kind-note").textContent, stopped = () => $("new-channel-submit").getAttribute("aria-disabled") === "true";
 const submits = async () => { $("new-channel").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait(); };
 await out(); kept.keys.clear(); db.identities = []; db.backups = []; access(false, false); await enters();
 await opens("plans");
 check("free: 🔒 is listed with the plan that has it, can be picked, and nothing is said before that", !$("new-channel-kind").hidden && !$("new-kind-plan").hidden && $("new-kind-plan").textContent === "Pro" && !$("new-kind-locked").disabled && $("new-kind-open").checked && !note() && !stopped() && $("new-kind-keys").hidden, `${at()} ${note()}`);
 pick("new-kind-locked");
-check("free, picked: what it protects, whose it is, and that it can't be bought here", ["先加密", "Pro 方案的功能", "還不能在網頁上換到 Pro"].every((x) => note().includes(x)) && !note().includes("不受影響") && !$("new-kind-note").querySelector("button"), note());
+check("free, picked: what it protects, that nobody outside has reviewed it, whose it is, and that it can't be bought here", ["先加密", UNREVIEWED, "Pro 方案的功能", "還不能在網頁上換到 Pro"].every((x) => note().includes(x)) && !note().includes("不受影響") && !$("new-kind-note").querySelector("button"), note());
 check("free, picked: the button is off, and a screen reader is told why, at once and on the button", stopped() && !$("new-channel-submit").disabled && $("new-channel-submit").getAttribute("aria-describedby") === "new-kind-note" && $("new-kind-note").getAttribute("role") === "status");
 await submits();
 check("free, picked: sent all the same, nothing is made and the focus is on the button that says why", $("new-sheet").open && d.activeElement === $("new-channel-submit") && !$("new-channel-msg").textContent && $("new-channel-name").value === "plans", at());
@@ -387,7 +391,10 @@ check("... and they can set them up", kept.keys.size === 1 && db.identities.leng
 await out(); access(false, true); await enters(); await opens("mine"); pick("new-kind-locked");
 check("the plan over, with keys: the same, and what they are in stays; no way to keys here", stopped() && $("new-kind-keys").hidden && note().includes("你已經在的 🔒 頻道不受影響"), note());
 closeAll(); access(true, true); await opens("mine"); await until(() => !$("new-kind-locked").disabled && $("new-kind-plan").hidden); pick("new-kind-locked");
-check("on the plan since: it can be made, without loading the page again, and Pro isn't written there", !stopped() && !note() && $("new-kind-plan").hidden, `${at()} ${note()}`);
+check("on the plan since: it can be made, without loading the page again, and Pro isn't written there", !stopped() && $("new-kind-plan").hidden, `${at()} ${note()}`);
+check("who may make one reads there that nobody outside has reviewed the encryption, and no more; in plain small text", note() === UNREVIEWED && $("new-kind-note").firstElementChild.matches("p.help") && !$("new-kind-note").querySelector(".fix, .warn-box, [role=alert]"), $("new-kind-note").innerHTML);
+{ const was = $("new-kind-note").firstChild; pick("new-kind-locked"); check("... and it isn't read out again when nothing changed", $("new-kind-note").firstChild === was); }
+pick("new-kind-open"); check("... and nothing of it for a normal one", !note(), note());
 let asks = db.asks; closeAll(); await opens(); $("set-open").click(); await wait();
 check("who may do everything isn't asked about again", db.asks === asks, db.asks - asks);
 // Allowed while it was picked, and no keys yet: not left on a kind that can't be made.

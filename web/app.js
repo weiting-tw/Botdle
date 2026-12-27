@@ -750,13 +750,18 @@ function calledIn(text, ch) {
 // Without the code for the keys: this account may not have any, or it couldn't be loaded.
 const noKeysSay = () => t(S.lock?.keys === false ? "e2e.bar.none" : "e2e.bar.unloaded");
 const noKeysBar = () => [el("span", {}, noKeysSay()), S.lock?.keys === false ? null
-  : el("button", { type: "button", class: "link-btn", onclick: async () => { await askLock(); renderLocked(); } }, t("retry"))].filter(Boolean);
+  : el("button", { type: "button", class: "link-btn", onclick: async () => {
+    await askLock(); renderLocked();
+    if (S.session && !S.secret && S.lock?.keys !== false) toast(t("e2e.still")); // the bar says the same as before
+  } }, t("retry"))].filter(Boolean);
 function renderLocked() {
-  const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note");
+  const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note"), had = note.contains(document.activeElement);
   $("channel").classList.toggle("locked", locked);
   const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : noKeysBar();
   note.hidden = !bar;
   note.replaceChildren(...bar ?? []);
+  // Its button is drawn anew, or there is nothing left to press: then on to writing. A phone would open its keyboard for that.
+  if (had) (note.querySelector("button") ?? $(touch || $("composer").hidden ? "channel-gear" : "body")).focus({ preventScroll: true });
 }
 
 function renderChannels() {
@@ -5933,8 +5938,8 @@ function newKind() {
   $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); // bots come into a 🔒 one after comparing keys
   // Not disabled: the keyboard still gets to the button, and a screen reader then says why it does nothing.
   $("new-channel-submit").setAttribute("aria-disabled", String(refused()));
-  const { plan: name } = S.lock ?? {}, note = $("new-kind-note"), next = !refused() ? [] : [el("div", { class: "fix quiet" },
-    el("div", {}, t("new.kind.why")), el("div", {}, t(name ? "new.kind.plan" : "new.kind.noplan", { name })),
+  const { plan: name } = S.lock ?? {}, note = $("new-kind-note"), next = !wantsLocked() ? [] : !refused() ? [el("p", { class: "help" }, t("e2e.unreviewed"))] : [el("div", { class: "fix quiet" },
+    el("div", {}, t("new.kind.why")), el("div", {}, t("e2e.unreviewed")), el("div", {}, t(name ? "new.kind.plan" : "new.kind.noplan", { name })),
     S.secret?.hasKeys ? el("div", {}, t("new.kind.kept")) : null,
     planNow() ? el("div", {}, el("button", { type: "button", class: "small-btn", onclick: openPlan }, t("plan.open"))) : null)];
   if (note.textContent !== next.map((n) => n.textContent).join("")) note.replaceChildren(...next); // the same again would be read out again
@@ -5942,7 +5947,7 @@ function newKind() {
 // The keys couldn't be read or loaded, or there are none yet.
 async function getKeys() {
   if (!S.secret) await askLock();
-  if (!S.secret) { toast(t("e2e.bar.unloaded")); return; }
+  if (!S.secret) { toast(t("e2e.still")); return; }
   if (S.secret.vault.rooms) keysMade(true); else S.secret.open(keysMade);
 }
 async function newChannel(e) {

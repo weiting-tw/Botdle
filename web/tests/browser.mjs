@@ -132,7 +132,7 @@ function answer(p, req) { // -> [status, body, headers]
     if (row) tell(p, "UPDATE", row.message_id);
     return [method === "POST" ? 201 : 204, ""];
   }
-  if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
+  if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], reply_to_id: null, created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
   let rows = (p.tables[table] ?? []).filter(kept);
   const keys = (url.searchParams.get("order") ?? "").split(",").filter(Boolean).map((k) => k.split("."));
   if (keys.length) rows = rows.toSorted((a, b) => { for (const [by, way] of keys) if (a[by] !== b[by]) return (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1); return 0; });
@@ -2277,7 +2277,9 @@ await part("🔒 keys from the settings", LOCK, async (b) => {
   await fits(b, "the page of the keys", "#e2e-sheet", "summary", ".small-btn", ".e2e-last .link-btn");
   await $("#e2e-body summary").first().click(); await number.waitFor();
   check(`${what}: the number is there when it is asked for`, /^\d{5}( \d{5}){5}$/.test((await number.textContent()).trim()), await number.textContent());
-  await $("#e2e-body summary").nth(1).click(); await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
+  await $("#e2e-body summary").nth(1).click();
+  check(`${what}: what 🔒 protects, opened: also that nobody outside has reviewed the encryption`, await $("#e2e-body").getByText(zhHant.text["e2e.unreviewed"], { exact: true }).isVisible());
+  await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
   await $("#e2e-sheet .sheet-close").click();
   check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
 
@@ -3103,8 +3105,8 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   await $("#new-channel-name").fill("secret-trip");
   await $("#new-kind-open").focus(); await page.keyboard.press("ArrowDown"); // as with a keyboard
   const says = await note.innerText();
-  check(`${what}: picked with the keyboard, it says what it protects and whose it is, and no more`, await $("#new-kind-locked").isChecked() && says.replace(/\s+/g, " ").trim() === `${t("new.kind.why")} ${t("new.kind.plan")}` && !await note.locator("button, a").count(), says);
-  check(`${what}: the button says to a screen reader that it is off, and why`, await until(async () => { const tree = await submit.ariaSnapshot(); return tree.includes("[disabled]"); }) && await submit.evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent) === `${t("new.kind.why")}${t("new.kind.plan")}` && await page.getByRole("status").filter({ hasText: "Pro" }).count() === 1);
+  check(`${what}: picked with the keyboard, it says what it protects and whose it is, and no more`, await $("#new-kind-locked").isChecked() && says.replace(/\s+/g, " ").trim() === `${t("new.kind.why")} ${t("e2e.unreviewed")} ${t("new.kind.plan")}` && !await note.locator("button, a").count(), says);
+  check(`${what}: the button says to a screen reader that it is off, and why`, await until(async () => { const tree = await submit.ariaSnapshot(); return tree.includes("[disabled]"); }) && await submit.evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent) === `${t("new.kind.why")}${t("e2e.unreviewed")}${t("new.kind.plan")}` && await page.getByRole("status").filter({ hasText: "Pro" }).count() === 1);
   await $("#new-channel-name").press("Enter"); await submit.click({ force: true });
   check(`${what}: neither Enter nor a press makes anything`, await $("#new-sheet").isVisible() && await page.evaluate(() => document.activeElement.id) === "new-channel-submit" && !call("POST", "/rest/v1/channels").length && !call("POST", "/rest/v1/rpc/e2e_create_channel").length);
   check(`${what}: nothing sticks out sideways`, !(await wide()).length, await wide());
@@ -3118,16 +3120,45 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   check(`${what}: with the plan since: the way to the keys, and Pro isn't written there`, await until(() => $("#new-kind-keys").isVisible()) && await $("#new-kind-plan").isHidden() && await $("#new-kind-keys").innerText() === t("new.kind.keys"));
   await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click();
   check(`${what}: where keys are made it says that nobody outside has reviewed this, and nothing of a trial`, (await $("#e2e-body").innerText()).includes(t("e2e.unreviewed")) && !/試用|trial/i.test(await $("#e2e-sheet").innerText()));
-  await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
+  await makeKeys(b); await chosen(b, "secret-trip");
+  // Who may make one is told as well: under the kind that is picked, small and without a box.
+  const plain = note.locator("p.help");
+  check(`${what}: with keys and 🔒 picked: the same there, and nothing else`, (await note.innerText()).trim() === t("e2e.unreviewed") && await plain.isVisible() && await plain.evaluate((n) => getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(n).color === getComputedStyle(document.querySelector(".kind .help")).color), await note.innerText());
+  check(`${what}: that fits as well`, !(await wide()).length, await wide());
+  await sweeper(b, size, ["light", "dark"])("🔒 with the plan", "#new-sheet", ["#new-kind-note .help"]);
+  await makesIt(b, "secret-trip", what);
   // And over again: what is there goes on.
   access(false, true); await page.reload(); await drawn(b); await $("#e2e-note").waitFor({ state: "hidden" });
   if (!(await $("#channel-title").innerText()).includes("secret-trip")) { if (options.hasTouch) await $("#menu").click(); await $("#channels button", { hasText: "secret-trip" }).first().click(); }
   await $("#body").fill("still here"); await $("#send-btn").click();
   const sent = await until(() => p.tables.messages.find((m) => m.e2e));
   check(`${what}: the plan over: writing in the 🔒 channel goes on, encrypted`, !!sent && !sent.body && await until(async () => (await $("#messages").innerText()).includes("still here")) && await $("#e2e-note").isHidden(), sent);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await page.waitForLoadState("networkidle"); // now as the server has it
+  check(`${what}: ... and is read again from what was sent`, (await $("#messages").innerText()).includes("still here"), await $("#messages").innerText());
   await openNew(b); await $("#new-kind-plan").waitFor(); await $("#new-kind-locked").check();
   check(`${what}: the plan over: no new ones, and that what they have stays`, (await note.innerText()).includes(t("new.kind.kept")) && await submit.getAttribute("aria-disabled") === "true" && await $("#new-kind-keys").isHidden(), await note.innerText());
   check(`${what}: that fits too`, !(await wide()).length, await wide());
+});
+// Something of 🔒 can't be read, and is tried again: with a keyboard, first in vain.
+const NO_READ = (p, req) => p.down && new URL(req.url()).pathname.endsWith(`/${p.down}`) ? [500, { message: "internal error" }] : answer(p, req);
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["desktop, in English", { ...WIDE, locale: "en-US" }, en]]) await part(`🔒 tried again, ${size}`, { ...options, answers: NO_READ, fine: /Failed to load resource: .* status of 500/ }, async (b) => {
+  const { page, $, p } = b, t = (k) => words.text[k], button = $("#e2e-note button"), at = () => page.evaluate(() => document.activeElement.outerHTML.slice(0, 160)), on = (loc) => loc.evaluate((n) => n === document.activeElement);
+  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", `🔒 tried again, ${size}`);
+  const T = p.tables; T.channels = T.channels.filter((c) => c.name === "secret-trip");
+  for (const [down, bar, still] of [["e2e_access", "e2e.bar.unloaded", "e2e.still"], ["e2e_states", "e2e.bar.failed", "e2e.state.still"]]) {
+    const what = `🔒 tried again, ${size}, ${down}`, says = t(still).split("{why}")[0];
+    p.down = down; await page.reload(); await $("#e2e-note", { hasText: t(bar) }).waitFor(); await page.waitForLoadState("networkidle");
+    await $("#toast").evaluate((n) => n.replaceChildren());
+    await button.evaluate((n) => { n.old = true; }); await button.focus(); await page.keyboard.press("Enter");
+    check(`${what}: in vain: it says so where it can be seen`, await until(async () => await $("#toast").isVisible() && (await $("#toast").innerText()).includes(says)) && (await $("#e2e-note").innerText()).includes(t(bar)), await $("#toast").textContent());
+    await page.waitForLoadState("networkidle");
+    check(`${what}: the keyboard is on the button that took its place`, await button.evaluate((n) => !n.old) && await on(button), await at());
+    p.down = null; await page.keyboard.press("Enter"); await $("#e2e-note").waitFor({ state: "hidden" }); await page.waitForLoadState("networkidle");
+    // A phone would open its keyboard in the box.
+    check(`${what}: read: the keyboard goes on to ${options.hasTouch ? "the channel's settings" : "the box to write in"}`, await on($(options.hasTouch ? "#channel-gear" : "#body")) && await $("#e2e-sheet").isHidden(), await at());
+  }
+  p.down = "e2e_joinable"; await $("#channel-gear").click(); await $("#e2e-add").click(); const list = $("#e2e-body .e2e-pick"); await list.locator("[role=alert]").waitFor();
+  check(`🔒 tried again, ${size}: who may join can't be read: that and why, nobody to add and not that there is nobody`, (await list.innerText()).trim() === t("e2e.add.failed").replace("{why}", t("err.server")) && !await list.locator("button, .member").count(), await list.innerText());
 });
 // Who can't be added for their plan is told apart before any number is compared, and who manages it alone reads what that means.
 for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 members and plans, ${size}`, options, async (b) => {

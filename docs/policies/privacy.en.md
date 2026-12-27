@@ -38,7 +38,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | Main points made by "Main point", and the number of uses per day (not turned on at present) | Showing the main point, limiting use |
 | For 🔒 channels: public keys, backups locked with your recovery code or your passkey, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
-| The list of accounts that had signed up when 🔒 channels opened: account ID and when it was put on the list | Letting these accounts open and join 🔒 channels on any plan |
+| The list of accounts that had signed up when 🔒 channels became a Pro feature: account ID and when it was put on the list | Letting these accounts open and join 🔒 channels on any plan |
 | Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
 | Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
 | Emails you send us: your address and what you write | Answering questions, handling requests and reports |
@@ -169,7 +169,7 @@ We look at content only when you ask for help, when we handle a report, when we 
 
 **The encryption has not been reviewed by outside experts.** Please take that into account when you decide whether to put important content there.
 
-- **Who can use them:** opening a 🔒 channel and joining someone else's are both features of the Pro plan. Accounts that had signed up when the feature opened in December 2026 can do both on any plan. Other accounts on Free cannot open one or be added to one.
+- **Who can use them:** opening a 🔒 channel and joining someone else's are both features of the Pro plan. Accounts that had signed up when 🔒 channels became a Pro feature can do both on any plan. Other accounts on Free cannot open one or be added to one.
 - **When your plan ends,** you can still read and write in the 🔒 channels you are already in. You just cannot open new ones or join others. If you are removed from one, you need Pro to be added back.
 
 - **We cannot read what messages say.** They are encrypted on your device first, and only channel members with the key can open them.
@@ -218,7 +218,7 @@ The web page has no button for deleting an account at present. Write to {{contac
 - **the workspaces you own, with everyone's messages and files in them.** A workspace cannot be handed over to someone else at present. If other people are in it, we tell them first
 - your membership of other people's workspaces, and the connections of bots you connected
 - the devices you turned notifications on for, and your notification settings
-- your entry on the list of accounts from when 🔒 channels opened
+- your entry on the list of accounts that had signed up when 🔒 channels became a Pro feature
 
 **What stays:**
 
