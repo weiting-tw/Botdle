@@ -179,7 +179,7 @@ await show(Array.from({ length: 120 }, (_, i) => task(`r${i}`, "review")));
 check("more than 99: 99+", count() === "99+" && $("work-count").querySelector(".sr").textContent === "超過 99 件等你處理");
 check("below the limits nothing is said of them", !tidy($("work-most")));
 await show([...Array.from({ length: 500 }, (_, i) => task(`o${i}`, "open")), ...Array.from({ length: 200 }, (_, i) => task(`d${i}`, "done"))], Array.from({ length: 101 }, (_, i) => row(`w${i}`, [bot(1, "failed")])));
-check("at the limits: that only the latest are here", tidy($("work-most")) === "沒回覆的 @ 和核准只列最近 100 則未完成的只列最近 500 件完成的只列最近 200 件" && ids(0).split(",").length === 100, tidy($("work-most")));
+check("at the limits: that only the latest are here", tidy($("work-most")) === "等你核准的，和你叫了 bot 但它沒做成的，只列最近 100 則未完成的只列最近 500 件完成的只列最近 200 件" && ids(0).split(",").length === 100, tidy($("work-most")));
 
 // --- drawn again, it stays the same nodes, and the keyboard where it was
 await show([task("a", "doing"), task("b", "doing", { state_at: iso(700) }), task("c", "done")]);
@@ -195,7 +195,7 @@ const ORIGIN = [task("mine", "review", G1), task("stuck", "blocked", { reason: "
 await show(ORIGIN, [row("here", [bot(1, "failed")], { body: "@orca 修好登入" })]);
 check("the buttons: done and send back; answer; give to a bot that was given it, has answered and is there; or pick one; add", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")].join("|") === "完成,退回|回答|改交給 @muse|改交給別的 bot|加入任務", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")]);
 press("stuck", "answer"); await wait(60);
-check("answer: its window, with the keyboard where the answer goes, and the button that sends it", sheet("task-sheet") && w.document.activeElement === $("task-note") && tidy($("task-acts")) === "完成回答並退回", tidy($("task-acts"))); $("task-sheet").close();
+check("answer: its window, with the keyboard where the answer goes, and the button that sends it", sheet("task-sheet") && w.document.activeElement === $("task-note") && tidy($("task-acts")) === "完成回答並請它繼續", tidy($("task-acts"))); $("task-sheet").close();
 press("alone", "pick"); await until(() => $("task-bot").options.length > 1);
 check("give to another: its window, with the keyboard on the bots", sheet("task-sheet") && w.document.activeElement === $("task-bot") && options("task-bot").includes("@muse")); $("task-sheet").close();
 let hold; hubSays = () => new Promise((ok) => { hold = ok; });
@@ -279,7 +279,7 @@ key(item(), "Escape");
 check("Escape closes it, and the keyboard is back on its button", $("msg-menu").hidden && w.document.activeElement === menuOf("plain") && menuOf("plain").getAttribute("aria-expanded") === "false");
 menuOf("plain").click(); item().click(); await wait(60);
 check("the title is filled in: without the names, the first line, no marks", sheet("task-add-sheet") && $("task-add-title").value === "整理旅館" && w.document.activeElement === $("task-add-title"), $("task-add-title").value);
-check("the bots of this channel that can take it, or let one claim it; one that is away says so", /^讓 bot 自己認領\|@away · .+\|@muse\|@orca\|@scout$/.test(options("task-add-bot").split("|").toSorted((a, b) => a.startsWith("讓") ? -1 : b.startsWith("讓") ? 1 : a < b ? -1 : 1).join("|")) && !$("task-add-help").hidden, options("task-add-bot"));
+check("the bots of this channel that can take it, or let one claim it; one that is away says so", /^先不指定\|@away · .+\|@muse\|@orca\|@scout$/.test(options("task-add-bot").split("|").toSorted((a, b) => a.startsWith("先") ? -1 : b.startsWith("先") ? 1 : a < b ? -1 : 1).join("|")) && !$("task-add-help").hidden, options("task-add-bot"));
 check("a goal need not be picked", options("task-add-goal") === "沒有目標|新增目標…" && $("task-add-goal").value === "" && $("task-add-new").hidden, options("task-add-goal"));
 set("task-add-title", "  "); hub.length = 0; submit("task-add-form"); await wait(30);
 check("without a title it is not sent, and that is said", !hub.length && tidy($("task-add-msg")).includes("標題") && w.document.activeElement === $("task-add-title"));

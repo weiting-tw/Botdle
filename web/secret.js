@@ -10,7 +10,7 @@ const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.cod
 const REFUSED = { e2e_limit: "e2e.passkey.why.moved", e2e_malformed: "e2e.passkey.why.moved", e2e_identity_changed: "e2e.passkey.why.keys",
   e2e_passkey_gone: "e2e.passkey.why.gone", e2e_off: "e2e.passkey.why.off", PGRST202: "e2e.passkey.why.off" };
 
-// From app.js: sb, user (id), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast,
+// From app.js: sb, user (id), el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast,
 // held (the passkey they signed in with, { passkey, prf }, or null), gone (whether they have left since), passkeysOn (whether
 // passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
 export const openSecret = (app) => new Secret(app).start();
@@ -110,7 +110,12 @@ class Secret {
   // What a refusal of the encryption says to a person, or null for any other error.
   why(e) { return e?.name === "E2EError" ? t(WHY[e.code] ?? "e2e.why.other") : e?.name === "StaleError" ? t("e2e.why.tab") : null; }
   stop() { this.over = true; this.held = this.asked = null; this.asking?.abort(); this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
-  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare"].includes(this.page)) this.show(this.page); } // a code that is shown stays: nothing else has it
+  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare"].includes(this.page)) this.showAgain(); } // a code that is shown stays: nothing else has it
+  // The same page once more: what was unfolded on it stays so.
+  showAgain() {
+    const folds = () => [...this.body.querySelectorAll("details")], open = folds().map((d) => d.open);
+    this.show(this.page); folds().forEach((d, i) => { d.open = !!open[i]; });
+  }
 
   drawRow() {
     const { el } = this, state = this.failed ? "failed" : this.vault.state, had = this.row.contains(document.activeElement);
@@ -155,8 +160,8 @@ class Secret {
   }
   // A form with one box for the code. `then` gets what was typed, and the box is emptied.
   // The other codes, those of channels, have a note of their own and small letters. more: what else stands over the
-  // button, and whether the page has another one that comes first.
-  codeForm(label, yes, then, after = null, other = null, { more = [], second = false, why: whyOf = this.friendly } = {}) {
+  // button, and whether the page has another one that comes first. saves: whether what is typed is for saving something.
+  codeForm(label, yes, then, after = null, other = null, { more = [], second = false, saves = false, why: whyOf = this.friendly } = {}) {
     const { el } = this;
     const box = el("input", { type: "text", required: true, autocomplete: "off", autocapitalize: other ? "off" : "characters", autocorrect: "off", spellcheck: "false", "aria-describedby": "e2e-never",
       placeholder: other?.holder ?? "XXXX-XXXX-…", class: `e2e-code-box${other ? "" : " caps"}` });
@@ -166,7 +171,7 @@ class Secret {
       go.disabled = this.busy = true; say(msg, () => "");
       try { await then(box.value); box.value = ""; if (!this.over) after?.(); }
       catch (err) {
-        const key = RECOVERY[err.code], why = () => key ? t(key) : t("save.failed", { why: whyOf(err) });
+        const key = RECOVERY[err.code], why = () => key ? t(key) : saves ? t("save.failed", { why: whyOf(err) }) : whyOf(err);
         if (!this.over) { if (msg.isConnected) say(msg, why); else this.toast(why()); } // gone back meanwhile: said over the page they are on
       }
       go.disabled = this.busy = false;
@@ -183,11 +188,12 @@ class Secret {
     return button;
   }
   never() { return this.el("p", { class: "help", id: "e2e-never" }, t("e2e.never")); }
-  protects() {
+  // model: also what a bot passes on, unless the page says that itself.
+  protects(model = true) {
     const { el } = this, list = (keys) => el("ul", { class: "e2e-list" }, keys.map((k) => el("li", {}, parts(k))));
     return [el("h3", {}, t("e2e.does")), list(["e2e.does.server", "e2e.does.bots", "e2e.does.change"]),
-      el("h3", {}, t("e2e.doesnt")), list(["e2e.doesnt.page", "e2e.doesnt.model", "e2e.doesnt.names", "e2e.doesnt.people"]),
-      el("p", { class: "help" }, t("e2e.unreviewed"))];
+      el("h3", {}, t("e2e.doesnt")), list(["e2e.doesnt.page", ...(model ? ["e2e.doesnt.model"] : []), "e2e.doesnt.names", "e2e.doesnt.people"]),
+      model ? el("p", { class: "help" }, t("e2e.unreviewed")) : null];
   }
   // Put away until it is pressed.
   fold(name, when, ...inside) {
@@ -317,7 +323,7 @@ class Secret {
   }
 
   page_new() {
-    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.start_(t("e2e.new.go"))];
+    return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("p", {}, t("e2e.doesnt.model")), this.learnMore(this.el("div", { class: "e2e-facts" }, this.protects(false))), this.el("p", { class: "help" }, t("e2e.unreviewed")), this.start_(t("e2e.new.go"))];
   }
   page_code(code) {
     const { el } = this, old = [...this.opens() ?? []]; // passkeys that open the keys these ones take the place of
@@ -325,7 +331,7 @@ class Secret {
     return [this.leaveBack(), el("p", {}, parts("e2e.code.lead")),
       el("div", { class: "e2e-code", translate: "no" }, el("code", {}, code.split("-").map((four, i, all) => el("span", {}, i < all.length - 1 ? `${four}-` : four))), this.copyChip(code, "code")),
       el("p", { class: "help" }, parts("e2e.code.lost")),
-      this.codeForm(t("e2e.code.again"), t("e2e.code.done"), also.then, also.after, null, also)];
+      this.codeForm(t("e2e.code.again"), t("e2e.code.done"), also.then, also.after, null, { ...also, saves: true })];
   }
   // New keys where passkeys opened the old ones: those are to be replaced, so none is offered here, and a last page says how.
   instead(old) {
@@ -349,9 +355,8 @@ class Secret {
       which.hidden = !all.length;
       which.replaceChildren(el("p", {}, t("e2e.renewed.which")), el("ul", { class: "e2e-list" }, all.map((name) => el("li", {}, name))));
     });
-    return [el("p", {}, t("e2e.renewed.lead")), which,
-      el("ol", { class: "e2e-list" }, ["e2e.renewed.delete", "e2e.renewed.device", "e2e.renewed.add", "e2e.renewed.let"].map((k) => el("li", {}, parts(k)))),
-      el("p", { class: "help" }, t("e2e.renewed.until")),
+    return [el("p", {}, parts("e2e.renewed.lead")), which,
+      el("ol", { class: "e2e-list" }, ["e2e.renewed.delete", "e2e.renewed.add", "e2e.renewed.let"].map((k) => el("li", {}, parts(k)))),
       this.slow(t("e2e.renewed.go"), () => {
         const { then } = this;
         this.page = null; this.shut(); // not on to what came next: that waits under the settings
@@ -407,12 +412,14 @@ class Secret {
         try { await this.vault.addPasskey(typed, asked); }
         catch (e) { if (this.asked === asked && this.vault.oldestOf(asked)?.id !== old?.id) this.show("passkey_code"); throw e; } // which one goes is another one now: it says so first
         finally { if (!this.over) this.copied?.(); }
-      }, () => { this.asked = null; this.toast(t("e2e.passkey.added")); if (this.sheet.open && this.page === "passkey_code") this.show("ready"); }, null, { more: old ? [this.fullNote(old)] : [], why: (e) => this.whyNot(e) })];
+      }, () => { this.asked = null; this.toast(t("e2e.passkey.added")); if (this.sheet.open && this.page === "passkey_code") this.show("ready"); }, null, { more: old ? [this.fullNote(old)] : [], saves: true, why: (e) => this.whyNot(e) })];
   }
   // New keys, because the code or a device is lost.
   page_renew() {
-    return [this.back(), this.vault.state === "locked" && this.passkeyWay() && this.el("p", {}, parts("e2e.renew.try")), this.el("p", { class: "warn-box" }, parts("e2e.renew.lead")),
-      this.el("ul", { class: "e2e-list" }, ["e2e.renew.check", "e2e.renew.alone", "e2e.renew.old", ...(this.vault.copies?.length ? ["e2e.renew.passkeys"] : [])].map((k) => this.el("li", {}, parts(k)))),
+    const { el } = this;
+    return [this.back(), this.vault.state === "locked" && this.passkeyWay() && el("p", {}, parts("e2e.renew.try")),
+      el("div", { class: "warn-box" }, el("p", {}, parts("e2e.renew.lead")), el("p", {}, parts("e2e.renew.alone"))),
+      this.learnMore(el("p", {}, t("e2e.renew.old")), this.vault.copies?.length ? el("p", {}, t("e2e.renew.passkeys")) : null),
       this.start_(t("e2e.renew.yes"))];
   }
   back(to = this.vault.state) { return this.backBtn(() => this.show(to)); }

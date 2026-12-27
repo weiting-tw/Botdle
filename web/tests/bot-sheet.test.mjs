@@ -98,7 +98,7 @@ q(".rename").click();
 check("renaming: the form comes first and the group is hidden", page("set").firstElementChild.matches("form") && /#bot-page-set:has\(form\) > :not\(form\) \{ display: none; \}/.test(css));
 q("form .row button").click();
 
-check("revoking is at the very bottom of the connection, in a box of its own", q(".danger-zone") === page("link").lastElementChild && q(".danger-zone .revoke")?.textContent === "撤銷" && !q(".manage button"), page("link").innerHTML);
+check("revoking is at the very bottom of the connection, in a box of its own", q(".danger-zone") === page("link").lastElementChild && q(".danger-zone .revoke")?.textContent === "中斷連線" && !q(".manage button"), page("link").innerHTML);
 
 // --- its four pages
 const shown = () => ["state", "set", "rights", "link"].filter((x) => !page(x).hidden).join(), key = (k) => { const e = new w.Event("keydown", { bubbles: true, cancelable: true }); e.key = k; d.activeElement.dispatchEvent(e); return e.defaultPrevented; };
@@ -126,7 +126,9 @@ check("a half-written name does not follow to the next bot", !q("form") && $("bo
 // Paired anew while the page slept: it reads the old connection gone and the new one there at once.
 await open("coder"); tab("link").click();
 T.connectors.splice(0, 1, conn("k9", "a2", { last_poll_at: iso(1), version: T.connectors[0].version }), { ...T.connectors[0], status: "revoked" }); await settle();
-hubCalls.length = 0; q(".danger-zone .revoke").click(); await wait(50); $("ask-yes").click(); await wait(100);
+hubCalls.length = 0; q(".danger-zone .revoke").click(); await wait(50);
+check("before revoking, the question says what is lost and that it has to be connected anew", ["立刻連不上", "標成失敗", "得重新接一次"].every((x) => $("ask").textContent.includes(x)), $("ask").textContent);
+$("ask-yes").click(); await wait(100);
 check("a new connection: revoking takes that one, not the one from before", hubCalls.some(([p]) => p === "/owner/connectors/k9/revoke") && !hubCalls.some(([p]) => p.includes("/k2/")), JSON.stringify(hubCalls));
 T.connectors.splice(0, 2, { ...T.connectors[1], status: "online" }); await settle(); hubCalls.length = 0;
 
@@ -145,20 +147,32 @@ T.workspace_members[0].role = "admin"; await settle();
 
 await open("quiet");
 check("asleep: said quietly, briefly, with the command", q(".fix.quiet")?.firstElementChild.textContent.startsWith("它的程式停了，或那台電腦睡著了。") && q(".fix.quiet code")?.textContent === "sh ~/.botdle/run-quiet.sh", sheet.textContent);
-const kinds = () => q(".fix .start-kinds"), codes = (at = q(".fix")) => [...at.querySelectorAll("code")].map((x) => x.textContent), HOW = ["--claude", "--hermes", "--echo", '--command "你的 bot 指令"'];
-check("its script may not know the kind (connect only): the lines that do are under it, folded", kinds() && !kinds().open && codes(kinds()).join("|") === HOW.map((x) => `~/.local/bin/botdle run --profile quiet ${x}`).join("|"), q(".fix").outerHTML);
+const kinds = () => q(".fix .start-kinds"), codes = (at = q(".fix")) => [...at.querySelectorAll("code")].map((x) => x.textContent), line = (how) => `~/.local/bin/botdle run --profile quiet ${how}`;
+const kindTab = (kind) => q(`.fix .seg [data-kind="${kind}"]`), kindOn = () => [...q(".fix").querySelectorAll('.seg [aria-pressed="true"]')].map((x) => x.dataset.kind).join();
+check("its script may not know the kind (connect only): the line that does is under it, folded, for Claude Code first", kinds() && !kinds().open && codes(kinds()).join("|") === line("--claude") && kindOn() === "claude", q(".fix").outerHTML);
 kinds().open = true; await wait(20); T.connectors.find((c) => c.id === "k5").last_poll_at = iso(9100); await settle();
 check("open, it stays open when news comes", kinds().open);
 check("a flag is never cut in two at the end of a line", [...q(".fix").querySelectorAll(".flag")].some((x) => x.textContent === "--claude") && /\.cmd \.flag \{ white-space: nowrap; \}/.test(css));
+kindTab("hermes").focus(); kindTab("hermes").click();
+check("Hermes: only its own line", codes(kinds()).join("|") === line("--hermes") && kindOn() === "hermes", codes().join(" | "));
+T.connectors.find((c) => c.id === "k5").last_poll_at = iso(9200); await settle();
+check("news comes: it stays picked, and the keyboard stays on it", codes(kinds()).join("|") === line("--hermes") && kindOn() === "hermes" && d.activeElement === kindTab("hermes"), d.activeElement?.outerHTML);
+kindTab("other").click();
+check("other: your own command, and Echo", codes(kinds()).join("|") === [line('--command "你的 bot 指令"'), line("--echo")].join("|") && q(".fix").textContent.includes("引號裡換成你的指令"), codes().join(" | "));
+kindTab("claude").click();
 for (const [what, capabilities, first, more] of [
-  ["Windows", ["os:windows", "update_manual:platform"], "botdle run --profile quiet", 4], ["Windows, which says only that", ["os:windows"], "botdle run --profile quiet", 4],
-  ["a git checkout", ["os:linux", "auto_update:git"], "botdle run --profile quiet", 4], ["started by connect", ["os:macos", "update_manual:connect"], "botdle run --profile quiet", 4],
+  ["Windows", ["os:windows", "update_manual:platform"], "botdle run --profile quiet", 1], ["Windows, which says only that", ["os:windows"], "botdle run --profile quiet", 1],
+  ["a git checkout", ["os:linux", "auto_update:git"], "botdle run --profile quiet", 1], ["started by connect", ["os:macos", "update_manual:connect"], "botdle run --profile quiet", 1],
   ["pair --claude, which saved its kind", ["os:linux", "claude"], "botdle run --profile quiet", 0]]) {
   Object.assign(T.connectors.find((c) => c.id === "k5"), { capabilities, last_poll_at: iso(9000) }); await settle();
   check(`${what}: nothing about files that install.sh makes`, codes()[0] === first && codes().length === 1 + more && !q(".fix").textContent.includes("~/."), codes().join(" | "));
 }
 Object.assign(T.connectors.find((c) => c.id === "k5"), { capabilities: [], last_poll_at: null }); await settle();
-check("it never ran: one line for each kind, and what to do without that file", codes().length === 4 && !kinds() && q(".fix").textContent.includes("找不到 ~/.local/bin/botdle？") && q(".fix").firstElementChild.textContent.includes("哪一種 bot"), q(".fix").textContent);
+const about = () => q(".fix .learn-more");
+check("it never ran: pick its kind, and one line", codes().join("|") === line("--claude") && !kinds() && kindOn() === "claude" && q(".fix").firstElementChild.textContent.includes("哪一種"), q(".fix").textContent);
+check("what to do without that file is one press away", about() && !about().open && about().textContent.includes("找不到 ~/.local/bin/botdle？"), q(".fix").textContent);
+about().open = true; await wait(20); T.connectors.find((c) => c.id === "k5").status = "active"; T.agents.find((a) => a.handle === "quiet").display_name = "Quiet 2"; await settle();
+check("and it stays open when news comes", about().open);
 Object.assign(T.connectors.find((c) => c.id === "k5"), { last_poll_at: iso(9000) }); await settle();
 check("the quiet box is grey, the other stays yellow", /\.fix\.quiet \{ background: var\(--mist\); \}/.test(css) && /\.fix \{[^}]*var\(--warn-soft\)/.test(css));
 await open("auth");
@@ -168,7 +182,7 @@ await open("gone");
 const zone = () => q(".danger-zone");
 check("revoked: deleting is in the last part of the page, once", zone() === page("link").lastElementChild && del().length === 1 && zone().contains(del()[0]), sheet.innerHTML);
 check("under its title, with what it does", zone().querySelector("h3").textContent === "危險區" && zone().textContent.includes("它會離開所有頻道"));
-check("no connection part, and the box only says how to bring it back", !q(".manage") && q(".fix.quiet").textContent === "要再用它，到「新增 bot」用同一個 @名字 拿新的連線碼。", sheet.textContent);
+check("no connection part, and the box only says how to bring it back", !q(".manage") && q(".fix.quiet").textContent === "要再用它：裝在電腦上的，到「新增 bot」用同一個 @名字 拿新的連線碼；用網址連的，從那個 AI 助理重新登入。", sheet.textContent);
 del()[0].click(); await wait(50);
 check("it asks first", $("ask").open && $("ask-title").textContent.includes("@gone") && !hubCalls.length);
 $("ask-no").click(); await wait(100);
@@ -177,7 +191,7 @@ check("cancel: nothing is sent", !hubCalls.length && $("bot-sheet").open);
 const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait(100);
 await open("gone");
-check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again, get a new connect code in “Add a bot” with the same @name.", sheet.textContent);
+check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again: if it runs on a computer, get a new connect code in “Add a bot” with the same @name. If it was connected with an address, sign in again from that AI assistant.", sheet.textContent);
 await open("quiet");
 check("the short words in English", q(".fix.quiet").firstElementChild.textContent === "Its program stopped, or its computer is asleep. Restart it there (if you started it with a line of your own, use that one):", sheet.textContent);
 

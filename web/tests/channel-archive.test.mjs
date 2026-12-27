@@ -105,7 +105,7 @@ const type = (text) => { $("delete-name").value = text; $("delete-name").dispatc
 const enter = async () => { $("delete-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await wait(150); };
 const toast = () => $("toast").hidden ? "" : $("toast").textContent, title = () => $("channel-title").textContent;
 const listed = () => [...$("channels").children].map((x) => x.dataset.id).join();
-const PAUSE = "bot 先不回應，頻道和訊息都還在，隨時可以恢復。", ARCHIVE = "從列表收起來，bot 停止回應，訊息保留，可以還原。", DELETE = "頻道和所有訊息都會消失，無法復原。";
+const PAUSE = "bot 先不回應，頻道和訊息都還在，隨時可以恢復。", ARCHIVE = "從列表收起來，bot 停止回應，訊息保留，可以還原。", DELETE = "頻道、所有人的訊息和檔案都會刪除，無法復原。";
 
 const old = (id, by = PAL, ago = 7200) => (t) => Object.assign(t.channels.find((c) => c.id === id), { archived_at: iso(ago), archived_by: by });
 
@@ -301,7 +301,7 @@ check("and once it is restored it can be sent again", failed()?.querySelectorAll
 await again("admin", "c-home");
 await askDelete("c-dev");
 const text = $("delete-sheet").textContent;
-check("deleting says what is lost, and what is kept", $("delete-sheet").open && text.includes(DELETE) && text.includes("附件") && text.includes("救不回來") && text.includes("一天左右") && text.includes("備份") && text.includes("稽核紀錄"), text);
+check("deleting says what is lost, and what is kept", $("delete-sheet").open && text.includes(DELETE) && text.includes("所有人的訊息和檔案") && text.includes("無法復原") && text.includes("一天左右") && text.includes("備份") && text.includes("稽核紀錄") && text.includes("寫過的頻道說明"), text);
 check("its button waits for the name", $("delete-yes").disabled);
 for (const [no, why] of [["", "nothing"], ["de", "a part of it"], ["dev2", "more than it"], ["Dev", "capitals"], ["##dev", "two #"]]) { type(no); await enter(); check(`${why} is not enough, not with Enter either`, $("delete-yes").disabled && !calls.length && $("delete-sheet").open, calls); }
 type("#dev"); check("the name with its # is", !$("delete-yes").disabled);

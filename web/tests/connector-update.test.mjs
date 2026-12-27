@@ -193,7 +193,7 @@ for (const h of ["toolcur", "clonecur", "wincur"]) {
 }
 await open("auto");
 mine().open = true;
-check("by hand: botdle update, which the bot takes when idle", codes().join("|") === UPDATE && text().includes("閒置時") && !text().includes("重新啟動"), codes().join("|") + text());
+check("by hand: botdle update, which the bot takes when idle", codes().join("|") === UPDATE && text().includes("沒在忙的話") && !text().includes("重新啟動"), codes().join("|") + text());
 await open("git");
 check("a git service updates itself too, with no button", text().includes("自己更新") && !askBtn() && !pill("git"), text());
 
@@ -208,16 +208,16 @@ await open("fine");
 check("a failure report on an up to date connector shows nothing", !block(), text());
 await open("off");
 check("off: botdle update works, so it is compared with the release", text().includes("有新版 0.10.0") && text().includes("關掉") && pill("off"), text());
-check("off: turn it on, or update by hand", codes().join("|") === `~/.local/bin/botdle auto-update on|${UPDATE}` && text().includes("閒置時"), codes().join("|") + text());
+check("off: turn it on, or update by hand", codes().join("|") === `~/.local/bin/botdle auto-update on|${UPDATE}` && text().includes("沒在忙的話"), codes().join("|") + text());
 await open("clone");
 check("clone: git pull", codes().join("|") === "git pull --ff-only", codes().join("|"));
 await open("connect");
 check("connect: botdle update, then stop it and start it with run, keeping its options", codes().join("|") === `${UPDATE}|~/.local/bin/botdle run --profile connect`
-  && text().includes("停掉它") && text().includes("--command") && text().includes("--handler") && !text().includes("重新啟動 bot"), codes().join("|") + text());
+  && text().includes("停掉它") && text().includes("--command") && text().includes("第一次啟動時加的選項") && !text().includes("重新啟動 bot"), codes().join("|") + text());
 check("connect: the first line only updates the program, it restarts nothing", text().includes("執行這行更新程式，不用新的連線碼") && !text().includes("更新並重新啟動"), text());
 await open("elsewhere");
-check("elsewhere: update where the file is", codes().join("|") === "python3 botdle.py update" && text().includes("~/.botdle") && text().includes("閒置時"), codes().join("|") + text());
-check("elsewhere: one started with connect is stopped and started with run", text().includes("用 connect 啟動的要停掉，改用 run 啟動"), text());
+check("elsewhere: update where the file is", codes().join("|") === "python3 botdle.py update" && text().includes("放 botdle.py 的資料夾") && text().includes("沒在忙的話"), codes().join("|") + text());
+check("elsewhere: one started with connect is stopped and started with run", text().includes("用 connect 啟動的。把它停掉，改用 run 啟動"), text());
 await open("tool");
 check("tool: it can't check signatures, so install.sh, which restarts it", codes().join("|") === CURL && text().includes("更新並重新啟動") && text().includes("有新版 0.11.0"), codes().join("|") + text());
 await open("win");
@@ -293,7 +293,7 @@ for (const c of connectors) if (c.status === "connected") c.last_poll_at = c.las
 globalThis.__tick(); await wait(500);
 const notTaken = () => text().includes("有些 bot 不接受") && text().includes("安全做法");
 const failedThere = () => text().includes("它還沒更新成功，原因看它在 #general 的回覆") && text().includes("也可以在它的電腦上處理") && !text().includes("有些 bot");
-check("ten minutes later it says so by itself: after /update, the reason is in its reply", !folded() && failedThere() && codes().join("|") === UPDATE && text().includes("閒置時"), text() + codes());
+check("ten minutes later it says so by itself: after /update, the reason is in its reply", !folded() && failedThere() && codes().join("|") === UPDATE && text().includes("沒在忙的話"), text() + codes());
 check("and /update can be pressed again", askBtn()?.textContent === "再請它更新一次" && askBtn().classList.contains("primary"), askBtn()?.outerHTML);
 let n = inserts.length; askBtn()?.click(); await wait(80);
 check("which sends /update again and starts the ten minutes over", inserts.length === n + 1 && inserts.at(-1)[1].body === "@write /update" && !askBtn() && folded() && !text().includes("還沒更新"), text());
@@ -328,7 +328,7 @@ T.workspace_members[0].role = "member"; sub.status("SUBSCRIBED"); await wait(400
 // --- a bad signature: nothing to install, nothing to ask
 await open("sig");
 check("a bad signature: no command, no button, keep using this one and ask the publisher", pill("sig") && !codes().length && !askBtn() && !mine()
-  && text().includes("照常使用") && text().includes("先不要手動更新") && text().includes("發佈連線程式的人") && !text().includes("curl"), text());
+  && text().includes("照常使用") && text().includes("先不要手動更新") && text().includes("聯絡 Botdle") && !text().includes("curl"), text());
 
 await open("sigsame");
 check("a bad signature shows also with nothing newer anywhere, in the list too", pill("sigsame") && text().includes("先不要手動更新"), row("sigsame").textContent + text());
@@ -343,7 +343,7 @@ check("and /update may still be asked for, to check again", !!askBtn(), text());
 await open("multi");
 check("the live connection counts, not an older offline one", !pill("multi") && !block(), row("multi").textContent + text());
 await open("multi2");
-check("and its state is the one shown", text().includes("舊版") && !text().includes("git clone"), text());
+check("and its state is the one shown", text().includes("版本太舊") && !text().includes("git clone"), text());
 
 // --- no button where the message would not arrive
 await open("frozen");
@@ -361,9 +361,11 @@ check("offline: it updates itself once it is back", text().includes("重新上�
 
 // --- the log command is for background services
 await open("start");
-check("the log help says where a foreground run shows it", text().includes("前景執行") && text().includes("終端機"), text());
+check("the log help says where a foreground run shows it", text().includes("直接開在終端機視窗裡") && text().includes("終端機"), text());
 await open("tool");
-check("the usual reason for no tool is an old ssh-keygen", text().includes("OpenSSH 8.2"), text());
+{ const more = () => block().querySelector(".learn-more"), closed = !more().open, was = more();
+  more().open = true; globalThis.__tick(); T.agents[0].display_name = "auto3"; sub.status("SUBSCRIBED"); await wait(400);
+  check("the usual reason for no tool is an old ssh-keygen: one press further, and it stays open when the page draws again", closed && more() !== was && more().open && more().textContent.includes("OpenSSH 8.2"), text()); }
 
 // --- slow and failed reads of where the bot is
 globalThis.__slow = (q) => q.agent_id === "a-slow" ? 200 : q.agent_id ? 20 : 0;
@@ -402,7 +404,7 @@ check("asked in a channel that is archived now: still by its name", text().inclu
 
 // --- what a bot reports is not trusted
 await open("evil");
-check("strings outside the list are ignored: it counts as an old connector", codes().join("|") === CURL && !$("bot-body").querySelector("img") && !/rm -rf|boom|onerror/.test($("bot-body").innerHTML) && text().includes("舊版"), text());
+check("strings outside the list are ignored: it counts as an old connector", codes().join("|") === CURL && !$("bot-body").querySelector("img") && !/rm -rf|boom|onerror/.test($("bot-body").innerHTML) && text().includes("版本太舊"), text());
 m = await sent("evil");
 check("and none of it reaches the message", m && !/rm -rf|boom|onerror|\/update/.test(m[1].body), JSON.stringify(m));
 await open("Bad;rm");
