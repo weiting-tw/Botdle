@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [firefox]
+        engine: [webkit, firefox, chromium]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6
@@ -27,4 +27,4 @@ jobs:
       - uses: ./.github/actions/playwright-deps
         with:
           engine: ${{ matrix.engine }}
-      - run: ONLY="swipe to reply" node web/tests/zz-d.mjs firefox || true
+      - run: for i in 1 2 3; do ONLY="swipe to reply" node web/tests/browser.mjs ${{ matrix.engine }} || true; done
