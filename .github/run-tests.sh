@@ -32,7 +32,14 @@ ran=0; failed=()
 
 test_file() { # number of the file: its output is shown as it comes and kept in $tmp, its exit code and seconds follow
   local start=$SECONDS code
+  if [[ ${files[$1]} == *browser.mjs ]]; then
+    PART=1/2 timeout --kill-after=10 600 "$run" "${files[$1]}" < /dev/null > "$tmp/one.log" 2>&1 & local one=$!
+    PART=2/2 timeout --kill-after=10 600 "$run" "${files[$1]}" < /dev/null > "$tmp/two.log" 2>&1; code=$?
+    wait "$one" || code=$?
+    cat "$tmp/one.log" "$tmp/two.log" | tee "$tmp/$1.log"
+  else
   timeout --kill-after=10 600 "$run" "${files[$1]}" < /dev/null 2>&1 | tee "$tmp/$1.log"; code=${PIPESTATUS[0]}
+  fi
   echo "$code $((SECONDS - start))" > "$tmp/$1.part" && mv "$tmp/$1.part" "$tmp/$1.done"
 }
 report() { # number of a file that has ended
