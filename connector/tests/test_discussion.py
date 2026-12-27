@@ -55,7 +55,7 @@ def main():
     e = ev("@hermes 跟 jobs 討論午餐")
     ctx = botdle.channel_context(e, first_turn=True)
     check("lists the other bots, not itself", "@echo" in ctx and "@jobs（離線）" in ctx and "@hermes" not in ctx, ctx)
-    check("explains how to bring in another bot", "@它的名字" in ctx and "5 輪" in ctx, ctx)
+    check("explains how to bring in another bot", "半形的 @ 接著它的名字" in ctx and "5 輪" in ctx, ctx)
 
     e = ev("@hermes 你覺得呢", hop=1, sender={"kind": "agent", "agent_handle": "jobs", "display_name": "Jobs"},
            recent=[{"body": "@jobs 先查一下 @echo", "sender": {"kind": "human", "display_name": "owner"}},
@@ -63,7 +63,7 @@ def main():
     ctx = botdle.channel_context(e, first_turn=False)
     check("recent messages are shown with @ neutralised", "＠jobs 先查一下 ＠echo" in ctx and "@jobs 先查" not in ctx, ctx)
     check("recent bot messages are labelled as bots", "@jobs（bot）：我查好了" in ctx, ctx)
-    check("a bot's message reminds about mentioning", "@它的名字" in ctx, ctx)
+    check("a bot's message reminds about mentioning", "半形的 @ 接著它的名字" in ctx, ctx)
 
     e = ev("@hermes 最後一輪", hop=4, sender={"kind": "agent", "agent_handle": "jobs"})
     check("at the hop limit the reply cannot wake bots", not e.can_wake_bots)
