@@ -26,13 +26,16 @@
 --
 -- Locks: 'botdle.tasks.' and the owner's id, one at a time per owner. Its place in the
 -- order at the top of 20261227040000 and in supabase/README.md is after the delivery events
--- and before the task and the bot: private.task_give goes on to those with it. So a message takes it before it wakes
--- anyone, not when its task is made. Of the other locks of a message it comes after the
--- channel's budget (only bots take that) and before the sender's rate, which task_give's
--- message takes after it. Not taken for an account without a limit.
--- When a plan changes or the limits are switched on while a task_request is on its way, it may
--- find a limit only once it holds the locks after this one. It never waits then: when someone
--- else has the lock, its task goes on the list uncounted, one more than there is room for.
+-- and before the task and the bot: private.task_give goes on to those with it. So a message
+-- takes it before it wakes anyone, not when its task is made, and before any other lock of its
+-- triggers, which run in the order of their names: messages_a_a_task_limit has to be the first.
+-- The bot that sends it, the channel's budget and the sender's rate come after it. A message
+-- that a later trigger refuses may have waited for it, and gets the answer it always got. Not
+-- taken for an account without a limit.
+-- When a plan changes or the limits are switched on while task_requests are on their way, they
+-- may find a limit only once they hold the locks after this one. They never wait then: when
+-- someone else has the lock, the task goes on the list uncounted. So may each of those on their
+-- way at that moment; whatever is sent later finds the list full.
 -- The message that uses up an account's month ends what waits for all its bots, so it wants
 -- events after this lock: private.plan_close_waiting leaves those someone is using.
 --
@@ -124,15 +127,17 @@ declare
 begin
   l := private.task_limit(new.workspace_id);
   if l.owner_id is not null
-     -- Not what gives a task that is on the list (private.task_give).
-     and not exists (select 1 from public.tasks t where t.message_id = new.id)
+     -- Not what gives a task that is on the list (private.task_give). A browser's own id says
+     -- nothing: private.messages_e2e, which comes later, replaces it.
+     and ((select auth.role()) is not distinct from 'authenticated'
+          or not exists (select 1 from public.tasks t where t.message_id = new.id))
      and private.tasks_full(l.owner_id, l.at_once) then
     new.task_listed := false;
   end if;
   return new;
 end;
 $$;
-create trigger messages_b_task_limit
+create trigger messages_a_a_task_limit
   before insert on public.messages
   for each row when (new.type = 'task_request')
   execute function private.messages_task_limit();
@@ -598,7 +603,7 @@ $function$;
 -- (tasks stay as they are, and what was left out is only no longer marked), in one
 -- transaction. If it stops because of a lock that a job of the hub has, nothing has
 -- changed: run it again.
---   drop trigger messages_b_task_limit on public.messages;
+--   drop trigger messages_a_a_task_limit on public.messages;
 --   drop trigger tasks_b_limit on public.tasks;
 --   put back public.hub_plan_status, hub_send_message, hub_poll and hub_bot_read: their
 --     files in supabase/db-functions as they were before this migration

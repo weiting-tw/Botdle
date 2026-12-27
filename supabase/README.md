@@ -888,7 +888,7 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   search and the lock it may have been given anew.
 - The order of locks: the bot's token, workspace, channel, delivery events, the
   owner's place on the list (`private.tasks_full`, only with a plan limit; it counts under its
-  lock; who comes to it later than here only tries, see "Plans and invite codes"), task, its assignment, bots, connectors, other assignments. Several connectors go in the
+  lock; a message takes it in its first trigger, `messages_a_a_task_limit`; who comes to it later than here only tries, see "Plans and invite codes"), task, its assignment, bots, connectors, other assignments. Several connectors go in the
   order of their bots' ids (`private.messages_dispatch`). Keep to it, also in a function that has
   nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
   fixed order; for the owner's place it is `task_limit_race.py`. One exception: a bot that takes
@@ -900,7 +900,7 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   |---|---|
   | a person's call on a task (`task_lock`), `hub_reassign_task` | workspace (share), channel (share), events, task, assignment, bot (share), connectors |
   | `hub_task_add` | workspace (share), channel (share), events of a `task_request`, the owner's place, its new task, then as above when it is given to a bot |
-  | a `task_request`, of a person or a bot | token and the event it answers (a bot), the owner's place, its new task, bots (share), connectors |
+  | a `task_request`, of a person or a bot | token and the event it answers (a bot), the owner's place, the bot that sends it (share), the channel's budget, its new task, bots (share), connectors |
   | a bot's call on a task | token, channel (share), events, task, assignment, bot (share) |
   | a bot's answer (`hub_send_message`) | token, event, task, its assignment, bots (share), connectors |
   | `hub_set_member_role`, `hub_set_member_name`, `hub_rename_workspace` | workspace |
@@ -1032,13 +1032,13 @@ lock per owner (`private.tasks_full`); its place in the order of locks is under 
 
 Two things that may happen, both rare:
 
-- At the moment a plan changes or `enforce` goes on, a `task_request` already on its way may go on
-  the list without being counted, one more than there is room for. It had no limit when it began and
-  holds later locks by the time it finds one, so it does not wait for the owner's
-  (`pg_try_advisory_xact_lock`), or messages would fail.
-- One person who sends a text and a `task_request` in one REST request, and another `task_request` at
-  the same time, may have one of the two refused by a deadlock: send it again. The page sends one
-  message at a time and never does this.
+- At the moment a plan changes or `enforce` goes on, every `task_request` already on its way may go
+  on the list without being counted, so there can be more than there is room for. None is added after
+  that. They had no limit when they began and hold later locks by the time they find one, so they do
+  not wait for the owner's (`pg_try_advisory_xact_lock`), or messages would fail.
+- When one person sends a text and a `task_request` in one REST request, and another `task_request` at
+  the same time, a deadlock may refuse one of the messages, also one of someone else who waits behind
+  them for the same owner's list: send it again. The page sends one message at a time and never does this.
 
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
 a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.

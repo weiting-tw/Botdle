@@ -5,10 +5,10 @@
      in one statement
   3. the same message twice; someone who takes the place and then doesn't
   4. a task ends while another is added
-  5. who waits for the place holds nothing that the one before still needs, also when a plan
-     changes or the limits are switched on while a task_request is on its way
+  5. who waits for the place holds nothing that the one before still needs, also when bots go on
+     after a pause, a plan changes or the limits are switched on while a task_request is on its way
   6. everything at once, over two workspaces of one owner: no deadlock, never more than the limit;
-     and once more while plans change and the limits go on and off: no deadlock
+     once more while plans change and the limits go on and off, and once while bots are paused and go on
   7. a workspace, a channel or an account is deleted, a bot revoked, as someone adds a task
 
 Two sessions need committed rows, so this makes throwaway workspaces and deletes them at the
@@ -33,16 +33,25 @@ FULL = "ERROR 55000 task_limit: "
 
 
 def main():
-    admin, first, second, third = (Session() for _ in range(4))
+    admin, first, second, third, sweep = (Session() for _ in range(5))
     for s in (first, second):
         s.run("set role service_role")
 
-    def waiting(s):
+    def waiting(s, by=None):
         for _ in range(200):
-            if admin.run(f"select wait_event_type from pg_stat_activity where pid = {s.pid}") == "Lock":
+            if (by or admin).run(f"select wait_event_type from pg_stat_activity where pid = {s.pid}") == "Lock":
                 return True
             time.sleep(0.05)
         return False
+
+    def came_to_rest(s, what, by):
+        """Its statement with `what` in it waits for a lock, or is done in an open transaction: which."""
+        for _ in range(200):
+            got = by.run(f"select coalesce(nullif(wait_event_type, 'Client'), state) from pg_stat_activity where pid = {s.pid} and query like '%{what}%'")
+            if got in ("Lock", "idle in transaction"):
+                return got
+            time.sleep(0.05)
+        return got
 
     def user():
         return admin.run(f"insert into auth.users (id, email, aud, role) select u, '{MAIL}-' || u || '@example.test', 'authenticated', "
@@ -177,6 +186,19 @@ def main():
         r2 = first.answer()
         check("one ends while the second waits: it sees the room", waited and (r1, r2, r3) == ("false", "false", "done") and used() == 2, (waited, r1, r2, r3))
 
+        # The id a browser sends is not the message's: it says nothing about a task that is there.
+        left(0)
+        given = admin.run(say(text="@one do it", kind="task_request"))
+        a = admin.run(say())
+        first.run(f"select set_config('request.jwt.claims', '{{\"sub\": \"{owner}\", \"role\": \"authenticated\"}}', false)")
+        first.run("set role authenticated")
+        waited, r1, m = both(add(a), "insert into public.messages (id, workspace_id, channel_id, sender_kind, sender_user_id, type, body) "
+                             f"values ('{given}', '{ws}', '{ch}', 'human', '{owner}', 'task_request', 'one more') returning id")
+        first.run("select set_config('request.jwt.claims', '', false)")
+        first.run("set role service_role")
+        check("a browser's task_request waits for the place as well, whatever id it sends", waited and r1 == "false" and m not in ("", given)
+              and listed(m) == "false false 0" and used() == 2, (waited, r1, m, used()))
+
         # 5. The one that adds a task goes on to wake its bot, with a message of that person.
         full = f"select private.tasks_full('{owner}', 2)"
         for what, sql in (("a person", say(text="@one do it", kind="task_request")),
@@ -192,6 +214,32 @@ def main():
             m = first.answer()
             check(f"a task_request of {what} waits before it holds the bot: adding a task and giving it to that bot goes through",
                   waited and r1 == "false" and listed(m) == "false false 1", (waited, r1, m))
+        # Two bots go on after a pause, one row after the other in the order of their ids, while the first
+        # is given work and the second sends a task_request. The second waits for the owner's place, and
+        # holds nothing the other two need.
+        (_, gets), (sends, sender) = sorted(bots, key=lambda b: b[1])
+        handle = admin.run(f"select handle from public.agents where id = '{gets}'")
+        for what in ("a task_request", "adding a task"):
+            left(1)
+            a = admin.run(say())
+            admin.run(f"update public.agents set plan_pause = 'connections' where id in ('{gets}', '{sender}')")
+            admin.run("begin")
+            admin.run(full)
+            second.send(say(text=f"@{handle} do it", kind="task_request") if what == "a task_request" else add(a, to=gets))
+            waited = waiting(second, third)
+            first.send(f"select public.hub_send_message('{sends}', '{ch}', 'on it', null, null, 'task_request')->>'message_id'")
+            waited = waited and waiting(first, third)
+            sweep.run("begin")
+            sweep.send(f"select private.plan_sweep('{owner}')")
+            free = came_to_rest(sweep, "plan_sweep", third)
+            admin.run("commit")
+            r3 = sweep.answer()
+            met = waiting(second)
+            sweep.run("commit")
+            r1, m = second.answer(), first.answer()
+            check(f"bots go on after a pause while one is given work ({what}) and one sends a task_request: all three go through",
+                  waited and free == "idle in transaction" and met and not any(x.startswith("ERROR") for x in (r1, m, r3))
+                  and listed(m) == "false false 0" and used() == 2, (waited, free, met, r1, m, r3))
         # The message that uses up the month ends what waits for the owner's bots. One of them is answering.
         left(1)
         m = admin.run(say(text="@one hello"))
@@ -253,7 +301,7 @@ def main():
         rnd = random.Random(7)
         plan = [[rnd.random() for _ in range(4)] for _ in range(6 * 60)]
 
-        def work(k):
+        def work(k, to=("@two do it", "@one do it")):
             s = Session()
             s.run("set role service_role")
             for a, b, c, d in plan[k::6]:
@@ -266,7 +314,7 @@ def main():
                     r = s.run(say((w, at), who, f"@{handle} do it", "task_request"))
                 elif a < 0.6:  # a bot hands on what it was given
                     e = s.run(f"select id from public.delivery_events where agent_id = '{bot}' and state = 'dispatched' order by id desc limit 1")
-                    r = s.run(f"select public.hub_send_message('{token}', '{at}', '@{('two', 'one')[int(d * 2)]} do it', null, {e or 'null'}, 'task_request')->>'message_id'")
+                    r = s.run(f"select public.hub_send_message('{token}', '{at}', '{to[int(d * 2)]}', null, {e or 'null'}, 'task_request')->>'message_id'")
                 elif a < 0.75:  # what was left out, while its bot may be at it
                     m = s.run(f"select id from public.messages where workspace_id = '{w}' and task_listed is false order by created_at desc limit 1")
                     r = s.run(add(m, who)) if m else ""
@@ -321,6 +369,35 @@ def main():
         admin.run("update private.plan_settings set enforce = true")
         check("once more, while the plan changes and the limits go on and off: nobody gets an error", not bad and turns[0] > 20, (turns, len(bad), bad[:3]))
 
+        # Bots are paused and go on. Every message of a bot in this channel takes its budget as well. The
+        # bots' task_requests wake nobody here: this is about who waits for the owner's place, not about
+        # one bot waking another.
+        left(0)
+        stop.clear()
+        admin.run(f"update public.channels set daily_message_budget = 100000 where id = '{ch}'")
+
+        def pause():
+            s, n = Session(), 0
+            while not stop.is_set():
+                n += 1
+                for _, bot in bots + bots2:
+                    s.run(f"update public.agents set plan_pause = 'connections' where id = '{bot}'")
+                r = s.run(f"select private.plan_sweep('{owner}')")
+                if r.startswith("ERROR"):
+                    with lock:
+                        bad.append(("sweep", r))
+            turns.append(n)
+        turns, threads, eye = [], [threading.Thread(target=work, args=(k, ("on it", "on it"))) for k in range(6)], threading.Thread(target=pause)
+        eye.start()
+        for x in threads:
+            x.start()
+        for x in threads:
+            x.join()
+        stop.set()
+        eye.join()
+        check("once more, while bots are paused and go on: nobody gets an error, never more than two", not bad and turns[0] > 5 and used() <= 2,
+              (turns, len(bad), bad[:3], used()))
+
         # 7.
         for what in ("channel", "bot", "account"):
             wrong = []
@@ -356,6 +433,7 @@ def main():
         second.run("rollback")
         first.run("rollback")
         third.run("rollback")
+        sweep.run("rollback")
         admin.run("rollback")
         admin.run(f"update private.plans set bot_messages_per_month = {month} where id = 'free'")
         admin.run(f"update private.plan_settings set enforce = {settings[0]}, human_messages_per_minute = {settings[1]}, bot_messages_per_hour = {settings[2]}")

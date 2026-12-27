@@ -85,6 +85,9 @@ begin
   update public.agents set audience = 'members' where workspace_id = ws;
   update private.plan_settings set human_messages_per_minute = 1000, bot_messages_per_hour = 1000;
 
+  perform pg_temp.ok('the owner''s place is the first thing a message asks for', (select g.tgname = 'messages_a_a_task_limit' from pg_trigger g
+    where g.tgrelid = 'public.messages'::regclass and not g.tgisinternal and g.tgtype & 7 = 7 order by g.tgname limit 1)); -- before, insert, each row
+
   -- 1. Off, as it comes ---------------------------------------------------------
   perform pg_temp.ok('two on the free plan, no limit on Pro', (select jsonb_object_agg(id, tasks_at_once) from private.plans where id in ('free', 'pro'))
     = '{"free": 2, "pro": null}');
@@ -336,7 +339,43 @@ begin
     and not exists (select 1 from public.messages q where q.channel_id = gen and private.message_text(q) like 'off %' and q.task_listed is not null));
   update private.plan_settings set enforce = true;
 
-  -- 10. The edges of the number ----------------------------------------------------------------------------
+  -- 10. What is refused for something else -----------------------------------------------------------------
+  delete from public.tasks where workspace_id in (ws, ws2);
+  perform pg_temp.new(gen, u), pg_temp.new(gen, u);
+  insert into public.channels (workspace_id, name, created_by) values (ws, 'aside', u) returning id into side;
+  insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission) select ws, side, 'agent', i, 'task' from unnest(array[one, two]) i
+    on conflict do nothing;
+  for r, m in select * from (values ('its owner turned it off', gen), ('the channel is paused', side), ('the budget is used up', side), ('the channel is archived', side)) v loop
+    if r like 'its owner%' then
+      insert into public.bot_permission_blocks (workspace_id, agent_id, action, layer) values (ws, one, 'create_tasks', 'bot_owner');
+    elsif r like '%paused' then
+      update public.channels set paused_at = now() where id = side;
+    elsif r like '%used up' then
+      update public.channels set paused_at = null, daily_message_budget = 1 where id = side;
+      insert into public.messages (workspace_id, channel_id, sender_kind, sender_agent_id, body)
+        select ws, side, 'agent', one, 'x' where not exists (select 1 from public.messages where channel_id = side and sender_kind = 'agent');
+    else
+      update public.channels set daily_message_budget = null, archived_at = now() where id = side;
+    end if;
+    code := format('select public.hub_send_message(%L, %L, ''@two do it'', null, null, ''task_request'')', k1, m);
+    full_error := pg_temp.hub(code);
+    update private.plan_settings set enforce = false;
+    perform pg_temp.ok('a bot''s task_request that is refused because ' || r || ': the same answer as without limits', full_error like 'ERROR%'
+      and full_error = pg_temp.hub(code), full_error);
+    update private.plan_settings set enforce = true;
+    delete from public.bot_permission_blocks where agent_id = one;
+  end loop;
+  insert into public.channels (workspace_id, name, created_by, e2e, visibility) values (ws, 'locked', u, true, 'private') returning id into m;
+  perform pg_temp.ok('a person''s, in an archived or an end-to-end encrypted channel or by who is not in the workspace: not a word of the list', (select bool_and(a like 'ERROR%' and a not like '%task_limit%') from (values
+      (pg_temp.hub('insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) values (%L, %L, ''human'', %L, ''task_request'', ''x'')', ws::text, side::text, u::text)),
+      (pg_temp.hub('insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) values (%L, %L, ''human'', %L, ''task_request'', ''x'')', ws::text, m::text, u::text)),
+      (pg_temp.web(x, 'insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) values (%L, %L, ''human'', %L, ''task_request'', ''x'')', ws::text, gen::text, x::text))) v (a)));
+  update public.channels set archived_at = null, hop_limit = 1 where id = side;
+  j := pg_temp.j(pg_temp.hub('select public.hub_send_message(%L, %L, ''@two do it'', null, null, ''task_request'')', k1, side::text));
+  perform pg_temp.ok('... and one that is a reply too many is sent, wakes nobody and is not on the list', j->'task_listed' = 'false'
+    and (pg_temp.ev((j->>'message_id')::uuid, two)).id is null, j::text);
+
+  -- 11. The edges of the number ----------------------------------------------------------------------------
   update private.plans set tasks_at_once = 0 where id = 'free';
   perform pg_temp.ok('0: none', pg_temp.add(x, pg_temp.say(other, x, 'x')) like '%task_limit: at most 0 %');
   update private.plans set tasks_at_once = null where id = 'free';
