@@ -188,7 +188,7 @@ begin
   -- like the good one below, with what makes it wrong done before and taken back.
   select * into b from keys where device = dev;
   for c in select * from (values
-      ('taken away', format('update public.connectors set status = ''revoked'' where agent_id = %L', a), format('update public.connectors set status = ''online'' where agent_id = %L', a), up),
+      ('taken away', format('update public.connectors set status = ''revoked'', revoked_at = now() where agent_id = %L', a), format('update public.connectors set status = ''online'', revoked_at = null where agent_id = %L', a), up),
       ('a computer that was cut off', format('update public.connector_credentials set revoked_at = now() where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a),
          format('update public.connector_credentials set revoked_at = null where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a), up),
       ('archived', format('update public.agents set archived_at = now() where id = %L', a), format('update public.agents set archived_at = null where id = %L', a), up),
