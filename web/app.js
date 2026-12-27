@@ -899,7 +899,7 @@ function renderDelete() {
 }
 function openDelete(c) {
   deleting = { c, busy: false };
-  $("delete-form").reset(); $("delete-msg").textContent = "";
+  $("delete-form").reset(); $("delete-msg").textContent = ""; $("delete-more").open = false;
   // Copying fills nothing in: pasting it is the step that keeps this from happening by mistake. The focus moves within
   // the press, as an iPhone opens its keyboard only then.
   const copy = copyChip(c.name, "channel");
@@ -1060,6 +1060,7 @@ function renderPaused(ch) {
   if (had && !on && !touch) $("body").focus(); // the button is gone
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
+const learnMore = (...inside) => el("details", { class: "learn-more" }, el("summary", {}, t("more.about")), ...inside);
 function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", "data-i18n": "copy", onclick: () => copyText(text, what, b) }, t("copy"));
   return b;
@@ -1571,13 +1572,15 @@ function showIcon(a, state, why = "") {
   const box = [el("div", { class: "icon-now" }, face(a.handle))];
   if (state.allowed) {
     const inp = el("input", { type: "file", accept: ICON_TYPES, hidden: true, onchange: () => { if (inp.files[0]) pickIcon(a, state, inp.files[0]); } });
-    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")));
+    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")), learnMore(el("p", { class: "help" }, t("icon.help.more"))));
   } else {
     box.push(el("div", { class: "fix" }, el("div", {}, t(state.yours ? "icon.plan.yours" : "icon.plan.theirs", { name })), state.stored ? el("div", {}, t("icon.kept", { name })) : null,
       state.yours ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("icon-sheet"); closeSheet("bot-sheet"); openPlan(); } }, t("plan.open"))) : null), msg);
   }
   if (state.stored) box.push(el("button", { type: "button", class: "wide", onclick: () => dropIcon(a, state) }, t(state.allowed ? "icon.builtin" : "icon.delete")));
+  const read = !!$("icon-body").querySelector(".learn-more")?.open;
   $("icon-body").replaceChildren(...box);
+  if (read && state.allowed) $("icon-body").querySelector(".learn-more").open = true;
 }
 async function pickIcon(a, state, file) {
   const type = SAME_TYPE[file.type] ?? file.type;
@@ -2196,13 +2199,14 @@ function renderChannelHead() {
 // What the hub answered about this channel's brief and roster, or null.
 const aboutHere = () => S.about?.channel === S.channelId ? S.about : null;
 const BRIEF = { goal: 500, scope: 1000, done_when: 1000, notes: 2000 }; // the hub's limits
+const briefMore = () => learnMore(el("p", { class: "help" }, t("brief.help.more")));
 function renderBrief(ch) {
   const box = $("channel-brief"), about = aboutHere();
   if (ch && box.querySelector("form")?.dataset.channel === ch.id) return; // someone is writing
   if (!ch || !about) return fill(box, []);
   const b = about.brief, written = Object.keys(BRIEF).filter((k) => b?.[k]), may = about.admin && !ch.archived_at;
   const by = b && el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) }));
-  fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
+  fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), briefMore(),
     !written.length && el("p", { class: "muted small" }, t("brief.none")), !written.length && by,
     (written.length > 0 || may) && el("div", { class: "rows", "data-row": "rows" },
       written.length > 0 && foldRow("brief", el("span", { class: "row-text" }, el("b", {}, t(`brief.${written[0]}`)), el("span", { class: "one-line" }, b[written[0]])),
@@ -2212,7 +2216,7 @@ function renderBrief(ch) {
 function editBrief(ch, b) {
   let version = b?.version ?? 0;
   const msg = el("p", { class: "error", role: "status" }), save = el("button", { class: "primary" }, t("brief.save"));
-  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")),
+  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")), briefMore(),
     Object.entries(BRIEF).map(([k, max]) => { const box = el("textarea", { name: k, rows: k === "goal" ? 2 : 3, maxlength: max }); box.value = b?.[k] ?? "";
       return el("label", {}, t(`brief.${k}`), box); }),
     msg, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBrief(ch); $("brief-edit")?.focus(); } }, t("cancel")), save));
@@ -2230,7 +2234,7 @@ function editBrief(ch, b) {
     } catch (err) {
       const newer = /at version (\d+)/.exec(err.message)?.[1]; // what they wrote stays; saving again is then on purpose
       if (newer) version = Number(newer);
-      msg.textContent = newer ? t("brief.changed", { version }) : t("save.failed", { why: friendly(err) });
+      msg.textContent = newer ? t("brief.changed") : t("save.failed", { why: friendly(err) });
     }
     save.disabled = false;
   });

@@ -3101,7 +3101,7 @@ await Promise.all([
     check("a code that is over: the button for a new one can be read", count && !bad.length && await $("#connect-again.primary").count() === 1, bad);
     await $("#add-sheet .sheet-head button").last().click(); await page.keyboard.press("Escape"); await page.reload(); await $("#messages .msg").first().waitFor();
     await $("#channel-gear").click(); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
-    const said = $("#channel-brief form [role=status]", { hasText: "有人在你編輯" }); await said.waitFor();
+    const said = $("#channel-brief form [role=status]", { hasText: "剛才有人改了" }); await said.waitFor();
     const [mine, form] = [await said.boundingBox(), await $("#channel-brief form").boundingBox()];
     check("a brief that someone else changed: that is said across the whole form", mine.width > form.width * 0.9, { mine, form });
   }),
