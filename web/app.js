@@ -371,19 +371,24 @@ function health(c) {
 const everyText = (secs) => howLong(secs, "every.");
 const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
-// What starts a bot on its computer: [its name, the line], the name only where there is a choice.
-// "botdle run" alone knows how to run a bot only if that was saved when it was paired. install.sh
-// doesn't save it: it writes a script with the options it was given, which are none for
-// "connect only". So a bot that never ran needs the line for its kind.
-const byInstaller = (c) => { const u = updateCaps(c); return !["clone", "elsewhere", "platform", "connect"].includes(u.manual) && u.auto !== "git" && u.os !== "windows"
-  && !["claude", "hermes", "echo"].some((kind) => c.capabilities?.includes?.(kind)); };
-function startCmds(c, handle) {
-  if (!byInstaller(c)) return [["", runCmd(handle)]];
-  if (hasStarted(c)) return [["", `sh ~/.botdle/run-${handle}.sh`]];
-  const run = `~/.local/bin/${runCmd(handle)}`;
-  return [["Claude Code", `${run} --claude`], ["Hermes", `${run} --hermes`], [t("start.other"), `${run} --command "${t("start.command")}"`]];
+// What starts a bot on its computer. "botdle run" alone knows how to run a bot only if its kind was
+// saved when it was paired. install.sh doesn't save it: it writes a script with the options it was
+// given, which are none for "connect only". So a bot of an unknown kind has a line for each kind:
+// alone if it never ran, else for when its first line asks for one.
+const KINDS = ["claude", "hermes", "echo"];
+const byInstaller = (c) => { const u = updateCaps(c); return !["clone", "elsewhere", "platform", "connect"].includes(u.manual) && u.auto !== "git" && u.os !== "windows"; };
+const knowsKind = (c) => KINDS.some((kind) => c.capabilities?.includes?.(kind));
+function startRows(c, handle) {
+  if (knowsKind(c)) return [cmdRow(runCmd(handle))];
+  const here = byInstaller(c), run = `${here ? "~/.local/bin/" : ""}${runCmd(handle)}`;
+  const kinds = [["Claude Code", "--claude"], ["Hermes", "--hermes"], ["Echo", "--echo"], [t("start.other"), `--command "${t("start.command")}"`]]
+    .flatMap(([name, how]) => [el("div", { class: "help" }, name), cmdRow(`${run} ${how}`)]);
+  if (here) kinds.push(el("div", { class: "help" }, t("start.path")));
+  if (!hasStarted(c)) return kinds;
+  const key = `start|${handle}`, more = el("details", { class: "start-kinds", ontoggle: () => { S.openSteps[more.open ? "add" : "delete"](key); } }, el("summary", {}, t("start.which")), ...kinds);
+  more.open = S.openSteps.has(key);
+  return [cmdRow(here ? `sh ~/.botdle/run-${handle}.sh` : run), more];
 }
-const startRows = (cmds) => [cmds.length > 1 && el("div", {}, t("start.which")), ...cmds.flatMap(([name, cmd]) => [name && el("div", { class: "help" }, name), cmdRow(cmd)])].filter(Boolean);
 // What the owner should do about a connector, in one sentence, or null. wait: how the
 // one line under a message says it.
 function fixFor(c, handle) {
@@ -391,8 +396,8 @@ function fixFor(c, handle) {
   if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }) };
   if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted") };
   if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor") };
-  if (h.notStarted) return { wait: "chain.wait.idle", text: t("fix.idle"), cmds: startCmds(c, handle) };
-  if (h.offline) return { wait: "chain.wait.offline", text: t("fix.offline"), cmds: startCmds(c, handle) };
+  if (h.notStarted) return { wait: "chain.wait.idle", text: t(knowsKind(c) ? "fix.idle" : "fix.idle.pick"), start: () => startRows(c, handle) };
+  if (h.offline) return { wait: "chain.wait.offline", text: t("fix.offline"), start: () => startRows(c, handle) };
   if (h.authFailed) return { wait: "chain.wait.auth", text: t("fix.auth") };
   return null;
 }
@@ -429,17 +434,19 @@ function cameBack(msg, agentId, since) {
   return { answer, asked: ask && approvalStatus(S.approvals.find((a) => a.request_message_id === ask.id)) };
 }
 // Why no answer comes now from a bot that has the message, and what to do; null while one still can.
-function leftOff(conn, agent) {
+// owes: it was handed the message and has not answered yet. The hub lets that first answer through
+// when the bot is paused by its plan, but nothing after it.
+function leftOff(conn, agent, owes) {
   const because = (code, fix) => ({ says: t("chain.left.why", { why: t(`why.${code}`) }), hint: fix ?? t("chain.fix", { fix: t(`why.${code}.fix`) }) });
   const c = conn?.status === "revoked" ? liveConnector(conn.agent_id) : conn; // it may have connected anew
   if (conn && !c) return because("revoked");
   if (!agent) return null;
   if (!S.members.some((m) => m.agent_id === agent.id)) return because("not_in_channel", addItHint(agent));
-  if (agent.plan_pause) return because("plan_paused");
+  if (agent.plan_pause && !owes) return because("plan_paused");
   const fix = c && fixFor(c, agent.handle);
   return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
 }
-const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), ...startRows(fix.cmds ?? []));
+const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), ...fix.start?.() ?? []);
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
 const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
   : el("span", {}, t("chain.addit"), el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
@@ -523,7 +530,7 @@ function chainFor(msg) {
       }
     }
     // It has the message and still owes an answer, and none comes while it is away: that is no 👀.
-    const left = ["work", "asks", "later"].includes(seen) && !(asks && S.at) ? leftOff(conn, agent) : null;
+    const left = ["work", "asks", "later"].includes(seen) && !(asks && S.at) ? leftOff(conn, agent, seen === "work") : null;
     if (left) { cls = "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
     else if (ASKED[seen]) { cls = seen; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
@@ -603,7 +610,7 @@ function botsAtWork() {
   const ids = new Set();
   for (const l of work.values()) {
     const c = l && S.connectors.find((x) => x.id === l.connector_id);
-    if (!c || !health(c).online || leftOff(c, S.agents.find((a) => a.id === c.agent_id))) continue; // the line under the message says why
+    if (!c || !health(c).online || leftOff(c, S.agents.find((a) => a.id === c.agent_id), true)) continue; // the line under the message says why
     const heard = Math.max(...[l.at, c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((x) => new Date(x).getTime()));
     if (Date.now() - heard < WORK_QUIET) ids.add(c.agent_id);
   }
@@ -1073,7 +1080,7 @@ function renderPaused(ch) {
   box.replaceChildren(...(on ? [el("span", {}, t("paused.note")), may ? el("button", { type: "button", id: "paused-resume", onclick: () => savePause(channelById(ch.id) ?? ch, false) }, t("option.resume")) : el("span", {}, t("paused.ask"))] : []));
   if (had && !on && !touch) $("body").focus(); // the button is gone
 }
-const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
+const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, ...cmd.split(/( --[\w-]+)/).map((x) => x.startsWith(" --") ? [" ", el("span", { class: "flag" }, x.slice(1))] : x).flat()), copyChip(cmd, "command"));
 function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", "data-i18n": "copy", onclick: () => copyText(text, what, b) }, t("copy"));
   return b;
@@ -1406,7 +1413,7 @@ function stateRows(a, h, all, live, limits, edits) {
     a.plan_pause === "choice" && botOwner(a) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
   const fix = main ? fixFor(main, a.handle) : { text: t(all.length > live.length ? "fix.revoked" : "fix.none") };
   // Yellow is for what needs someone now; the rest only says how things are.
-  if (fix) box.push(el("div", { class: main && health(main).authFailed ? "fix" : "fix quiet", "data-id": "fix" }, el("div", {}, fix.text), ...startRows(fix.cmds ?? [])));
+  if (fix) box.push(el("div", { class: main && health(main).authFailed ? "fix" : "fix quiet", "data-id": "fix" }, el("div", {}, fix.text), ...fix.start?.() ?? []));
   if (limits) box.push(limits);
   if (S.guard?.failed) box.push(guardFailed());
   const stale = botUpdate(a);
@@ -6249,7 +6256,7 @@ function renderConnectStatus() {
   if (h.notStarted) {
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
-      t("add.idle.help"), ...startRows(startCmds(conn, c.handle)));
+      t(knowsKind(conn) ? "add.idle.help" : "add.idle.pick"), ...startRows(conn, c.handle));
     return;
   }
   box.classList.add("ok");

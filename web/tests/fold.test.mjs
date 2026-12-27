@@ -395,6 +395,11 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("it said later and was taken out of the channel: the line says so", said("s1") === "@away 收到了，但這個 bot 沒有加入此頻道" && !!li("s1").querySelector(".stuck .hint button"), said("s1"));
   await show(promised, { members, agents: agents.map((a) => a.id === "a4" ? { ...a, plan_pause: "quota" } : a) });
   check("it said later and its plan paused it: the line says so", said("s1") === "@away 收到了，但這個 bot 被方案暫停了", said("s1"));
+  const paused = agents.map((a) => a.id === "a4" ? { ...a, plan_pause: "quota" } : a), working = chain("s1", "a4", "dispatched", "processing").map((l) => ({ ...l, connector_id: "c4", detail: {} }));
+  await show(working, { agents: paused });
+  check("paused while it answers: that answer still comes, so it is at work", said("s1") === "👀：@away 處理中", said("s1"));
+  await show(working, { connectors: gone });
+  check("paused, and its program stopped too: the line says that no answer came", said("s1") === "@away 收到了，但後來沒有回應", said("s1"));
   await show(promised.map((l) => l.detail.reaction ? { ...l, detail: { no_reply: true } } : l), { agents, connectors: gone });
   check("one that has seen it and is done owes nothing: gone or not, the same", said("s1") === "👀：@away 看過了", said("s1"));
 
