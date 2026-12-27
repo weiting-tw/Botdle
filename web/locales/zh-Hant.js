@@ -1867,7 +1867,7 @@ export default {
     "err.e2e.keys": "你的鑰匙在別的裝置換過了，請重新整理頁面再試一次",
     "share": "分享",
     "share.label": "把 {who} 的訊息分享給 bot",
-    "share.lead": "透過 MCP 連線的 bot 進不了 🔒 頻道。你可以挑幾則訊息，送到它所在的一般頻道，**每次都由你看過才送**。",
+    "share.lead": "有些 bot 進不了 🔒 頻道。你可以挑幾則訊息，送到它所在的一般頻道，**每次都由你看過才送**。",
     "share.pick": "要分享哪幾則",
     "share.count": "選了 {n} 則，最多 {max} 則",
     "share.to": "分享給",

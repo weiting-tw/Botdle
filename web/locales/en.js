@@ -1867,7 +1867,7 @@ export default {
     "err.e2e.keys": "Your keys were changed on another device. Reload the page and try again",
     "share": "Share",
     "share.label": "Share {who}'s message with a bot",
-    "share.lead": "Bots connected with MCP can't be in a 🔒 channel. Pick messages to send to a normal channel that the bot is in. **Nothing goes out before you have seen it**.",
+    "share.lead": "Some bots can't be in a 🔒 channel. Pick messages to send to a normal channel that the bot is in. **Nothing goes out before you have seen it**.",
     "share.pick": "Which messages",
     "share.count": "{n} picked, {max} at most",
     "share.to": "Share with",
