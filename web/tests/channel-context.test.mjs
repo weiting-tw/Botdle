@@ -48,7 +48,7 @@ function from(t) {
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { if (["task_list", "waiting_on_me"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state"].includes(fn)) return { data: false, error: null }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
+  from, rpc: async (fn, args) => { if (["task_list", "waiting_on_me"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state", "my_workspaces", "workspace_seen"].includes(fn)) return { data: false, error: null }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
   removeChannel: () => {},
@@ -138,7 +138,8 @@ check("news from the hub leaves a form that is being filled in alone", field("go
 hubError = "the brief was changed meanwhile: it is at version 4";
 T.channel_briefs[0].version = 4;
 await submit();
-check("changed by someone else meanwhile: says so and keeps the text", field("goal")?.value === "換一個目標" && brief().textContent.includes("有人"), brief().textContent);
+check("changed by someone else meanwhile: says so and keeps the text", field("goal")?.value === "換一個目標" && brief().textContent.includes("有人")
+  && brief().querySelector("form > .error")?.textContent.includes("有人"), brief().textContent);
 hubError = null;
 await submit();
 check("saving again goes over that version, knowingly", hubCalls.filter(([p]) => p === "/owner/channels/ch1/brief").map(([, b]) => b.version).join() === "3,4", JSON.stringify(hubCalls));

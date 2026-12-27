@@ -19,6 +19,10 @@ import zhHant from "../locales/zh-Hant.js";
 import en from "../locales/en.js";
 
 const engine = process.argv[2] ?? "chromium";
+const ONLY = process.env.ONLY; // part of a name: only the parts that have it
+// 1/2: the first of every two parts, 2/2: the second. With ONLY, of those that it leaves. The run on GitHub needs two computers.
+const PART = process.env.PART || "1/1", [mine, of] = /^[1-9]\d*\/[1-9]\d*$/.test(PART) ? PART.split("/").map(Number) : [];
+if (!(mine <= of)) { console.error(`PART is not one share of all, such as 1/2: ${PART}`); process.exit(1); }
 const built = mkdtempSync(join(tmpdir(), "botdle-web-"));
 execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", built, "81"], { stdio: "inherit" });
 site.root = built;
@@ -95,7 +99,10 @@ function project() {
 }
 const PLAN = { enforced: true, plan: "pro", source: "manual", expires_at: null, choice: { plan: "pro", units: 10, bots: [] }, bot_messages: { used: 0, limit: 1 }, light_per_bot: 4,
   plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, bot_messages_per_month: 30000, own_icon: true }] };
+// What the consent page asks about the agent "Sample Agent": whose bot it may be, and where. more: what is different.
+const places = (names, more) => () => ({ client: { id: "client1", name: "Sample Agent" }, workspaces: names.map((name, i) => ({ id: `w${i + 1}`, name, mine: i < 2 })), chosen: null, connected: null, problem: null, ...more });
 const HUB = {
+  "/owner/mcp/workspaces": places(["小安的工作區"]), "/owner/mcp/workspace": (b) => ({ workspace_id: b.workspace_id }),
   "/owner/workspace-invites/list": () => ({ invites: [] }),
   "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: U } }), "/owner/plan": () => PLAN,
   "/owner/attachments/urls": (b, p) => ({ expires_in: 3600, urls: Object.fromEntries(p.tables.messages.filter((m) => b.message_ids.includes(m.id)).flatMap((m) => m.attachments).map((a) => [a.path, `${SUPABASE_URL}/storage/v1/object/sign/attachments/${a.path}?token=sample`])) }),
@@ -114,11 +121,13 @@ function answer(p, req) { // -> [status, body, headers]
   if (path === "/auth/v1/otp") return [200, {}];
   if (path === "/auth/v1/settings") return [200, { passkeys_enabled: !!p.passkeys }]; // p.passkeys: the list of them, where they are on
   if (path === "/auth/v1/passkeys" && p.passkeys) return [200, p.passkeys];
+  if (path === "/auth/v1/passkeys/registration/options" && p.passkeys) return [200, { challenge_id: "ch2", options: { challenge: "Y2hhbGxlbmdl", rp: { id: "127.0.0.1", name: "Botdle" }, user: { id: "dTE", name: "me", displayName: "me" }, pubKeyCredParams: [{ type: "public-key", alg: -7 }] }, expires_at }];
+  if (path === "/auth/v1/passkeys/registration/verify" && p.passkeys) { const made = { id: `made${p.passkeys.length}`, friendly_name: "Bitwarden", created_at: new Date().toISOString() }; p.passkeys = [...p.passkeys, made]; return [200, made]; }
   if (path === "/auth/v1/passkeys/authentication/options" && p.passkeys) return [200, { challenge_id: "ch1", options: { challenge: "Y2hhbGxlbmdl", rpId: "127.0.0.1", timeout: 300000, userVerification: "preferred" }, expires_at: expires_at }];
   if (path === "/auth/v1/passkeys/authentication/verify" && p.passkeys) return [200, session];
   if (path === "/auth/v1/user") return [200, user];
   if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
-  if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
+  if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { id: "client1", name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
   if (path.startsWith("/storage/v1/object/upload/sign/")) return [200, { Key: "attachments/x" }];
   if (path.startsWith("/storage/v1/object/sign/attachments/")) return file(path.split("/").pop(), url.searchParams.has("download") && { "Content-Disposition": `attachment; filename="${url.searchParams.get("download")}"` });
   if (path === "/storage/v1/object/bot-icons/ws1/a1/bot.png") return file("bot.png");
@@ -260,11 +269,17 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
       await context.close();
     } };
 }
-const ONLY = process.env.ONLY; // part of a name: only the parts that have it
-let walked = 0;
-const part = async (name, options, walk) => {
-  if (ONLY && !name.includes(ONLY)) return;
+// Asked once for each part, in the order they are written, before anything is waited for: each part is in exactly one share.
+// So a part must not count on another one having been walked.
+let named = 0, walked = 0;
+const walks = (name) => {
+  if (ONLY && !name.includes(ONLY)) return false;
+  if (named++ % of !== mine - 1) return false;
   walked++;
+  return true;
+};
+const part = async (name, options, walk) => {
+  if (!walks(name)) return;
   const b = await open(options);
   try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
   await b.close(name);
@@ -795,6 +810,78 @@ for (const [button, action] of [["#approve", "approve"], ["#deny", "deny"]]) {
     check(`consent, ${action}: the right request`, sent.length === 3 && sent.every((r) => r.postData() === JSON.stringify({ action })) && h.apikey === SUPABASE_PUBLISHABLE_KEY && h.authorization === `Bearer ${token}`, h);
   });
 }
+// Where the agent's bot goes. `answers`: "auto" as Auth answers when the agent was allowed before.
+const LONG_PLACE = "一個名字特別長的工作區，專門用來確認超過一行的時候畫面不會被撐開也不會被切掉，後面還有字 workspace-with-a-very-long-name";
+const BACK = "https://agent.example/cb?code=c1&state=s1", auto = (p, req) => /authorizations\/auth1$/.test(req.url()) ? [200, { redirect_url: BACK }] : answer(p, req);
+const YES = "/auth/v1/oauth/authorizations/auth1/consent", CHOOSE = "/functions/v1/api/owner/mcp/workspace", ASK = `${CHOOSE}s`;
+const allowed = (p, req) => req.url().endsWith("/consent") ? [200, { redirect_url: "https://agent.example/cb?did=approve" }] : answer(p, req);
+const at = (b, hub) => { Object.assign(b.p.hub, hub); return b.page.goto(consent); };
+await part("consent, one workspace", { answers: allowed }, async (b) => {
+  const { page, $, p, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["<b>小安</b>"]) }); await $("#details").waitFor();
+  check("consent, one: its name is there, as text", (await $("#info dd").last().innerText()) === "<b>小安</b>" && await $("#info b").count() === 0 && await $("#place").isHidden(), await $("#info").innerHTML());
+  check("consent, one: asked for this agent, by the id Auth gave", call("POST", ASK)[0].postData() === JSON.stringify({ client_id: "client1" }), call("POST", ASK)[0].postData());
+  await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  const order = p.calls.map((r) => new URL(r.url()).pathname).filter((x) => [CHOOSE, YES].includes(x));
+  check("consent, one: written down first, then allowed", order.join() === [CHOOSE, YES].join() && call("POST", CHOOSE)[0].postData() === JSON.stringify({ client_id: "client1", workspace_id: "w1" }), order);
+});
+await part("consent, several workspaces", { answers: allowed, fine: /Failed to load resource/ }, async (b) => {
+  const { page, $, p, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await $("#details").waitFor();
+  check("consent, several: all are there and none is picked", (await $("#places b").allInnerTexts()).join() === ["Home", LONG_PLACE, "Studio"].join() && await $("#places input:checked").count() === 0);
+  check("consent, several: the group has a name, and says which one is someone else's", await page.getByRole("group", { name: "要加到哪個工作區？" }).count() === 1 && (await $("#places .help").allInnerTexts()).join() === "別人邀請你加入的" && await $("#places .kind").nth(2).locator(".help").count() === 1);
+  await $("#approve").click();
+  check("consent, several: Allow without one says what is missing, and allows nothing", (await $("#place-msg").innerText()).includes("先選一個工作區") && !call("POST", YES).length && !call("POST", CHOOSE).length && await $("#places input").first().evaluate((n) => n === document.activeElement));
+  await $("#places .kind").nth(1).click();
+  check("consent, several: the reason goes when one is picked", await $("#place-msg").innerText() === "");
+  p.hub["/owner/mcp/workspace"] = () => [500, { error: "internal_error", message: "internal error" }];
+  await $("#approve").click(); await $("#msg:not(:empty)").waitFor();
+  check("consent, several: when it can't be written down nothing is allowed", !call("POST", YES).length && await $("#approve").isEnabled() && page.url() === consent, call("POST", YES).length);
+  p.hub["/owner/mcp/workspace"] = () => [403, { error: "forbidden", message: "workspace owner or admin required" }];
+  p.hub["/owner/mcp/workspaces"] = places(["Home", "Other"]);
+  await $("#approve").click(); await until(async () => await $("#places b").count() === 2);
+  check("consent, several: no admin there any more: shown anew, with nothing picked", (await $("#places b").allInnerTexts()).join() === "Home,Other" && await $("#places input:checked").count() === 0 && (await $("#msg").innerText()).includes("變了") && !call("POST", YES).length);
+  p.hub["/owner/mcp/workspace"] = (x) => ({ workspace_id: x.workspace_id });
+  await $("#places input").nth(1).check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, several: the one that was picked", call("POST", CHOOSE).at(-1).postData() === JSON.stringify({ client_id: "client1", workspace_id: "w2" }) && call("POST", YES).length === 1);
+});
+await part("consent, chosen before", { answers: allowed }, async (b) => {
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w2" }) }); await b.$("#details").waitFor();
+  check("consent, chosen before: that one is picked", await b.$("#places input:checked").inputValue() === "w2");
+});
+await part("consent, connected", { answers: allowed }, async (b) => {
+  const { page, $, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await $("#details").waitFor();
+  check("consent, connected: says where it is and how to change that, and offers no choice", await $("#info dd").last().innerText() === "Studio" && /@sample.*撤銷/.test(await $("#place-note").innerText()) && await $("#places input").count() === 0, await $("#details").innerText());
+  await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, connected: nothing is written down", !call("POST", CHOOSE).length);
+});
+await part("consent, nowhere to go", { answers: allowed }, async (b) => {
+  const { $ } = b;
+  await at(b, { "/owner/mcp/workspaces": places([], { problem: "workspace_needed" }) }); await $("#details").waitFor();
+  check("consent, only a member: says so before anything is allowed", (await $("#place-note").innerText()).includes("只是一般成員") && await $("#approve").isDisabled() && await $("#deny").isEnabled());
+  await at(b, { "/owner/mcp/workspaces": places([], { problem: "invite_required" }) }); await $("#details").waitFor();
+  check("consent, no invite code yet: says that", (await $("#place-note").innerText()).includes("邀請碼") && await $("#approve").isDisabled());
+  await at(b, { "/owner/mcp/workspaces": places([]) }); await $("#details").waitFor();
+  check("consent, no workspace yet: says that one will be made", (await $("#info dd").last().innerText()).includes("會幫你建一個") && await $("#approve").isEnabled());
+});
+await part("consent, allowed before", { answers: auto }, async (b) => {
+  const { page, $, p, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: a connected bot goes on at once", call("POST", ASK).at(-1).postData() === JSON.stringify({ authorization_id: "auth1" }));
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1" }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: so does one whose only place is the one they chose", true);
+  await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await $("#details").waitFor();
+  check("consent, allowed before, the chosen one is gone and one is left: says which, and does not go on by itself", (await $("#info dd").last().innerText()) === "Home" && page.url() === consent, page.url());
+  await $("#approve").click(); await page.waitForURL(BACK);
+  check("consent, allowed before, one is left: written down when they allow it", call("POST", CHOOSE).at(-1).postData() === JSON.stringify({ client_id: "client1", workspace_id: "w1" }));
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w1" }) }); await $("#details").waitFor();
+  check("consent, allowed before, with several: it asks, for the agent and address it knows", (await $("#title").innerText()).includes("Sample Agent") && (await $("#info").innerText()).includes("https://agent.example/cb") && !(await $("#info").innerText()).includes("code="), await $("#info").innerText());
+  await $("#places input").nth(1).check(); await $("#approve").click(); await page.waitForURL(BACK);
+  check("consent, allowed before: written down, then on with Auth's answer", call("POST", CHOOSE).at(-1).postData() === JSON.stringify({ client_id: "client1", workspace_id: "w2" }) && !call("POST", YES).length);
+  await page.goto(consent); await $("#details").waitFor(); await $("#deny").click(); await page.waitForURL(/error=/);
+  check("consent, allowed before: a no takes the code away", page.url() === "https://agent.example/cb?state=s1&error=access_denied", page.url());
+});
 
 await part("messages", {}, async (b) => {
   const { page, $, p } = b;
@@ -1351,6 +1438,16 @@ if (engine === "chromium") {
     await page.evaluate(() => { window.same = true; });
     await worker.evaluate(async (tag) => { const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
     check("notifications: pressing it goes to the channel in the open page, out of the settings", await until(async () => !await $("#settings-sheet").isVisible() && (await $("#channel-title").innerText()).includes("trip")) && await page.evaluate(() => window.same) && !(await shown()).some(([tag]) => tag === reply), await shown());
+    // Another tab in front, in another workspace.
+    p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "讀書會", owner_id: U }];
+    const CLUB = "33333333-3333-4333-8333-333333333333", other = await context.newPage(); p.tables.channels.push({ ...p.tables.channels[0], id: CLUB, workspace_id: "ws2", name: "club" });
+    await other.goto(`${home}#c=${CLUB}`); await until(async () => (await other.locator("#channel-title").innerText()).includes("club"));
+    await $(`#channels [data-id="${CH}"] button`).first().click(); await other.bringToFront(); await until(() => other.evaluate(() => Notification.permission === "granted" && document.hasFocus()));
+    await worker.evaluate(async (tag) => { self.told = []; const { matchAll } = self.clients; self.clients.matchAll = async (o) => { const all = await matchAll.call(self.clients, o); return all.toSorted((x, y) => y.url.endsWith("333") - x.url.endsWith("333")); };
+      await self.registration.showNotification("Botdle", { tag, data: { url: `${self.registration.scope}#c=22222222-2222-4222-8222-222222222222` } });
+      const [notification] = await self.registration.getNotifications({ tag }); self.dispatchEvent(new NotificationEvent("notificationclick", { notification })); }, reply);
+    check("notifications: of two tabs, the one with the channel's workspace open shows it, and the other stays where it is", await until(async () => (await $("#channel-title").innerText()).includes("trip")) && other.url() === `${home}#c=${CLUB}` && await other.locator("#ws-name").innerText() === "讀書會", [page.url(), other.url()]);
+    await other.close();
   });
   rmSync(profile, { recursive: true, force: true });
 }
@@ -1517,6 +1614,27 @@ await part("several workspaces", {}, async (b) => {
   await b.page.reload(); await $("#messages .msg").first().waitFor();
   check("several workspaces: what is in it comes with it, and is not waited for again", asked().includes("messages") && !asked().slice(0, asked().indexOf("messages")).some((x) => ["channels", "agents", "connectors"].includes(x)) && await looks() === before && before.length > 5, [asked(), before, await looks()]);
 });
+await part("two tabs, each in a workspace of its own", {}, async (b) => {
+  const { p, $, page, context } = b, CLUB = "33333333-3333-4333-8333-333333333333", other = await context.newPage(), o = (s) => other.locator(s);
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "ws2", name: "讀書會", owner_id: U }];
+  p.tables.channels.push({ ...p.tables.channels[0], id: CLUB, workspace_id: "ws2", name: "club" });
+  p.tables.workspace_members.push({ user_id: U, workspace_id: "ws2", role: "owner", display_name: "小安" });
+  await enter(b);
+  await other.goto(`${home}#c=${CLUB}`); await until(async () => (await o("#channel-title").innerText()).includes("club"));
+  const names = async () => [await $("#ws-name").innerText(), await o("#ws-name").innerText()].join();
+  check("two tabs: each shows its own", await names() === "我的工作區,讀書會", await names());
+  await $("#body").fill("寫到一半"); await o("#body").fill("另一邊的");
+  // Without the channel in the address: only the tab itself knows.
+  for (const x of [page, other]) await x.evaluate(() => history.replaceState(null, "", location.pathname));
+  await Promise.all([page.reload(), other.reload()]);
+  await $("#messages .msg").first().waitFor(); await until(async () => (await o("#channel-title").innerText()).includes("club"));
+  check("two tabs: both loaded again, each is where it was, with what was typed there", await names() === "我的工作區,讀書會" && await until(async () => await $("#body").inputValue() === "寫到一半" && await o("#body").inputValue() === "另一邊的"), [await names(), await $("#body").inputValue(), await o("#body").inputValue()]);
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  check("two tabs: and it is out of the storage again", !/寫到一半|另一邊的/.test(kept), kept);
+  await page.goto(`${home}about/`); await page.goBack(); await $("#messages .msg").first().waitFor();
+  check("two tabs: to another page and Back: the same", await until(async () => await $("#body").inputValue() === "寫到一半") && await names() === "我的工作區,讀書會", [await names(), await $("#body").inputValue()]);
+  await other.close();
+});
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
@@ -1551,6 +1669,8 @@ async function fits({ page }, where, within, ...must) {
   touched.push(...all.map((x) => ({ where, ...x })));
   check(`touch: ${where}, each of ${all.length} is 44 by 44 or more`, all.length && !small.length && !none.length, [...small.map((x) => `\n  ${x.name} "${x.says}" ${x.wide} x ${x.high}`), ...none.map((s) => `\n  not there: ${s}`)].join(""));
 }
+// my_workspaces() for someone in five, two of them their own. max: how many of those they may have.
+const fiveOf = (max) => ({ max_owned: max, owned: 2, workspaces: [[WS, "我的工作區", true, true], ["ws2", "旅行計畫", true, true], ["ws3", "山貓讀書會", false, true], ["ws4", "週末樂團", false], ["ws5", "實驗室", false]].map(([id, name, mine, news = false]) => ({ id, name, mine, news, owner_id: mine ? U : "u2", role: mine ? "owner" : "member", created_at: iso(9000) })) });
 const LONG = Array.from({ length: 9 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下，所以會先摺起來。`).join("\n\n");
 const LONGER = Array.from({ length: 14 }, (_, i) => `第${i + 1}段說明這次的安排，內容不短，要好幾行才放得下。`).join("\n\n");
 const SHORT = "行程排好了，**星期五**前要決定訂哪一家。";
@@ -2255,15 +2375,15 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
   check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
   if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
-  const arrow = () => first.locator("summary").evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
+  const arrow = () => first.locator("summary").first().evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
   // At the lower edge, where it would open out of sight.
   await first.evaluate((n) => { const box = document.getElementById("messages"); box.scrollTop += n.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4; });
-  await first.locator("summary").tap();
-  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("botdle run --profile") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
+  await first.locator("summary").first().tap();
+  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("sh ~/.botdle/run-") && await inner.locator(".cmd button").first().isVisible() && await arrow() !== down, await inner.innerText());
   const over = () => inner.evaluate((n) => n.getBoundingClientRect().bottom - document.getElementById("messages").getBoundingClientRect().bottom);
   check("touch: and what opened is in sight", await until(async () => await over() <= 1, 2000), await over());
   if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
-  await first.locator("summary").focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
+  await first.locator("summary").first().focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
   await page.keyboard.press("Space"); check("touch: the keyboard closes and opens it", shut && await inner.isVisible());
   const near = await overlaps(page, "#messages", ".point button");
   check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
@@ -2397,6 +2517,9 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
   await $("#menu").click();
   await fits(b, "the side", "#sidebar", ".fold", ".side-add", "#channels button", "#bots button", "#ws-name", "#menu-close", "#me", "#set-open");
   await $("#me").click(); await fits(b, "the account menu", "#account-menu", "[data-lang]", "#signout"); await page.keyboard.press("Escape");
+  p.rpc.my_workspaces = fiveOf(5);
+  await $("#ws-name").click(); await $("#ws-menu .news").first().waitFor(); await fits(b, "the workspaces", "#ws-menu", "[aria-checked=true]", "[aria-checked=false]", "[data-key=settings]", "[data-key=add]");
+  await $("#ws-menu [data-key=add]").click(); await $("#ws-new-sheet").waitFor(); await fits(b, "a new workspace", "#ws-new-sheet", "#ws-new-name", "#ws-new-go", ".sheet-close"); await page.keyboard.press("Escape");
   // The settings: the kinds first, each a page of its own, and back.
   const into = async (kind) => { await $(`#${kind}-open`).click(); await $(`#set-${kind}`).waitFor(); };
   await $("#set-open").click();
@@ -2467,6 +2590,13 @@ await part("🔒 keys from a new channel", LOCK, async (b) => {
   check(`${what}: done, it is the new channel again with 🔒 chosen, the name kept and the focus on 🔒`, back, await backTo(b));
   check(`${what}: the code is kept nowhere, and was sent nowhere`, code.length === 39 && !(await traces(b, code)).length, await traces(b, code));
   await makesIt(b, "secret-trip", what);
+  // What isn't sent there is not kept for later: that is said before they go to another workspace.
+  p.rpc.my_workspaces = fiveOf(5); await $("#body").fill("half a secret");
+  const other = async () => { await $("#menu").click(); await $("#ws-name").click(); await $('#ws-menu [data-key="ws2"]').click(); await $("#ask").waitFor(); };
+  await other(); await shot(b, "ws-unsent");
+  check(`${what}: another workspace: it says what will be gone, and "stay" has the focus`, await $("#ask-title").innerText() === "#secret-trip 還有沒送出的字" && await $("#ask-text").innerText() === "切換後會消失。" && (await $("#ask .row button").allInnerTexts()).join() === "留在這裡,切換" && await $("#ask-no").evaluate((n) => n === document.activeElement));
+  await $("#ask-no").click();
+  check(`${what}: they stay, the text too, and it is stored nowhere`, await $("#ask").isHidden() && await $("#body").inputValue() === "half a secret" && !(await traces(b, "half a secret")).length, await traces(b, "half a secret"));
 });
 await part("🔒 keys, back half way", LOCK, async (b) => {
   const { page, $, p } = b, what = "🔒 keys, back half way", kept = (how, code) => `${what}: ${how} leads to the new channel, the name kept${code ? " and the code gone" : ""}`;
@@ -2704,6 +2834,8 @@ part("the about page", { signedIn: false, reducedMotion: "reduce" }, async ({ pa
 part("touch, consent", PHONE, async (b) => {
   await b.page.goto(consent); await b.$("#details").waitFor();
   await fits(b, "letting an app in", "main", "#approve", "#deny", "#home", "[data-lang]");
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await b.$("#places input").first().waitFor();
+  await fits(b, "choosing a workspace for it", "main", "#places .kind", "#approve", "#deny");
 }),
 part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone who never put them away, whose own bot never came
   const { page, $, p, call } = b, messages = p.tables.messages.splice(0);
@@ -2796,8 +2928,11 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
   await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
   await shot(b, `lang-${device}-main`);
-  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspace", "#ws-name", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspaces", "#ws-name", "#ws-menu", "#ws-name"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
     await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
+  }
+  for (const [name, line, there] of [["the workspace", "settings", "#settings-sheet"], ["a new workspace", "add", "#ws-new-sheet"]]) {
+    await $("#ws-name").click(); await $(`#ws-menu [data-key="${line}"]`).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(`${there} .sheet-close:visible`).click();
   }
 })));
 // What was picked by hand comes before the device, and the about page and the main page keep one choice.
@@ -3056,6 +3191,8 @@ async function tour({ page, $, p }, sweep) {
   await drawer();
   await sweep("the side", "#sidebar", ["#channels .active", "#bots .off", ".face .dot.ok", ".face.busy .dot.warn", ".face:not(.busy) .dot.warn", ".face .dot.bad", ".face .dot:not(.ok, .warn, .bad)", "#ws-name", "#me", "#me-line", "#set-open"], ".face .dot", "button");
   await $("#me").click(); await sweep("the account menu", "#account-menu", ["#account-name", "#account-mail", "[data-lang]", "#signout"], undefined, "button"); await page.keyboard.press("Escape");
+  p.rpc.my_workspaces = fiveOf(2);
+  await $("#ws-name").focus(); await page.keyboard.press("Enter"); await $("#ws-menu .news").first().waitFor(); await sweep("the workspaces", "#ws-menu", ["[aria-checked=true]", "b", "small", ".news", "[aria-disabled=true]"], undefined, "button"); await page.keyboard.press("Escape");
   await $("#set-open").click(); if (await $("#set-main").isHidden()) await sweep("the kinds of settings", "#settings-sheet", ["#set-nav button", "#people-count"]);
   const kind = async (id) => { if (await $("#set-back").isVisible()) await $("#set-back").click(); await $(`#${id}-open`).click(); };
   await kind("me"); await $("#devices-others").waitFor(); await sweep("the account", "#settings-sheet", ["#me-input", ".to-account", "#devices .pill", "small", "#devices li button", "#devices-others", "#devices .help", "#assistants-all summary"]);
@@ -3162,6 +3299,21 @@ await Promise.all([
     await b.page.evaluate(() => document.documentElement.style.setProperty("--muted", "#777f87"));
     const { bad } = await contrasts(b.page, "#channel");
     check("contrast: a colour that is too weak is found", bad.length && bad.every((x) => x.includes("#777f87")), bad);
+  }),
+  part("a code that is over, and a brief that someone else changed", { ...PHONE, ...LOOK, fine: /status of 409/, viewport: { width: 390, height: 844 }, colorScheme: "light" }, async (b) => {
+    const { page, $, p } = b, make = p.hub["/owner/connect"] ?? HUB["/owner/connect"], ch = p.tables.channels[0].id;
+    p.hub = { ...p.hub, "/owner/connect": (body, p) => ({ ...(make?.(body, p) ?? { connect_code: "bdd_sample0000code" }), agent: { handle: "orca", display_name: "Orca" }, expires_at: new Date(Date.now() - 60000).toISOString() }),
+      [`/owner/channels/${ch}/brief`]: () => [409, { message: "the brief was changed meanwhile: it is at version 4" }] };
+    await enter(b);
+    await $("#menu").click(); await $("#add-open").click(); await $("#pick-code").click(); await $("#connect-form input").first().fill("Orca"); await $("#connect-submit").click();
+    await $("#connect-status.bad").waitFor();
+    const { bad, count } = await contrasts(page, "#add-code .row.end");
+    check("a code that is over: the button for a new one can be read", count && !bad.length && await $("#connect-again.primary").count() === 1, bad);
+    await $("#add-sheet .sheet-head button").last().click(); await page.keyboard.press("Escape"); await page.reload(); await $("#messages .msg").first().waitFor();
+    await $("#channel-gear").click(); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
+    const said = $("#channel-brief form [role=status]", { hasText: "有人在你編輯" }); await said.waitFor();
+    const [mine, form] = [await said.boundingBox(), await $("#channel-brief form").boundingBox()];
+    check("a brief that someone else changed: that is said across the whole form", mine.width > form.width * 0.9, { mine, form });
   }),
   part("contrast, phone", { ...PHONE, ...LOOK, viewport: { width: 390, height: 844 }, colorScheme: "dark" }, (b) => tour(b, sweeper(b, "phone", ["dark"]))),
   part("contrast, signing in", { ...LOOK, signedIn: false, app: true, colorScheme: "light", answers: (p, req) => req.url().includes("/auth/v1/otp") ? [500, { message: "down" }] : answer(p, req) }, async (b) => {
@@ -3627,8 +3779,10 @@ const byCode = async ({ $ }) => { await $("#email").fill("demo@example.com"); aw
     check("passkey tip: not now: gone, and the account keeps that", await $("#passkey-tip").isHidden() && await until(() => tip.account.passkey_tip === "off") && await until(() => page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith("botdle.passkey-tip")))), tip.account);
     p.calls.length = 0; await page.reload(); await $("#app").waitFor(); await page.waitForTimeout(500);
     check("passkey tip: not again, and nothing is asked for it", await $("#passkey-tip").isHidden() && !call("GET", "/auth/v1/passkeys").length);
+    const other = await open({ signedIn: false, answers: tip.answers });
+    check("passkey tip: answered on one device, not asked on another", !await seen(other));
+    await other.close("passkey tip, on another device");
   });
-  await part("passkey tip, on another device", { signedIn: false, answers: tip.answers }, async (b) => { check("passkey tip: answered on one device, not asked on another", !await seen(b)); });
   for (const [name, of, set, more = {}] of [
     ["signed in with a passkey", {}, { method: "webauthn" }], ["signed in with a password", {}, { method: "password" }], ["signed in by mail an hour ago", {}, { ago: 3600 }],
     ["has a passkey", { passkeys: PASSKEYS }, {}], ["the server has none", { passkeys: null }, {}], ["a code would be asked for first", { must: true }, {}],
@@ -3661,6 +3815,42 @@ const byCode = async ({ $ }) => { await $("#email").fill("demo@example.com"); aw
       await sweeper(b, what, ["light", "dark"])("the line", "#passkey-tip", ["#passkey-tip-go", "#passkey-tip-no"], undefined, "button");
     });
   }
+}
+// Signed in where the keys of 🔒 channels are not open yet: a line says so, after the one about a passkey, and so does an empty 🔒 channel.
+for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
+  const what = `🔒 not open here, ${size}, ${locale}`, { text } = locale === "en-US" ? en : zhHant;
+  await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2, answers: asksOnce().answers }, async (b) => {
+    const { page, $, p } = b, look = sweeper(b, what, ["light", "dark"]), tip = $("#locked-tip");
+    const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `lock-${name}-${size}-${locale}-${colorScheme}`); } };
+    lockable(p); p.passkeys = []; p.rpc.must_confirm = false;
+    p.tables.e2e_identities.push({ id: "i1", user_id: U, enc: "made", sig: "elsewhere", created_at: iso(), retired_at: null });
+    p.tables.channels.push({ ...p.tables.channels[0], id: "22222222-2222-4222-8222-222222222222", name: "plans", e2e: true });
+    await b.context.addInitScript(knowsPasskeys, [true]);
+    await page.goto(home); await $("#login").waitFor(); await byCode(b); await $("#app").waitFor(); await $("#passkey-tip").waitFor();
+    check(`${what}: one line at a time: the one about a passkey is first`, await until(() => tip.evaluate((n) => !n.hidden)) && !await tip.isVisible());
+    // Nobody has seen it yet, so it is still to be said.
+    await page.reload(); await $("#passkey-tip").waitFor(); check(`${what}: loaded again before that one is answered: it still waits behind it`, await until(() => tip.evaluate((n) => !n.hidden)) && !await tip.isVisible());
+    await $("#passkey-tip-no").click(); await tip.waitFor();
+    check(`${what}: then this one`, (await tip.innerText()).includes(text["e2e.tip"]) && await $("#body").isEditable(), await tip.innerText());
+    await pictures("tip");
+    if (options.hasTouch) await fits(b, what, "#channel", "#locked-tip-go", "#locked-tip-no");
+    check(`${what}: the text box stays in view`, await $("#body").evaluate((n) => n.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
+    await look("the line", "#locked-tip", ["#locked-tip-go", "#locked-tip-no"], undefined, "button");
+    if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+    await $("#channels li", { hasText: "plans" }).click(); await $("#messages .empty-lock").waitFor();
+    check(`${what}: an empty 🔒 channel says it itself, so the line isn't there as well`, (await $("#messages").innerText()).includes(text["e2e.empty.locked"]) && !(await $("#messages").innerText()).includes(text["e2e.empty.help"]) && !await tip.isVisible(), await $("#messages").innerText());
+    await pictures("empty");
+    if (options.hasTouch) await fits(b, `${what}: the empty channel`, "#channel", "#messages .empty button");
+    await look("the empty channel", "#messages", [".empty button"], undefined, "button");
+    await $("#messages .empty button").click(); await $("#e2e-body form").waitFor();
+    check(`${what}: its button opens the window for the recovery code`, (await $("#e2e-body").innerText()).includes(text["e2e.locked.lead"]), await $("#e2e-body").innerText());
+    await page.keyboard.press("Escape");
+    await page.reload(); check(`${what}: loaded again, not answered: still there`, await until(() => tip.evaluate((n) => !n.hidden)));
+    if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+    await $("#channels li", { hasText: "general" }).click(); await $("#locked-tip-no").click(); check(`${what}: not now: gone`, await tip.isHidden());
+    await page.reload(); await $("#me-e2e").waitFor({ state: "attached" }); await page.waitForTimeout(300);
+    check(`${what}: loaded again: not said again`, await tip.evaluate((n) => n.hidden));
+  });
 }
 for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
   const what = `passkeys, ${size}, ${locale}`;
@@ -3712,13 +3902,15 @@ const devicePasskeys = ([device, id]) => {
   window.device = { device, id, says: null, gave: [] };
   const four = new Uint8Array(4).buffer, base64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
   (window.kept = navigator.credentials).get = async (o) => {
-    const { device, id, says } = window.device;
+    const { device, id, says, none } = window.device;
     if (says) throw new DOMException("not now", says);
+    if (none) return { id: btoa(`credential-${id}`).replaceAll("=", ""), type: "public-key", response: { clientDataJSON: four, authenticatorData: four, signature: four, userHandle: null }, getClientExtensionResults: () => ({}) };
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(device + id), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const first = await crypto.subtle.sign("HMAC", key, o.publicKey.extensions.prf.eval.first);
     window.device.gave.push(base64(first));
     return { id: btoa(`credential-${id}`).replaceAll("=", ""), type: "public-key", response: { clientDataJSON: four, authenticatorData: four, signature: four, userHandle: null }, getClientExtensionResults: () => ({ prf: { results: { first } } }) };
   };
+  window.kept.create = async () => { window.device.made = true; return { id: btoa("credential-made").replaceAll("=", ""), type: "public-key", response: { clientDataJSON: four, attestationObject: four }, getClientExtensionResults: () => window.device.adds ?? {} }; };
 };
 for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const locale of ["zh-TW", "en-US"]) {
   const what = `🔒 with a passkey, ${size}, ${locale}`, { text } = locale === "en-US" ? en : zhHant, how = { ...options, locale, reducedMotion: "reduce", deviceScaleFactor: 2 };
@@ -3800,9 +3992,31 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
       check(`${what}: with the code, the other one is added`, (await b.$("#toast").innerText()) === text["e2e.passkey.added"] && b.p.tables.e2e_passkey_backups.length === 2, await b.$("#toast").innerText());
       check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
     });
+    // One whose keeper gives nothing for 🔒: what can be done, and another one added from there.
+    await there("vault", true, async (b) => {
+      b.p.passkeys = [PASSKEYS[0], { ...PASSKEYS[2], friendly_name: "Bitwarden" }]; b.p.rpc.must_confirm = false;
+      const none = b.$("#e2e-body .e2e-none"), note = b.$("#passkeys-note"), says = (key) => until(async () => await note.count() && await note.innerText() === text[key]);
+      await b.page.evaluate(() => { window.device.none = true; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open");
+      const named = text["e2e.passkey.none.named"].replace("{name}", PASSKEYS[0].friendly_name);
+      check(`${what}: one set up in another browser gives nothing here: which one, and to use that browser or the code`, await until(async () => (await none.innerText()).includes(named)) && (await none.innerText()).includes(text["e2e.passkey.none.elsewhere"]) && !await none.locator("button").count(), await none.innerText());
+      await none.scrollIntoViewIfNeeded(); await b.see("no-prf-elsewhere", "#e2e-body", ".e2e-way .primary", "form button");
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.go("e2e.passkey.open"); await until(async () => await none.locator("button").count());
+      check(`${what}: one that was never set up gives nothing: what can be done, not as an error, and no name is guessed`, (await none.innerText()).includes(text["e2e.passkey.none"]) && (await none.innerText()).includes(text["e2e.passkey.none.add"]) && !(await none.innerText()).includes("Bitwarden") && !await b.$("#e2e-body .error", { hasText: /./ }).count(), await none.innerText());
+      await none.scrollIntoViewIfNeeded(); await b.see("no-prf", "#e2e-body", ".e2e-way .primary", ".e2e-none button", "form button");
+      // Nothing is said when it is added: no word that it can't. The next one says no, the one after that yes.
+      await b.go("passkeys.add");
+      check(`${what}: the button there adds one, and it says to try whether that one opens them`, await says("passkeys.added.unsure") && (await b.$("#toast").innerText()) === text["passkeys.added"] && b.p.passkeys.length === 3, await b.$("#toast").innerText());
+      await b.page.evaluate(() => { window.device.adds = { prf: { enabled: false } }; }); await b.$("#passkeys-add").click();
+      check(`${what}: added one that can't: said under the list, and the message says only that it was added`, await says("passkeys.added.no") && (await b.$("#toast").innerText()) === text["passkeys.added"], await b.$("#toast").innerText());
+      await note.scrollIntoViewIfNeeded(); await b.see("added-no-prf", "#passkeys", "#passkeys-add", "li button");
+      await b.page.evaluate(() => { window.device.adds = { prf: { enabled: true } }; }); await b.$("#passkeys-add").click();
+      check(`${what}: added one that can: the step that is left`, await says("passkeys.added.yes") && (await b.$("#toast").innerText()) === text["passkeys.added"], await b.$("#toast").innerText());
+      await note.scrollIntoViewIfNeeded(); await b.see("added-yes", "#passkeys", "#passkeys-add", "li button");
+      check(`${what}: ... and nothing of it went to the server`, !b.p.calls.some((r) => /prf/.test(r.postData() ?? "")));
+    });
     // One was picked that opens nothing, while another one does: that one is offered, also before new keys.
     await there("tablet", true, async (b) => {
-      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.lead");
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.new");
       await b.see("other", "#e2e-body", ".e2e-way .primary", "form button", "form input", "label.check");
       await b.$("#e2e-body > .link-btn").last().click(); await b.$("#e2e-body .warn-box").waitFor(); check(`${what}: before new keys it says to try the others`, (await b.$("#e2e-body").innerText()).includes(text["e2e.renew.try"].split("**")[1]));
       await b.see("renew-other", "#e2e-body", ".primary");
@@ -3836,6 +4050,8 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     const box_ = await $("#passkeys").evaluate((n) => { const r = n.querySelector("li").getBoundingClientRect(), s = document.getElementById("set-body").getBoundingClientRect(); return [document.activeElement === n, r.top >= s.top && r.top < s.bottom]; });
     check(`${what}: its button leads to the list of passkeys, in sight`, box_.every(Boolean) && await $("#e2e-sheet").isHidden(), box_);
     await shot(first, `lock-passkey-renewed-list-${size}-${locale}`);
+    check(`${what}: the old ones are marked there, in words`, await $("#passkeys li", { hasText: text["passkeys.old"] }).count() === 2, await $("#passkeys").innerText());
+    await one.see("old-marked", "#passkeys", "li button", "#passkeys-add");
     gave.push([first, await first.page.evaluate(() => window.device.gave)]);
     const sent = gave.flatMap(([b]) => b.p.calls.map((r) => `${r.url()} ${r.postData() ?? ""} ${JSON.stringify(r.headers())}`)).join("\n"), all = gave.flatMap(([, x]) => x);
     check(`${what}: what the passkeys gave is in no request`, all.length >= 3 && !all.some((x) => sent.includes(x) || sent.includes(x.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""))), all.length);
@@ -4428,6 +4644,54 @@ const accountMenu = (size, options) => part(`account menu, ${size}`, { ...option
   await $("#account-set-name").click(); await $("#me-input").waitFor();
   say("and leads to the field for it", await isShut(b) && await until(async () => (await inMenu(b)).at === "me-input", 2000), await inMenu(b));
 });
+// The menu under the workspace's name: where it lies, what tells the workspaces apart, and a press beside it.
+const ALIKE = "二〇二六年秋季台灣東部自行車環島與山屋住宿規劃小組第";
+for (const [size, options] of [["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`workspace menu, ${size}`, options, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", say = (what, ok, detail) => check(`workspace menu, ${size}: ${what}`, ok, detail), open = () => $("#ws-menu").isVisible();
+  const five = fiveOf(5); p.rpc.my_workspaces = five;
+  await enter(b); await sideOpen(b);
+  const seen = () => page.evaluate(() => {
+    const box = document.getElementById("ws-menu"), r = box.getBoundingClientRect(), name = document.getElementById("ws-name").getBoundingClientRect();
+    return { box: [r.left, r.top, r.right, r.bottom].map(Math.round), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, under: r.top >= name.bottom, sideways: box.scrollWidth > box.clientWidth || document.documentElement.scrollWidth > innerWidth, scrolls: box.scrollHeight > box.clientHeight, top: box.scrollTop,
+      rows: [...box.querySelectorAll("button")].map((n) => ({ key: n.dataset.key, high: n.offsetHeight, name: n.querySelector("b").textContent, cut: [...n.querySelectorAll("b, small")].some((x) => { const at = x.getBoundingClientRect(), own = n.getBoundingClientRect(); return at.left < own.left || at.right > own.right || at.bottom > own.bottom || getComputedStyle(x).textOverflow === "ellipsis" || x.scrollWidth > x.clientWidth; }), check: getComputedStyle(n.querySelector(".i")).visibility })), at: document.activeElement.dataset.key || document.activeElement.id || document.activeElement.outerHTML.slice(0, 80) };
+  });
+  const lies = (s) => s.inside && s.under && !s.sideways && s.rows.every((x) => x.high >= 44 && !x.cut);
+  await $("#ws-name").click();
+  let s = await seen();
+  say("under the name, inside the screen, each line 44 high or more, the new one last", lies(s) && s.rows.map((x) => x.key).join() === `${WS},ws2,ws3,ws4,ws5,settings,add`, s);
+  say("only the open one has a mark that shows, and the focus", s.rows.slice(0, 5).map((x) => x.check).join() === "visible,hidden,hidden,hidden,hidden" && s.at === WS, s);
+  await shot(b, `workspaces-${size}`);
+  // Beside it: only the menu goes. On a phone that is the shade over the page, and the drawer stays.
+  if (phone) await page.mouse.click(380, 600); else await page.mouse.click(700, 30);
+  say("a press beside it closes it, with the focus on the name", await until(async () => !await open(), 2000) && (await seen()).at === "ws-name" && (!phone || await drawerOpen(b)), await seen());
+  // Names of 80 that are alike but for the end, one without a space, and more of them than fit.
+  five.workspaces = [{ ...five.workspaces[0], name: `${ALIKE}一梯次` }, ...["二", "三"].map((n, i) => ({ ...five.workspaces[1], id: `l${i}`, name: `${ALIKE.repeat(3).slice(0, 76)}${n}梯次` })), { ...five.workspaces[1], id: "l2", name: "W".repeat(80) }, ...Array.from({ length: 12 }, (_, i) => ({ ...five.workspaces[3], id: `m${i}`, name: `第 ${i + 1} 個` }))];
+  await $("#ws-name").click(); await $("#ws-menu [data-key=l1]").waitFor(); s = await seen();
+  say("long names are written out, so those that end differently can be told apart, and many scroll", lies(s) && s.scrolls && new Set(s.rows.map((x) => x.name)).size === s.rows.length, s);
+  await shot(b, `workspaces-long-${size}`);
+  await page.keyboard.press("End"); s = await seen();
+  say("... down to the last one, with the focus in sight", s.at === "add" && s.top > 0 && await $("#ws-menu [data-key=add]").evaluate((n) => n.getBoundingClientRect().bottom <= n.parentElement.getBoundingClientRect().bottom), s);
+  for (const [width, height] of phone ? [[320, 568], [667, 375]] : [[1280, 400]]) {
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(300); s = await seen();
+    say(`${width} by ${height}: it stays inside the screen`, lies(s) && await open(), s);
+  }
+  await page.setViewportSize(options.viewport); await page.keyboard.press("Escape");
+  say("Esc closes it, and only it", !await open() && (await seen()).at === "ws-name" && (!phone || await drawerOpen(b)), await seen());
+  // The keyboard alone: open it, go to the last line, make one.
+  await page.keyboard.press("Enter"); await until(open, 2000); await page.keyboard.press("ArrowUp"); s = await seen(); await page.keyboard.press("Enter"); await $("#ws-new-sheet").waitFor();
+  const font = await $("#ws-new-name").evaluate((n) => ({ size: parseFloat(getComputedStyle(n).fontSize), at: document.activeElement === n, wide: document.documentElement.scrollWidth <= innerWidth }));
+  say("the arrow up goes to the last line, which opens the form with the name focused, in letters of 16 or more", s.at === "add" && font.at && font.size >= 16 && font.wide, [s.at, font]);
+  await page.keyboard.press("Escape");
+  say("Esc closes the form, with the focus back on the name", await until(async () => (await seen()).at === "ws-name", 2000) && !await $("#ws-new-sheet").isVisible(), await seen());
+  // Left for another one: the hub is told what was looked at. The page is on its way out by then, and context.route doesn't see
+  // that request, so the page notes it: it has to go out at once, and to outlive the page.
+  p.tables.workspaces = [{ id: WS, name: "我的工作區", owner_id: U }, { id: "l1", name: "旅行計畫", owner_id: U }];
+  await page.evaluate(() => { const real = window.fetch; window.fetch = (to, how) => { if (document.hidden && how?.keepalive && String(to).endsWith("/rpc/workspace_seen")) localStorage.setItem("test.left", how.body); return real(to, how); }; });
+  await $("#ws-name").click(); await $("#ws-menu [data-key=l1]").click();
+  say("another one pressed: it opens", await until(async () => await $("#app").isVisible() && await $("#ws-name").textContent() === "旅行計畫", 8000), await $("#ws-name").textContent());
+  const left = await page.evaluate(() => localStorage.getItem("test.left"));
+  say("... and the one that was left counts as looked at up to then", left === JSON.stringify({ p_workspace_id: WS }), left);
+});
 // Only the keyboard, also in the drawer.
 const accountKeys = (size, options) => part(`account menu, the keyboard, ${size}`, options, async (b) => {
   const { page, $ } = b, phone = size === "phone", key = async (...all) => { for (const k of all) await page.keyboard.press(k); };
@@ -4976,6 +5240,7 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     for (let i = site.missing.length; i--;) if (site.missing[i].includes("/v80/pdf-view.html")) site.missing.splice(i, 1);
   });
 }
+site.root = built;
 // ---- the side bar of a phone fills the screen, whatever happened before ----
 // Only its lists scroll. Something in them that hangs out of them, even unseen, would let the whole bar be pushed up.
 await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 }, colorScheme: "dark" }, async (b) => {
@@ -5038,8 +5303,7 @@ await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 },
 
 // ---- a laptop with a mouse and a screen that is touched ----
 // Playwright has only the one or the other, so this is a browser told what there is: 4 is a mouse, 2 a finger.
-if (engine === "chromium" && (!ONLY || "side bar, rows of channels".includes(ONLY))) {
-  walked++;
+if (engine === "chromium" && walks("side bar, rows of channels")) {
   const least = async (kinds) => {
     const own = await playwright.chromium.launch({ args: [`--blink-settings=availablePointerTypes=${kinds},primaryPointerType=4`] }), page = await own.newPage({ viewport: { width: 1280, height: 800 } });
     await page.setContent(`<base href="${home}"><style>${readFileSync(new URL("../style.css", import.meta.url), "utf8")}</style><div id="side-scroll"><ul id="channels"><li><button>general</button></li></ul></div>`);
@@ -5049,7 +5313,7 @@ if (engine === "chromium" && (!ONLY || "side bar, rows of channels".includes(ONL
   check("side bar, rows of channels: 36px with a mouse, 44px where a finger may press them too", got[0] === 36 && got[1] === 44, got);
 }
 await browser.close(); server.close(); proxy.close();
-if (ONLY) check(`a part has "${ONLY}" in its name`, walked > 0);
+check(`there are parts to walk${ONLY ? ` with "${ONLY}" in their name` : ""}${of > 1 ? `, in share ${PART}` : ""}`, walked > 0);
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;

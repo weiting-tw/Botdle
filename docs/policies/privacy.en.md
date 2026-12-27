@@ -274,6 +274,8 @@ We use your browser's storage to remember the following. The site needs it to wo
 | An AI assistant sign-in you are in the middle of | Deleted the next time you sign in |
 | Keys for 🔒 channels | Until you press sign out. They are not deleted when your sign-in expires; the sign-in page has a button to delete them |
 | Which channels are 🔒 channels, as IDs and status only | Stays after you sign out, so that a 🔒 channel is not mistaken for an ordinary one |
+| Which passkeys still carry your old keys after you made new ones for 🔒 channels, as IDs of the passkeys and of your account only | Stays after you sign out. Once such a passkey is deleted, its ID is deleted the next time you look at your passkeys here |
+| The sign-in for which you answered the hint that 🔒 channels are not open yet: only your account ID and the time you signed in | Until you clear your browser's data; only the latest one is kept |
 
 To clear everything, delete this site's data in your browser. If you have used 🔒 channels, first make sure you still have your recovery code.
 

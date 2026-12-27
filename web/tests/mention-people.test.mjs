@@ -281,6 +281,15 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   check("and calls the same person", await Q.sent() === `更新前 ${at(TWIN2)} 好嗎`, Q.inserts.at(-1)?.body);
 }
 {
+  // The page is loaded again: what is in the box, and a message that is still on its way.
+  const T = team(), P = await open(T);
+  P.next = new Promise(() => {}); P.type("路上 "); P.pick("@kim", TWIN1); await P.submit(); await until(() => P.inserts.length === 1);
+  P.type("還沒送 "); P.pick("@kim", TWIN2); P.more("草稿"); P.w.dispatchEvent(new P.w.Event("pagehide"));
+  const Q = await open(T, { tab: Object.entries(P.w.sessionStorage) }); await until(() => Q.inserts.length === 1);
+  check("loaded again: the message on its way goes on, and calls the same person", Q.inserts[0]?.body === `路上 ${at(TWIN1)}` && Q.inserts[0].idempotency_key === P.inserts[0].idempotency_key, JSON.stringify(Q.inserts));
+  check("and so does the draft", Q.box.value === "還沒送 @Kim 草稿" && await Q.sent() === `還沒送 ${at(TWIN2)} 草稿`, `${Q.box.value} ${Q.inserts.at(-1)?.body}`);
+}
+{
   // The page opens again by itself when someone is no longer in this workspace.
   const T = team(), P = await open(T), all = T.workspace_members;
   P.type("先前 "); P.pick("@kim", TWIN1); P.next = Object.assign(new Error("no"), { code: "42501" }); await P.submit(); await until(() => P.$("messages").querySelector(".failed"));
