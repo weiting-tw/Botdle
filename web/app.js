@@ -3769,10 +3769,10 @@ function noteSeen() {
   if (follow.channel !== S.shown || !follow.latest || (S.found && !foundAt)) return; // the latest ones may not be here yet, or it is on the way to a message
   let m = newest;
   if (!atEnd) {
-    if (!was || !later(newest, was)) return; // further up in what is known
+    if (was && !later(newest, was)) return; // further up in what is known
     const ol = $("messages"), end = ol.getBoundingClientRect().bottom - 40, id = [...ol.children].findLast((li) => li.dataset.id && li.getBoundingClientRect().top < end)?.dataset.id;
     m = S.messages.find((x) => x.id === id);
-    if (!m || !later(m, was)) return;
+    if (!m || (was && !later(m, was))) return;
   }
   seenTo.set(S.shown, { id: m.id, created_at: m.created_at });
 }

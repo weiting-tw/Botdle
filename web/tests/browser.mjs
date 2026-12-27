@@ -2368,6 +2368,18 @@ const someMessages = (p, req) => {
 };
 const photo = (id) => ({ body: "照片", attachments: [{ path: `ws1/${id}/photo.png`, name: "photo.png", mime: "image/png", size: FILES["photo.png"].body.length }] });
 const DAY_OUT = { body: "| 時間 | 地點 | 說明 |\n|---|---|---|\n| 10:00 | 科博館 | 看恐龍 |\n| 14:00 | 美術館 | 散步 |" };
+// Opened for the first time at a message that was searched for: they were never at the end of it.
+await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part(`back in a channel, first by search, ${size}`, { ...options, answers: someMessages }, async (b) => {
+  const { page, $, p } = b, rest = async () => { await page.waitForLoadState("networkidle"); await atRest(page); };
+  talkative(p); const more = speaker(p, TRIP), known = more(60);
+  p.rpc.search_messages = p.tables.messages.filter((m) => m.id === known[30]);
+  await enter(b); if (!await $("#search-open").isVisible()) await $("#menu").click();
+  await $("#search-open").click(); await $("#search-text").fill("行程"); await $("#search-results .hit").first().click();
+  await $(`#messages [data-id="${known[30]}"]`).waitFor(); await rest();
+  const before = await lineNow(page); await goInto(b, "general"); await rest(); more(30); await goInto(b, "trip"); await rest();
+  const l = await lineNow(page), at = known.indexOf(l.first);
+  check(`back in a channel, first by search, ${size}: the line is under the last message they had in sight, not at the end`, before.end > 100 && l.lines === 1 && l.seen && at > 30 && at < 59 && l.y >= 0 && l.y <= 20, [before, l, at]);
+})));
 await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part(`back in a channel, ${size}`, { ...options, answers: someMessages }, async (b) => {
   const { page, $, p } = b, say = (what, ok, detail) => check(`back in a channel, ${size}: ${what}`, ok, detail), list = $("#messages"), row = (id) => $(`#messages [data-id="${id}"]`);
   const ROOM = "22222222-2222-4222-8222-222222222222"; // an address leads only to what looks like the id of a channel
