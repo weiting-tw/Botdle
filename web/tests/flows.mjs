@@ -196,7 +196,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     const real = window.setInterval.bind(window);
     window.setInterval = (f, ms, ...args) => ms === 5000 ? 0 : real(f, ms, ...args);
   }, [REFUSED, noTick]);
-  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), async (route) => {
+  const outside = async (route) => {
     const url = new URL(route.request().url());
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
@@ -205,7 +205,12 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     // Only on a local stack: the function knows Storage by its name inside Docker, and signs links with that.
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
-  });
+  };
+  // page.unroute() lets go of what is on its way through the page's own route by then, also when it has come as far as
+  // here. The answer given here is then one too many, and nothing is wrong. Any other error still ends the test.
+  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), (route) => outside(route).catch((e) => {
+    if (!/^route\.\w+: Route is already handled!/.test(e.message)) throw e;
+  }));
   const page = await context.newPage();
   page.on("websocket", (ws) => {
     if (!ws.url().startsWith(`${stack.replace("http:", "ws:")}/realtime/`)) strays.push(ws.url());
@@ -1139,7 +1144,7 @@ async function several(b) {
   const one = inside.first();
   await tap("the line of one bot", one.locator("summary"));
   const steps = async () => (await one.locator(".steps").filter({ visible: true }).allInnerTexts()).join(" ");
-  check(`${say}: opening one shows its steps`, await until(async () => { const t = await steps(); return /已派送/.test(t) && /處理中/.test(t) && /已回覆/.test(t) && /\d:\d\d/.test(t); }, 5000), await steps());
+  check(`${say}: opening one shows its steps`, await until(async () => { const t = await steps(); return /已送出/.test(t) && /處理中/.test(t) && /已回覆/.test(t) && /\d:\d\d/.test(t); }, 5000), await steps());
 
   const long = reply("ada-one"), text = long.locator(".text"), button = long.locator(".fold-btn");
   const shows = async () => { const t = await text.first().innerText(); return { start: t.includes("starts here"), middle: rows.filter((x) => t.includes(x)).length, end: t.includes("ends at the zebra") }; };
@@ -1531,7 +1536,7 @@ async function update(b) {
   // version has its own address: under one address, a browser that keeps files would go on with the old one.
   const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
   site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address)
-    : path === "app.js" ? once(String(change(path, body)), "showHome(true); offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
+    : path === "app.js" ? once(String(change(path, body)), "showHome(true); offering = offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
   site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
   let was, uid;
   try {
@@ -1805,7 +1810,7 @@ async function locked(b) {
   check("locked: on a device that has never been here one touch signs in and opens 🔒: nobody typed a code", await says(secret, "#messages"), [await text("#messages"), await text("#e2e-note")]);
   const now = await kept();
   check("locked: the private keys there can't be read out", now.keys.filter((k) => k.startsWith("private")).length === 2 && now.keys.every((k) => k.endsWith("stays")), now.keys);
-  check("locked: and before writing the channel is to be checked, as after the code", await $("#e2e-note").isVisible() && (await text("#e2e-note")).includes("核對"), await text("#e2e-note"));
+  check("locked: and before writing the channel is to be checked, as after the code", await $("#e2e-note").isVisible() && (await text("#e2e-note")).includes("先確認成員名單"), await text("#e2e-note"));
   await shots("opened");
 
   // --- the same passkey that answers differently there: signed in all the same, the code, and nothing is overwritten
@@ -1834,7 +1839,7 @@ async function locked(b) {
   check("locked: with it, it is", await until(() => copies().length === 3), copies().length);
   await page.keyboard.press("Escape"); await settings();
   await press(rows.first().locator(".danger")); await $("#ask").waitFor();
-  check("locked: deleting that passkey says that its backup goes too", (await text("#ask")).includes("備份也會一起刪掉"), await text("#ask"));
+  check("locked: deleting that passkey says that it opens them no more", (await text("#ask")).includes("不能再打開 🔒 頻道"), await text("#ask"));
   await press($("#ask-yes"));
   check("locked: and it does, that one alone", await until(() => copies().length === 2) && copies()[0] === first[0], copies());
 
@@ -1854,7 +1859,7 @@ async function locked(b) {
   // --- signed in by mail: one more press, and the code is typed for the last time
   await until(async () => (await text("#e2e-title")) === "鑰匙換好了");
   const renewed = await text("#e2e-body");
-  check("locked: ... and the last page says which passkeys to delete, and why", renewed.includes("舊的 passkey 還帶著舊的鑰匙") && await sheet.locator(".e2e-old li").count() >= 1, renewed);
+  check("locked: ... and the last page says which passkeys to delete, and why", renewed.includes("舊的 passkey 打不開 🔒 頻道了") && await sheet.locator(".e2e-old li").count() >= 1, renewed);
   await shots("renewed");
   await press(button("去換 passkey"));
   check("locked: ... and leads to the list of them", await until(async () => !await sheet.evaluate((d) => d.open) && await page.evaluate(() => document.activeElement?.id === "passkeys")));

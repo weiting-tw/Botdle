@@ -395,9 +395,9 @@ if (!touchy) {
     check("iframes let a file drag through", /pointer-events:\s*none/.test(cssRule(/body\.file-drag\s+iframe/)));
     check("a toast can have several lines", /white-space:\s*pre-line/.test(cssRule(/#toast/)));
     const zh = $("attach-btn").title;
-    check("the paperclip's title says pasting and dragging work, with the limits (zh)", /貼上/.test(zh) && /拖/.test(zh) && ["10 MB", "50 MB", "25 MB"].every((s) => zh.includes(s)), zh);
+    check("the paperclip's title says pasting and dragging work, and no more (zh)", /貼上/.test(zh) && /拖/.test(zh) && !/MB/.test(zh), zh);
     await setLang("en"); const en = $("attach-btn").title;
-    check("the paperclip's title says pasting and dragging work, with the limits (en)", /paste/i.test(en) && /drag/i.test(en) && ["10 MB", "50 MB", "25 MB"].every((s) => en.includes(s)), en);
+    check("the paperclip's title says pasting and dragging work, and no more (en)", /paste/i.test(en) && /drag/i.test(en) && !/MB/.test(en), en);
     check("the placeholder of the message box is unchanged", $("body").placeholder === words.en["body.placeholder"], $("body").placeholder);
     await setLang("zh-Hant");
   });
@@ -719,6 +719,8 @@ if (!touchy) {
     ["a program", doc("run.exe", 8, ""), () => say("zh-Hant", "file.program", { name: "run.exe" })],
     ["an empty file", doc("zero.pdf", 0), () => say("zh-Hant", "file.empty", { name: "zero.pdf" })],
     ["a picture over 10 MB", png("huge.png", (10 << 20) + 1), () => say("zh-Hant", "file.toobig", { name: "huge.png", n: 10 })],
+    ["a video over 50 MB", doc("huge.mp4", (50 << 20) + 1, "video/mp4"), () => say("zh-Hant", "file.toobig", { name: "huge.mp4", n: 50 })],
+    ["another file over 25 MB", doc("huge.pdf", (25 << 20) + 1), () => say("zh-Hant", "file.toobig", { name: "huge.pdf", n: 25 })],
   ];
   const routes = { paste: (files) => paste({ files }), drop: (files) => drop($("messages"), { files }) };
   for (const [route, add] of Object.entries(routes)) {
@@ -974,7 +976,7 @@ if (!touchy) {
       await setLang("en");
       check("it is named (en)", button()?.getAttribute("aria-label") === "Paste image" && button().title === "Paste image", button()?.outerHTML);
       const en = $("attach-btn").title;
-      check("on touch the paperclip's title mentions no dragging (en), limits kept", !/drag|drop/i.test(en) && /paste/i.test(en) && ["10 MB", "50 MB", "25 MB"].every((s) => en.includes(s)), en);
+      check("on touch the paperclip's title mentions no dragging, and no sizes (en)", !/drag|drop/i.test(en) && /paste/i.test(en) && !/MB/.test(en), en);
       await setLang("zh-Hant");
       const zh = $("attach-btn").title;
       check("on touch the paperclip's title mentions no dragging (zh)", !/拖/.test(zh) && /貼上/.test(zh), zh);

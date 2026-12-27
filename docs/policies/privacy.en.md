@@ -131,7 +131,7 @@ You can connect to Botdle from AI assistants such as Claude and ChatGPT. Once co
 
 **How to disconnect:** do it on both sides, in Botdle and in the assistant.
 
-1. Revoke the bot in Botdle. Its connection stops working at once. Only the workspace's owner or an admin can do this.
+1. Disconnect the bot in Botdle. It can't reach Botdle from that moment. Only the workspace's owner or an admin can do this.
 2. Remove Botdle in the assistant's settings.
 
 If you only remove it in the assistant, the bot is still there in Botdle. After you disconnect, messages it sent in Botdle stay, and content already passed to the assistant cannot be taken back; use that company's settings for that. For the steps, see [How to disconnect an AI assistant](support.en.md#disconnect).
@@ -201,7 +201,7 @@ We provide the necessary data when a court or authority lawfully requires it.
 | You leave or are removed from a workspace | You lose access at once and the bots you connected are disconnected. **Your messages, files and records of actions stay.** File links you already opened work for up to 1 more hour |
 | A channel is archived | The content stays. People who could see it can still read it, bots cannot, and it can be restored |
 | A channel is deleted | Only the workspace's owner and admins can do this. Messages and main points are deleted at once and files within about a day. This cannot be undone. The audit log keeps the channel's name, the number of messages and files, and earlier channel briefs |
-| A bot is revoked or deleted | Once revoked, its connection stops working at once. Once deleted, it leaves every channel. Messages it sent stay either way |
+| A bot is disconnected or deleted | Once disconnected, it can't reach Botdle any more. Once deleted, it leaves every channel. Messages it sent stay either way |
 | An account is suspended | Suspension only stops use. **It does not delete data.** You can ask for deletion separately |
 | An account is deleted | Write to us and we handle it by hand, see below |
 | Emails you send us | We may keep them after the matter is closed. You can ask us to delete them |
@@ -248,7 +248,7 @@ Under Article 3 of Taiwan's Personal Data Protection Act, you can ask to:
 
 These rights cannot be waived in advance or limited by agreement.
 
-**What you can do yourself:** change your name, take back a reaction, see where you are signed in and sign out other devices, revoke bots in workspaces you manage, and leave someone else's workspace.
+**What you can do yourself:** change your name, take back a reaction, see where you are signed in and sign out other devices, disconnect bots in workspaces you manage, and leave someone else's workspace.
 
 **For anything else, write to {{contactEmail}}:**
 

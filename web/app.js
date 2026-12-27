@@ -60,6 +60,7 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  startKind: new Map(), // @name -> which kind of bot its owner said it is, for the line that starts it
   mayLock: false, // the server lets this account have keys for 🔒 channels
   // What it may do with 🔒 channels: { open: make new ones, keys: have keys, plan: the name of a plan that lets one
   // make them }. Only the server decides; this is for what the page offers. null: it couldn't be told.
@@ -170,9 +171,9 @@ function closeSheet(id) {
 }
 // Asks before something that can't be undone, or that stops a bot. False
 // when closed any other way than with the button that says what happens.
-// text: one paragraph, or a list of them. no: what the other button says, if not "Cancel".
+// text: one paragraph, or a list of them, also with a learnMore(). no: what the other button says, if not "Cancel".
 function ask(title, text, yes, danger = true, no = t("cancel")) {
-  $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => el("p", {}, x)));
+  $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => x.tagName === "DETAILS" ? x : el("p", {}, x)));
   $("ask-no").textContent = no; $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
   ask.answer?.(false); // one question at a time
   openSheet("ask");
@@ -373,21 +374,39 @@ const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
 // What starts a bot on its computer. "botdle run" alone knows how to run a bot only if its kind was
 // saved when it was paired. install.sh doesn't save it: it writes a script with the options it was
-// given, which are none for "connect only". So a bot of an unknown kind has a line for each kind:
-// alone if it never ran, else for when its first line asks for one.
+// given, which are none for "connect only". So for a bot of an unknown kind, you say which it is and
+// get its line: at once if it never ran, else folded, for when its first line asks for one.
 const KINDS = ["claude", "hermes", "echo"];
 const byInstaller = (c) => { const u = updateCaps(c); return !["clone", "elsewhere", "platform", "connect"].includes(u.manual) && u.auto !== "git" && u.os !== "windows"; };
 const knowsKind = (c) => KINDS.some((kind) => c.capabilities?.includes?.(kind));
-function startRows(c, handle) {
-  if (knowsKind(c)) return [cmdRow(runCmd(handle))];
-  const here = byInstaller(c), run = `${here ? "~/.local/bin/" : ""}${runCmd(handle)}`;
-  const kinds = [["Claude Code", "--claude"], ["Hermes", "--hermes"], ["Echo", "--echo"], [t("start.other"), `--command "${t("start.command")}"`]]
-    .flatMap(([name, how]) => [el("div", { class: "help" }, name), cmdRow(`${run} ${how}`)]);
-  if (here) kinds.push(el("div", { class: "help" }, t("start.path")));
-  if (!hasStarted(c)) return kinds;
-  const key = `start|${handle}`, more = el("details", { class: "start-kinds", ontoggle: () => { S.openSteps[more.open ? "add" : "delete"](key); } }, el("summary", {}, t("start.which")), ...kinds);
-  more.open = S.openSteps.has(key);
-  return [cmdRow(here ? `sh ~/.botdle/run-${handle}.sh` : run), more];
+// Open or closed as it was left, though the page around it is drawn anew.
+function leftOpen(key, box) {
+  box.open = S.openSteps.has(key);
+  box.addEventListener("toggle", () => { S.openSteps[box.open ? "add" : "delete"](key); });
+  return box;
+}
+// about: more to read, for the same fold.
+function startRows(c, handle, ...about) {
+  const more = (...notes) => notes.length ? [leftOpen(`start-more|${handle}`, learnMore(...notes.map((x) => el("p", {}, x))))] : [];
+  if (knowsKind(c)) return [cmdRow(runCmd(handle)), ...more(...about)];
+  const here = byInstaller(c), run = `${here ? "~/.local/bin/" : ""}${runCmd(handle)}`, notes = more(...here ? [t("start.path")] : [], ...about);
+  if (!hasStarted(c)) return [kindPick(run, handle), ...notes];
+  const which = el("details", { class: "start-kinds" }, el("summary", {}, t("start.which")), kindPick(run, handle), ...notes);
+  return [cmdRow(here ? `sh ~/.botdle/run-${handle}.sh` : run), leftOpen(`start|${handle}`, which)];
+}
+function kindPick(run, handle) {
+  const line = el("div", { class: "kind-line" }), help = (key) => el("div", { class: "help" }, t(key));
+  const names = { claude: "Claude Code", hermes: "Hermes", other: t("start.other") };
+  const tabs = Object.keys(names).map((kind) => el("button", { type: "button", "data-kind": kind, onclick: () => { S.startKind.set(handle, kind); show(); } }, names[kind]));
+  function show() {
+    const now = S.startKind.get(handle) ?? "claude";
+    for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.kind === now));
+    line.replaceChildren(...now === "other"
+      ? [help("start.own"), cmdRow(`${run} --command "${t("start.command")}"`), help("start.echo"), cmdRow(`${run} --echo`)]
+      : [cmdRow(`${run} --${now}`)]);
+  }
+  show();
+  return el("div", { class: "kind-pick" }, el("div", { class: "seg", role: "group", "aria-label": t("start.kind") }, ...tabs), line);
 }
 // What the owner should do about a connector, in one sentence, or null. wait: how the
 // one line under a message says it.
@@ -537,7 +556,7 @@ function chainFor(msg) {
     const steps = el("div", { class: "steps" });
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
-    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
+    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
     const body = [hint ? el("div", { class: "hint" }, hint) : null, steps], key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     if (SEEN.includes(seen) && !left) { bots.push({ key, seen, agentId: g.agentId, who: botName(g.agentId), body }); continue; }
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
@@ -921,7 +940,7 @@ function renderDelete() {
 }
 function openDelete(c) {
   deleting = { c, busy: false };
-  $("delete-form").reset(); $("delete-msg").textContent = "";
+  $("delete-form").reset(); $("delete-msg").textContent = ""; $("delete-more").open = false;
   // Copying fills nothing in: pasting it is the step that keeps this from happening by mistake. The focus moves within
   // the press, as an iPhone opens its keyboard only then.
   const copy = copyChip(c.name, "channel");
@@ -1209,6 +1228,7 @@ function renderPaused(ch) {
   if (had && !on && !touch) $("body").focus(); // the button is gone
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, ...cmd.split(/( --[\w-]+)/).map((x) => x.startsWith(" --") ? [" ", el("span", { class: "flag" }, x.slice(1))] : x).flat()), copyChip(cmd, "command"));
+const learnMore = (...inside) => el("details", { class: "learn-more" }, el("summary", {}, t("more.about")), ...inside);
 function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", "data-i18n": "copy", onclick: () => copyText(text, what, b) }, t("copy"));
   return b;
@@ -1420,13 +1440,14 @@ function renderPlanSheet() {
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
     x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null,
     x.e2e_channels ? el("div", { class: "muted small" }, t("plan.gives.e2e")) : null)),
-  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
+  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })), learnMore(el("p", { class: "help" }, parts("plan.light.more"))));
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
       p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
   }
   const next = el("div", {}, box.filter(Boolean));
   const drawn = $("plan-body");
+  next.querySelector(".learn-more").open = !!drawn.querySelector(".learn-more")?.open;
   if (drawn.textContent !== next.textContent || drawn.keep !== S.planKeep) { drawn.replaceChildren(...next.childNodes); drawn.keep = S.planKeep; } // the page's clock comes here too: someone may be on a button. Its boxes change `keep`, so another one is drawn
 }
 // While the introductory price runs it can be taken back until its end; after that it is at once.
@@ -1721,13 +1742,15 @@ function showIcon(a, state, why = "") {
   const box = [el("div", { class: "icon-now" }, face(a.handle))];
   if (state.allowed) {
     const inp = el("input", { type: "file", accept: ICON_TYPES, hidden: true, onchange: () => { if (inp.files[0]) pickIcon(a, state, inp.files[0]); } });
-    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")));
+    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")), learnMore(el("p", { class: "help" }, t("icon.help.more"))));
   } else {
     box.push(el("div", { class: "fix" }, el("div", {}, t(state.yours ? "icon.plan.yours" : "icon.plan.theirs", { name })), state.stored ? el("div", {}, t("icon.kept", { name })) : null,
       state.yours ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("icon-sheet"); closeSheet("bot-sheet"); openPlan(); } }, t("plan.open"))) : null), msg);
   }
   if (state.stored) box.push(el("button", { type: "button", class: "wide", onclick: () => dropIcon(a, state) }, t(state.allowed ? "icon.builtin" : "icon.delete")));
+  const read = !!$("icon-body").querySelector(".learn-more")?.open;
   $("icon-body").replaceChildren(...box);
+  if (read && state.allowed) $("icon-body").querySelector(".learn-more").open = true;
 }
 async function pickIcon(a, state, file) {
   const type = SAME_TYPE[file.type] ?? file.type;
@@ -1910,7 +1933,7 @@ function renderSetNav() {
 let keysPart = null;
 const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
   : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
-let passkeyLogin = null, passkeys = null;
+let passkeyLogin = null, passkeys = null, offering = null;
 // What a passkey they signed in with brought along to open 🔒 channels: in memory only, as a key that can't be read out.
 // It waits here for loadSecret(), and nowhere else, until that has used it, the server says that this account has no keys,
 // or they sign out. While there is no answer it stays, or they would have to be asked for the passkey again.
@@ -1921,6 +1944,9 @@ function takeHeld() {
 }
 // What a press on the sign-in page came to: on a small phone it can be below what is in view.
 const seeMsg = () => $("login-msg").scrollIntoView?.({ block: "nearest" });
+// The page opened with why a link did not work. The passkey button comes a moment later and pushes that down, so this waits
+// for it, a second at most. Once only, and not for someone who is typing by then.
+const seeWhy = () => Promise.race([offering, new Promise((ok) => setTimeout(ok, 1000))]).then(() => { if (!document.activeElement?.closest("#login input")) seeMsg(); });
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
@@ -2002,7 +2028,7 @@ async function offerPasskeyTip(guided) {
 let devices = null;
 async function readDevices() {
   try {
-    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
+    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, learnMore, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
       lifetime: () => S.session?.expires_in ?? 3600, passkeys: () => !!passkeys?.any(), renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
   } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
   await devices.load();
@@ -2120,12 +2146,14 @@ function limitsBox(a) {
     [...no].map(([why, what]) => el("div", {}, t("guard.cannot.why", { what: what.join(t("list.comma")), why: t(why) }))), channels,
     el("div", {}, el("button", { type: "button", class: "small-btn", onclick: () => showBotTab("rights", true) }, t("guard.see")))) : null;
 }
-const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
-  el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
+const guardLine = (key, cls = "pill") => el("p", { class: "help" }, el("span", { class: cls }, t(key)), " ", t(`${key}.help`));
+const guardMore = () => [guardLine("guard.sure", "pill ok"), ...["guard.claim.more", "guard.sent"].map((k) => el("p", { class: "help" }, t(k)))];
 const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: friendly(S.guard.failed) }));
 function guardSection(a) {
   if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
   const may = { bot_owner: ownerOf(a) === S.session.user.id, workspace: isAdmin() }, layers = Object.keys(may);
+  const more = learnMore(el("p", { class: "help" }, t("guard.both.more")), guardMore());
+  more.open = !!$("bot-page-rights").querySelector(`[data-id="guard ${a.id}"] .learn-more[open]`); // it stays open when a box is changed
   return el("div", { class: "section guard", "data-id": `guard ${a.id}` }, el("h3", { id: "bot-guard-title" }, t("guard.title")),
     el("table", { "aria-labelledby": "bot-guard-title" }, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, t("guard.everywhere")), layers.map((l) => el("th", { scope: "col" }, t(`guard.${l}`))))),
       el("tbody", {}, GUARDED.map((action) => {
@@ -2133,7 +2161,7 @@ function guardSection(a) {
         return el("tr", {}, el("th", { scope: "row" }, t(`guard.${action}`), why ? el("span", { class: "why" }, t(why)) : el("span", { class: "help" }, t("guard.can"))),
           layers.map((l) => el("td", {}, el("label", {}, guardBox(a, l, null, action, may[l], { "aria-label": t("guard.box", { what: t(`guard.${action}`), who: t(`guard.${l}`) }) })))));
       }))),
-    guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardNote());
+    guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardLine("guard.claim"), more);
 }
 // The same for the channel whose settings are open: each bot has its own switches
 // under its name (renderChannelBots), and here is what goes for all of them.
@@ -2141,7 +2169,7 @@ function renderChannelGuard() {
   const ch = channelById(), some = S.guard && ch && !ch.archived_at && !isLocked(ch.id) && botsHere().length > 0;
   renderChannelBots(ch);
   fill($("channel-guard"), !some ? [] : S.guard.failed ? [el("h3", {}, t("guard.channel.title")), guardFailed()]
-    : [el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardNote()))]);
+    : [el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardLine("guard.claim"), guardMore()))]);
 }
 // The newest connector for install.sh, git and a fresh download is the one on
 // main. If it can't be read, they get no update hint.
@@ -2296,7 +2324,7 @@ function byHand(a, c, u) {
   if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
     out.push(help("upd.retry"), cmdRow(RETRY));
     const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
-    if (log) out.push(help("upd.log"), cmdRow(log));
+    if (log) out.push(help("upd.log"), cmdRow(log), learnMore(help("upd.log.more")));
   } else if (u.code === "download") { // nothing to install: it tries again by itself
     out.push(help("upd.network"));
   } else if (u.code === "off") {
@@ -2304,7 +2332,7 @@ function byHand(a, c, u) {
   } else if (u.code === "clone") {
     out.push(help("upd.clone"), cmdRow("git pull --ff-only"));
   } else if (u.code === "elsewhere") {
-    out.push(help("upd.elsewhere"), cmdRow("python3 botdle.py update"));
+    out.push(help("upd.elsewhere"), cmdRow("python3 botdle.py update"), learnMore(help("upd.elsewhere.more")));
   } else if (u.code === "platform") {
     out.push(help("upd.windows"), el("a", { href: CONNECTOR_SRC, target: "_blank", rel: "noopener" }, "botdle.py"));
   } else {
@@ -2319,6 +2347,7 @@ function updateBox(a, c, u, may) {
   const online = health(c).online;
   const box = el("div", { class: "fix update" }, el("div", {}, parts(u.todo ? "upd.new" : online ? "upd.auto" : "upd.auto.offline", { v })));
   if (u.todo) box.append(el("div", {}, t(`upd.why.${u.code ?? "old"}`, { v: u.failed?.version ? ` ${u.failed.version}` : v })));
+  if (u.todo && u.code === "tool") box.append(learnMore(el("p", { class: "help" }, t("upd.why.tool.more"))));
   // With a bad release there is nothing to install and nothing to ask for.
   if (u.code === "signature") return box;
   const seats = S.seats?.id === a.id && !S.seats.failed; // read yet?
@@ -2354,6 +2383,7 @@ function updateBox(a, c, u, may) {
       el("summary", { "data-upd": "self" }, t("upd.self")), el("div", { class: "self" }, byHand(a, c, u))));
   }
   if (again && asked) box.append(again); // below doing it yourself, which comes first by then
+  if ($("bot-body").querySelector(".fix.update .learn-more[open]")) box.querySelector(".learn-more")?.setAttribute("open", "");
   return box;
 }
 function renderHostedButton() {
@@ -2385,13 +2415,14 @@ function renderChannelHead() {
 // What the hub answered about this channel's brief and roster, or null.
 const aboutHere = () => S.about?.channel === S.channelId ? S.about : null;
 const BRIEF = { goal: 500, scope: 1000, done_when: 1000, notes: 2000 }; // the hub's limits
+const briefMore = () => learnMore(el("p", { class: "help" }, t("brief.help.more")));
 function renderBrief(ch) {
   const box = $("channel-brief"), about = aboutHere();
   if (ch && box.querySelector("form")?.dataset.channel === ch.id) return; // someone is writing
   if (!ch || !about) return fill(box, []);
   const b = about.brief, written = Object.keys(BRIEF).filter((k) => b?.[k]), may = about.admin && !ch.archived_at;
   const by = b && el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) }));
-  fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
+  fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), briefMore(),
     !written.length && el("p", { class: "muted small" }, t("brief.none")), !written.length && by,
     (written.length > 0 || may) && el("div", { class: "rows", "data-row": "rows" },
       written.length > 0 && foldRow("brief", el("span", { class: "row-text" }, el("b", {}, t(`brief.${written[0]}`)), el("span", { class: "one-line" }, b[written[0]])),
@@ -2401,7 +2432,7 @@ function renderBrief(ch) {
 function editBrief(ch, b) {
   let version = b?.version ?? 0;
   const msg = el("p", { class: "error", role: "status" }), save = el("button", { class: "primary" }, t("brief.save"));
-  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")),
+  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")), briefMore(),
     Object.entries(BRIEF).map(([k, max]) => { const box = el("textarea", { name: k, rows: k === "goal" ? 2 : 3, maxlength: max }); box.value = b?.[k] ?? "";
       return el("label", {}, t(`brief.${k}`), box); }),
     msg, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBrief(ch); $("brief-edit")?.focus(); } }, t("cancel")), save));
@@ -2419,7 +2450,7 @@ function editBrief(ch, b) {
     } catch (err) {
       const newer = /at version (\d+)/.exec(err.message)?.[1]; // what they wrote stays; saving again is then on purpose
       if (newer) version = Number(newer);
-      msg.textContent = newer ? t("brief.changed", { version }) : t("save.failed", { why: friendly(err) });
+      msg.textContent = newer ? t("brief.changed") : t("save.failed", { why: friendly(err) });
     }
     save.disabled = false;
   });
@@ -3378,7 +3409,7 @@ function toggleText(btn, key, opened = S.unfolded) {
   const li = [...ol.children].find((x) => x.dataset.id === id), again = li?.querySelector(`.${btn.className}`);
   if (!again) return;
   again.focus({ preventScroll: true });
-  ol.scrollTop += (open ? li : again).getBoundingClientRect().top - before;
+  scrollOn(ol, (open ? li : again).getBoundingClientRect().top - before);
   stick = nearBottom(); atEnd = false;
 }
 // @all means something only when a person writes it.
@@ -3454,7 +3485,7 @@ function drawPoints(id) {
   const held = () => inside ? text(row(first)) : row(first), before = at(held());
   renderMessages();
   if (!held() || before === undefined) return;
-  ol.scrollTop += at(held()) - before;
+  scrollOn(ol, at(held()) - before);
   stick = nearBottom(); atEnd = false;
 }
 // "Orca joined the channel" and the like, written by the database. The text is
@@ -3481,8 +3512,9 @@ function emptyView() {
   if (isArchived()) return el("li", { class: "empty" }, el("p", {}, t("archived.empty")));
   if (isLocked(S.channelId) && keysLocked()) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty.locked")),
     el("button", { type: "button", class: "primary", onclick: () => S.secret.open() }, t("e2e.locked.go")));
-  if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t("e2e.empty.help")),
-    S.secret?.rooms?.manages(S.channelId) ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
+  const manages = isLocked(S.channelId) && S.secret?.rooms?.manages(S.channelId);
+  if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t(manages ? "e2e.empty.help" : "e2e.empty.help.member")),
+    manages ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
@@ -3542,6 +3574,13 @@ function faceButton(a) {
 }
 const fromEnd = () => { const ol = $("messages"); return ol.scrollHeight - fitted - ol.scrollTop - ol.clientHeight; }; // with the usual room under the last message
 const nearBottom = () => fromEnd() < 80;
+// Scroll by as much as something above got higher or lower. WebKit drops what comes after the point, and with it up to
+// 1px each time, always the same way; there it goes to the nearest whole one.
+function scrollOn(box, by) {
+  const to = box.scrollTop + by;
+  box.scrollTop = to;
+  if (to - box.scrollTop > .5) box.scrollTop = Math.ceil(to);
+}
 // ---- a message that comes in while someone is here ----
 // It moves into place and makes a sound (sound.js). What was there already does
 // neither: not when a channel is opened, nor what is read after a time away.
@@ -3556,6 +3595,7 @@ function noteArrivals(ch, at, messages, began, up, known) {
   if (channel !== ch || !latest || at || !(began - before < NO_GAP || (document.hidden && live))) return;
   const had = new Set(S.messages.map((m) => m.id));
   const fresh = messages.filter((m) => !had.has(m.id) && m.created_at >= first);
+  if (fresh.length && atEnd && !unread.looking) unread.on = false; // someone waits here at the end: it is followed again
   // Your own is on the page already: the row takes the place of the one from the outbox.
   for (const m of fresh.filter((m) => !S.outbox.some((o) => o.key === m.idempotency_key))) arriving.set(m.id, { start: 0, li: null, moves: [] });
   const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
@@ -3739,22 +3779,67 @@ function toBottom(fit = !held && highOf($("messages")) !== fitFor) {
   const box = $("messages");
   if (fit) fitEnd(box);
   box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at;
+  noteSeen();
 }
 // A message that was looked for, in the middle. The room under the last one is the usual again, or one near the end would
 // stand elsewhere, and it stays that way while the page keeps to that message.
 function toMiddle(li) {
   if (fitted) $("messages").style.setProperty("--fit", `${fitted = 0}px`);
-  opening = false;
+  opening = unread.on = unread.go = false;
   li.scrollIntoView({ block: "center" });
 }
 async function toLatest() {
+  unread.on = unread.go = false;
   if (S.at) { S.at = S.found = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
   toBottom(true);
 }
+// ---- back in a channel: what others said meanwhile ----
+// Until where someone has seen each channel: its newest message once the end of the conversation was in sight, else the
+// last one that was. In memory only, so a channel that is opened for the first time has nothing unread.
+const seenTo = new Map(); // channel id -> { id, created_at }
+function noteSeen() {
+  const newest = S.messages.at(-1), was = seenTo.get(S.channelId);
+  if (!newest || document.hidden || work.open || S.at || S.shown !== S.channelId) return;
+  if (follow.channel !== S.shown || !follow.latest || (S.found && !foundAt)) return; // the latest ones may not be here yet, or it is on the way to a message
+  let m = newest;
+  if (!atEnd) {
+    if (was && !later(newest, was)) return; // further up in what is known
+    const ol = $("messages"), end = ol.getBoundingClientRect().bottom - 40, id = [...ol.children].findLast((li) => li.dataset.id && li.getBoundingClientRect().top < end)?.dataset.id;
+    m = S.messages.find((x) => x.id === id);
+    if (!m || (was && !later(m, was))) return;
+  }
+  seenTo.set(S.shown, { id: m.id, created_at: m.created_at });
+}
+// from: where that was when the channel was opened. id: the first message after it from someone else, with the line above
+// it; it stays there until the channel is opened again. turn: the last read before that. looking: the first read since then is not through, so the line
+// may still come. go: and the page goes there when it does. on: it keeps to it until the person does something.
+const unread = { from: null, id: null, looking: false, go: false, on: false, turn: 0 };
+const later = (m, than) => m.created_at > than.created_at || (m.created_at === than.created_at && m.id > than.id);
+function lookUnread(from) { Object.assign(unread, { from, id: null, looking: !!from, go: true, on: false, turn: readChannel.turn ?? 0 }); }
+function findUnread() {
+  if (!unread.looking || S.at || S.shown !== S.channelId) return;
+  const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
+  const id = S.messages.find((m) => m.sender_kind !== "system" && !mine(m) && later(m, unread.from))?.id, had = unread.id;
+  if (!id) return;
+  unread.id = id; if (!had) unread.on = unread.go;
+}
+// The line at the top, with the day if that stands right above it, or as far up as the end allows. False: there is none.
+function toUnread() {
+  const box = $("messages"), line = unread.on && box.querySelector(".unread");
+  if (!line) return false;
+  const first = line.previousElementSibling?.matches(".day") ? line.previousElementSibling : line;
+  fitEnd(box);
+  box.scrollTop = Math.min(box.scrollTop + first.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, box.scrollHeight - box.clientHeight);
+  endTop = box.scrollTop;
+  atEnd = box.scrollHeight - endTop - box.clientHeight < 4; stick = atEnd || nearBottom();
+  $("to-latest").hidden = !S.at && fromEnd() < 400;
+  noteSeen();
+  return true;
+}
 // Show one message where it was said, wherever that is. focus: the keyboard goes there too.
 async function goTo({ id, channel_id, created_at }, focus = false) {
-  leaveWork();
   const was = S.at, here = channel_id === S.channelId;
+  if (here) leaveWork(); // else openChannel() does
   unmark();
   S.found = id;
   S.unfolded.add(id); // what was looked for may be in the folded part
@@ -3786,7 +3871,8 @@ function unmark() {
   li?.classList.remove("found"); li?.removeAttribute("tabindex");
 }
 function acted(e) {
-  held = opening = false;
+  held = opening = unread.on = false;
+  if (S.stale) unread.go = false; // they read on in what is there
   if (foundAt && Date.now() - foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark();
 }
 // A picture or recording that is on the page stays in its row while the new one is made, with this in its place there:
@@ -3843,6 +3929,7 @@ function renderMessages() {
       if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
     }
+    if (m.id === unread.id && !empty) { rows.push(el("li", { class: "day unread" }, t("unread.line"))); last = null; }
     if (m.sender_kind === "system") { rows.push(noticeView(m)); last = m; continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
@@ -3912,6 +3999,11 @@ function renderMessages() {
   }
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
+  if (toUnread()) {
+    renderMessages.first = false;
+    if (atEnd && arriving.size) moveIn(ol, end?.dataset.id, was); else arriving.clear();
+    return;
+  }
   if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
     toBottom(renderMessages.first || opening || undefined); renderMessages.first &&= !here;
     if (arriving.size) moveIn(ol, end?.dataset.id, was);
@@ -3923,7 +4015,7 @@ function renderMessages() {
     const li = [...ol.children].find((x) => x.dataset.id === id);
     if (!li) continue; // gone: hold on to the next one
     const moved = li.getBoundingClientRect().top - top;
-    if (moved) ol.scrollTop += moved;
+    if (moved) scrollOn(ol, moved);
     return;
   }
 }
@@ -4582,7 +4674,7 @@ async function loadWorkspace(had = {}) {
   if (!before || gone) { S.channelId = homeChannel()?.id ?? null; setAddress(S.channelId); }
   if (gone) {
     openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
-    takeChannel(); renderMessages.first = true;
+    lookUnread(seenTo.get(S.channelId) ?? null); takeChannel(); renderMessages.first = true;
     if (S.realtime) subscribe(); // the live connection was for the one that is gone; signing in, openChannel() does it
   }
   bringBack(); // the open one may be another now
@@ -4649,7 +4741,7 @@ function takeChannel() {
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
 // A read failed. If the open channel was not read since it was opened, what is shown may be old.
-function readFailed() { S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
+function readFailed() { if (!opening) unread.go = false; /* they read on in what is there */ S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
 let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
   loads++;
@@ -4665,9 +4757,12 @@ async function readChannel() {
   // New messages push the oldest out of the latest 100. While you read further up
   // it reads from the oldest one shown, until you are back at the bottom.
   const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
+  const { looking, from } = unread;
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
+    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null)
+      // More came than one read gives: from the first of them on, up to 200.
+      .then((got) => looking && !got.at && got.messages.length === 100 && later(got.messages[0], from) ? readMessages(ch, null, from.created_at) : got),
     ($("channel-sheet").open || $("bot-sheet").open) && loadAbout().catch(console.error),
     syncLocked(ch),
   ]);
@@ -4679,7 +4774,7 @@ async function readChannel() {
     Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
     wanted = at; // too few newer ones for a view of older messages: these are the latest
     renderMessages.first = !at;
-    emptyOutbox(); redraw(); ensureUrls();
+    findUnread(); emptyOutbox(); redraw(); ensureUrls();
     if (follow.channel) comeIn(); // not when the page has just been loaded
   }
   const since = messages[0]?.created_at ?? new Date().toISOString();
@@ -4702,6 +4797,7 @@ async function readChannel() {
   noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin });
   readChannel.done = turn;
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
+  if (turn > unread.turn) { findUnread(); unread.looking = false; } // what comes from now on comes while they are here
   // One that was sent before this read and is not in it was deleted again.
   S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
   emptyOutbox();
@@ -4928,7 +5024,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, unread.id, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -5088,24 +5184,33 @@ function tick() {
   lookWakes();
 }
 // `at`: open it at the messages from around then.
-// One that was open before is there at once, at its newest message, also when it was
-// left further up. Of several opened quickly after each other the last one counts.
+// One that was open before is there at once, at what came since it was seen, else at its newest
+// message, also when it was left further up. Of several opened quickly after each other the last one counts.
 async function openChannel(id, at = null) {
-  if (leaveWork() && id === S.channelId && S.shown === id && !S.stale && !at) return; // it was there all the time, and is as it was left
+  noteSeen(); // before the list of work closes: what came under it was not seen
+  // From that list back to the channel under it. It was read all the time, so nothing has to be read now.
+  if (leaveWork() && id === S.channelId && S.shown === id && !S.stale && !S.at && !at && !loads) {
+    lookUnread(seenTo.get(id) ?? null); findUnread(); unread.looking = false; opening = true; unmark(); redraw();
+    if (!toUnread()) toBottom(true);
+    return;
+  }
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
   if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id; opening = true;
+  lookUnread(at ? null : seenTo.get(id) ?? null);
   setAddress(id);
+  const past = !other && S.at; // what is there are older messages
   S.at = at;
   if (!at) unmark(); // not on the way to a message (anymore)
   if (other) takeChannel();
+  if (!past) findUnread();
   bringBack();
   renderMessages.first = !at;
   closeEmoji(); closeMsgMenu();
   redraw(); // what is in the box goes there, also while it is still being read
   S.push?.looks();
   if (other) { slideTo(was); if (S.shown) comeIn(); }
-  if (S.shown && !at) { toBottom(true); ensureUrls(); }
+  if (S.shown && !at) { if (!toUnread()) toBottom(true); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
     if (turn === openChannel.turn) { readFailed(); S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
     throw e;
@@ -5976,6 +6081,7 @@ function send(e) {
   fillBox(""); S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   if (S.at) { S.at = null; refreshSoon(); } // the new message is among the latest
   arriving.set(outId(out), { start: 0, li: null, moves: [] });
+  unread.on = unread.go = false;
   renderMessages.first = true; // your own message: always scroll down to it
   renderMessages();
   deliver(out);
@@ -6434,9 +6540,11 @@ function renderConnectStatus() {
     return;
   }
   if (h.notStarted) {
+    const said = /^--(claude|hermes|echo)/.exec($("connect-run").value)?.[1]; // picked for the command, one page back
+    if (said && !S.startKind.has(c.handle)) S.startKind.set(c.handle, said === "echo" ? "other" : said);
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
-      t(knowsKind(conn) ? "add.idle.help" : "add.idle.pick"), ...startRows(conn, c.handle));
+      t(knowsKind(conn) ? "add.idle.help" : "add.idle.pick"), ...startRows(conn, c.handle, t("add.idle.more")));
     return;
   }
   box.classList.add("ok");
@@ -6497,9 +6605,11 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), S.pairSays = () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
-      ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
-      .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
+    const rows = (list) => list.flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]);
+    say($("pair-info"), S.pairSays = () => rows([["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")],
+      ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["until", fmtTime(info.expires_at)]]));
+    say($("pair-more"), () => rows([["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")], ["version", info.connector_version || "?"]]));
+    $("pair-more").parentNode.open = false;
     $("pair-handle").value = slug(info.requested_name);
     $("pair-display").value = info.requested_name || "";
     $("pair-channels").replaceChildren(); renderBotChannels($("pair-channels"));
@@ -7074,7 +7184,7 @@ function memberActs(p, name) {
     acts.unshift(box);
   } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
   acts.push(el("button", { type: "button", class: "danger", onclick: async () => {
-    if (await ask(t("people.remove.ask", { name }), t("people.remove.text"), t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
+    if (await ask(t("people.remove.ask", { name }), [t("people.remove.text"), learnMore(el("p", {}, t("ask.files")))], t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
   } }, t("people.remove")));
   return acts;
 }
@@ -7427,7 +7537,7 @@ async function loadSecret(session) {
     if (!S.lock?.keys) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js"), held = await withPasskey;
-    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, addPasskey, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, addPasskey, el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (S.secret?.vault.state === "ready") toldLocked(); if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
@@ -7509,7 +7619,7 @@ function signedOut() {
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu(); closeWsMenu();
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
+  seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
@@ -7517,7 +7627,8 @@ function signedOut() {
   showLogin();
   keepLink();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
-  syncLayout(); showHome(true); offerPasskey();
+  syncLayout(); showHome(true); offering = offerPasskey();
+  if ($("login-msg").className === "error" && $("login-msg").textContent) seeWhy();
   offerLeftKeys();
   // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
   try { if (!Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) dropPush(); } catch { /* storage may be blocked */ }
@@ -8005,16 +8116,19 @@ let atEnd = true, endTop = 0;
 const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
   const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
   if (li) toMiddle(li);
-  else if (atEnd) toBottom();
+  else if (!toUnread() && atEnd) toBottom();
 });
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {
   const box = $("messages");
+  // Not only by wheel, finger or key: a screen reader scrolls as well.
+  if (unread.on && size === sizeOf(box) && Math.abs(box.scrollTop - endTop) > 1) unread.on = false;
   if (size && size !== sizeOf(box)) return; // the browser, fitting the text to another width: not someone reading
   atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 4 || (atEnd && box.scrollTop >= endTop - 1);
   endTop = box.scrollTop;
   stick = atEnd || nearBottom();
   $("to-latest").hidden = !S.at && fromEnd() < 400;
+  noteSeen();
 }
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
@@ -8026,12 +8140,13 @@ $("messages").addEventListener("click", (e) => {
   if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
 });
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
+document.addEventListener("visibilitychange", noteSeen);
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 // Another window or a turned phone: once it stays as it is, not at every step on the way.
 let still = 0;
 window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
+  new ResizeObserver(() => { size = sizeOf($("messages")); if (toUnread()) return; if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"], ["mcp-schedule-copy", "mcp-schedule-text", "prompt"], ["connect-schedule-copy", "connect-schedule-text", "prompt"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
@@ -8101,7 +8216,7 @@ function keepPlace(change) {
   const before = li && top(li), width = box.clientWidth;
   change();
   if (box.clientWidth === width) return;
-  if (stick) toBottom(); else if (li) box.scrollTop += top(li) - before;
+  if (stick) toBottom(); else if (li) scrollOn(box, top(li) - before);
 }
 // Puts the open file on the right, or over everything when it doesn't fit there
 // or that was asked for.
@@ -8205,6 +8320,7 @@ sb.auth.onAuthStateChange((event, session) => {
       $("login-msg").className = "error";
       const again = error.name === "AuthRetryableFetchError"; // the link was not looked at: it still works when the page is loaded again
       say($("login-msg"), () => t(again ? "load.failed" : "login.error", { why: friendly(error) }));
+      seeWhy();
     });
   }
 });

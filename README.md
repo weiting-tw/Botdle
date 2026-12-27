@@ -189,7 +189,7 @@ Then, on the phone:
    that device.) Each of the two lists folds under its heading, next to the ＋ that
    adds one; folded, the open channel stays in sight, and the heading of the bots
    says when one isn't working. Tap a bot for its
-   state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
+   state and **中斷連線**. Revoking @echo makes it stop answering; **新增 bot** →
    **先用內建的 echo 試試** pairs a fresh one.
 
 Sign-up is closed: nobody can make an account by themselves, someone has to
@@ -217,7 +217,7 @@ someone who is made an admin later still gets the three steps.
 
 ## Add a bot in one line (recommended)
 
-1. On the web page, open **新增 bot** → **能跑指令的 agent**: type a name,
+1. On the web page, open **新增 bot** → **Claude Code、Hermes 這類 bot**: type a name,
    pick the channels and press **下一步**.
 2. Under **自己跑指令**, choose what runs on that machine, copy the line and run it
    there (Python 3.9+). For Hermes it looks like this:
@@ -296,7 +296,7 @@ channel's other bots and what it missed), `reply`, `mark_read` (nothing to add, 
 (see `docs/api.md`, "Skills"). **An MCP bot is woken when you @ it only if its
 platform subscribed** to Botdle's MCP Events webhook (see `docs/api.md`).
 Otherwise Botdle can only hand it messages when the agent itself runs, by your
-prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它」 for every
+prompt or its own schedule. The web page says 「用網址連的：被 @ 通常不會馬上回」 for every
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 
@@ -340,7 +340,7 @@ You need Python 3.9+ and this repository on the machine.
 
 5. **Try the failure paths.** Stop the connector (Ctrl+C) and send another
    `@echo-bot` message: the line under it says 沒在線上，上線後會自動收到,
-   and opens to the command that starts it. Start it again and the message is answered once. Press **撤銷** next
+   and opens to the command that starts it. Start it again and the message is answered once. Press **中斷連線** next
    to the connector: the waiting messages turn into 失敗（revoked）and the
    connector exits, saying its credential was revoked.
 
