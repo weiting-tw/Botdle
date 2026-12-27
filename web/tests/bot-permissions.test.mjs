@@ -90,15 +90,18 @@ check("a column for the bot's owner and one for the workspace, and each box is n
 const text = () => $("bot-body").textContent;
 check("by default all six boxes are ticked", d.querySelectorAll("#bot-body [data-guard]").length === 6 && [...d.querySelectorAll("#bot-body [data-guard]")].every((b) => b.checked), text());
 check("my own bot: I change the owner's side, not the workspace's", box("a1", "bot_owner", "wake_bots")?.disabled === false && box("a1", "workspace", "wake_bots")?.disabled === true);
-check("it says what Botdle enforces, what is only stated, and what is out of reach",
-  text().includes("平台保證") && text().includes("外部宣告，僅供參考") && text().includes("git push") && !d.querySelector('[data-guard*="push"]'), text());
-check("and that what was sent before still arrives, with what does stop it", ["已經派出", "撤銷", "只聽真人"].every((x) => d.querySelector("#bot-body .guard").textContent.includes(x)), text());
+const more = () => $("bot-page-rights").querySelector(".learn-more");
+check("it says in sight what is out of reach, and what Botdle enforces one press further", !more().open && text().includes("Botdle 管不到") && text().includes("花錢") && !more().textContent.includes("管不到")
+  && more().textContent.includes("Botdle 會擋") && more().textContent.includes("都不會改變這些權限") && !d.querySelector('[data-guard*="push"]'), text());
+more().open = true;
+check("and that what was sent before still arrives, with what does stop it", ["關掉之前發出的訊息", "撤銷", "只聽真人"].every((x) => d.querySelector("#bot-body .guard").textContent.includes(x)), text());
 await set(box("a1", "bot_owner", "wake_bots"), false);
 check("unticking sends that side, that action", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/permissions", { layer: "bot_owner", action: "wake_bots", allowed: false, channel_id: null }]), JSON.stringify(hubCalls));
 check("and shows it, with the reason on the other side", box("a1", "bot_owner", "wake_bots")?.checked === false && box("a1", "workspace", "wake_bots")?.checked === true
-  && box("a1", "workspace", "wake_bots").closest("tr").textContent.includes("bot 擁有者已關掉"), text());
+  && box("a1", "workspace", "wake_bots").closest("tr").textContent.includes("bot 的主人關掉了"), text());
+check("what was unfolded stays open when a box is changed", more().open);
 check("tasks need waking: the page says they are stopped too, as the hub does", ["bot_owner", "workspace"].every((l) => box("a1", l, "create_tasks")?.checked && box("a1", l, "create_tasks").closest("tr").textContent.includes("不能叫醒其他 bot，所以現在不行")), text());
-check("the first page begins with what it can't do and why", state().includes("有 2 件事現在不能做") && state().includes("叫醒其他 bot：bot 擁有者已關掉") && state().includes("交任務給其他 bot：不能叫醒其他 bot") && !!($("bot-page-state").querySelector(".limits").compareDocumentPosition($("bot-page-state").querySelector(".duty-here")) & 4), state());
+check("the first page begins with what it can't do and why", state().includes("有 2 件事現在不能做") && state().includes("叫醒其他 bot：bot 的主人關掉了") && state().includes("交任務給其他 bot：不能叫醒其他 bot") && !!($("bot-page-state").querySelector(".limits").compareDocumentPosition($("bot-page-state").querySelector(".duty-here")) & 4), state());
 check("the tab of permissions has a dot, in words too", dot() && $("bot-tab-rights").textContent.replace(/\s+/g, " ") === "權限 （有事情被關掉）", $("bot-tab-rights").textContent);
 $("bot-page-state").querySelector(".limits button").click();
 check("and from there one press leads to them", !$("bot-page-rights").hidden && $("bot-page-state").hidden && d.activeElement === $("bot-tab-rights"));

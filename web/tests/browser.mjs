@@ -1849,7 +1849,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
     say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && Math.abs(second.top - first.top - (size === "wide" ? 0 : first.high + 10)) < .1 && Math.abs(first.high - second.high) < .1 && first.same === second.same && Math.abs(first.name - second.name) < .1, [first, second]);
   }
   say("nothing is off the screen or lies on something", !(await misplaced($)).length, await misplaced($));
-  say("the one that failed keeps its line, with the reason", /@writer .*(模型認證失敗|model)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
+  say("the one that failed keeps its line, with the reason", /@writer .*(登入不了它用的 AI|sign in to its AI)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
   const [hears, does] = zh ? ["👀：@scout、@coder", "看細節：@scout 處理中；@coder 看過了"] : ["👀: @scout, @coder", "Show details: @scout working on it; @coder read it"];
   say("two buttons, and a screen reader hears which is which: who is in it, and how each one is doing", await row("mine").getByRole("button", { name: hears, exact: true, pressed: false }).count() === 1 && await row("mine").getByRole("button", { name: does, exact: true, expanded: false }).count() === 1, await eyes("mine").innerHTML());
   // Side by side in one frame: neither takes a press that is meant for the other, and the ring of each is all in sight.
@@ -1873,7 +1873,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   const sent = () => p.calls.filter((r) => r.method() !== "GET" && r.url().includes("/rest/v1/message_reactions"));
   await arrow("mine").click();
   const says = (await about("mine").innerText()).replace(/\s+/g, " ");
-  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已派送 [\d:]+ 處理中 [\d:]+ @coder 看過了 已派送 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
+  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 等 bot 來收 [\d:]+ 處理中 [\d:]+ @coder 看過了 等 bot 來收 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Waiting for the bot [\d:]+.* Working [\d:]+.* @coder read it Waiting for the bot [\d:]+.* Read, no reply [\d:]+/).test(says)
     && await row("mine").evaluate((n) => { const [acts, all, chain] = [":scope > .acts", ".eyes-all", ".chain"].map((s) => n.querySelector(s).getBoundingClientRect()); return acts.bottom <= all.top && all.bottom <= chain.top && all.left >= 0 && all.right <= innerWidth; }), says);
   await shot(b, `eyes-${size}-${locale}-open`);
   await page.waitForTimeout(500);

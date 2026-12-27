@@ -153,7 +153,7 @@ await open("gone");
 const zone = () => q(".danger-zone");
 check("revoked: deleting is in the last part of the page, once", zone() === page("link").lastElementChild && del().length === 1 && zone().contains(del()[0]), sheet.innerHTML);
 check("under its title, with what it does", zone().querySelector("h3").textContent === "危險區" && zone().textContent.includes("它會離開所有頻道"));
-check("no connection part, and the box only says how to bring it back", !q(".manage") && q(".fix.quiet").textContent === "要再用它，到「新增 bot」用同一個 @名字 拿新的連線碼。", sheet.textContent);
+check("no connection part, and the box only says how to bring it back", !q(".manage") && q(".fix.quiet").textContent === "要再用它：裝在電腦上的，到「新增 bot」用同一個 @名字 拿新的連線碼；用網址連的，從那個 AI 助理重新登入。", sheet.textContent);
 del()[0].click(); await wait(50);
 check("it asks first", $("ask").open && $("ask-title").textContent.includes("@gone") && !hubCalls.length);
 $("ask-no").click(); await wait(100);
@@ -162,7 +162,7 @@ check("cancel: nothing is sent", !hubCalls.length && $("bot-sheet").open);
 const { setLang } = await import(path.join(tmp, "i18n.js"));
 setLang("en"); await wait(100);
 await open("gone");
-check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again, get a new connect code in “Add a bot” with the same @name.", sheet.textContent);
+check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again: if it runs on a computer, get a new connect code in “Add a bot” with the same @name. If it was connected with an address, sign in again from that AI assistant.", sheet.textContent);
 await open("quiet");
 check("the short words in English", q(".fix.quiet").firstElementChild.textContent === "Its program stopped, or its computer is asleep. Restart it there (if you started it with a line of your own, use that one):", sheet.textContent);
 

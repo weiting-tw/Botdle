@@ -122,9 +122,10 @@ check("pending count shown", bots.includes("有 1 則等它來收"), bots);
 const msgs = [...d.querySelectorAll("#messages .msg")];
 check("5 messages rendered", msgs.length === 5, msgs.length);
 const t = msgs.map((m) => m.textContent);
-check("full chain shown for replied message", t[0].includes("已派送") && t[0].includes("已送達") && t[0].includes("已接受") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
+check("full chain shown for replied message", t[0].includes("等 bot 來收") && t[0].includes("bot 收到了") && t[0].includes("交給 bot 了") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
 check("waiting message says it waits for the bot", t[2].includes("@echo 等它來收（約每 25 秒檢查一次）"), t[2]);
-check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("拿一組新連線碼"), t[3]);
+check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("點這個 bot，看怎麼重新接上"), t[3]);
+check("the reason is said in words, without the code of it", !/· [a-z_]+/.test(t[3]), t[3]);
 check("replied message is one short line, steps folded", /✓@echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
 check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySelector(".when").textContent), msgs[1].querySelector(".when").textContent);
 check("agent reply attributed", t[1].startsWith("Echo Bot @echo"), t[1]);
@@ -163,19 +164,19 @@ check("changing it updates the channel", updates.some(([t, r]) => t === "channel
 hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
-check("MCP bot labelled as not woken on @", sheet("muse").textContent.includes("@ 不會叫醒它"), sheet("muse").textContent);
-check("a bot that took its credential but never ran says so", row("orca").textContent.includes("已拿到憑證，還沒啟動") && ["--claude", "--hermes", "--command"].every((x) => sheet("orca").textContent.includes(`~/.local/bin/botdle run --profile orca ${x}`)), sheet("orca").textContent);
+check("MCP bot labelled as not answering an @ at once", sheet("muse").textContent.includes("被 @ 通常不會馬上回"), sheet("muse").textContent);
+check("a bot that took its credential but never ran says so", row("orca").textContent.includes("還沒啟動") && ["--claude", "--hermes", "--command"].every((x) => sheet("orca").textContent.includes(`~/.local/bin/botdle run --profile orca ${x}`)), sheet("orca").textContent);
 check("the list itself has no dangerous buttons", !d.querySelector("#bots button.danger"));
 const handles = ["echo", "echo2", "muse", "orca", "never-on"];
 const delBtn = (h) => [...sheet(h).querySelectorAll("button.danger")].find((b) => b.textContent === "刪除這個 bot");
 check("only the never-connected bot offers delete", handles.filter(delBtn).join() === "never-on", handles.filter(delBtn).join());
 { const c = [...sheet("orca").querySelectorAll("code")].find((x) => x.textContent === "~/.local/bin/botdle run --profile orca --claude");
   check("a command and its copy button share one row", c?.parentNode.className === "cmd" && c.parentNode.querySelector("button")?.textContent === "複製", c?.parentNode.className); }
-check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
+check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，也要先撤銷連線"));
 delBtn("never-on").click();
 const asked = d.getElementById("ask-title").textContent + d.getElementById("ask-text").textContent;
 await answer(false);
-check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("連線碼馬上作廢") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
+check("delete asks first and does nothing on cancel", asked.includes("刪除 @never-on") && asked.includes("連線碼會馬上作廢") && asked.includes("不能復原") && !hubCalls.some(([u]) => u.includes("/owner/agents/")), asked);
 delBtn("never-on").click();
 await answer();
 check("delete calls the owner endpoint for that bot", hubCalls.some(([u]) => u.endsWith("/owner/agents/a5/delete")));
@@ -185,7 +186,7 @@ check("an outdated connector shows 有新版 with the one-line command and no ne
   && hint("echo").querySelector("code").textContent === "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh" && hint("echo").textContent.includes("不用新的連線碼")
   && row("echo").textContent.includes("有新版"), sheet("echo").textContent);
 check("no update hint for a current, MCP, built-in or never-connected bot", ["orca", "muse", "echo2", "never-on"].every((h) => !hint(h) && !row(h).textContent.includes("有新版")));
-const noNeed = (h) => sheet(h).textContent.includes("更新程式不用撤銷、刪除");
+const noNeed = (h) => sheet(h).textContent.includes("只是要更新的話，不用撤銷連線，也不用刪除");
 check("the sheet says updating needs no revoke, only where there is a connector to update", noNeed("echo") && noNeed("orca") && !noNeed("muse") && !noNeed("echo2"));
 const humanOnly = (h) => sheet(h).querySelector("input.human-only");
 check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);
@@ -249,7 +250,7 @@ check("one-line command with the code is shown",
   !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
 check("agent prompt points at llms.txt with the code", /llms\.txt\n[^]*\nbdd_code\d+\n/.test(d.getElementById("connect-prompt").textContent), d.getElementById("connect-prompt").textContent);
 const runHelp = () => d.getElementById("connect-run-help").textContent;
-check("the menu of ways to run has short names, and a sentence on the picked one", [...d.getElementById("connect-run").options].every((o) => o.textContent.length <= 22) && runHelp().includes("botdle run"), runHelp());
+check("the menu of ways to run has short names, and a sentence on the picked one", [...d.getElementById("connect-run").options].every((o) => o.textContent.length <= 22) && runHelp().includes("還要在那台電腦啟動它"), runHelp());
 const sel = d.getElementById("connect-run"); sel.value = "--hermes --autostart"; sel.dispatchEvent(new w.Event("change"));
 check("the sentence follows the pick", runHelp().includes("電腦重開"), runHelp());
 check("picking Hermes adds the flags", d.getElementById("connect-cmd").textContent.endsWith(" --hermes --autostart"), d.getElementById("connect-cmd").textContent);
@@ -266,7 +267,7 @@ tables.agents.push({ id: "a9", handle: "jobs-bot", display_name: "Jobs Bot", wor
 tables.connectors.push({ id: "c9", agent_id: "a9", mode: "polling", status: "connected", paired_at: new Date().toISOString(), capabilities: [] });
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
-check("connect status says credential taken but not running, with the command", d.getElementById("connect-status").textContent.includes("還沒跑起來") && d.getElementById("connect-status").textContent.includes("botdle run --profile jobs-bot --claude"), d.getElementById("connect-status").textContent);
+check("connect status says credential taken but not running, with the command", d.getElementById("connect-status").textContent.includes("接上了，還沒啟動") && d.getElementById("connect-status").textContent.includes("botdle run --profile jobs-bot --claude"), d.getElementById("connect-status").textContent);
 tables.connectors.find((c) => c.id === "c9").last_poll_at = new Date().toISOString();
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
@@ -346,12 +347,12 @@ check("closing once it is connected starts over next time", d.getElementById("co
 
   await add("mia");
   check("connected with MCP: asks once how it is told, in the channel it was added to", asked.length === 1 && asked[0].args.p_channel_id === CH, JSON.stringify(asked));
-  check("until that is known it says neither", status().includes("✓ @mia 已用 MCP 連上") && !shown() && !status().includes("叫醒") && !status().includes("可以在頻道裡"), status());
+  check("until that is known it says neither", status().includes("✓ @mia 連上了") && !shown() && !status().includes("馬上回") && !status().includes("可以在頻道裡"), status());
   await read(); globalThis.__tick();
   check("and doesn't ask again while it waits", asked.length === 1, asked.length);
   const face = d.querySelector("#connect-status .face");
   asked[0]?.ok("mcp", "id-mia"); await tick();
-  check("not told at once: that a mention doesn't wake it, and the sentence with its handle", shown() && text("connect-schedule-text") === you("mia") && status().includes("不會被叫醒"), `${text("connect-schedule-text")} ${status()}`);
+  check("not told at once: that a mention doesn't wake it, and the sentence with its handle", shown() && text("connect-schedule-text") === you("mia") && status().includes("被 @ 不會馬上回"), `${text("connect-schedule-text")} ${status()}`);
   check("the face that is waking up is not drawn again for it", face && face === d.querySelector("#connect-status .face"));
   copied = null; $("connect-schedule-copy")?.click(); await tick();
   check("its button copies exactly the sentence", copied === you("mia"), copied);
@@ -367,7 +368,7 @@ check("closing once it is connected starts over next time", d.getElementById("co
   asked[1]?.fail(); await tick();
   check("no answer then changes nothing", shown());
   later += 16000; globalThis.__tick(); asked[2]?.ok("mcp_webhook", "id-mia"); await tick();
-  check("it subscribed meanwhile: the sentence goes, and it can be mentioned", $("connect-schedule")?.hidden && !status().includes("叫醒") && status().includes("可以在頻道裡 @ 它了"), status());
+  check("it subscribed meanwhile: the sentence goes, and it can be mentioned", $("connect-schedule")?.hidden && !status().includes("馬上回") && status().includes("可以在頻道裡 @ 它了"), status());
   later += 16000; globalThis.__tick(); const old = asked[3]; shut();
   later += 16000; globalThis.__tick();
   check("closed: nothing is asked any more", asked.length === 4, asked.length);
@@ -376,11 +377,11 @@ check("closing once it is connected starts over next time", d.getElementById("co
   old?.ok("mcp_webhook", "id-mia"); await tick();
   check("a late answer about the one before says nothing about this one", status().includes("@nora") && !shown() && !status().includes("可以在頻道裡"), status());
   asked[0]?.fail(); await tick();
-  check("it could not be asked: the sentence shows", shown() && text("connect-schedule-text") === you("nora") && status().includes("不會被叫醒"), status());
+  check("it could not be asked: the sentence shows", shown() && text("connect-schedule-text") === you("nora") && status().includes("被 @ 不會馬上回"), status());
   shut();
 
   await add("omar"); asked[0]?.ok("mcp_webhook", "id-omar"); await tick();
-  check("subscribed from the start: never a word about a schedule", asked.length === 1 && $("connect-schedule")?.hidden && status().includes("✓ @omar 已用 MCP 連上") && status().includes("可以在頻道裡 @ 它了"), status());
+  check("subscribed from the start: never a word about a schedule", asked.length === 1 && $("connect-schedule")?.hidden && status().includes("✓ @omar 連上了") && status().includes("可以在頻道裡 @ 它了"), status());
   shut();
 
   delete client.rpc; Date.now = realNow; globalThis.navigator.clipboard = clipboard;

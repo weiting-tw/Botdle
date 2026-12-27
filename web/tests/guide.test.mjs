@@ -108,7 +108,7 @@ await wait(300);
 check("once sent it waits for the answer, above the messages", text().includes("等 @echo 回你") && !page() && $("guide").querySelector(".wait"), text());
 T.messages.push(msg("a1", "echo: hi")); await again();
 check("the answer leads to the second step", text().startsWith("2/3接上你自己的 bot"), text());
-check("which says beforehand that some bots only look once an hour", text().includes("一小時才收一次訊息"));
+check("which says beforehand that the bot explains itself and asks first", text().includes("會先說明要做什麼，你同意後"), text());
 const before = $("guide").querySelector("button.primary"); await again();
 check("reading again leaves its buttons alone", $("guide").querySelector("button.primary") === before);
 await press("接上我的 bot");
@@ -125,9 +125,9 @@ await press("再看一次那段話");
 check("and the same code is there to paste", $("add-sheet").open && !$("connect-result").hidden && $("connect-prompt").textContent.includes("bdd_code") && $("connect-form").hidden, $("connect-prompt").textContent);
 $("connect-done").click();
 T.connectors.push(conn("k2", "a2", { last_poll_at: null, last_heartbeat_at: null })); await again();
-check("a bot that has its credential but isn't running: says so, with the way to the command", text().includes("程式還沒跑起來") && text().includes("看要執行什麼"), text());
+check("a bot that has its credential but isn't running: says so, with the way to the command", text().includes("接上了，但還沒啟動") && text().includes("看怎麼啟動"), text());
 check("the used code is not kept", !store.session.has("botdle.connect"));
-await press("看要執行什麼");
+await press("看怎麼啟動");
 check("that is on the bot's page", $("bot-sheet").open && $("bot-body").textContent.includes("botdle run --profile orca"));
 Object.assign(T.connectors[1], { last_poll_at: iso(), last_heartbeat_at: iso() }); await again();
 check("once it runs: the third step", text().startsWith("3/3叫它做第一件事"), text());
@@ -287,13 +287,13 @@ broken = {}; await load(); check("member: put away without a network is kept her
 
 // What is so is said, and no button leads nowhere.
 for (const [name, x, c, says, row] of [
-  ["listens only to its owner", { audience: "owner" }, {}, "這裡的 bot 只聽擁有者的", "只聽擁有者"],
-  ["asleep", {}, { last_poll_at: iso(4000), last_heartbeat_at: iso(4000) }, "現在都沒辦法馬上回應", "睡著了"],
+  ["listens only to its owner", { audience: "owner" }, {}, "這裡的 bot 只聽主人的", "只聽主人"],
+  ["asleep", {}, { last_poll_at: iso(4000), last_heartbeat_at: iso(4000) }, "現在都沒辦法馬上回應", "離線"],
   ["revoked", {}, { status: "revoked" }, "現在都沒辦法馬上回應", "已撤銷"],
   ["never started", {}, { last_poll_at: null, last_heartbeat_at: null }, "現在都沒辦法馬上回應", "還沒啟動"],
-  ["its model doesn't let it in", {}, { self_status: "model_auth_failed" }, "現在都沒辦法馬上回應", "模型認證失敗"],
+  ["its model doesn't let it in", {}, { self_status: "model_auth_failed" }, "現在都沒辦法馬上回應", "AI 登入失敗"],
   ["paused by the plan", { plan_pause: "quota" }, {}, "現在都沒辦法馬上回應", "暫停"],
-  ["with MCP, which an @ doesn't wake", {}, { capabilities: ["mcp"], version: "botdle-mcp/1" }, "現在都沒辦法馬上回應", "MCP 待命"],
+  ["with MCP, which an @ doesn't wake", {}, { capabilities: ["mcp"], version: "botdle-mcp/1" }, "現在都沒辦法馬上回應", "不定時來收"],
 ]) {
   joinAs(x, c); await load();
   check(`member: a bot that can't be called says so, without a button (${name})`, shown() && text().includes(says) && listed()[0].includes(row) && !go(), text());

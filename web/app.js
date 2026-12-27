@@ -525,7 +525,7 @@ function chainFor(msg) {
     const steps = el("div", { class: "steps" });
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
-    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
+    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
     const body = [hint ? el("div", { class: "hint" }, hint) : null, steps], key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     if (SEEN.includes(seen) && !left) { bots.push({ key, seen, agentId: g.agentId, who: botName(g.agentId), body }); continue; }
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
@@ -1060,6 +1060,7 @@ function renderPaused(ch) {
   if (had && !on && !touch) $("body").focus(); // the button is gone
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd), copyChip(cmd, "command"));
+const learnMore = (...inside) => el("details", { class: "learn-more" }, el("summary", {}, t("more.about")), ...inside);
 function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", "data-i18n": "copy", onclick: () => copyText(text, what, b) }, t("copy"));
   return b;
@@ -1934,12 +1935,14 @@ function limitsBox(a) {
     [...no].map(([why, what]) => el("div", {}, t("guard.cannot.why", { what: what.join(t("list.comma")), why: t(why) }))), channels,
     el("div", {}, el("button", { type: "button", class: "small-btn", onclick: () => showBotTab("rights", true) }, t("guard.see")))) : null;
 }
-const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
-  el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
+const guardLine = (key, cls = "pill") => el("p", { class: "help" }, el("span", { class: cls }, t(key)), " ", t(`${key}.help`));
+const guardMore = () => [guardLine("guard.sure", "pill ok"), ...["guard.claim.more", "guard.sent"].map((k) => el("p", { class: "help" }, t(k)))];
 const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: friendly(S.guard.failed) }));
 function guardSection(a) {
   if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
   const may = { bot_owner: ownerOf(a) === S.session.user.id, workspace: isAdmin() }, layers = Object.keys(may);
+  const more = learnMore(el("p", { class: "help" }, t("guard.both.more")), guardMore());
+  more.open = !!$("bot-page-rights").querySelector(`[data-id="guard ${a.id}"] .learn-more[open]`); // it stays open when a box is changed
   return el("div", { class: "section guard", "data-id": `guard ${a.id}` }, el("h3", { id: "bot-guard-title" }, t("guard.title")),
     el("table", { "aria-labelledby": "bot-guard-title" }, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, t("guard.everywhere")), layers.map((l) => el("th", { scope: "col" }, t(`guard.${l}`))))),
       el("tbody", {}, GUARDED.map((action) => {
@@ -1947,7 +1950,7 @@ function guardSection(a) {
         return el("tr", {}, el("th", { scope: "row" }, t(`guard.${action}`), why ? el("span", { class: "why" }, t(why)) : el("span", { class: "help" }, t("guard.can"))),
           layers.map((l) => el("td", {}, el("label", {}, guardBox(a, l, null, action, may[l], { "aria-label": t("guard.box", { what: t(`guard.${action}`), who: t(`guard.${l}`) }) })))));
       }))),
-    guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardNote());
+    guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardLine("guard.claim"), more);
 }
 // The same for the channel whose settings are open: each bot has its own switches
 // under its name (renderChannelBots), and here is what goes for all of them.
@@ -1955,7 +1958,7 @@ function renderChannelGuard() {
   const ch = channelById(), some = S.guard && ch && !ch.archived_at && !isLocked(ch.id) && botsHere().length > 0;
   renderChannelBots(ch);
   fill($("channel-guard"), !some ? [] : S.guard.failed ? [el("h3", {}, t("guard.channel.title")), guardFailed()]
-    : [el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardNote()))]);
+    : [el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardLine("guard.claim"), guardMore()))]);
 }
 // The newest connector for install.sh, git and a fresh download is the one on
 // main. If it can't be read, they get no update hint.
@@ -2107,7 +2110,7 @@ function byHand(a, c, u) {
   if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
     out.push(help("upd.retry"), cmdRow("~/.local/bin/botdle auto-update retry"));
     const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
-    if (log) out.push(help("upd.log"), cmdRow(log));
+    if (log) out.push(help("upd.log"), cmdRow(log), learnMore(help("upd.log.more")));
   } else if (u.code === "download") { // nothing to install: it tries again by itself
     out.push(help("upd.network"));
   } else if (u.code === "off") {
@@ -2115,7 +2118,7 @@ function byHand(a, c, u) {
   } else if (u.code === "clone") {
     out.push(help("upd.clone"), cmdRow("git pull --ff-only"));
   } else if (u.code === "elsewhere") {
-    out.push(help("upd.elsewhere"), cmdRow("python3 botdle.py update"));
+    out.push(help("upd.elsewhere"), cmdRow("python3 botdle.py update"), learnMore(help("upd.elsewhere.more")));
   } else if (u.code === "platform") {
     out.push(help("upd.windows"), el("a", { href: CONNECTOR_SRC, target: "_blank", rel: "noopener" }, "botdle.py"));
   } else {
@@ -2130,6 +2133,7 @@ function updateBox(a, c, u, may) {
   const online = health(c).online;
   const box = el("div", { class: "fix update" }, el("div", {}, parts(u.todo ? "upd.new" : online ? "upd.auto" : "upd.auto.offline", { v })));
   if (u.todo) box.append(el("div", {}, t(`upd.why.${u.code ?? "old"}`, { v: u.failed?.version ? ` ${u.failed.version}` : v })));
+  if (u.todo && u.code === "tool") box.append(learnMore(el("p", { class: "help" }, t("upd.why.tool.more"))));
   // With a bad release there is nothing to install and nothing to ask for.
   if (u.code === "signature") return box;
   const seats = S.seats?.id === a.id && !S.seats.failed; // read yet?
@@ -2165,6 +2169,7 @@ function updateBox(a, c, u, may) {
       el("summary", { "data-upd": "self" }, t("upd.self")), el("div", { class: "self" }, byHand(a, c, u))));
   }
   if (again && asked) box.append(again); // below doing it yourself, which comes first by then
+  if ($("bot-body").querySelector(".fix.update .learn-more[open]")) box.querySelector(".learn-more")?.setAttribute("open", "");
   return box;
 }
 function renderHostedButton() {
@@ -6204,7 +6209,7 @@ function renderConnectStatus() {
   if (h.notStarted) {
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
-      t("add.idle.help"), ...startRows(startCmds(conn, c.handle)));
+      t("add.idle.help"), ...startRows(startCmds(conn, c.handle)), learnMore(el("p", {}, t("add.idle.more"))));
     return;
   }
   box.classList.add("ok");
@@ -6265,9 +6270,11 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), S.pairSays = () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
-      ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
-      .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
+    const rows = (list) => list.flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]);
+    say($("pair-info"), S.pairSays = () => rows([["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")],
+      ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["until", fmtTime(info.expires_at)]]));
+    say($("pair-more"), () => rows([["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")], ["version", info.connector_version || "?"]]));
+    $("pair-more").parentNode.open = false;
     $("pair-handle").value = slug(info.requested_name);
     $("pair-display").value = info.requested_name || "";
     $("pair-channels").replaceChildren(); renderBotChannels($("pair-channels"));
