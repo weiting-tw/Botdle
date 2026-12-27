@@ -2570,18 +2570,20 @@ const lockedChannel = async (b) => { // a person with keys, in the settings of t
 };
 const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick h3").waitFor(); return await b.$(".e2e-pick").innerText(); };
 await part("🔒 adding bots", LOCK, async (b) => {
-  const { page, $, p } = b, none = "現在還沒有 bot 能加入 🔒 頻道", times = (text, part) => text.split(part).length - 1;
+  const { page, $, p } = b, none = "你的 bot 要先更新連線程式", times = (text, part) => text.split(part).length - 1;
   lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.0";
   await lockedChannel(b);
   let text = await whoCan(b);
   check("🔒 adding bots: all of an old connector: one sentence, and no list that looks like something to fix", times(text, none) === 1 && !/@scout|@coder/.test(text), text);
   await shot(b, "locked-no-bots");
-  check("🔒 adding bots: nothing sounds as if an update helped now", !/更新/.test(text), text);
   p.tables.connectors[0].version = "botdle-py/0.19.0"; p.tables.connectors[1].capabilities = ["mcp"];
   await page.reload(); await $("#channel-gear").click();
   text = await whoCan(b);
   const rows = await $(".e2e-pick .member").allInnerTexts();
-  check("🔒 adding bots: once a connector can, each bot has its own reason", !text.includes(none) && rows.find((r) => r.includes("@scout"))?.includes("連線程式還沒有 🔒 頻道的鑰匙") && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
+  check("🔒 adding bots: once a connector can, each bot has its own reason", !text.includes(none) && rows.find((r) => r.includes("@scout"))?.includes("要先在它的電腦上做一次設定") && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
+  await $(".e2e-pick .member", { hasText: "@scout" }).locator("button").click();
+  check("🔒 adding bots: one without keys: the command that makes them, and nothing to add yet", (await $("#e2e-body .cmd code").innerText()) === "~/.local/bin/botdle join" && !await $("#e2e-body .e2e-number").count(), await $("#e2e-body").innerText());
+  await shot(b, "locked-bot-setup");
 });
 // The sign-in page is one column: the form and what is written under it.
 const column = async ({ page }, what, step, field, texts) => {
