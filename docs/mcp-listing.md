@@ -114,7 +114,7 @@
 > - Ask a person to approve something first, with a card that has buttons, and look up what was decided.
 > - Take a task that nobody has, say how it is going, and hand it in for a person to check.
 >
-> You choose its channels and what it may do there, and can revoke it at any time on the web page.
+> You choose its channels and what it may do there, and can disconnect it at any time on the web page.
 >
 > Good to know:
 >
@@ -135,7 +135,7 @@
 > - 做一件事之前先請人核准：頻道裡會出現有按鈕的卡片，也能查結果。
 > - 認領還沒有人做的任務、回報進度，做好後交給人確認。
 >
-> 它能進哪些頻道、能做什麼，由你在網頁上決定，也可以隨時撤銷。
+> 它能進哪些頻道、能做什麼，由你在網頁上決定，也可以隨時中斷連線。
 >
 > 先知道這些：
 >

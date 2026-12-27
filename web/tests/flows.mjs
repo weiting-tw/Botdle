@@ -1139,7 +1139,7 @@ async function several(b) {
   const one = inside.first();
   await tap("the line of one bot", one.locator("summary"));
   const steps = async () => (await one.locator(".steps").filter({ visible: true }).allInnerTexts()).join(" ");
-  check(`${say}: opening one shows its steps`, await until(async () => { const t = await steps(); return /已派送/.test(t) && /處理中/.test(t) && /已回覆/.test(t) && /\d:\d\d/.test(t); }, 5000), await steps());
+  check(`${say}: opening one shows its steps`, await until(async () => { const t = await steps(); return /已送出/.test(t) && /處理中/.test(t) && /已回覆/.test(t) && /\d:\d\d/.test(t); }, 5000), await steps());
 
   const long = reply("ada-one"), text = long.locator(".text"), button = long.locator(".fold-btn");
   const shows = async () => { const t = await text.first().innerText(); return { start: t.includes("starts here"), middle: rows.filter((x) => t.includes(x)).length, end: t.includes("ends at the zebra") }; };
@@ -1805,7 +1805,7 @@ async function locked(b) {
   check("locked: on a device that has never been here one touch signs in and opens 🔒: nobody typed a code", await says(secret, "#messages"), [await text("#messages"), await text("#e2e-note")]);
   const now = await kept();
   check("locked: the private keys there can't be read out", now.keys.filter((k) => k.startsWith("private")).length === 2 && now.keys.every((k) => k.endsWith("stays")), now.keys);
-  check("locked: and before writing the channel is to be checked, as after the code", await $("#e2e-note").isVisible() && (await text("#e2e-note")).includes("核對"), await text("#e2e-note"));
+  check("locked: and before writing the channel is to be checked, as after the code", await $("#e2e-note").isVisible() && (await text("#e2e-note")).includes("先確認成員名單"), await text("#e2e-note"));
   await shots("opened");
 
   // --- the same passkey that answers differently there: signed in all the same, the code, and nothing is overwritten
@@ -1834,7 +1834,7 @@ async function locked(b) {
   check("locked: with it, it is", await until(() => copies().length === 3), copies().length);
   await page.keyboard.press("Escape"); await settings();
   await press(rows.first().locator(".danger")); await $("#ask").waitFor();
-  check("locked: deleting that passkey says that its backup goes too", (await text("#ask")).includes("備份也會一起刪掉"), await text("#ask"));
+  check("locked: deleting that passkey says that it opens them no more", (await text("#ask")).includes("不能再打開 🔒 頻道"), await text("#ask"));
   await press($("#ask-yes"));
   check("locked: and it does, that one alone", await until(() => copies().length === 2) && copies()[0] === first[0], copies());
 
@@ -1854,7 +1854,7 @@ async function locked(b) {
   // --- signed in by mail: one more press, and the code is typed for the last time
   await until(async () => (await text("#e2e-title")) === "鑰匙換好了");
   const renewed = await text("#e2e-body");
-  check("locked: ... and the last page says which passkeys to delete, and why", renewed.includes("舊的 passkey 還帶著舊的鑰匙") && await sheet.locator(".e2e-old li").count() >= 1, renewed);
+  check("locked: ... and the last page says which passkeys to delete, and why", renewed.includes("舊的 passkey 打不開 🔒 頻道了") && await sheet.locator(".e2e-old li").count() >= 1, renewed);
   await shots("renewed");
   await press(button("去換 passkey"));
   check("locked: ... and leads to the list of them", await until(async () => !await sheet.evaluate((d) => d.open) && await page.evaluate(() => document.activeElement?.id === "passkeys")));

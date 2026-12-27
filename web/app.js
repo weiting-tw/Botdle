@@ -60,6 +60,7 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  startKind: new Map(), // @name -> which kind of bot its owner said it is, for the line that starts it
   mayLock: false, // the server lets this account have keys for 🔒 channels
   // What it may do with 🔒 channels: { open: make new ones, keys: have keys, plan: the name of a plan that lets one
   // make them }. Only the server decides; this is for what the page offers. null: it couldn't be told.
@@ -170,9 +171,9 @@ function closeSheet(id) {
 }
 // Asks before something that can't be undone, or that stops a bot. False
 // when closed any other way than with the button that says what happens.
-// text: one paragraph, or a list of them. no: what the other button says, if not "Cancel".
+// text: one paragraph, or a list of them, also with a learnMore(). no: what the other button says, if not "Cancel".
 function ask(title, text, yes, danger = true, no = t("cancel")) {
-  $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => el("p", {}, x)));
+  $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => x.tagName === "DETAILS" ? x : el("p", {}, x)));
   $("ask-no").textContent = no; $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
   ask.answer?.(false); // one question at a time
   openSheet("ask");
@@ -374,21 +375,39 @@ const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
 // What starts a bot on its computer. "botdle run" alone knows how to run a bot only if its kind was
 // saved when it was paired. install.sh doesn't save it: it writes a script with the options it was
-// given, which are none for "connect only". So a bot of an unknown kind has a line for each kind:
-// alone if it never ran, else for when its first line asks for one.
+// given, which are none for "connect only". So for a bot of an unknown kind, you say which it is and
+// get its line: at once if it never ran, else folded, for when its first line asks for one.
 const KINDS = ["claude", "hermes", "echo"];
 const byInstaller = (c) => { const u = updateCaps(c); return !["clone", "elsewhere", "platform", "connect"].includes(u.manual) && u.auto !== "git" && u.os !== "windows"; };
 const knowsKind = (c) => KINDS.some((kind) => c.capabilities?.includes?.(kind));
-function startRows(c, handle) {
-  if (knowsKind(c)) return [cmdRow(runCmd(handle))];
-  const here = byInstaller(c), run = `${here ? "~/.local/bin/" : ""}${runCmd(handle)}`;
-  const kinds = [["Claude Code", "--claude"], ["Hermes", "--hermes"], ["Echo", "--echo"], [t("start.other"), `--command "${t("start.command")}"`]]
-    .flatMap(([name, how]) => [el("div", { class: "help" }, name), cmdRow(`${run} ${how}`)]);
-  if (here) kinds.push(el("div", { class: "help" }, t("start.path")));
-  if (!hasStarted(c)) return kinds;
-  const key = `start|${handle}`, more = el("details", { class: "start-kinds", ontoggle: () => { S.openSteps[more.open ? "add" : "delete"](key); } }, el("summary", {}, t("start.which")), ...kinds);
-  more.open = S.openSteps.has(key);
-  return [cmdRow(here ? `sh ~/.botdle/run-${handle}.sh` : run), more];
+// Open or closed as it was left, though the page around it is drawn anew.
+function leftOpen(key, box) {
+  box.open = S.openSteps.has(key);
+  box.addEventListener("toggle", () => { S.openSteps[box.open ? "add" : "delete"](key); });
+  return box;
+}
+// about: more to read, for the same fold.
+function startRows(c, handle, ...about) {
+  const more = (...notes) => notes.length ? [leftOpen(`start-more|${handle}`, learnMore(...notes.map((x) => el("p", {}, x))))] : [];
+  if (knowsKind(c)) return [cmdRow(runCmd(handle)), ...more(...about)];
+  const here = byInstaller(c), run = `${here ? "~/.local/bin/" : ""}${runCmd(handle)}`, notes = more(...here ? [t("start.path")] : [], ...about);
+  if (!hasStarted(c)) return [kindPick(run, handle), ...notes];
+  const which = el("details", { class: "start-kinds" }, el("summary", {}, t("start.which")), kindPick(run, handle), ...notes);
+  return [cmdRow(here ? `sh ~/.botdle/run-${handle}.sh` : run), leftOpen(`start|${handle}`, which)];
+}
+function kindPick(run, handle) {
+  const line = el("div", { class: "kind-line" }), help = (key) => el("div", { class: "help" }, t(key));
+  const names = { claude: "Claude Code", hermes: "Hermes", other: t("start.other") };
+  const tabs = Object.keys(names).map((kind) => el("button", { type: "button", "data-kind": kind, onclick: () => { S.startKind.set(handle, kind); show(); } }, names[kind]));
+  function show() {
+    const now = S.startKind.get(handle) ?? "claude";
+    for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.kind === now));
+    line.replaceChildren(...now === "other"
+      ? [help("start.own"), cmdRow(`${run} --command "${t("start.command")}"`), help("start.echo"), cmdRow(`${run} --echo`)]
+      : [cmdRow(`${run} --${now}`)]);
+  }
+  show();
+  return el("div", { class: "kind-pick" }, el("div", { class: "seg", role: "group", "aria-label": t("start.kind") }, ...tabs), line);
 }
 // What the owner should do about a connector, in one sentence, or null. wait: how the
 // one line under a message says it.
@@ -538,7 +557,7 @@ function chainFor(msg) {
     const steps = el("div", { class: "steps" });
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
-    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}${terminal.reason_code ? ` · ${terminal.reason_code}` : ""}`));
+    else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
     const body = [hint ? el("div", { class: "hint" }, hint) : null, steps], key = `${msg.id}|${g.connectorId ?? g.agentId}`;
     if (SEEN.includes(seen) && !left) { bots.push({ key, seen, agentId: g.agentId, who: botName(g.agentId), body }); continue; }
     const more = el("details", { class: "more", "data-key": key, ontoggle: (e) => {
@@ -922,7 +941,7 @@ function renderDelete() {
 }
 function openDelete(c) {
   deleting = { c, busy: false };
-  $("delete-form").reset(); $("delete-msg").textContent = "";
+  $("delete-form").reset(); $("delete-msg").textContent = ""; $("delete-more").open = false;
   // Copying fills nothing in: pasting it is the step that keeps this from happening by mistake. The focus moves within
   // the press, as an iPhone opens its keyboard only then.
   const copy = copyChip(c.name, "channel");
@@ -1210,6 +1229,7 @@ function renderPaused(ch) {
   if (had && !on && !touch) $("body").focus(); // the button is gone
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, ...cmd.split(/( --[\w-]+)/).map((x) => x.startsWith(" --") ? [" ", el("span", { class: "flag" }, x.slice(1))] : x).flat()), copyChip(cmd, "command"));
+const learnMore = (...inside) => el("details", { class: "learn-more" }, el("summary", {}, t("more.about")), ...inside);
 function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", "data-i18n": "copy", onclick: () => copyText(text, what, b) }, t("copy"));
   return b;
@@ -1421,13 +1441,14 @@ function renderPlanSheet() {
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
     x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null,
     x.e2e_channels ? el("div", { class: "muted small" }, t("plan.gives.e2e")) : null)),
-  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
+  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })), learnMore(el("p", { class: "help" }, parts("plan.light.more"))));
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
       p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
   }
   const next = el("div", {}, box.filter(Boolean));
   const drawn = $("plan-body");
+  next.querySelector(".learn-more").open = !!drawn.querySelector(".learn-more")?.open;
   if (drawn.textContent !== next.textContent || drawn.keep !== S.planKeep) { drawn.replaceChildren(...next.childNodes); drawn.keep = S.planKeep; } // the page's clock comes here too: someone may be on a button. Its boxes change `keep`, so another one is drawn
 }
 // While the introductory price runs it can be taken back until its end; after that it is at once.
@@ -1722,13 +1743,15 @@ function showIcon(a, state, why = "") {
   const box = [el("div", { class: "icon-now" }, face(a.handle))];
   if (state.allowed) {
     const inp = el("input", { type: "file", accept: ICON_TYPES, hidden: true, onchange: () => { if (inp.files[0]) pickIcon(a, state, inp.files[0]); } });
-    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")));
+    box.push(inp, el("button", { type: "button", class: "primary wide", onclick: () => inp.click() }, t("icon.pick")), msg, el("p", { class: "help" }, t("icon.help")), learnMore(el("p", { class: "help" }, t("icon.help.more"))));
   } else {
     box.push(el("div", { class: "fix" }, el("div", {}, t(state.yours ? "icon.plan.yours" : "icon.plan.theirs", { name })), state.stored ? el("div", {}, t("icon.kept", { name })) : null,
       state.yours ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("icon-sheet"); closeSheet("bot-sheet"); openPlan(); } }, t("plan.open"))) : null), msg);
   }
   if (state.stored) box.push(el("button", { type: "button", class: "wide", onclick: () => dropIcon(a, state) }, t(state.allowed ? "icon.builtin" : "icon.delete")));
+  const read = !!$("icon-body").querySelector(".learn-more")?.open;
   $("icon-body").replaceChildren(...box);
+  if (read && state.allowed) $("icon-body").querySelector(".learn-more").open = true;
 }
 async function pickIcon(a, state, file) {
   const type = SAME_TYPE[file.type] ?? file.type;
@@ -2003,7 +2026,7 @@ async function offerPasskeyTip(guided) {
 let devices = null;
 async function readDevices() {
   try {
-    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
+    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, learnMore, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
       lifetime: () => S.session?.expires_in ?? 3600, passkeys: () => !!passkeys?.any(), renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
   } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
   await devices.load();
@@ -2121,12 +2144,14 @@ function limitsBox(a) {
     [...no].map(([why, what]) => el("div", {}, t("guard.cannot.why", { what: what.join(t("list.comma")), why: t(why) }))), channels,
     el("div", {}, el("button", { type: "button", class: "small-btn", onclick: () => showBotTab("rights", true) }, t("guard.see")))) : null;
 }
-const guardNote = () => [el("p", { class: "help" }, t("guard.sent")), el("p", { class: "help" }, el("span", { class: "pill ok" }, t("guard.sure")), " ", t("guard.sure.help")),
-  el("p", { class: "help" }, el("span", { class: "pill" }, t("guard.claim")), " ", t("guard.claim.help"))];
+const guardLine = (key, cls = "pill") => el("p", { class: "help" }, el("span", { class: cls }, t(key)), " ", t(`${key}.help`));
+const guardMore = () => [guardLine("guard.sure", "pill ok"), ...["guard.claim.more", "guard.sent"].map((k) => el("p", { class: "help" }, t(k)))];
 const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: friendly(S.guard.failed) }));
 function guardSection(a) {
   if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
   const may = { bot_owner: ownerOf(a) === S.session.user.id, workspace: isAdmin() }, layers = Object.keys(may);
+  const more = learnMore(el("p", { class: "help" }, t("guard.both.more")), guardMore());
+  more.open = !!$("bot-page-rights").querySelector(`[data-id="guard ${a.id}"] .learn-more[open]`); // it stays open when a box is changed
   return el("div", { class: "section guard", "data-id": `guard ${a.id}` }, el("h3", { id: "bot-guard-title" }, t("guard.title")),
     el("table", { "aria-labelledby": "bot-guard-title" }, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, t("guard.everywhere")), layers.map((l) => el("th", { scope: "col" }, t(`guard.${l}`))))),
       el("tbody", {}, GUARDED.map((action) => {
@@ -2134,7 +2159,7 @@ function guardSection(a) {
         return el("tr", {}, el("th", { scope: "row" }, t(`guard.${action}`), why ? el("span", { class: "why" }, t(why)) : el("span", { class: "help" }, t("guard.can"))),
           layers.map((l) => el("td", {}, el("label", {}, guardBox(a, l, null, action, may[l], { "aria-label": t("guard.box", { what: t(`guard.${action}`), who: t(`guard.${l}`) }) })))));
       }))),
-    guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardNote());
+    guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardLine("guard.claim"), more);
 }
 // The same for the channel whose settings are open: each bot has its own switches
 // under its name (renderChannelBots), and here is what goes for all of them.
@@ -2142,7 +2167,7 @@ function renderChannelGuard() {
   const ch = channelById(), some = S.guard && ch && !ch.archived_at && !isLocked(ch.id) && botsHere().length > 0;
   renderChannelBots(ch);
   fill($("channel-guard"), !some ? [] : S.guard.failed ? [el("h3", {}, t("guard.channel.title")), guardFailed()]
-    : [el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardNote()))]);
+    : [el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardLine("guard.claim"), guardMore()))]);
 }
 // The newest connector for install.sh, git and a fresh download is the one on
 // main. If it can't be read, they get no update hint.
@@ -2294,7 +2319,7 @@ function byHand(a, c, u) {
   if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
     out.push(help("upd.retry"), cmdRow("~/.local/bin/botdle auto-update retry"));
     const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
-    if (log) out.push(help("upd.log"), cmdRow(log));
+    if (log) out.push(help("upd.log"), cmdRow(log), learnMore(help("upd.log.more")));
   } else if (u.code === "download") { // nothing to install: it tries again by itself
     out.push(help("upd.network"));
   } else if (u.code === "off") {
@@ -2302,7 +2327,7 @@ function byHand(a, c, u) {
   } else if (u.code === "clone") {
     out.push(help("upd.clone"), cmdRow("git pull --ff-only"));
   } else if (u.code === "elsewhere") {
-    out.push(help("upd.elsewhere"), cmdRow("python3 botdle.py update"));
+    out.push(help("upd.elsewhere"), cmdRow("python3 botdle.py update"), learnMore(help("upd.elsewhere.more")));
   } else if (u.code === "platform") {
     out.push(help("upd.windows"), el("a", { href: CONNECTOR_SRC, target: "_blank", rel: "noopener" }, "botdle.py"));
   } else {
@@ -2317,6 +2342,7 @@ function updateBox(a, c, u, may) {
   const online = health(c).online;
   const box = el("div", { class: "fix update" }, el("div", {}, parts(u.todo ? "upd.new" : online ? "upd.auto" : "upd.auto.offline", { v })));
   if (u.todo) box.append(el("div", {}, t(`upd.why.${u.code ?? "old"}`, { v: u.failed?.version ? ` ${u.failed.version}` : v })));
+  if (u.todo && u.code === "tool") box.append(learnMore(el("p", { class: "help" }, t("upd.why.tool.more"))));
   // With a bad release there is nothing to install and nothing to ask for.
   if (u.code === "signature") return box;
   const seats = S.seats?.id === a.id && !S.seats.failed; // read yet?
@@ -2352,6 +2378,7 @@ function updateBox(a, c, u, may) {
       el("summary", { "data-upd": "self" }, t("upd.self")), el("div", { class: "self" }, byHand(a, c, u))));
   }
   if (again && asked) box.append(again); // below doing it yourself, which comes first by then
+  if ($("bot-body").querySelector(".fix.update .learn-more[open]")) box.querySelector(".learn-more")?.setAttribute("open", "");
   return box;
 }
 function renderHostedButton() {
@@ -2383,13 +2410,14 @@ function renderChannelHead() {
 // What the hub answered about this channel's brief and roster, or null.
 const aboutHere = () => S.about?.channel === S.channelId ? S.about : null;
 const BRIEF = { goal: 500, scope: 1000, done_when: 1000, notes: 2000 }; // the hub's limits
+const briefMore = () => learnMore(el("p", { class: "help" }, t("brief.help.more")));
 function renderBrief(ch) {
   const box = $("channel-brief"), about = aboutHere();
   if (ch && box.querySelector("form")?.dataset.channel === ch.id) return; // someone is writing
   if (!ch || !about) return fill(box, []);
   const b = about.brief, written = Object.keys(BRIEF).filter((k) => b?.[k]), may = about.admin && !ch.archived_at;
   const by = b && el("p", { class: "muted small" }, t("brief.by", { version: b.version, who: personName(b.updated_by), ago: ago(b.updated_at) }));
-  fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")),
+  fill(box, [el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), briefMore(),
     !written.length && el("p", { class: "muted small" }, t("brief.none")), !written.length && by,
     (written.length > 0 || may) && el("div", { class: "rows", "data-row": "rows" },
       written.length > 0 && foldRow("brief", el("span", { class: "row-text" }, el("b", {}, t(`brief.${written[0]}`)), el("span", { class: "one-line" }, b[written[0]])),
@@ -2399,7 +2427,7 @@ function renderBrief(ch) {
 function editBrief(ch, b) {
   let version = b?.version ?? 0;
   const msg = el("p", { class: "error", role: "status" }), save = el("button", { class: "primary" }, t("brief.save"));
-  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")),
+  const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")), briefMore(),
     Object.entries(BRIEF).map(([k, max]) => { const box = el("textarea", { name: k, rows: k === "goal" ? 2 : 3, maxlength: max }); box.value = b?.[k] ?? "";
       return el("label", {}, t(`brief.${k}`), box); }),
     msg, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { form.remove(); renderBrief(ch); $("brief-edit")?.focus(); } }, t("cancel")), save));
@@ -2417,7 +2445,7 @@ function editBrief(ch, b) {
     } catch (err) {
       const newer = /at version (\d+)/.exec(err.message)?.[1]; // what they wrote stays; saving again is then on purpose
       if (newer) version = Number(newer);
-      msg.textContent = newer ? t("brief.changed", { version }) : t("save.failed", { why: friendly(err) });
+      msg.textContent = newer ? t("brief.changed") : t("save.failed", { why: friendly(err) });
     }
     save.disabled = false;
   });
@@ -3479,8 +3507,9 @@ function emptyView() {
   if (isArchived()) return el("li", { class: "empty" }, el("p", {}, t("archived.empty")));
   if (isLocked(S.channelId) && keysLocked()) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty.locked")),
     el("button", { type: "button", class: "primary", onclick: () => S.secret.open() }, t("e2e.locked.go")));
-  if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t("e2e.empty.help")),
-    S.secret?.rooms?.manages(S.channelId) ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
+  const manages = isLocked(S.channelId) && S.secret?.rooms?.manages(S.channelId);
+  if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t(manages ? "e2e.empty.help" : "e2e.empty.help.member")),
+    manages ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
@@ -6432,9 +6461,11 @@ function renderConnectStatus() {
     return;
   }
   if (h.notStarted) {
+    const said = /^--(claude|hermes|echo)/.exec($("connect-run").value)?.[1]; // picked for the command, one page back
+    if (said && !S.startKind.has(c.handle)) S.startKind.set(c.handle, said === "echo" ? "other" : said);
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
-      t(knowsKind(conn) ? "add.idle.help" : "add.idle.pick"), ...startRows(conn, c.handle));
+      t(knowsKind(conn) ? "add.idle.help" : "add.idle.pick"), ...startRows(conn, c.handle, t("add.idle.more")));
     return;
   }
   box.classList.add("ok");
@@ -6495,9 +6526,11 @@ async function pairLookup(e) {
     const info = await hub("/owner/pair/lookup", { user_code: code });
     S.pending = { code, info };
     const caps = info.capabilities || [];
-    say($("pair-info"), S.pairSays = () => [["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")], ["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")],
-      ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["version", info.connector_version || "?"], ["until", fmtTime(info.expires_at)]]
-      .flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]));
+    const rows = (list) => list.flatMap(([k, v]) => [el("dt", {}, t(`pair.${k}`)), el("dd", {}, v)]);
+    say($("pair-info"), S.pairSays = () => rows([["workspace", S.workspace.name], ["name", info.requested_name || t("pair.noname")],
+      ["wakes", t(caps.includes("session_wake") ? "pair.wakes.yes" : "pair.wakes.no")], ["until", fmtTime(info.expires_at)]]));
+    say($("pair-more"), () => rows([["mode", info.requested_mode], ["caps", caps.join(", ") || t("pair.nocaps")], ["version", info.connector_version || "?"]]));
+    $("pair-more").parentNode.open = false;
     $("pair-handle").value = slug(info.requested_name);
     $("pair-display").value = info.requested_name || "";
     $("pair-channels").replaceChildren(); renderBotChannels($("pair-channels"));
@@ -7072,7 +7105,7 @@ function memberActs(p, name) {
     acts.unshift(box);
   } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
   acts.push(el("button", { type: "button", class: "danger", onclick: async () => {
-    if (await ask(t("people.remove.ask", { name }), t("people.remove.text"), t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
+    if (await ask(t("people.remove.ask", { name }), [t("people.remove.text"), learnMore(el("p", {}, t("ask.files")))], t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
   } }, t("people.remove")));
   return acts;
 }
@@ -7425,7 +7458,7 @@ async function loadSecret(session) {
     if (!S.lock?.keys) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js"), held = await withPasskey;
-    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, addPasskey, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, addPasskey, el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (S.secret?.vault.state === "ready") toldLocked(); if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },

@@ -132,7 +132,10 @@ const pick = async (name, type, size = 10) => {
   Object.defineProperty(inp, "files", { configurable: true, value: [{ name, type, size }] });
   inp.dispatchEvent(new w.Event("change")); await wait(80);
 };
+check("what else there is to know is folded away", body.querySelector(".learn-more")?.open === false && body.querySelector(".learn-more").textContent.includes("檔名和拍攝地點都不會傳出去"), text());
+body.querySelector(".learn-more").open = true;
 await pick("x.svg", "image/svg+xml");
+check("it stays open when a file is refused", body.querySelector(".learn-more").open);
 check("nor any other way", text().includes("不能當圖示") && !body.querySelector("form") && !globalThis.__opened, text());
 await pick("big.png", "image/png", 26 << 20);
 check("one that is too large is refused", text().includes("25 MB") && !body.querySelector("form"), text());
@@ -181,7 +184,7 @@ await open("coder"); await press(changeBtn());
 check("on Free: says which plan has it, with a way to the plans, and nothing to pick", text().includes("Pro") && text().includes("看方案") && !body.querySelector("input"), text());
 state = { allowed: false, stored: true, yours: false };
 await open("coder"); await press(changeBtn());
-check("a plan that ended: the picture is kept, and can be deleted", text().includes("還留著") && last().textContent === "刪除圖片" && text().includes("擁有者") && !text().includes("看方案"), text());
+check("a plan that ended: the picture is kept, and can be deleted", text().includes("還留著") && last().textContent === "刪除圖片" && text().includes("bot 的主人") && !text().includes("看方案"), text());
 
 console.error = realError;
 

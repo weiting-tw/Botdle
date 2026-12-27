@@ -73,7 +73,7 @@ await until(() => !$("app").hidden && listed("echo"));
 await add("muse");
 check("once there is a code, adding the bot can be cancelled", !$("connect-cancel").hidden && $("connect-cancel").textContent === "取消新增這個 bot" && listed("muse"), $("connect-cancel").outerHTML);
 $("connect-cancel").click(); await wait();
-check("it asks first, and says that the code stops working", $("ask").open && $("ask-title").textContent.includes("@muse") && $("ask-text").textContent.includes("連線碼馬上作廢") && !deleted(), $("ask-text").textContent);
+check("it asks first, and says that the code stops working", $("ask").open && $("ask-title").textContent.includes("@muse") && $("ask-text").textContent.includes("連線碼會馬上作廢") && !deleted(), $("ask-text").textContent);
 $("ask-no").click(); await wait();
 check("no: all stays", !deleted() && $("add-sheet").open && $("connect-cmd").textContent.includes("bdd_") && listed("muse"));
 refuse = "bot @muse is still connected; revoke its connection first";
