@@ -1679,7 +1679,7 @@ async function pro(b) {
     check("pro: ... as a second manager, so nothing is said about being the only one", await until(async () => await $("#e2e-sole").count() === 0));
     await press($("#channel-people .e2e-more button").last()); const code = await $("#e2e-body code").first().textContent();
     // Who made the channel leaves, and the one who manages it now changes the key.
-    await guest.page.evaluate(([who, ws]) => { localStorage.setItem(`botdle.workspace.${who}`, ws); history.replaceState(null, "", location.pathname); }, [who, ws]);
+    await guest.page.evaluate(([who, ws]) => { for (const kept of [sessionStorage, localStorage]) kept.setItem(`botdle.workspace.${who}`, ws); history.replaceState(null, "", location.pathname); }, [who, ws]);
     await loadAgain(guest); await until(async () => await guest.$("#me-e2e").count()); await guest.press(guest.$("#channels button", { hasText: "secret" }).first());
     const note = guest.$("#e2e-note"), said = () => guest.$("#messages").innerText();
     await until(async () => (await note.innerText()).includes("輸入頻道代碼")); await guest.press(note.locator("button")); await guest.$("#e2e-body form input").fill(code); await guest.press(guest.$("#e2e-body form button").last());

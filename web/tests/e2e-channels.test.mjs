@@ -681,7 +681,7 @@ $("e2e-sheet").close();
   check("... the question names whom it takes out", asked().includes("移除 已離開的 1 位成員，換一把新鑰匙？") && asked().includes("以前讀過的內容收不回來") && $("ask-yes").textContent === "換一把新的", asked());
   $("ask-no").click(); await wait(100); check("... nothing by itself, and nothing after a no", !changes() && !note.hidden);
   await press("換一把新的", note); await yes(() => changes()); await until(() => note.hidden);
-  check("... yes: a new key, the line is gone, and what they wrote is still read", changes() === 1 && !entry(CY) && note.hidden && bodyOf(old).includes("boat"), `${changes()} ${note.textContent}`);
+  check("... yes: a new key, it says so, the line is gone, and what they wrote is still read", $("toast").textContent === "換好新鑰匙了" && changes() === 1 && !entry(CY) && note.hidden && bodyOf(old).includes("boat"), `${changes()} ${note.textContent}`);
   T.e2e_bot_keys = []; T.connectors[0].status = "revoked"; await read(true); await until(() => !note.hidden); wire.length = 0; await press("換一把新的", note); await until(() => $("ask").open);
   check("a bot whose computer is cut off: the same, by its name", asked().includes("移除 @helper，換一把新鑰匙？"), asked()); await yes(() => changes()); await until(() => note.hidden); T.e2e_bot_keys = botKeys; T.connectors[0].status = "online"; await read(true);
   check("... and it is out", note.hidden && !entry(HELPER) && entry(BO)?.manage, list());

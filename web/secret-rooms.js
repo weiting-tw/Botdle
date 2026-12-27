@@ -121,18 +121,18 @@ export const roomPages = {
     if (this.over) return;
     if (m) job.out.unshift(m);
     else if (job.failed) { this.toast(t("e2e.rekey.failed", { why: this.friendly(job.failed) }), 6000); return; }
-    else if (!job.out.length) { this.outdated = null; this.toast(t("e2e.rekey.done")); this.changed(); return; } // another manager was faster
+    else if (!job.out.length) { this.outdated = null; this.toast(t("e2e.rekey.already")); this.changed(); return; } // another manager was faster
     const [next, ...rest] = job.next, who = this.whoAll(job.out);
     if (!await this.ask(t(m ? "e2e.remove.ask" : "e2e.rekey.ask", { who }), [t(!m || job.out.length > 1 ? "e2e.rekey.text" : "e2e.remove.text"), ...(next ? [t("e2e.remove.next", { who: this.whoAll(job.next.map((x) => x.contact)) })] : [])],
       t(next ? "e2e.remove.go" : m ? "members.remove" : "e2e.bar.rekey.go"), false)) return;
     if (next) { this.room = id; this.openSheet("e2e-sheet"); this.show("room_compare", next.contact, { ...job, next: rest, manage: next.manage, again: true }); return; }
-    try { await this.finish(id, job); } catch (e) { this.outdated = null; this.toast(t(m ? "members.remove.failed" : "e2e.rekey.failed", { why: this.friendly(e) }), 6000); this.changed(); }
+    try { await this.finish(id, m || next ? job : { ...job, only: true }); } catch (e) { this.outdated = null; this.toast(t(m ? "members.remove.failed" : "e2e.rekey.failed", { why: this.friendly(e) }), 6000); this.changed(); }
   },
   // Everything in it as one change, and then it is said what was done.
-  async finish(id, { out, put }) {
+  async finish(id, { out, put, only = false }) {
     await this.rooms.alter(id, { out: out.map(refOf), put });
     const came = put.filter((x) => !x.up).map((x) => x.contact), up = put.filter((x) => x.up).map((x) => x.contact);
-    this.toast([up.length ? t("e2e.managed", { who: this.whoAll(up) }) : null, came.length ? t("e2e.added", { who: this.whoAll(came) }) : null, out.length ? t("e2e.removed", { who: this.whoAll(out) }) : null].filter(Boolean).join(t("e2e.and")));
+    this.toast(only ? t("e2e.rekey.done") : [up.length ? t("e2e.managed", { who: this.whoAll(up) }) : null, came.length ? t("e2e.added", { who: this.whoAll(came) }) : null, out.length ? t("e2e.removed", { who: this.whoAll(out) }) : null].filter(Boolean).join(t("e2e.and")));
     this.outdated = null; this.changed();
     if (this.room !== id || !this.sheet.open) return;
     if (came.length) this.show("room_code_show", came); else this.closeSheet("e2e-sheet");
