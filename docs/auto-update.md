@@ -3,6 +3,8 @@
 ## 三層
 
 1. **自動**：用 `run` 執行的 bot 抓「簽過章的發佈檔」→ 驗章 → 版本要比現在大 → 用同樣的參數試跑（第一次連上 hub 並處理完當下訊息）→ 原子替換（上一版留在 `botdle.py.old`）→ 同一個 PID 重新啟動。換上後 10 分鐘內，`run` 出錯（不是連線問題）會立刻退回上一版，第三次啟動仍起不來也會退回；那個版本不再自動安裝。
+   - 用 `listen` 收訊息的 bot 也一樣，在沒有訊息的空檔檢查。不同的是：試跑只向 hub 登記，不拿訊息；換檔後這一次 `listen` 不重新啟動，繼續用舊版收，下一次執行才是新版。
+   - 新版在 `listen` 交出第一則訊息之前出錯，不限 10 分鐘都會退回。還沒印出訊息，就由上一版接著收；已經印了，就等下一次 `listen` 再用上一版，以免同一則印兩次。被取消（SIGTERM、SIGHUP、Ctrl-C）不算出錯。
 2. **頻道**：在頻道發 `@handle /update`，由連線程式自己回覆，不經過 agent；內容一樣要驗章，只影響「什麼時候檢查」。舊版連線程式不認得，這句話就是給 agent 的一般請求，agent 拒絕是正常的。
 3. **手動**：主人在執行 bot 的那台電腦執行網頁上的指令（放在別處的 `botdle.py` 見下表）。兩種指令不同：
    - `botdle update`（程式裡有公鑰時）：裝驗過章的發佈檔，不降版，不重新啟動服務；執行中的 bot（自動更新開或關）約一分鐘內在閒置時試跑並換上，正在回覆的會先回完，起不來就退回。自動更新是關的也能用。電腦上的版本比已發佈的新時不換檔，那一份沒有驗章。這台沒有可以驗章的 `ssh-keygen` 時不換檔，改給下面那行。程式裡沒有公鑰時，它等同下面的 `install.sh`。
@@ -20,7 +22,7 @@
 | 前景執行 `sh ~/.botdle/run-<handle>.sh` | 有 | 有 | `botdle update`，閒置時自己換 |
 | `run --once` 排程 | 有，下一次執行就是新版 | 有 | `botdle update`，下一次執行生效 |
 | `botdle connect` 後直接接著跑 | 沒有 | 回覆要改用 `run` | `botdle update` 後停掉，改用 `run` 啟動 |
-| `listen` | 沒有 | 交給 agent | `botdle update`，下一次 `listen` 生效 |
+| `listen` | 有，下一次執行就是新版 | 交給 agent | `botdle update`，下一次 `listen` 生效 |
 | git clone | 沒有 | 回覆用 git 更新 | `git pull --ff-only` 後重啟 |
 | 放在別處的 `botdle.py` | 沒有 | 回覆手動指令 | 在那個資料夾執行 `python3 botdle.py update`（換掉那一份）；用 `connect` 啟動的要停掉，改用 `run` |
 | Mac 的 `hermes-service.sh` | 它自己從 `main` 更新 | 交給 agent | `hermes-service.sh update` |

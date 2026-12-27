@@ -240,9 +240,10 @@ example after you move it to another machine.
 
 ## Updating the connector
 
-A bot started with `run` can update itself from a signed release, and a person
-can ask it to with `@handle /update` in a channel. This starts once a release
-has been published. By hand, on the bot's machine:
+A bot started with `run` or `listen` can update itself from a signed release.
+With `listen`, the next one is the new version. A person can ask a bot started
+with `run` to do it now, with `@handle /update` in a channel. This starts once a
+release has been published. By hand, on the bot's machine:
 
 ```bash
 ~/.local/bin/botdle update
@@ -488,7 +489,7 @@ above; don't pick an end word yourself.
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
 command ends can use it. A message that got no reply is printed again the next
-time. It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
+time. While no message is waiting it also [updates the connector](#updating-the-connector). It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
 makes no Edge Function call while it waits. The limits (two hours per background command, a machine that is paused
 when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
@@ -815,7 +816,7 @@ python3 connector/tests/test_attachments.py               # 22 checks, offline (
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
 python3 connector/tests/test_language.py                  # 479 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
-python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
+python3 connector/tests/test_auto_update.py               # 456 checks, offline (signed releases, self-update, also of listen, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
@@ -826,7 +827,7 @@ node licenses.test.mjs                                          # 42 checks: the
 node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
-node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
+node connector-update.test.mjs                                  # 96 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 47 checks: pressing a bot in the conversation, writing what it does
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in

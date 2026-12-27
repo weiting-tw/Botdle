@@ -1967,7 +1967,7 @@ async function loadLatestVersion() {
 }
 // Only read when a connector can update from it.
 async function loadPublishedVersion() {
-  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.command || u.failed; })) return;
+  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.command || u.failed || usesRelease(u); })) return;
   publishedAskedAt = Date.now();
   publishedVersion = await readVersion(RELEASE_URL);
   if (publishedVersion && S.workspace) renderBots();
@@ -1993,9 +1993,10 @@ function updateCaps(c) {
   }
   return u;
 }
-// A connector with update_command updates from the release, by itself or with
-// `botdle update`, except where that can't check or replace the file.
-const usesRelease = (u) => u.command && !["tool", "clone", "platform"].includes(u.manual);
+// A connector that says anything of these updates from the release, by itself or
+// with `botdle update`, except where that can't check or replace the file. One that
+// runs `botdle listen` has no update_command: a "/update" goes to its agent.
+const usesRelease = (u) => !!(u.command || u.auto === "self" || u.failed || u.manual) && !["tool", "clone", "platform"].includes(u.manual);
 // Where a connector stands, or null when there is nothing to update. todo: a
 // person has to do something, as the connector won't by itself.
 function updateState(c) {
@@ -2057,8 +2058,10 @@ function channelToAsk(a) {
   return (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId) && open.find((c) => c.id === S.channelId))
     || open.find((c) => S.seats.channels.has(c.id));
 }
-// The line that updates a connector installed by install.sh.
-const oneLine = (u) => usesRelease(u) ? "~/.local/bin/botdle update" : updateCmd();
+// The line that updates a connector installed by install.sh. A version that failed
+// is tried again before it is put in place, which `botdle update` doesn't do.
+const RETRY = "~/.local/bin/botdle auto-update retry";
+const oneLine = (u) => ["start", "crash"].includes(u.code) ? RETRY : usesRelease(u) ? "~/.local/bin/botdle update" : updateCmd();
 // A connector that knows /update does it itself; an older one hands the request
 // to its agent, which may say no.
 const takesSlash = (u) => u.command && !NO_SLASH.includes(u.code);
@@ -2092,7 +2095,7 @@ function byHand(a, c, u) {
   const out = [help(c.paired_at ? "upd.machine" : "upd.machine.nodate",
     { date: c.paired_at && date(c.paired_at, { year: "numeric", month: "numeric", day: "numeric" }), handle: a.handle, what: t(`upd.os.${os}`) })];
   if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
-    out.push(help("upd.retry"), cmdRow("~/.local/bin/botdle auto-update retry"));
+    out.push(help("upd.retry"), cmdRow(RETRY));
     const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
     if (log) out.push(help("upd.log"), cmdRow(log));
   } else if (u.code === "download") { // nothing to install: it tries again by itself
