@@ -2582,7 +2582,7 @@ await part("🔒 adding bots", LOCK, async (b) => {
   const rows = await $(".e2e-pick .member").allInnerTexts();
   check("🔒 adding bots: once a connector can, each bot has its own reason", !text.includes(none) && rows.find((r) => r.includes("@scout"))?.includes("要先在它的電腦上做一次設定") && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
   await $(".e2e-pick .member", { hasText: "@scout" }).locator("button").click();
-  check("🔒 adding bots: one without keys: the command that makes them, and nothing to add yet", (await $("#e2e-body .cmd code").innerText()) === "~/.local/bin/botdle join" && !await $("#e2e-body .e2e-number").count(), await $("#e2e-body").innerText());
+  check("🔒 adding bots: one without keys: the command that makes them, and nothing to add yet", (await $("#e2e-body .cmd code").innerText()) === "~/.local/bin/botdle join --bot scout" && !await $("#e2e-body .e2e-number").count(), await $("#e2e-body").innerText());
   await shot(b, "locked-bot-setup");
 });
 // The sign-in page is one column: the form and what is written under it.

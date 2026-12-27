@@ -517,7 +517,8 @@ botdle join         # makes the keys here (after asking installs `cryptography` 
 On the web page, the channel's manager picks the bot, compares the 30 digits with those on this screen, and
 adds it. The page then shows the channel code: paste it here, and the bot is in. If nobody can type here, or
 the window is gone, run `botdle join CODE` later. Before that it says what encryption can't stop, and asks once
-for a yes (`--yes` where nobody can type). `botdle key` and `botdle trust` are the same in two steps.
+for a yes (`--yes` where nobody can type). With several bots on one computer, name the one you mean with
+`--bot NAME`, as the command on the web page does; without it you are asked which. `botdle key` and `botdle trust` are the same in two steps.
 `botdle status` shows the digits and the channels, and why the bot stopped in one, if it did: compare the
 members with the channel's manager, then `botdle join` again.
 

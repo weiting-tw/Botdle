@@ -249,7 +249,7 @@ check("a bot without the connector is listed with the reason, and no button", go
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@helper")).querySelector("button").click();
 const number = e2e.safetyNumber(await e2e.fingerprint(helper.contact));
 await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
-check("its number is shown to compare, the one its computer shows", $("e2e-body").querySelector(".e2e-number").textContent === number && $("e2e-body").textContent.includes("botdle join"));
+check("its number is shown to compare, the one its computer shows", $("e2e-body").querySelector(".e2e-number").textContent === number && $("e2e-body").querySelector(".cmd code").textContent === "~/.local/bin/botdle join --bot helper");
 check("and what encryption can't stop, once the bot is in other channels too", $("e2e-body").textContent.includes("加密擋不住 bot 被騙") && $("e2e-body").textContent.includes("AI 公司"));
 await press("一樣，加入頻道"); await until(() => T.e2e_channels[0].epoch === 2 && $("e2e-body").querySelector(".e2e-code code"));
 check("added: the key changed, and the channel's code is shown for its computer", T.e2e_channels[0].epoch === 2 && $("e2e-body").querySelector(".e2e-code code")?.textContent.startsWith("bdc1_") && $("e2e-body").textContent.includes("botdle join"));
@@ -487,7 +487,7 @@ $("e2e-sheet").close(); await openChannel(ROOM); await wait(200);
   await until(theOne);
   check("a bot without keys can be picked, and it says what comes first", theOne().textContent.includes("要先在它的電腦上做一次設定") && theOne().querySelector("button"));
   theOne().querySelector("button").click(); await wait(200);
-  check("then the command, and no number or button to add it yet", box.querySelector(".cmd code").textContent === "~/.local/bin/botdle join" && !box.querySelector(".e2e-number") && !buttonOf("一樣，加入頻道"));
+  check("then the command, and no number or button to add it yet", box.querySelector(".cmd code").textContent === "~/.local/bin/botdle join --bot one" && !box.querySelector(".e2e-number") && !buttonOf("一樣，加入頻道"));
   T.e2e_bot_keys = [...keys, { ...keys[0], agent_id: uuid(7) }];
   await until(() => box.querySelector(".e2e-number")?.textContent);
   check("the page goes on by itself once the keys are here", box.querySelector(".e2e-number")?.textContent && buttonOf("一樣，加入頻道"));

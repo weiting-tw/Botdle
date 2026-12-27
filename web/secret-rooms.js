@@ -13,12 +13,14 @@ export const WHY = {
 };
 // Why bots can't be added, when it is the same for all of them.
 const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.mcp": "e2e.add.mcp.all" };
-const JOIN = "~/.local/bin/botdle join", LOOK = 3000; // and how often to look for the keys that it makes
+const LOOK = 3000; // how often to look for the keys that `botdle join` makes
 const line = (el, k, values) => el("p", {}, parts(k, values));
 
 export const roomPages = {
   get rooms() { return this.over ? null : this.vault.rooms; },
   status(id) { return this.rooms?.status(id) ?? { state: "nokeys", hold: null }; },
+  // With its name: a computer can have several bots.
+  joinCmd(m) { const a = this.around().agents.find((x) => x.id === m.id); return `~/.local/bin/botdle join${a ? ` --bot ${a.handle}` : ""}`; },
   nameOf(m) { return m.kind === "bot" ? this.botName(m.id) : this.personName(m.id); },
   openRoom(id, page = this.status(id).state) {
     if (page === "nokeys") { this.open(); return; }
@@ -152,7 +154,7 @@ export const roomPages = {
       } catch (e) { msg.textContent = t("members.add.failed", { why: this.friendly(e) }); go.disabled = this.busy = false; }
     });
     return [this.back("room_add"), line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
-      bot ? this.cmdRow(JOIN) : null, number, line(el, "e2e.compare.why"),
+      bot ? this.cmdRow(this.joinCmd(m)) : null, number, line(el, "e2e.compare.why"),
       manage && el("label", { class: "check" }, manage, ` ${t("e2e.compare.manage")}`),
       bot ? el("p", { class: "warn-box" }, parts("e2e.compare.both")) : null, bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
       msg, go];
@@ -171,7 +173,7 @@ export const roomPages = {
       setTimeout(look, LOOK);
     };
     setTimeout(look, LOOK);
-    return [this.back("room_add"), line(el, "e2e.compare.run", { who }), this.cmdRow(JOIN), el("p", { class: "muted", role: "status" }, t("e2e.compare.wait")), msg];
+    return [this.back("room_add"), line(el, "e2e.compare.run", { who }), this.cmdRow(this.joinCmd(m)), el("p", { class: "muted", role: "status" }, t("e2e.compare.wait")), msg];
   },
 
   // ---- the channel's code ----
@@ -185,7 +187,7 @@ export const roomPages = {
     const { el } = this, id = this.room;
     const lead = !added ? "e2e.chcode.lead" : added.kind === "bot" ? "e2e.chcode.bot" : "e2e.chcode.person";
     return [line(el, lead, { who: added ? this.nameOf(added) : "" }), this.codeBox(id),
-      added?.kind === "bot" ? el("p", { class: "help" }, parts("e2e.chcode.trust")) : null, el("p", { class: "help" }, t("e2e.chcode.help"))];
+      added?.kind === "bot" ? el("p", { class: "help" }, parts("e2e.chcode.trust", { cmd: this.joinCmd(added) })) : null, el("p", { class: "help" }, t("e2e.chcode.help"))];
   },
   // Typing in the code that someone in the channel gave this person.
   codeEntry(id, lead) {

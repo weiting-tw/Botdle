@@ -1836,7 +1836,7 @@ export default {
     "e2e.chcode.lead": "This is the channel's current code. With it, members make sure that they all see the same member list.",
     "e2e.chcode.person": "Give this code to **{who}** outside Botdle, for example in person or by text message. They can read and write once they enter it.",
     "e2e.chcode.bot": "Last step: paste this code on the computer of **{who}**, where you just ran the command. It answers in this channel only after that.",
-    "e2e.chcode.trust": "If that window is closed, run `~/.local/bin/botdle join` again.",
+    "e2e.chcode.trust": "If that window is closed, run `{cmd}` again.",
     "e2e.chcode.help": "The code is no secret and opens no message. It changes whenever the members do.",
     "e2e.chcode.enter": "Channel code",
     "e2e.chcode.go": "Check the code",

@@ -49,11 +49,11 @@ def cli(*args, stdin="", env=None):
     return r.returncode, r.stdout + r.stderr
 
 
-def typed(command, keys):
+def typed(command, keys, *args):
     """The same at a terminal, with what a person types there."""
     import pty
     main, sub = pty.openpty()
-    p = subprocess.Popen([PYTHON, "-I", BOT, command], env=dict(os.environ), stdin=sub, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    p = subprocess.Popen([PYTHON, "-I", BOT, command, *args], env=dict(os.environ), stdin=sub, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     os.close(sub)
     os.write(main, keys.encode())
     out = p.communicate(timeout=300)[0].decode()
@@ -248,6 +248,30 @@ def commands():
     code, out = cli("status", "--profile", "helper")
     s = json.loads(out)["e2e"] if code == 0 else {}
     check("status: number and channels", s.get("number") == number[1] and s["channels"][0]["id"] == CH, out)
+    # Two bots on one computer, and one of them has another name here than in Botdle.
+    other = State()
+    _, there = serve(other)
+    other.token, other.agent = "tok2", {"id": str(uuid.uuid4()), "handle": "scout", "display_name": "Scout"}
+    botdle.save_profile("mac", {"hub": there, "token": "tok2", "agent": other.agent, "capabilities": []})
+    for args in (["join"], ["trust", room.code()]):
+        code, out = cli(*args)
+        check(f"{args[0]}: two bots here and none named: it asks which, and does nothing", code == 1 and "helper、mac" in out and not other.e2e_key and number[1] not in out, out)
+    out = typed("join", "\n")
+    check("join: at a terminal it lists them, and Enter stops", "1. @helper" in out and "2. @scout (mac)" in out and "沒有改動任何東西" in out and not other.e2e_key, out)
+    out = typed("join", "2\nn\n")
+    check("join: the one that is picked", "@scout 的 🔒 鑰匙" in out and other.e2e_key, out)
+    code, out = cli("join", "--bot", "@helper")
+    check("join: --bot takes its name in Botdle, as the web page writes it", code == 0 and number[1] in out and "@helper" in out and "--profile helper" in out, out)
+    code, out = cli("join", "--bot", "nobody")
+    check("join: a bot that isn't here: no other one is taken", code == 1 and "找不到叫 @nobody" in out and "核對碼" not in out, out)
+    other.agent = dict(other.agent, handle="ranger")
+    code, out = cli("join", "--bot", "scout")
+    check("join: one that has another name by now is not taken for it", code == 1 and "這個 bot 是 @ranger，不是 @scout" in out and "核對碼" not in out, out)
+    code, out = cli("trust", room.code(), "--bot", "scout", "--yes")
+    check("trust: nor there", code == 1 and "不是 @scout" in out and not (TMP / "state" / "mac.e2e.json").exists(), out)
+    cli("forget", "--profile", "mac")
+    code, out = cli("join", "--bot", "scout")
+    check("join: also when only one bot is here, and it is another", code == 1 and "找不到叫 @scout" in out and "核對碼" not in out, out)
     cli("forget", "--profile", "helper")
     check("forget: takes the keys and the channels along", not list(TMP.glob("*/helper*")), list(TMP.glob("*/helper*")))
 

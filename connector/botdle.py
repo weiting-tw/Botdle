@@ -3730,16 +3730,38 @@ def _listener(a, handler: Optional[Handler] = None) -> Connector:
 
 
 def _my_profile(a) -> str:
-    """--profile, or the only bot on this computer: the web page can't know its name here."""
+    """--profile, or the bot that --bot names (the web page puts it in the command), or the only one on this
+    computer. When that doesn't say which one, it is asked: never a guess."""
     if a.profile:
         return a.profile
     names = sorted(p.stem for p in CONFIG_DIR.glob("*.json") if not p.stem.endswith((".pending", ".e2e-key")))
-    if len(names) != 1:
-        raise SystemExit(tr(f"There are several bots on this computer, name one with --profile: {', '.join(names)}",
-                            f"這台電腦上有好幾個 bot，請加上 --profile 指定：{'、'.join(names)}") if names else
-                         tr("No bot is connected on this computer yet. Connect one from the web page first (Add a bot).",
+    if not names:
+        raise SystemExit(tr("No bot is connected on this computer yet. Connect one from the web page first (Add a bot).",
                             "這台電腦上還沒有連上的 bot。請先從網頁的「新增 bot」連上。"))
-    return names[0]
+    handles = {n: (json.loads((CONFIG_DIR / f"{n}.json").read_text()).get("agent") or {}).get("handle") for n in names}
+    known = [n for n in names if handles[n] == a.bot] if a.bot else names
+    if len(known) == 1:
+        return known[0]
+    said = tr(f"No bot on this computer is known here as @{a.bot}. It may be on another one, or have a new name.",
+              f"這台電腦上找不到叫 @{a.bot} 的 bot。它可能在別台電腦，或改過名字。") if a.bot and not known else \
+        tr("There are several bots on this computer.", "這台電腦上有好幾個 bot。")
+    known = known or names
+    if not sys.stdin.isatty():
+        raise SystemExit(said + tr(f" Name one with --profile: {', '.join(known)}", f"請加上 --profile 指定：{'、'.join(known)}"))
+    print(said)
+    for i, n in enumerate(known, 1):
+        print(f"  {i}. @{handles[n]}" + (f" ({n})" if n != handles[n] else ""))
+    pick = input(tr("Which one? Type its number (or press Enter to stop): ", "是哪一個？輸入號碼（要停下就按 Enter）：")).strip()
+    if not re.fullmatch("[1-9][0-9]?", pick) or int(pick) > len(known):
+        raise SystemExit(tr("Nothing was changed.", "沒有改動任何東西。"))
+    return known[int(pick) - 1]
+
+
+def _is_it(a, c: Connector) -> None:
+    """After register(): the name that the hub has for this bot now is the one that was asked for."""
+    if a.bot and c.handle != a.bot:
+        raise SystemExit(tr(f"This is @{c.handle}, not @{a.bot}, so nothing was done. Run it on the computer of @{a.bot}, or name the bot there with --profile.",
+                            f"這個 bot 是 @{c.handle}，不是 @{a.bot}，所以停下來了。請到 @{a.bot} 的電腦執行，或在那裡用 --profile 指定。"))
 
 
 def _hub_why(e: HubError) -> str:
@@ -3791,6 +3813,7 @@ def _own_keys(a) -> Optional[Connector]:
     try:
         s.told = True                   # register() leaves the keys to the next line, which says why when they are refused
         c.register()                    # says that this computer can do it
+        _is_it(a, c)
         s.tell()
     except HubError as e:
         print(tr(f"The keys are made, but the hub did not take them: {_hub_why(e)}.", f"鑰匙做好了，但 hub 沒有收下：{_hub_why(e)}。"))
@@ -3800,13 +3823,12 @@ def _own_keys(a) -> Optional[Connector]:
 
 def _show_keys(a, c: Connector):
     """The digits to compare, and what its owner should know before the bot reads a 🔒 channel."""
-    prof = load_profile(a.profile)
-    print(tr(f"The 🔒 keys of @{prof['agent']['handle']} are on this computer and were not sent anywhere.\n"
+    print(tr(f"The 🔒 keys of @{c.handle} are on this computer and were not sent anywhere.\n"
              f"\nVerification code (not a secret):\n\n    {c.secret.number}\n\n"
-             "Whoever adds the bot to a 🔒 channel compares these digits with this screen, not with what someone posted in a chat.\n",
-             f"@{prof['agent']['handle']} 的 🔒 鑰匙在這台電腦上，沒有傳出去。\n"
+             "Whoever adds the bot to a 🔒 channel compares these digits with this screen, not with what someone posted in a chat.",
+             f"@{c.handle} 的 🔒 鑰匙在這台電腦上，沒有傳出去。\n"
              f"\n核對碼（不是秘密）：\n\n    {c.secret.number}\n\n"
-             "把 bot 加進 🔒 頻道的人，要看著這個畫面核對這串數字，不要照聊天室裡別人貼的。\n"))
+             "把 bot 加進 🔒 頻道的人，要看著這個畫面核對這串數字，不要照聊天室裡別人貼的。"))
 
 
 def _note(prof: dict):
@@ -3860,16 +3882,17 @@ def cmd_key(a):
 
 def cmd_join(a):
     """`key` and `trust` in one: make the keys, show the digits, and wait for the channel code."""
+    a.profile = _my_profile(a)
     if a.code:
         return cmd_trust(a)
-    a.profile = _my_profile(a)
     c = _own_keys(a)
     if c is None:
         return 1
     _show_keys(a, c)
     print(tr("\nNow, on the web page: add the bot to the 🔒 channel and compare the digits above. Then the page shows the channel code.",
              "\n接著到網頁：把 bot 加進 🔒 頻道，核對上面的數字。加好以後，網頁會顯示頻道代碼。"))
-    later = tr("When you have the code, run: botdle join CODE", "拿到代碼以後，執行：botdle join 代碼")
+    which = f" --profile {shlex.quote(a.profile)}"
+    later = tr(f"When you have the code, run: botdle join CODE{which}", f"拿到代碼以後，執行：botdle join 代碼{which}")
     if not sys.stdin.isatty():
         if not load_profile(a.profile).get("e2e_agreed"):
             _note(load_profile(a.profile))
@@ -3909,6 +3932,7 @@ def cmd_trust(a):
         code = sys.stdin.readline()
     try:
         names = {x["id"]: x["name"] for x in (c.register() or {}).get("channels", [])}
+        _is_it(a, c)
         got = s.trust(code.strip(), names)
     except (s.module.E2EError, Unreadable) as e:
         print(tr(f"Not joined: {why_e2e(e.code)}. ", f"沒有加入：{why_e2e(e.code)}。") + ({
@@ -3921,9 +3945,9 @@ def cmd_trust(a):
                  "沒有加入：這個 bot 還不在那個頻道裡。請頻道的管理者先把它加進去。") if e.status == 403 else
               tr(f"Not joined: {_hub_why(e)}", f"沒有加入：{_hub_why(e)}"))
         return 1
-    print(tr(f"Joined 🔒 {got['name']}: member list version {got['epoch']}, people: {got['people']}, bots: {got['bots']}.\n"
+    print(tr(f"@{c.handle} joined 🔒 {got['name']}: member list version {got['epoch']}, people: {got['people']}, bots: {got['bots']}.\n"
              "A running bot needs no restart. It goes on in its normal channels.",
-             f"已加入 🔒 {got['name']}：成員名單第 {got['epoch']} 版，{got['people']} 人和 {got['bots']} 個 bot。\n"
+             f"@{c.handle} 已加入 🔒 {got['name']}：成員名單第 {got['epoch']} 版，{got['people']} 人和 {got['bots']} 個 bot。\n"
              "正在跑的 bot 不用重新啟動，一般頻道也照常使用。"))
     return 0
 
@@ -4403,6 +4427,7 @@ def main(argv=None):
     pt.add_argument("--yes", action="store_true", help="the bot's owner has read what `key` says and agrees")
     for q, fn in ((pj, cmd_join), (pk, cmd_key), (pt, cmd_trust)):
         q.add_argument("--profile", default=None, help="local profile name (default: the only one there is)")
+        q.add_argument("--bot", default=None, type=lambda x: x.lstrip("@"), help="the bot's name in Botdle, instead of --profile")
         q.add_argument("--hub", default=None)
         q.set_defaults(fn=fn)
     pf = sub.add_parser("forget", parents=[common], help="delete the local credential and state")

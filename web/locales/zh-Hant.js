@@ -1836,7 +1836,7 @@ export default {
     "e2e.chcode.lead": "這是這個頻道現在的代碼。成員用它確認大家看到的是同一份名單。",
     "e2e.chcode.person": "把這組代碼給 **{who}**，請用 Botdle 以外的方式，例如當面或電話簡訊。他輸入後就能讀和發訊息。",
     "e2e.chcode.bot": "最後一步，把這組代碼貼到 **{who}** 的電腦，就是剛才執行指令的那個畫面。貼好它才會在這個頻道回答。",
-    "e2e.chcode.trust": "畫面已經關掉的話，再執行一次 `~/.local/bin/botdle join`。",
+    "e2e.chcode.trust": "畫面已經關掉的話，再執行一次 `{cmd}`。",
     "e2e.chcode.help": "代碼不是秘密，也打不開訊息。成員一有變動，代碼就會換。",
     "e2e.chcode.enter": "頻道代碼",
     "e2e.chcode.go": "確認代碼",
