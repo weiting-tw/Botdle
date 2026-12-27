@@ -100,8 +100,8 @@ async function put(id, { h, s, wraps }) {
 }
 async function rpc(name, a) {
   wire.push([name, structuredClone(a)]);
-  if (name === "e2e_enabled") await server.hold.e2e_enabled;
-  if (name === "e2e_enabled") return { data: server.allowed, error: null };
+  if (name === "e2e_access") await server.hold.e2e_access;
+  if (name === "e2e_access") return server.down === name ? { data: null, error: { message: "Failed to fetch" } } : { data: { open: server.allowed && !server.over, keys: server.allowed, plan: "Pro" }, error: null };
   if (name === "must_confirm") return { data: false, error: null };
   if (name === "my_sign_ins") return { data: { devices: [], assistants: [] }, error: null };
   if (name === "e2e_set_identity") {
@@ -465,7 +465,27 @@ check("changed elsewhere: the warning, and the keys here are not replaced by the
 
 // --- an account that may not use 🔒, a sign-in that failed, an error, and someone who leaves
 back(whole); await elsewhere(); server.allowed = false; await byPasskey();
-check("an account that isn't in the trial: signed in, and what the passkey gave is let go of", !S.secret && !$("me-e2e") && waits() === null && takeHeld() === null && !wire.some(([n]) => n.includes("backup"))); server.allowed = true;
+check("an account that may have no keys: signed in, and what the passkey gave is let go of", !S.secret && !$("me-e2e") && waits() === null && takeHeld() === null && !wire.some(([n]) => n.includes("backup"))); server.allowed = true;
+// Whether it may could not be asked: that is no "no". What the passkey gave waits for the answer, and not longer.
+const asked = () => wire.filter(([n]) => n === "e2e_access").length, settingsAsk = async () => { const n = asked(); $("set-open").click(); await until(() => asked() > n); await wait(150); $("settings-sheet").close(); };
+await elsewhere(); server.down = "e2e_access"; await byPasskey(); const unasked = !S.secret && !$("me-e2e") && !!await waits(); let touches = asks;
+await settingsAsk(); const still = !!await waits(); server.down = null; await settingsAsk(); await until(() => S.secret?.vault.state === "ready");
+check("no answer whether it may: asked again later, the passkey opens them without being touched again", unasked && still && S.secret?.vault.state === "ready" && asks === touches && toast().includes("打開了"), [unasked, still, S.secret?.vault.state, asks - touches]);
+check("... and then nothing of it waits any more", waits() === null && S.secret.held === null);
+await elsewhere(); server.down = "e2e_access"; await byPasskey(); server.down = null; server.allowed = false; const before = !!await waits(); await settingsAsk();
+check("no answer at first, and then no: let go of", before && !S.secret && waits() === null); server.allowed = true;
+await elsewhere(); server.down = "e2e_access"; await byPasskey(); const kept_ = !!await waits(); authCb("SIGNED_OUT", null); await wait();
+check("no answer, and they sign out: let go of", kept_ && waits() === null && takeHeld() === null); await byMail();
+check("... and who signs in by mail next opens nothing by it", !S.secret && await waits() === null); server.down = null;
+// Their plan is over, or they are off the list, but they have keys: a passkey works for them as before.
+await elsewhere(); server.over = true; await byPasskey();
+check("may open no new channel, with keys: the passkey opens them", S.secret?.vault.state === "ready" && S.lock.open === false && toast().includes("打開了"), S.secret?.vault.state);
+mineToo.b = "pk-b"; device = { passkey: "b", prf: "b on the phone" }; T.e2e_passkey_backups = T.e2e_passkey_backups.filter((c) => c.passkey_id !== "pk-b"); await S.secret.lookCopies(); wire.length = 0;
+await press("查看鑰匙", $("me-e2e")); await press("讓 passkey 打開"); await press("選 passkey"); await until(() => body().querySelector("form input")); await enter(CODE);
+check("... another passkey is let open them", added().length === 1 && S.secret.opens().has("pk-b"), added().length); close();
+$("set-open").click(); await until(() => $("passkeys").querySelector('[data-id="pk-b"] button')); [...$("passkeys").querySelectorAll('[data-id="pk-b"] button')].at(-1).click(); await wait(); $("ask-yes").click(); await until(() => !S.secret.opens().has("pk-b"));
+check("... and taken away again, the other one stays", !S.secret.opens().has("pk-b") && S.secret.opens().has("pk-a")); $("settings-sheet").close();
+mineToo.b = "pk-b"; server.over = false; device = { passkey: "a", prf: "a on the phone" }; back(whole);
 await elsewhere(); server.verify = Object.assign(new Error("no"), { code: "webauthn_verification_failed", status: 400 }); await until(() => !$("login-passkey").hidden); $("login-passkey").click(); await wait(200);
 check("a sign-in that Auth refuses leaves nothing for the next one", takeHeld() === null && !S.session); server.verify = null; await byMail();
 check("... who signs in by mail then opens nothing by it", S.secret.vault.state === "locked" && S.secret.held === null);
@@ -505,7 +525,7 @@ soon(); await pressOut(); globalThis.setTimeout = slowly; await until(() => $("a
 if (asksThen) { $("ask-no").click(); await wait(100); }
 const stays = !$("app").hidden && kept.keys.size === 1 && !$("signout").disabled; server.hold = {}; free(); await until(() => S.secret, 1500); await wait(200);
 check("keys that are here, and no answer: it asks all the same, and staying loads them again", asksThen && stays && S.secret?.vault.state === "ready", [asksThen, stays, S.secret?.vault.state]);
-authCb("SIGNED_OUT", null); await wait(); server.hold.e2e_enabled = new Promise(() => {}); await until(() => !$("login-passkey").hidden); $("login-passkey").click(); await until(() => !$("app").hidden && !!S.secretReady); await wait(100);
+authCb("SIGNED_OUT", null); await wait(); server.hold.e2e_access = new Promise(() => {}); await until(() => !$("login-passkey").hidden); $("login-passkey").click(); await until(() => !$("app").hidden && !!S.secretReady); await wait(100);
 soon(); await pressOut(); globalThis.setTimeout = slowly; if (await until(() => $("ask").open, 1500)) await outYes();
 check("... and going takes them away, without the server", $("app").hidden && !kept.keys.size, String(kept.keys.size)); server.hold = {};
 await byPasskey(); authCb("SIGNED_OUT", null); await wait(); server.down = "e2e_identities"; await until(() => !$("login-passkey").hidden); await byPasskey(); await pressOut(); const saidThen = $("ask").open; if (saidThen) await outYes(); server.down = null;
