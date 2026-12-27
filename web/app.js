@@ -3991,7 +3991,7 @@ function renderMessages() {
   const act = document.activeElement?.closest?.(".reply-btn, .react-btn, .more-btn"), actOf = act?.closest("li").dataset.id;
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = retried || !!document.activeElement?.closest?.("#messages > .empty button");
-  putRows(ol, rows);
+  bareSwipe(); putRows(ol, rows); keepSwipe(); // bare, or its row would not be the same
   if (onRow && document.activeElement?.parentNode !== ol) [...ol.children].find((li) => li.dataset.id === onRow)?.focus({ preventScroll: true });
   if (here || S.stale) retried = false;
   if (retry && !here && S.stale && document.activeElement === document.body) ol.querySelector(".empty button")?.focus({ preventScroll: true });
@@ -5817,14 +5817,16 @@ let msgMenuFor = null; // the message it is open for
 const msgMenuButton = (id) => [...$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".more-btn");
 const moreOnMessage = (m) => !work.off && !isArchived() && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id),
   "aria-label": t("msg.more", { who: senderName(m) }), title: t("msg.more.short"), onclick: () => openMsgMenu(m) }, icon("more"));
+// Why a message can't be made a task, for the menu and for a swipe: its channel is 🔒, or it is one already.
+const noTask = (m) => isLocked(m.channel_id) ? "sealed" : taskOf(m.id) ? "had" : null;
 function openMsgMenu(m) {
-  const again = msgMenuFor === m.id, box = $("msg-menu"), sealed = isLocked(m.channel_id);
+  const again = msgMenuFor === m.id, box = $("msg-menu"), no = noTask(m), sealed = no === "sealed";
   closeMsgMenu(again); closeEmoji();
   if (again) return;
   msgMenuFor = m.id;
   // In a 🔒 channel it can be reached and says why, and does nothing.
   box.replaceChildren(el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
-    onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(taskOf(m.id) ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null));
+    onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(no === "had" ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null));
   box.setAttribute("aria-label", t("msg.more", { who: senderName(m) }));
   box.hidden = false;
   placeMenu(box, msgMenuButton(m.id));
@@ -5838,6 +5840,79 @@ function closeMsgMenu(back = false) {
   box.hidden = true;
   button?.setAttribute("aria-expanded", "false");
   if (back) button?.focus({ preventScroll: true });
+}
+// ---- a finger drawn sideways over a message ----
+// To the left it answers, to the right it makes a task: what the buttons do, and only where they can. A swipe is one that
+// starts sideways; up and down is the browser's (touch-action in style.css), and so are the edges of the screen.
+const SWIPE = 56, SWIPE_MOST = 72, SWIPE_EDGE = 24;
+const rowMessage = (li) => S.messages.find((m) => m.id === li.dataset.id);
+const SWIPES = {
+  reply: { icon: "reply", says: "reply", can: (li) => li.querySelector(".reply-btn"), go: (li) => li.querySelector(".reply-btn").click() },
+  // As from the menu, also where the keyboard goes back to.
+  task: { icon: "work", says: "work.add", can: (li) => li.querySelector(".more-btn") && !noTask(rowMessage(li)),
+    go: (li) => { closeMsgMenu(); li.querySelector(".more-btn").focus({ preventScroll: true }); openAddTask(rowMessage(li)); } },
+};
+let swipe = null; // the finger that is down: li, on (what it went down on), x and y, dx, sideways once that is clear
+let swiped = 0; // when the last one ended: the click that may still come of it presses nothing
+const picksIn = (li) => { const s = getSelection(); return !!s?.rangeCount && !s.isCollapsed && s.getRangeAt(0).intersectsNode(li); };
+const scrollsIn = (n, li) => { for (; n && n !== li; n = n.parentElement) if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; };
+const swipeTo = ({ li, dx }) => { const act = dx < 0 ? "reply" : "task"; return dx && SWIPES[act].can(li) ? act : null; };
+function swipeStart(e) {
+  stopSwipe(); swiped = 0;
+  const on = e.target, li = on.closest?.(".msg"), { clientX: x, clientY: y } = e.touches[0];
+  if (!li || e.touches.length > 1 || x < SWIPE_EDGE || x > innerWidth - SWIPE_EDGE || globalThis.visualViewport?.scale > 1.01
+    || on.closest("audio, video, input, textarea, select") || scrollsIn(on, li)) return;
+  swipe = { li, on, x, y, dx: 0, sideways: false };
+  // On what it went down on: the events go there also when its row is drawn anew and it is no longer on the page.
+  for (const [type, f] of SWIPING) on.addEventListener(type, f, { passive: true });
+}
+function swipeMove(e) {
+  const { clientX, clientY } = e.touches[0], dx = clientX - swipe.x, dy = clientY - swipe.y;
+  if (e.touches.length > 1 || picksIn(swipe.li)) return stopSwipe();
+  if (!swipe.sideways) {
+    if (Math.hypot(dx, dy) < 10) return;
+    if (Math.abs(dx) < 1.5 * Math.abs(dy)) return stopSwipe();
+    swipe.sideways = true;
+  }
+  swipe.dx = dx; drawSwipe();
+}
+function swipeEnd(e) {
+  const { li, dx, sideways } = swipe, act = sideways && !e.touches.length && Math.abs(dx) >= SWIPE && li.isConnected && swipeTo(swipe);
+  stopSwipe();
+  if (act) SWIPES[act].go(li);
+  if (sideways) swiped = Date.now();
+}
+const SWIPING = [["touchmove", swipeMove], ["touchend", swipeEnd], ["touchcancel", stopSwipe]];
+function drawSwipe() {
+  const { li, dx } = swipe, act = swipeTo(swipe), far = Math.abs(dx), { top, bottom } = li.getBoundingClientRect(), view = $("messages").getBoundingClientRect();
+  let sign = li.querySelector(".swipe-act");
+  if (sign?.dataset.act !== act) {
+    sign?.remove();
+    // In the middle of what is seen of the message; one that stands still has it at its foot, off the words.
+    const from = Math.max(top, view.top), to = Math.min(bottom, view.bottom);
+    sign = act && li.appendChild(el("span", { class: "swipe-act", "data-act": act, "aria-hidden": "true", style: `--y: ${(calm() ? to : (from + to) / 2) - top}px` }, icon(SWIPES[act].icon), el("span", {}, t(SWIPES[act].says))));
+  }
+  swipe.moved = act && !calm() ? Math.sign(dx) * Math.min(far, SWIPE + (far - SWIPE) / 4, SWIPE_MOST) : 0; // harder to move once it is far enough
+  li.style.setProperty("--swipe", `${swipe.moved}px`);
+  li.classList.toggle("swiping", !!act); li.classList.toggle("ready", !!act && far >= SWIPE);
+}
+function bareSwipe() {
+  if (!swipe) return;
+  swipe.li.classList.remove("swiping", "ready"); swipe.li.removeAttribute("style"); swipe.li.querySelector(".swipe-act")?.remove();
+}
+function stopSwipe() {
+  if (!swipe) return;
+  const { li, on, moved } = swipe;
+  bareSwipe(); swipe = null;
+  for (const [type, f] of SWIPING) on.removeEventListener(type, f);
+  if (moved) li.animate?.([{ translate: `${moved}px` }, { translate: "0px" }], { duration: 200, easing: "ease-out" });
+}
+// The rows were drawn anew: it goes on with the one that is there now.
+function keepSwipe() {
+  if (!swipe) return;
+  const li = [...$("messages").children].find((x) => x.dataset.id === swipe.li.dataset.id);
+  if (!li) return stopSwipe();
+  swipe.li = li; if (swipe.sideways) drawSwipe();
 }
 
 // ---------------------------------------------------------------------------
@@ -8067,6 +8142,10 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
+$("messages").addEventListener("touchstart", swipeStart, { passive: true });
+$("messages").addEventListener("click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
+// Zoomed in, a finger moves the page over the messages too (style.css).
+globalThis.visualViewport?.addEventListener?.("resize", () => document.body.classList.toggle("zoomed", visualViewport.scale > 1.01));
 window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); renderAtBtn(); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);

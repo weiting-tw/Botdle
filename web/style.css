@@ -513,7 +513,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #archived-note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--mist); color: var(--muted); }
 #paused-note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; min-height: 44px; padding: 4px 20px; font-size: 14px; color: var(--warn); background: var(--warn-soft); }
 #paused-note button { min-height: 44px; }
-#messages { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) calc(24px + var(--fit, 0px)); overscroll-behavior: contain; }
+#messages { flex: 1; min-height: 0; overflow: hidden auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) calc(24px + var(--fit, 0px)); overscroll-behavior: contain; }
 #messages > li { margin-top: 22px; }
 #messages > li.cont { margin-top: 8px; }
 #messages > li:first-child { margin-top: 0; }
@@ -726,6 +726,17 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .quote-all { max-height: min(240px, 40vh); overflow-y: auto; padding: 0 12px 8px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
 .quote .quote-go { padding: 0 12px; border-top: 1px solid var(--quote-line); color: var(--text); }
 .msg.me > .quote { max-width: min(86%, 560px); }
+/* A finger drawn sideways over a message (swipeStart in app.js). The browser keeps up and down, and sideways in what scrolls
+   that way by itself; zoomed in, all of it. What it will do comes in from the side with the message, plain at first and
+   filled once it is far enough. */
+body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
+.msg.swiping { position: relative; translate: var(--swipe); }
+.msg > .swipe-act { grid-area: auto; position: absolute; z-index: 3; top: var(--y); translate: 0 -50%; display: grid; justify-items: center; gap: 6px; width: max-content; min-width: 48px; max-width: 56px; color: var(--act); font-size: 12px; line-height: 14px; font-weight: 600; text-align: center; pointer-events: none; }
+.swipe-act[data-act="reply"] { --act: var(--accent-text); --act-fill: var(--accent); --on-act: var(--on-accent); left: calc(100% + 8px); }
+.swipe-act[data-act="task"] { --act: var(--text); --act-fill: var(--text); --on-act: var(--paper); right: calc(100% + 8px); }
+.swipe-act .i { width: 18px; height: 18px; margin: 9px; }
+.swipe-act::before { content: ""; position: absolute; z-index: -1; top: 0; left: calc(50% - 18px); width: 36px; height: 36px; border: 1.5px solid var(--act); border-radius: 50%; transition: scale .12s ease-out; }
+.msg.ready > .swipe-act::before { scale: 1.12; background: var(--act-fill); } .msg.ready > .swipe-act .i { background: var(--on-act); }
 /* It comes at once and fades. No width without it: forced colours would show a transparent one. */
 .msg > :is(.text, .card, .attachments) { outline: 0 solid transparent; outline-offset: 2px; transition: outline-color .6s, outline-width 0s .6s; }
 .msg.found > :is(.text, .card, .attachments) { outline: 3px solid var(--accent); }
@@ -1364,6 +1375,13 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #login, :is(.side-off, .side-drawer) #channel, #viewer:not(.beside) { padding-left: env(safe-area-inset-left); }
 #viewer:not(.photo) { padding-bottom: env(safe-area-inset-bottom); }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  /* The message stands still: in one line at its foot, over the buttons and not the words. */
+  .msg > .swipe-act { translate: 0 -100%; display: flex; align-items: center; gap: 6px; max-width: none; padding: 0 12px; min-height: 36px; border: 1.5px solid var(--act); border-radius: 18px; background: var(--paper); font-size: 14px; }
+  .swipe-act[data-act="reply"] { left: auto; right: 0; } .swipe-act[data-act="task"] { right: auto; left: 0; }
+  .swipe-act .i { margin: 0; } .swipe-act::before { content: none; }
+  .msg.ready > .swipe-act { background: var(--act-fill); color: var(--on-act); }
+}
 /* 🔒 channels */
 #e2e-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; min-height: 44px; padding: 4px 20px; font-size: 14px; color: var(--warn); background: var(--warn-soft); }
 #e2e-note[hidden] { display: none; } #e2e-note .link-btn { min-height: 44px; }
