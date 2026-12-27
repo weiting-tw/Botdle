@@ -1,4 +1,4 @@
-// A finger drawn sideways over a message: to the right it answers it, to the left it makes it a task. Each does what the
+// A finger drawn sideways over a message: to the left it answers it, to the right it makes it a task. Each does what the
 // button for it does, and only where there is that button. web/app.js with a mocked Supabase client and hub. The test DOM
 // has no layout and makes no gestures: what a browser does with them itself is in browser.mjs.
 //   cd web/tests && npm install jsdom@25 && node swipe.test.mjs
@@ -92,96 +92,96 @@ authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@examp
 await until(() => li("mine") && S.work?.tasks.length);
 
 // ---- the two ways ----
-tries("to the right", (n) => {
-  const on = text("bot"); swipe(on, 40);
-  check(`${n}: the message comes along, with what it will do, and not yet`, shift("bot") === 40 && now("bot") === "reply,回覆,true,false", [shift("bot"), now("bot")]);
+tries("to the left", (n) => {
+  const on = text("bot"); swipe(on, -40);
+  check(`${n}: the message comes along, with what it will do, and not yet`, shift("bot") === -40 && now("bot") === "reply,回覆,true,false", [shift("bot"), now("bot")]);
   check(`${n}: what is shown is not for a screen reader, which has the button`, li("bot").querySelector(".swipe-act")?.getAttribute("aria-hidden") === "true");
-  move(on, 60); check(`${n}: far enough says so`, now("bot") === "reply,回覆,true,true" && shift("bot") > 55 && shift("bot") < 60, [shift("bot"), now("bot")]);
-  move(on, 180); check(`${n}: it goes no further than that`, shift("bot") === 72, shift("bot"));
+  move(on, -60); check(`${n}: far enough says so`, now("bot") === "reply,回覆,true,true" && shift("bot") < -55 && shift("bot") > -60, [shift("bot"), now("bot")]);
+  move(on, -180); check(`${n}: it goes no further than that`, shift("bot") === -72, shift("bot"));
   check(`${n}: nothing is done before the finger is lifted`, !answering());
   up(on); check(`${n}: answers it, with the cursor in the box, and it is all back`, answering() === "bot" && w.document.activeElement === $("body") && clean() && !adding(), [answering(), clean()]);
 });
-tries("to the left", (n) => {
+tries("to the right", (n) => {
   $("body").focus();
-  const on = text("bot"); swipe(on, -40);
-  check(`${n}: the message comes along, with what it will do, and not yet`, shift("bot") === -40 && now("bot") === "task,加入任務,true,false", [shift("bot"), now("bot")]);
-  move(on, -60); check(`${n}: far enough says so`, now("bot") === "task,加入任務,true,true"); move(on, -180); check(`${n}: it goes no further than that`, shift("bot") === -72, shift("bot"));
+  const on = text("bot"); swipe(on, 40);
+  check(`${n}: the message comes along, with what it will do, and not yet`, shift("bot") === 40 && now("bot") === "task,加入任務,true,false", [shift("bot"), now("bot")]);
+  move(on, 60); check(`${n}: far enough says so`, now("bot") === "task,加入任務,true,true"); move(on, 180); check(`${n}: it goes no further than that`, shift("bot") === 72, shift("bot"));
   up(on); check(`${n}: the window to add it is open with its title, nothing is sent, and it is all back`, adding() && $("task-add-title").value.startsWith("排好了") && w.document.activeElement === $("task-add-title") && !hub.length && clean() && !answering(), [adding(), $("task-add-title").value, hub]);
   $("task-add-sheet").close(); check(`${n}: closed again, the keyboard is where the menu leaves it`, cameFrom === li("bot").querySelector(".more-btn") && w.document.activeElement === li("bot").querySelector(".more-btn"), w.document.activeElement.outerHTML.slice(0, 120));
 });
-tries("my own message", (n) => { swipe(text("mine"), 80); up(text("mine")); const a = answering(); reset(); swipe(text("mine"), -80); up(text("mine")); check(`${n}: both ways too`, a === "mine" && adding(), [a, adding()]); });
+tries("my own message", (n) => { swipe(text("mine"), -80); up(text("mine")); const a = answering(); reset(); swipe(text("mine"), 80); up(text("mine")); check(`${n}: both ways too`, a === "mine" && adding(), [a, adding()]); });
 for (const dx of [50, -50]) tries(`not far enough, ${dx}`, (n) => { swipe(text("bot"), dx); const on = now("bot"); up(text("bot")); check(`${n}: back, and nothing is done`, on.endsWith("true,false") && nothing(), on); });
 for (const dx of [80, -80]) tries(`far enough and back, ${dx}`, (n) => { const on = text("bot"); swipe(on, dx); const was = now("bot"); move(on, dx / 4); const then = now("bot"); up(on); check(`${n}: nothing is done`, was.endsWith("true,true") && then.endsWith("true,false") && nothing(), [was, then]); });
-tries("from one side to the other", (n) => { const on = text("bot"); swipe(on, 80); move(on, -80); const then = now("bot"); up(on); check(`${n}: what it is on in the end counts`, then === "task,加入任務,true,true" && adding() && !answering(), then); });
+tries("from one side to the other", (n) => { const on = text("bot"); swipe(on, -80); move(on, 80); const then = now("bot"); up(on); check(`${n}: what it is on in the end counts`, then === "task,加入任務,true,true" && adding() && !answering(), then); });
 tries("a draft", (n) => {
   $("body").value = "打到一半"; li("mine").querySelector(".reply-btn").click();
-  swipe(text("bot"), 80); up(text("bot")); check(`${n}: stays, and answers the other message`, answering() === "bot" && $("body").value.endsWith("打到一半"), [answering(), $("body").value]);
+  swipe(text("bot"), -80); up(text("bot")); check(`${n}: stays, and answers the other message`, answering() === "bot" && $("body").value.endsWith("打到一半"), [answering(), $("body").value]);
 });
 
 // ---- where one of them, or neither, can be done ----
-tries("a message that is a task", (n) => { swipe(text("had"), -80); const left = [shift("had"), now("had")].join(); up(text("had")); const none = nothing() && !$("task-sheet").open; swipe(text("had"), 80); up(text("had")); check(`${n}: is not made one again, and can be answered`, left === "0,-,-,false,false" && none && answering() === "had", [left, none]); });
-tries("over to a side with nothing to do", (n) => { swipe(text("had"), 80); move(text("had"), -80); const then = [shift("had"), now("had")].join(); up(text("had")); check(`${n}: it stands still, and nothing is done`, then === "0,-,-,false,false" && nothing(), then); });
-tries("a request for approval", (n) => { const on = li("asks"); swipe(on, -80); up(on); const none = nothing(); swipe(on, 80); up(on); check(`${n}: no task, but an answer`, none && answering() === "asks", [none, answering()]); });
+tries("a message that is a task", (n) => { swipe(text("had"), 80); const left = [shift("had"), now("had")].join(); up(text("had")); const none = nothing() && !$("task-sheet").open; swipe(text("had"), -80); up(text("had")); check(`${n}: is not made one again, and can be answered`, left === "0,-,-,false,false" && none && answering() === "had", [left, none]); });
+tries("over to a side with nothing to do", (n) => { swipe(text("had"), -80); move(text("had"), 80); const then = [shift("had"), now("had")].join(); up(text("had")); check(`${n}: it stands still, and nothing is done`, then === "0,-,-,false,false" && nothing(), then); });
+tries("a request for approval", (n) => { const on = li("asks"); swipe(on, 80); up(on); const none = nothing(); swipe(on, -80); up(on); check(`${n}: no task, but an answer`, none && answering() === "asks", [none, answering()]); });
 tries("a notice", (n) => { for (const dx of [80, -80]) { swipe(li("note"), dx); const then = [shift("note"), now("note")].join(); up(li("note")); check(`${n}, ${dx}: does not move`, then === "0,-,-,false,false" && nothing(), then); } });
 
 // ---- what is not a swipe ----
 for (const [dx, dy] of [[30, 90], [-30, -90], [60, 60]]) tries(`more down than sideways, ${dx} ${dy}`, (n) => { const on = text("bot"); swipe(on, dx, dy); const then = clean(); move(on, 150, dy); check(`${n}: is left to scrolling, to the end of it`, then && clean()); up(on); check(`${n}: and does nothing`, nothing()); });
 for (const [x, dx] of [[10, 100], [380, -100]]) tries(`from the edge at ${x}`, (n) => { swipe(text("bot"), dx, 0, x); const on = clean(); up(text("bot")); check(`${n}: is left to the system`, on && nothing()); });
-tries("just inside the edges", (n) => { swipe(text("bot"), 80, 0, 24); up(text("bot")); const a = answering(); reset(); swipe(text("bot"), -80, 0, 366); up(text("bot")); check(`${n}: it counts`, a === "bot" && adding()); });
+tries("just inside the edges", (n) => { swipe(text("bot"), 80, 0, 24); up(text("bot")); const a = adding(); reset(); swipe(text("bot"), -80, 0, 366); up(text("bot")); check(`${n}: it counts`, a && answering() === "bot"); });
 tries("in a table", (n) => {
   const table = li("bot").querySelector(".table"), cell = table.querySelector("td"); let wide = 500;
   Object.defineProperties(table, { scrollWidth: { configurable: true, get: () => wide }, clientWidth: { configurable: true, get: () => 300 } });
   const css = w.document.head.appendChild(w.document.createElement("style")); css.textContent = ".table { overflow-x: auto; }";
   for (const dx of [80, -80]) { swipe(cell, dx); const on = clean(); up(cell); check(`${n} that goes on sideways, ${dx}: it is the table that moves`, on && nothing()); }
-  wide = 300; swipe(cell, 80); up(cell); check(`${n} that fits: it counts`, answering() === "bot"); reset();
-  wide = 500; css.textContent = ""; swipe(cell, 80); up(cell); check(`${n} cut off without scrolling: it counts`, answering() === "bot"); css.remove(); delete table.scrollWidth; delete table.clientWidth;
+  wide = 300; swipe(cell, -80); up(cell); check(`${n} that fits: it counts`, answering() === "bot"); reset();
+  wide = 500; css.textContent = ""; swipe(cell, -80); up(cell); check(`${n} cut off without scrolling: it counts`, answering() === "bot"); css.remove(); delete table.scrollWidth; delete table.clientWidth;
 });
-for (const tag of ["audio", "video", "input", "textarea", "select"]) tries(`on ${tag}`, (n) => { const on = li("bot").appendChild(w.document.createElement(tag)); swipe(on, 80); const then = clean(); up(on); check(`${n}: is left to it`, then && nothing()); on.remove(); });
+for (const tag of ["audio", "video", "input", "textarea", "select"]) tries(`on ${tag}`, (n) => { const on = li("bot").appendChild(w.document.createElement(tag)); swipe(on, -80); const then = clean(); up(on); check(`${n}: is left to it`, then && nothing()); on.remove(); });
 tries("a second finger", (n) => {
-  const on = text("bot"); swipe(on, 80); fire(on, "touchstart", [X + 80, Y], [50, Y]); const then = clean(); move(on, 90); up(on); check(`${n}: ends it`, then && nothing());
-  swipe(on, 80); fire(on, "touchmove", [X + 80, Y], [50, Y]); check(`${n} elsewhere on the page: ends it`, clean()); up(on);
-  swipe(on, 80); fire(on, "touchend", [50, Y]); check(`${n} still down when the first is lifted: nothing is done`, nothing());
-  fire(on, "touchstart", [X, Y], [50, Y]); move(on, 80); check(`two fingers from the start: nothing moves`, clean());
+  const on = text("bot"); swipe(on, -80); fire(on, "touchstart", [X - 80, Y], [50, Y]); const then = clean(); move(on, -90); up(on); check(`${n}: ends it`, then && nothing());
+  swipe(on, -80); fire(on, "touchmove", [X - 80, Y], [50, Y]); check(`${n} elsewhere on the page: ends it`, clean()); up(on);
+  swipe(on, -80); fire(on, "touchend", [50, Y]); check(`${n} still down when the first is lifted: nothing is done`, nothing());
+  fire(on, "touchstart", [X, Y], [50, Y]); move(on, -80); check(`two fingers from the start: nothing moves`, clean());
 });
-tries("taken over by the browser", (n) => { swipe(text("bot"), 80); up(text("bot"), "touchcancel"); check(`${n}: back, and nothing is done`, nothing()); move(text("bot"), 90); check(`${n}: and it is over`, clean()); });
+tries("taken over by the browser", (n) => { swipe(text("bot"), -80); up(text("bot"), "touchcancel"); check(`${n}: back, and nothing is done`, nothing()); move(text("bot"), -90); check(`${n}: and it is over`, clean()); });
 tries("selecting", (n) => {
   const pick = (id) => { const r = w.document.createRange(); r.selectNodeContents(text(id)); getSelection().removeAllRanges(); getSelection().addRange(r); };
-  pick("bot"); swipe(text("bot"), 80); up(text("bot")); check(`${n} text of the message: it is not a swipe`, nothing());
-  pick("mine"); swipe(text("bot"), 80); up(text("bot")); check(`${n} elsewhere: it counts`, answering() === "bot"); reset();
-  down(text("bot")); pick("bot"); move(text("bot"), 40); move(text("bot"), 80); up(text("bot")); check(`${n} by a long press: neither is what follows`, nothing());
+  pick("bot"); swipe(text("bot"), -80); up(text("bot")); check(`${n} text of the message: it is not a swipe`, nothing());
+  pick("mine"); swipe(text("bot"), -80); up(text("bot")); check(`${n} elsewhere: it counts`, answering() === "bot"); reset();
+  down(text("bot")); pick("bot"); move(text("bot"), -40); move(text("bot"), -80); up(text("bot")); check(`${n} by a long press: neither is what follows`, nothing());
 });
-tries("zoomed in", (n) => { visualViewport.scale = 2; visualViewport.dispatchEvent(new w.Event("resize")); swipe(text("bot"), 80); up(text("bot")); check(`${n}: a finger moves the page`, nothing() && w.document.body.classList.contains("zoomed")); visualViewport.scale = 1; visualViewport.dispatchEvent(new w.Event("resize")); check(`${n}: and out again, no longer`, !w.document.body.classList.contains("zoomed")); });
+tries("zoomed in", (n) => { visualViewport.scale = 2; visualViewport.dispatchEvent(new w.Event("resize")); swipe(text("bot"), -80); up(text("bot")); check(`${n}: a finger moves the page`, nothing() && w.document.body.classList.contains("zoomed")); visualViewport.scale = 1; visualViewport.dispatchEvent(new w.Event("resize")); check(`${n}: and out again, no longer`, !w.document.body.classList.contains("zoomed")); });
 
 // ---- the click that may come of it ----
 {
   const link = li("bot").querySelector(".text a"), press = () => { const e = new w.MouseEvent("click", { bubbles: true, cancelable: true }); let got = false; const hear = (x) => { got = true; x.preventDefault(); }; link.addEventListener("click", hear); link.dispatchEvent(e); link.removeEventListener("click", hear); return got; };
-  tries("a swipe that starts on a link", (n) => { swipe(link, 80); up(link); check(`${n}: answers, and does not open it`, answering() === "bot" && !press()); });
-  tries("a swipe on a link, not far enough", (n) => { swipe(link, 30); up(link); check(`${n}: does not open it either`, !press() && nothing()); });
+  tries("a swipe that starts on a link", (n) => { swipe(link, -80); up(link); check(`${n}: answers, and does not open it`, answering() === "bot" && !press()); });
+  tries("a swipe on a link, not far enough", (n) => { swipe(link, -30); up(link); check(`${n}: does not open it either`, !press() && nothing()); });
   tries("a tap on a link", (n) => { down(link); move(link, 3, 2); up(link); check(`${n}: opens it, also right after a swipe`, press() && nothing()); });
 }
 
 // ---- the list is drawn anew under the finger ----
 const reload = async () => { subs.filter(([t]) => t === "messages").at(-1)[1]({ eventType: "UPDATE", new: {} }); await wait(400); };
 reset(); {
-  const row = li("bot"), on = text("bot"); swipe(on, 80); renderMessages();
+  const row = li("bot"), on = text("bot"); swipe(on, -80); renderMessages();
   check("drawn anew as it was: the same row, still under the finger", li("bot") === row && now("bot") === "reply,回覆,true,true", now("bot"));
   T.message_reactions.push({ message_id: "bot", channel_id: "ch1", emoji: "👌", user_id: null, agent_id: "a1", created_at: iso() }); T.messages.push(msg("new", 1, "新的")); await reload();
   check("drawn anew with something new: the new row is where the old one was", li("new") && li("bot") !== row && !row.isConnected && now("bot") === "reply,回覆,true,true" && $("messages").querySelectorAll(".swipe-act").length === 1, now("bot"));
-  move(on, 90); check("and goes on with the finger", shift("bot") > 60, shift("bot"));
+  move(on, -90); check("and goes on with the finger", shift("bot") < -60, shift("bot"));
   up(on); check("and is answered", answering() === "bot" && clean(), answering());
 }
 const click = (name) => [...w.document.querySelectorAll("#channels li > :first-child")].find((b) => b.textContent.includes(name)).click();
-reset(); { const on = text("bot"); swipe(on, 80); click("secret"); await until(() => li("sealed")); const then = clean(); up(on); check("another channel is opened meanwhile: nothing is left of it, and nothing is done", then && nothing()); }
-tries("a 🔒 channel", (n) => { swipe(li("sealed"), -80); const left = [shift("sealed"), now("sealed")].join() === "0,-,-,false,false"; up(li("sealed")); const none = nothing(); swipe(li("sealed"), 80); up(li("sealed")); check(`${n}: no task, but an answer`, left && none && answering() === "sealed", [left, none, answering()]); });
+reset(); { const on = text("bot"); swipe(on, -80); click("secret"); await until(() => li("sealed")); const then = clean(); up(on); check("another channel is opened meanwhile: nothing is left of it, and nothing is done", then && nothing()); }
+tries("a 🔒 channel", (n) => { swipe(li("sealed"), 80); const left = [shift("sealed"), now("sealed")].join() === "0,-,-,false,false"; up(li("sealed")); const none = nothing(); swipe(li("sealed"), -80); up(li("sealed")); check(`${n}: no task, but an answer`, left && none && answering() === "sealed", [left, none, answering()]); });
 click("general"); await until(() => li("bot"));
 const putAway = (at) => { S.channels.find((c) => c.id === "ch1").archived_at = at; renderMessages(); };
-tries("the channel is put away meanwhile", (n) => { const on = text("bot"); swipe(on, 80); putAway(iso()); const then = [shift("bot"), now("bot")].join(); up(on); check(`${n}: it goes back, and nothing is done`, then === "0,-,-,false,false" && nothing(), then); });
+tries("the channel is put away meanwhile", (n) => { const on = text("bot"); swipe(on, -80); putAway(iso()); const then = [shift("bot"), now("bot")].join(); up(on); check(`${n}: it goes back, and nothing is done`, then === "0,-,-,false,false" && nothing(), then); });
 for (const dx of [80, -80]) tries(`a channel put away, ${dx}`, (n) => { swipe(text("bot"), dx); const then = [shift("bot"), now("bot")].join(); up(text("bot")); check(`${n}: does not move`, then === "0,-,-,false,false" && nothing(), then); });
 putAway(null);
 
 // ---- without movement ----
 still = true;
-for (const [dx, act] of [[80, "reply,回覆"], [-80, "task,加入任務"]]) tries(`reduced motion, ${dx}`, (n) => { swipe(text("bot"), dx); const then = [shift("bot"), now("bot")].join(); up(text("bot")); check(`${n}: the message stands still, what it will do shows, and it is done`, then === `0,${act},true,true` && clean() && (dx > 0 ? answering() === "bot" : adding()), then); });
+for (const [dx, act] of [[-80, "reply,回覆"], [80, "task,加入任務"]]) tries(`reduced motion, ${dx}`, (n) => { swipe(text("bot"), dx); const then = [shift("bot"), now("bot")].join(); up(text("bot")); check(`${n}: the message stands still, what it will do shows, and it is done`, then === `0,${act},true,true` && clean() && (dx < 0 ? answering() === "bot" : adding()), then); });
 still = false;
 
 const failed = results.filter((x) => !x).length;

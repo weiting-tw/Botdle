@@ -268,6 +268,11 @@ R
 chmod 755 "$RUN"
 
 if [ "$AUTOSTART" -eq 0 ]; then
+  if [ -z "$RUNARGS" ]; then
+    say "To start it, say how to run the bot: botdle run --profile $PROFILE --claude (or --hermes, --echo or --command \"YOUR BOT COMMAND\")" \
+        "啟動時要指定怎麼跑 bot：botdle run --profile $PROFILE --claude（或 --hermes、--echo、--command \"你的 bot 指令\"）"
+    exit 0
+  fi
   say "To start it: sh $(q "$RUN") (or botdle run --profile $PROFILE${RUNARGS})" \
       "啟動：sh $(q "$RUN")（或 botdle run --profile $PROFILE${RUNARGS}）"
   say "To start it at login, run this line again with --autostart." \
