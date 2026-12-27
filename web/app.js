@@ -1271,13 +1271,14 @@ function renderPlanSheet() {
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
     x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null)),
-  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
+  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })), learnMore(el("p", { class: "help" }, parts("plan.light.more"))));
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
       p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
   }
   const next = el("div", {}, box.filter(Boolean));
   const drawn = $("plan-body");
+  next.querySelector(".learn-more").open = !!drawn.querySelector(".learn-more")?.open;
   if (drawn.textContent !== next.textContent || drawn.keep !== S.planKeep) { drawn.replaceChildren(...next.childNodes); drawn.keep = S.planKeep; } // the page's clock comes here too: someone may be on a button. Its boxes change `keep`, so another one is drawn
 }
 // While the introductory price runs it can be taken back until its end; after that it is at once.
