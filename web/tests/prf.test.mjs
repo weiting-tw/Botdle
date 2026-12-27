@@ -124,6 +124,16 @@ const got = (await take(credential("get"))).payload, add = (await take(credentia
 check("signing in: the fields that Auth reads, and no others", JSON.stringify(got) === JSON.stringify({ id: ID, rawId: ID, type: "public-key", response: { clientDataJSON: b64("client data"), authenticatorData: b64("authenticator data"), signature: b64("signature"), userHandle: b64("u1") }, clientExtensionResults: {} }), got);
 check("adding: the same", JSON.stringify(add) === JSON.stringify({ id: ID, rawId: ID, type: "public-key", response: { clientDataJSON: b64("client data"), attestationObject: b64("attestation"), transports: ["internal", "hybrid"] }, clientExtensionResults: {} }), add);
 
+// ---- whether the one that is added can open anything ----
+const says = async (ext) => { const bytes = secret(32, 90), got = await take({ ...credential("create"), getClientExtensionResults: () => ext(bytes) }); return [got.opens, got, bytes]; };
+for (const [name, ext, want] of [["it says yes, and gives nothing yet", () => ({ prf: { enabled: true } }), true], ["it gives a result, and says nothing", (b) => ({ prf: { results: { first: b.buffer } } }), true], ["it gives a result, and says no", (b) => ({ prf: { enabled: false, results: { first: b.buffer } } }), true],
+  ["it says no", () => ({ prf: { enabled: false } }), false], ["it says no, with an empty list of results", () => ({ prf: { enabled: false, results: {} } }), false],
+  ["it says nothing", () => ({}), null], ["an empty answer", () => ({ prf: {} }), null], ["something else than yes or no", () => ({ prf: { enabled: "false" } }), null], ["no, and something that is no result", () => ({ prf: { enabled: false, results: { first: secret(31).buffer } } }), null], ["it can't be asked", () => { throw new Error("no"); }, null]]) {
+  const [opens, got, bytes] = await says(ext);
+  check(`added, ${name}: ${want === null ? "not known" : want}`, opens === want && !leaks(secret(32, 90), [["all of it", inspect(got, { depth: 9, showHidden: true, maxArrayLength: null, maxStringLength: null })]]).length && (!got.held || bytes.every((x) => x === 0)), [opens, got]);
+}
+{ let asks = 0; await says((b) => { asks++; return { prf: { enabled: true, results: { first: b.buffer } } }; }); check("the browser is asked for it once: another time could be another copy, which nobody overwrites", asks === 1, asks); }
+
 // ---- signing in and adding, and all that leaves the page meanwhile ----
 let told = [], friendlyGot = [];
 const friendly = (e) => { friendlyGot.push(e); errors("error", e); return e.message; };
