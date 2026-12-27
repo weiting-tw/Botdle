@@ -133,7 +133,7 @@ check("its connection was taken away: none", !row());
 heard(1, 5, { status: "connected" }); await readAll();
 check("connected again: dots", !!row());
 T.agents[0].plan_pause = "quota"; await readAll();
-check("paused by the plan: none, and the line says that it is paused", !row() && ol.textContent.includes("暫停"));
+check("paused by the plan with a message in hand: the hub lets that answer through, so the dots stay and no line says it won't", !!row() && !ol.textContent.includes("暫停"));
 T.agents[0].plan_pause = null; await readAll();
 check("no longer paused: dots", !!row());
 const seat = T.channel_members.splice(T.channel_members.findIndex((m) => m.agent_id === "a1"), 1); await readAll();

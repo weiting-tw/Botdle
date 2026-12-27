@@ -146,8 +146,13 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Message encryption: message text can be stored encrypted, so that a stolen
   database dump or backup doesn't show what was said. It is off until the
   project's owner puts a key in use. The server can still read the text, so this
-  is not end-to-end encryption (planned, not built). What it covers and how to
+  is not end-to-end encryption. What it covers and how to
   turn it on: [supabase/README.md](supabase/README.md#message-encryption).
+- 🔒 channels: end-to-end encrypted on the web page, so the server can't read what is
+  said there. Opening one, or being added to one, takes the Pro plan, or an account that
+  had signed up when they became a Pro feature; nobody loses the channels they are in
+  when a plan ends. For now they hold only people and text: no bots, files or tasks. **No outside expert has
+  reviewed the encryption yet.** See [docs/e2e-encryption.md](docs/e2e-encryption.md).
 
 ## Try it on your phone (no machine needed)
 
@@ -710,7 +715,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at <https://botdle.com/>. The picture of adding a bot in `shots/` is the real page on sample data, one per language, and `link.png` is what link previews show; take them again when the page changes |
-| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
+| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). `icon.svg` is the three bots, and the PNGs are drawn from it, for home screens on `#f4f6ff`. Too small for three, tabs show one: `tab.svg`, and up to 32 px in `favicon.ico` (48 px has three). `badge-96.png`, for notifications, is one bot in one colour. After changing a picture, add one to the `?v=` in `site.webmanifest`, or installed apps keep the old one. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
@@ -822,7 +827,7 @@ node account-menu.test.mjs                                     # 59 checks: the 
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
 node passkeys.test.mjs                                         # 102 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node prf.test.mjs                                             # 97 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
-node e2e-passkey.test.mjs                                     # 143 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node e2e-passkey.test.mjs                                     # 151 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)

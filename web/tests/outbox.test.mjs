@@ -181,7 +181,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
     ["when the message is written", "訊息不收", () => { next.push({ store: false, answer: Object.assign(new Error(program), { code: "22023" }) }); }, [1, 1]],
   ]) {
     slots.length = 0; refuse(); pick("c.pdf"); await say(text); await wait(200); await quiet();
-    check(`refused ${what}: it stays, with its text and file, and says why`, one(text)?.classList.contains("failed") && one(text).textContent.includes("c.pdf") && one(text).textContent.includes("不能傳執行檔（exe、apk、msi、dmg 等）"), show(text));
+    check(`refused ${what}: it stays, with its text and file, and says why`, one(text)?.classList.contains("failed") && one(text).textContent.includes("c.pdf") && one(text).textContent.includes("不能傳程式或安裝檔（exe、apk、msi、dmg 等）"), show(text));
     check(`refused ${what}: it isn't sent again by itself`, slots.length === asks[0] && keys(text).length === asks[1], `${slots} ${keys(text)}`);
     noSlot = null; type(""); await press(text, "放回輸入框"); await wait(200);
     check(`refused ${what}: back in the box, the file can be taken out and the text sent`, box() === JSON.stringify([text, "c.pdf", ""]), box());

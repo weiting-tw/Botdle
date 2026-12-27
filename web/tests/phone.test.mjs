@@ -2,6 +2,7 @@
 // (web/phone.js), and signing in with a pasted link (web/app.js).
 //   cd web/tests && npm install jsdom@25 && node phone.test.mjs
 import { JSDOM } from "jsdom";
+import { createHash } from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -23,11 +24,22 @@ check("about and oauth/consent stay in the app", ["about/", "oauth/consent/?auth
 check("it opens in its own window", m.display === "standalone" && !m.prefer_related_applications);
 check("it has a name", m.name === "Botdle" && m.short_name === "Botdle");
 for (const i of m.icons) {
-  const url = new URL(i.src, at).href, file = dir + url.slice(HOME.length);
+  const url = new URL(i.src, at).href, file = dir + url.slice(HOME.length).split("?")[0];
   const png = url.startsWith(HOME) && fs.existsSync(file) && fs.readFileSync(file);
   check(`${i.src} is there and as large as it says`, png && `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` === i.sizes, url);
 }
 check("there is a 192 and a 512 icon Chrome accepts, and maskable ones", ["192x192", "512x512"].every((s) => m.icons.some((i) => i.sizes === s && !i.purpose) && m.icons.some((i) => i.sizes === s && i.purpose === "maskable")));
+// Chrome keeps the pictures of an installed app until their addresses in the manifest change; what is behind an
+// address it never compares. So a changed picture needs the next ?v=, and here that number with the new hash.
+const DRAWN = { v: 2, sha256: "16ff1218108943c2bbd1ed307f290a352af41d7d05517d92f84ef152440398e3" };
+const drawn = createHash("sha256"); for (const i of m.icons) drawn.update(fs.readFileSync(`${dir}icons/${i.src.split("?")[0]}`));
+const sha256 = drawn.digest("hex");
+check("the pictures have a number, and are the ones it was given for: when they change, add one to ?v= and note both here", m.icons.every((i) => i.src.endsWith(`.png?v=${DRAWN.v}`)) && sha256 === DRAWN.sha256, `${m.icons.map((i) => i.src).join()} ${sha256}`);
+// A browser that knows SVG shows that one in the tab, where three bots are too small to be seen.
+for (const page of ["web/index.html", "web/about/index.html", "web/oauth/consent/index.html", "scripts/moved/index.html", "scripts/policies/page.html", "scripts/licenses/page.html"]) {
+  const svg = [...fs.readFileSync(`${dir}../${page}`, "utf8").matchAll(/<link rel="icon" href="([^"]+)" type="image\/svg\+xml">/g)].map((l) => l[1].replace(/^(\.\.\/|\{\{up\}\})+/, ""));
+  check(`${page}: the tab has the picture of one bot`, svg.join() === "icons/tab.svg", svg.join());
+}
 for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"]) {
   const href = fs.readFileSync(dir + page, "utf8").match(/<link rel="manifest" href="([^"]+)">/)?.[1];
   check(`${page} points at it, at an address that never changes`, new URL(href, HOME + page).href === at, href);
