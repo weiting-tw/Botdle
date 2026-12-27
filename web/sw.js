@@ -40,23 +40,29 @@ self.addEventListener("push", (event) => {
   }));
 });
 
-// An open page changes the channel itself and keeps what is typed. It says that it did; an older one that
-// doesn't know the question is sent to the address, where only the part after the # is new.
-function told(page, channel) {
+// What a page answers; false when it says nothing in time, as one does that doesn't know the question.
+function ask(page, what, ms) {
   return new Promise((done) => {
     const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => done(true);
-    setTimeout(done, 1000, false);
-    page.postMessage({ botdle: "open", channel }, [port2]);
+    port1.onmessage = (e) => done(e.data === true);
+    setTimeout(done, ms, false);
+    page.postMessage(what, [port2]);
   });
 }
 async function open(url) {
   const channel = new URLSearchParams(new URL(url).hash.slice(1)).get("c");
   const pages = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((c) => c.url.split(/[?#]/)[0] === home());
-  const page = pages.find((c) => c.focused) ?? pages.find((c) => c.visibilityState === "visible") ?? pages[0];
+  const front = (c) => c.focused ? 0 : c.visibilityState === "visible" ? 1 : 2;
+  pages.sort((a, b) => front(a) - front(b));
+  // Of several tabs, one that has the channel's workspace open; the others stay in theirs. Not asked for long: the press
+  // allows a page to come to the front only for a moment.
+  const have = channel && pages.length > 1 ? await Promise.all(pages.map((c) => ask(c, { botdle: "has", channel }, 300))) : [];
+  const page = pages[Math.max(0, have.indexOf(true))];
   if (!page) return self.clients.openWindow(url);
   await page.focus().catch(() => {}); // first: the press allows it only for a moment
-  if (!channel || await told(page, channel)) return;
+  // It changes the channel itself and keeps what is typed. An older one that doesn't know the question is sent to the
+  // address, where only the part after the # is new.
+  if (!channel || await ask(page, { botdle: "open", channel }, 1000)) return;
   return page.navigate(url).catch(() => self.clients.openWindow(url));
 }
 self.addEventListener("notificationclick", (event) => {
