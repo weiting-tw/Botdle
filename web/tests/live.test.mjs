@@ -195,9 +195,9 @@ T.message_state_log.push({ id: 1, message_id: "w1", channel_id: "ch1", connector
 T.delivery_events.push({ id: 1, message_id: "w1", connector_id: "c1", state: "dispatched" });
 push("messages", "INSERT", {}); await wait();
 await waiting({ version: "botdle-py/0.3.0", observed_poll_interval_seconds: 25 }, 900);
-check("connector on a computer: says to restart it, with the command", hint().includes("重新啟動：botdle run --profile echo") && card("echo").includes("睡著了"), hint());
+check("connector on a computer: says to restart it, with the command", hint().includes("sh ~/.botdle/run-echo.sh") && card("echo").includes("睡著了"), hint());
 check("the line itself says it is not online and gets this later", now() === "@echo 沒在線上，上線後會自動收到", now());
-check("the command stands alone, with a button to copy it", [...d.querySelectorAll("#messages .chain .hint")].at(-1).querySelector("code")?.textContent === "botdle run --profile echo"
+check("the command stands alone, with a button to copy it", [...d.querySelectorAll("#messages .chain .hint")].at(-1).querySelector("code")?.textContent === "sh ~/.botdle/run-echo.sh"
   && [...d.querySelectorAll("#messages .chain .hint")].at(-1).querySelector("button")?.textContent === "複製");
 check("the faces on top close their eyes too", [...d.querySelectorAll("#channel-faces .face")].some((f) => f.className.includes("asleep")));
 d.getElementById("new-open").click();
