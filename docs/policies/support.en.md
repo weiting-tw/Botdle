@@ -36,7 +36,12 @@ If the page says there is no account for this email, see the next question.
 
 ### Why can't I sign up by myself?
 
-Sign-up is not open now. We set up accounts ourselves. A workspace invite link only lets you into the workspace. It doesn't create an account for you, and the person who invited you can't create one either. If you have a link but can't sign in, write to {{contactEmail}}.
+Sign-up is not open now: someone has to invite you before you can have an account. There are two kinds of invite links:
+
+- **An "Invite friends" link:** only once that feature is available. Open the link and enter your email, and you get an account of your own. Each link is for one person.
+- **A workspace invite link:** it only lets you into that workspace. It doesn't create an account for you.
+
+If you have a link but can't sign in, write to {{contactEmail}}.
 
 ### I lost a device, or see a sign-in I don't know
 

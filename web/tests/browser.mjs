@@ -508,7 +508,7 @@ await part("invite code", { signedIn: false, fine: /^error: Failed to load resou
   let invited = false;
   p.hub = {
     "/owner/bootstrap": () => invited ? HUB["/owner/bootstrap"]() : [403, { message: "invite_required: enter an invite code to start using Botdle" }],
-    "/owner/invites/redeem": ({ code }) => (invited = code === "BBBB-CCCC") ? { status: "ok" } : [409, { message: "invite_invalid: no such code" }],
+    "/owner/invites/redeem": ({ code }) => code === undefined ? { status: "none" } : (invited = code === "BBBB-CCCC") ? { status: "ok" } : [409, { message: "invite_invalid: no such code" }],
   };
   await page.goto(`${home}#access_token=${token}&refresh_token=sample&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=magiclink`);
   await $("#invite-form").waitFor();
@@ -519,7 +519,7 @@ await part("invite code", { signedIn: false, fine: /^error: Failed to load resou
   check("invite code: a wrong one says so and can be tried again", await until(async () => (await $("#invite-form [role=status]").innerText()).includes("找不到這組邀請碼")) && await $("#invite-form button").isEnabled());
   await send("BBBB-CCCC");
   await $("#messages .msg").first().waitFor();
-  check("invite code: a good one lets the person in", call("POST", "/functions/v1/api/owner/invites/redeem").map((r) => r.postDataJSON().code).join() === "AAAA,BBBB-CCCC" && await $("#app").isVisible() && await $("#invite-form").count() === 0);
+  check("invite code: a good one lets the person in", call("POST", "/functions/v1/api/owner/invites/redeem").map((r) => r.postDataJSON().code).join() === ",AAAA,BBBB-CCCC" && await $("#app").isVisible() && await $("#invite-form").count() === 0);
 });
 
 // Someone comes with an invite link, on a phone; and the members and links in a wide window.

@@ -346,8 +346,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #login-card { flex: none; width: 100%; padding: 32px 24px max(32px, env(safe-area-inset-bottom)); background: var(--paper); border-radius: 26px 26px 0 0; display: grid; gap: 14px; }
 #login-card h1 { font-size: 28px; line-height: 1.2; }
 #login-form, #invite-form { display: grid; gap: 14px; margin-top: 8px; }
-#login-invited { margin: 16px 0 8px; text-align: left; }
-#login-invited:not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
+#login-invited, #login-friend { margin: 16px 0 8px; text-align: left; }
+:is(#login-invited, #login-friend:not(.warn)):not([hidden]) ~ #login-form .help { display: none; } /* it says that an invite is needed, and this person has one */
 #join { width: min(420px, 100%); text-align: left; color: var(--text); } #join form { display: grid; gap: 14px; } #join :is(h2, p, ul) { margin: 0; overflow-wrap: anywhere; } #join ul { max-height: 30dvh; overflow: auto; padding-left: 20px; } #join > .row { margin-top: 16px; }
 #login-code, #login-link, #login-password { display: grid; gap: 14px; margin-top: 8px; }
 #login-digits { font-size: 24px; font-weight: 600; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
@@ -1143,6 +1143,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .passkey-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; } #passkeys li.set-row { flex-wrap: wrap; } #passkeys li.set-row > :first-child { flex: 1 1 200px; } .passkey-do { flex: none; display: flex; gap: 8px; margin-left: auto; } .passkey-do button { min-height: 44px; } .passkey-name > input { flex: 1 1 220px; min-width: 0; width: auto; }
 .set-value { min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--muted); }
 #set-look > .help { margin: 16px 0 0; }
+#friends-body { display: grid; gap: 16px; } #friends-body > * { margin: 0; } #friends-left { align-items: center; flex-wrap: wrap; } #friends-left > button { flex: none; } #friends-list .i-check { width: 20px; height: 20px; color: var(--ok); }
 #settings-sheet .member { min-height: 60px; border-top: 1px solid var(--line); } #ws-people details .member { border-top: 0; } #ws-people details { border-top: 1px solid var(--line); } #ws-mine > .link-btn { justify-self: start; min-height: 44px; }
 .seg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--chip); }
 .seg button { min-width: 0; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 14px; } .seg [aria-pressed="true"] { background: var(--paper); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--edge); }

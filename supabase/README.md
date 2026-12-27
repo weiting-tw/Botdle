@@ -84,6 +84,7 @@ project's migration history.
 | `20261227061000_mcp_workspace_choice` | The person picks the workspace an AI assistant's bot goes into, on the page where they allow it: `private.mcp_workspace_choices`, written by `hub_mcp_choose_workspace` (owner or admin there), read with the rest the page shows by `hub_mcp_workspaces`. `private.mcp_token_for` makes the bot there; without a choice, where the assistant's revoked bot was, else as before. A choice that is no longer good is refused with `workspace_choose` while there is any other, also a single one. A connected bot stays where it is. Changes no data. Apply it before deploying `api` and `mcp`, and those before publishing the web page |
 | `20261227070000_e2e_pro` | 🔒 channels come with a plan: `private.plans.e2e_channels` (Pro), and every account that is there when it is applied goes on `private.e2e_people` for good. Nobody else can open a 🔒 channel, be let into one or register keys. `private.e2e_may_open`, `private.e2e_may_join` and `private.e2e_may_have_keys` are the rules, `private.plan_settings.e2e_guests` (false) opens joining to every plan, `e2e_access()` and `e2e_joinable()` tell the page. When a plan ends nothing changes in the channels the person is in. Does not look at `enforce`. Edits `hub_plan_status`. Apply it before publishing the web page that calls `e2e_access()`; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and plans" |
 | `20261227075000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Needs `20261227040000_tasks` and `20261227070000_e2e_pro`. Stops after 0.8 seconds without its locks, as that one does: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
+| `20261227120000_invite_friends` | A person's own invite code opens the account of the friend who got it, **off** until `private.invite_settings.open_accounts`: `hub_invite_look`, `hub_invite_open`, `hub_invite_opened` for the `api` function before there is an account, `private.invite_openings` (3 addresses for a code at most, no address kept). Sign-up in Auth stays closed. After signing in `hub_invite_redeem` without a code takes the one that opened the account. `hub_invite_mine` gives codes only to people whose own bot has answered, and says what became of each; `hub_invite_take_back`. The job `botdle-invites` keeps when an invite worked (`invite_redemptions.first_reply_at`) and deletes accounts nobody signed in to within 7 days. Apply it before deploying the `api` function, and that before the page |
 
 ## Signing out at once
 
@@ -1008,8 +1009,11 @@ update private.workspace_settings set max_owned = 5;
 -- who manages codes (one person; a role in a workspace gives nobody this), then codes needed from now on
 update private.invite_settings set admin_user_id = '<user uuid>';
 update private.invite_settings set required_from = now();   -- null = off
--- everyone who is in may give away this many free codes; off by default
+-- everyone who is in and whose own bot has answered may give away this many free codes; off by default
 update private.invite_settings set member_codes_enabled = true, member_codes = 3;
+-- such a code opens the friend's account too, so nobody has to add it by hand; off by default.
+-- Both false again stops it at once: links that are out open nothing any more
+update private.invite_settings set open_accounts = true;
 ```
 
 When a plan ends, the bot messages are the next plan's at once, counted from 0.
@@ -1171,6 +1175,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_archive.py     # the owner routes, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_friends.sql              # rolled back; accounts that a code opens, and that nothing else does
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_speed.sql                  # rolled back; the minute check with 1,200 bots, fails over 10 seconds
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_permissions.sql             # rolled back
@@ -1255,6 +1260,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
+  python3 supabase/tests/http_invite_friends.py      # an invite code opens an account, with sign-up closed for that moment; switches invite codes on while it runs, so run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 python3 supabase/tests/http_message_summaries.py       # main points against a stand-in for Workers AI; needs the same `setup` first

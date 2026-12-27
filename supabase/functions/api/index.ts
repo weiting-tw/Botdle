@@ -5,6 +5,8 @@
 //     POST /api/v1/pair/start            {name, mode?, capabilities?, version?}   no auth
 //     POST /api/v1/pair/token            {device_code}                            no auth
 //     POST /api/v1/pair/cancel           {device_code}                            no auth
+//     POST /api/v1/invites/look          {code}         who invites                       no auth, the code is what counts
+//     POST /api/v1/invites/open          {code, email}  opens an account for the address  the same
 //     POST /api/v1/register              {version?, capabilities?, can_wake_session?, supports_thread_sessions?}
 //     POST /api/v1/heartbeat             {self_status?, error?}
 //     GET  /api/v1/events?cursor=&limit=&wait=   lease events (long-poll up to 25 s)
@@ -70,11 +72,12 @@
 //     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
 //     POST /api/owner/plan/choose        {agent_ids: [bot ids to keep] | null}  null takes the choice back
 //     POST /api/owner/plan/leave         {leave}                back to the default plan when the introductory price ends, or stay
-//     POST /api/owner/invites/redeem     {code}
+//     POST /api/owner/invites/redeem     {code?}  without: the one that opened this account
 //     POST /api/owner/invites/create     {kind: free|trial, count?, label?, max_uses?, valid_days?}  only the person in invite_settings.admin_user_id
 //     POST /api/owner/invites/list
 //     POST /api/owner/invites/mine       how many codes the person can still give away ({enabled: false} while that is off)
 //     POST /api/owner/invites/mine/create   makes one of them
+//     POST /api/owner/invites/mine/:id/take-back   an unused one
 //     POST /api/owner/invites/revoke     {ids | label, reason}
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
@@ -475,7 +478,39 @@ const INVITE_REFUSED: Record<string, [number, string, string]> = {
   trial_used: [409, "conflict", "this email address already had a trial"],
   no_email: [409, "conflict", "a trial needs a confirmed email address"],
   already_on_plan: [409, "conflict", "your account is already on a plan"],
+  off: [403, "forbidden", "this invite code does not open accounts"],
+  too_many: [429, "rate_limited", "this invite code was used with 3 email addresses already"],
 };
+function invited(res: { status: string }) {
+  const no = INVITE_REFUSED[res.status];
+  if (no) throw new HttpError(no[0], no[1], `invite_${res.status}: ${no[2]}`);
+  return res;
+}
+
+// Opens the account of someone who got a person's invite code. Sign-up is closed in Auth,
+// so this is the one way in without somebody adding the account by hand, and SQL says yes
+// or no before anything is made. No password, and no session: whoever it is still has to
+// get the sign-in mail at that address. The answer is the same when there is an account.
+async function openAccount(code: string, email: string) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    throw new HttpError(400, "bad_request", "invite_email: that is no email address");
+  }
+  const { opening } = invited(await rpc("hub_invite_open", { p_code: code, p_email: email })) as { opening?: string; status: string };
+  if (opening) {
+    // Confirmed, or Auth takes the first sign-in mail for a sign-up and refuses it.
+    const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
+    await rpc("hub_invite_opened", { p_opening: opening, p_user_id: data?.user?.id ?? null });
+    // Made in the same moment by another request: there is an account, which is all that was asked.
+    if (error && error.code !== "email_exists") {
+      console.error("createUser", error.status, error.code); // its message may quote the address
+      if (error.code === "validation_failed" || error.code === "email_address_invalid") {
+        throw new HttpError(400, "bad_request", "invite_email: that is no email address");
+      }
+      throw new HttpError(500, "internal_error", "could not open the account");
+    }
+  }
+  return { status: "ok" };
+}
 
 // The same for a link into someone's workspace: "join_<status>", not "invite_",
 // which the web page reads as an invite code. already_member is an answer.
@@ -521,6 +556,14 @@ async function route(req: Request): Promise<Response> {
     return json(await rpc("hub_pair_cancel", {
       p_user_id: null, p_user_code: null, p_device_code: String(b.device_code ?? ""),
     }));
+  }
+
+  // ---- an invite code, before there is an account (no credential yet) ----
+  if (m === "POST" && (path === "/v1/invites/look" || path === "/v1/invites/open")) {
+    const b = await body(req);
+    const code = String(b.code ?? "").slice(0, 200);
+    if (path.endsWith("/look")) return json(invited(await rpc("hub_invite_look", { p_code: code })));
+    return json(await openAccount(code, String(b.email ?? "").trim().toLowerCase()));
   }
 
   // ---- connector routes ----
@@ -823,11 +866,14 @@ async function route(req: Request): Promise<Response> {
     if (path === "/owner/invites/mine" || path === "/owner/invites/mine/create") {
       return json(await rpc("hub_invite_mine", { p_user_id: uid, p_create: path.endsWith("/create") }));
     }
+    const tb = path.match(/^\/owner\/invites\/mine\/([0-9a-f-]{36})\/take-back$/);
+    if (tb) {
+      return json(await rpc("hub_invite_take_back", { p_user_id: uid, p_id: tb[1] }));
+    }
     if (path === "/owner/invites/redeem") {
-      const res = await rpc("hub_invite_redeem", { p_user_id: uid, p_code: String(b.code ?? "").slice(0, 200) });
-      const no = INVITE_REFUSED[res.status];
-      if (no) throw new HttpError(no[0], no[1], `invite_${res.status}: ${no[2]}`);
-      return json(res);
+      // Without a code: the one that opened this account, if one did ("none" if not).
+      const p_code = b.code === undefined ? null : String(b.code ?? "").slice(0, 200);
+      return json(invited(await rpc("hub_invite_redeem", { p_user_id: uid, p_code })));
     }
     if (path === "/owner/invites/create") {
       return json(await rpc("hub_invite_create", {

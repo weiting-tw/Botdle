@@ -40,6 +40,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
 | The list of accounts that had signed up when 🔒 channels became a Pro feature: account ID and when it was put on the list | Letting these accounts open and join 🔒 channels on any plan |
 | Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
+| Records of "Invite friends": whom you invited, who invited you, whether they joined, and whether a bot of their own has replied | Telling the person who invited whether the invite worked, preventing abuse |
 | Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
 | Emails you send us: your address and what you write | Answering questions, handling requests and reports |
 
@@ -146,6 +147,8 @@ If you only remove it in the assistant, the bot is still there in Botdle. After 
 | People in other workspaces | Nothing. Someone with an invite link sees the workspace's name, who invites them, and the names of the channels they would join |
 
 **The audit log** is visible only to the owner and admins. It shows who did what and when, for example joining, leaving, changing a name (including the old and new names), changing a role, connecting or deleting a bot, changing a channel brief (including its full text), deleting a channel, and approval requests. It does not record what messages say or who viewed what. People in the workspace cannot change or delete single entries.
+
+**The person who invited you to Botdle** sees whether you joined and whether you connected a bot of your own. They do not see who you are, your email address, your messages or your workspaces. Someone who opens an "Invite friends" link sees the name the inviter set for themselves; without one nothing is shown, and never an email address.
 
 **Your email address:** other members cannot see your full address. If you have not set a name, however, the part before the @ is shown to two groups: people who open an invite link you made, and the owner and admins when they view the audit log. Setting a name prevents this. After you leave a workspace or are removed from it, however, the audit log shows that part even if you had set a name.
 

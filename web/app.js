@@ -219,6 +219,13 @@ const ERRORS = [
   [/^invite_(revoked|expired|used_up)/, "err.invite.over"],
   [/^invite_(trial_used|already_redeemed|already_on_plan)/, "err.invite.had"],
   [/^invite_no_email/, "err.invite.email"],
+  [/^invite_email/, "err.friend.email"],
+  [/^invite_off/, "err.friend.off"],
+  [/^invite_too_many: this invite code/, "err.friend.addresses"],
+  [/^invite_too_many/, "err.friend.many"],
+  [/^invite_none_left/, "err.friend.none"],
+  [/^invite_not_ready/, "friends.wait"],
+  [/^invite_gone/, "err.friend.gone"],
   [/^invite_/, "err.invite.unknown"],
   [/^account_deleting/, "err.deleting"],
   [/^join_invalid/, "err.join.invalid"],
@@ -1925,11 +1932,11 @@ function showSet(id, into = true) {
   if (into && narrow.matches) $("set-heading").focus(); // what was pressed is out of sight now
   return SET_READ[id]?.();
 }
-const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
+const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", friends: "friends.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
   me: () => { askLock(); return Promise.all([readDevices(), readPasskeys()]); }, // waited for by toPasskeys
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
-  plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
+  plan: () => { renderPlanSheet(); loadPlan(); }, friends: () => { renderFriends(); return loadFriends(); }, audit: () => openAudit(),
   push: () => S.push?.open(),
 };
 function backToSets() { $("settings-sheet").classList.remove("in"); $(`${openSet.at}-open`).focus(); }
@@ -1938,13 +1945,14 @@ function backToSets() { $("settings-sheet").classList.remove("in"); $(`${openSet
 function renderSetNav() {
   $("audit-open").hidden = !S.session || !runsWorkspace();
   $("plan-open").hidden = !planNow();
+  $("friends-open").hidden = !S.friends?.enabled;
   $("archived-open").hidden = !S.archived.length;
   $("push-open").hidden = !S.push;
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
   put("people-count", S.people.length ? t("set.people", { n: S.people.length }) : "");
   put("archived-count", S.archived.length ? String(S.archived.length) : "");
   put("plan-name", planNow() ? planName(S.plan.plan) : "");
-  if (setOpen("audit", "plan") && $(`${openSet.at}-open`).hidden) showSet("me", $("settings-sheet").classList.contains("in"));
+  if (setOpen("audit", "plan", "friends") && $(`${openSet.at}-open`).hidden) showSet("me", $("settings-sheet").classList.contains("in"));
 }
 // passkeys.js, where the browser knows passkeys and the owner has switched them on; null everywhere else. Asked once.
 let keysPart = null;
@@ -4623,7 +4631,7 @@ function renderNotes() {
   const stale = work.open ? !!work.failed && !!S.work : S.stale && S.shown === S.channelId;
   $("stale-note").hidden = !stale; $("live-note").hidden = !liveLost() || (work.open ? stale : S.stale);
 }
-function renderAll() { renderWsName(); renderNotes(); renderWork(); drawTask(); $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); renderNotes(); renderWork(); drawTask(); $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); if (setOpen("friends")) renderFriends(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -6014,6 +6022,7 @@ const ACTIONS = [
   { id: "audit", icon: "log", button: "audit-open", label: () => t("audit.title"), words: () => inLocales("audit.title") + inLocales("search.words.audit") },
   { id: "me", icon: "user", button: "me-open", label: () => t("set.me"), words: () => inLocales("set.me") + inLocales("search.words.me") },
   { id: "plan", icon: "card", button: "plan-open", label: () => t("plan.title"), words: () => inLocales("plan.title") },
+  { id: "friends", icon: "share", button: "friends-open", label: () => t("friends.title"), words: () => inLocales("friends.title") + inLocales("search.words.friends") },
   // Not found by its own label: "dev" would find "device".
   { id: "signout", icon: "out", button: "signout", label: () => t("search.signout"), words: () => inLocales("side.signout") + inLocales("search.words.signout") },
 ];
@@ -7373,6 +7382,108 @@ function linkSection() {
 }
 
 // ---------------------------------------------------------------------------
+// inviting friends to Botdle, into an account of their own
+// ---------------------------------------------------------------------------
+// Only while the server has it on (private.invite_settings.member_codes_enabled). A link is shown once;
+// after that the page only knows that there is one, and what became of it.
+const friendUrl = (code) => `${location.origin}${location.pathname}#code=${code}`;
+const shortDay = (at) => date(at, { month: "short", day: "numeric" });
+async function loadFriends() {
+  const { id } = S.session.user;
+  let mine;
+  try { mine = await hub("/owner/invites/mine"); } catch { if (setOpen("friends") && !S.friends) backToSets(); return; } // the page works without it
+  if (S.session?.user.id === id) setFriends(mine);
+}
+function setFriends(mine) {
+  if (mine.code) S.newFriend = { code: mine.code, id: mine.invites[0]?.id };
+  S.friends = mine;
+  renderSetNav();
+  if (setOpen("friends")) renderFriends();
+}
+function renderFriends() {
+  const { left = 0, ready, invites = [] } = S.friends ?? {}, made = S.newFriend;
+  const msg = el("p", { class: "error", role: "alert" });
+  const change = async (btn, path) => {
+    btn.disabled = true; msg.textContent = "";
+    try { setFriends(await hub(path)); return true; } catch (err) { btn.disabled = false; msg.textContent = friendly(err); return false; }
+  };
+  const make = el("button", { type: "button", class: made ? "" : "primary", id: "friend-make", onclick: async () => { if (await change(make, "/owner/invites/mine/create")) $("friend-copy")?.focus(); } }, t(made ? "link.another" : "friends.make"));
+  const back = (i) => el("button", { type: "button", class: "small-btn", onclick: async (e) => {
+    if (!await ask(t("friends.back.ask"), t("friends.back.text"), t("link.revoke"))) return;
+    if (S.newFriend?.id === i.id) S.newFriend = null;
+    if (await change(e.target, `/owner/invites/mine/${i.id}/take-back`)) toast(t("friends.back.done"));
+  } }, t("link.revoke"));
+  const line = (i) => el("div", { class: "member" }, el("div", { class: "bot-text" }, el("b", {}, t(`friends.state.${i.state}`)),
+    el("span", {}, t(i.state === "open" ? "friends.line.open" : "friends.line", { made: shortDay(i.created_at), ends: i.expires_at && shortDay(i.expires_at) }))),
+    i.state === "open" ? back(i) : i.state === "connected" ? el("span", { class: "i i-check", "aria-hidden": "true" }) : null);
+  $("friends-body").replaceChildren(...[
+    el("p", { class: "help" }, t("friends.help")),
+    made && el("div", { class: "status-box ok", id: "friend-made" }, el("b", {}, t("link.once")), el("pre", { class: "copyable", id: "friend-url" }, friendUrl(made.code)),
+      el("button", { type: "button", class: "primary copy", id: "friend-copy", "data-i18n": "link.copy", onclick: (e) => copyText(friendUrl(made.code), "link", e.target) }, t("link.copy"))),
+    !S.friends ? null : !ready ? el("p", { class: "status-box", id: "friends-wait" }, t("friends.wait")) : el("div", { class: "row", id: "friends-left" }, left > 0 && make, el("span", { class: "muted" }, t(left > 0 ? "friends.left" : "friends.none", { n: left }))),
+    msg,
+    invites.length > 0 && el("div", { class: "section", id: "friends-list" }, el("h3", {}, t("friends.list")), invites.map(line), el("p", { class: "help" }, t("friends.sees"))),
+  ].filter(Boolean));
+}
+
+// ---- coming with such a link ----
+// Like an invite to a workspace, below: out of the address at once, and on this device for an hour. The code
+// opens the account when they ask for the sign-in mail; from then on the server knows it, on any device.
+const FRIEND = "botdle.code";
+let friend = null; // { code, until, here?, by? }
+function takeFriend() {
+  const code = new URLSearchParams(location.hash.slice(1)).get("code");
+  if (!code) return false;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  friend = { code, until: Date.now() + 3600000 };
+  try { localStorage.setItem(FRIEND, JSON.stringify(friend)); } catch { friend.here = true; } // storage may be blocked: it works in this tab
+  return true;
+}
+function dropFriend() { friend = null; try { localStorage.removeItem(FRIEND); } catch { /* storage may be blocked */ } }
+function keptFriend() {
+  if (!friend) try { friend = JSON.parse(localStorage.getItem(FRIEND)); } catch { /* storage may be blocked */ }
+  if (friend && !(friend.until > Date.now())) dropFriend();
+  return friend?.code ?? null;
+}
+// Nobody is signed in yet: the code is what counts.
+async function hubOpen(path, body) {
+  const r = await fetch(HUB_API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+  return data;
+}
+const codeIsOver = (err) => /^invite_(off|invalid|revoked|expired|used_up)/.test(err.message); // it will not work later either
+// Who invites them, on the sign-in page, or why the link doesn't work any more.
+function renderFriend(why = null) {
+  const on = !!keptFriend(), by = friend?.by, box = $("login-friend");
+  box.hidden = !on && !why; box.classList.toggle("warn", !!why);
+  if (why) { box.replaceChildren(el("span", {})); say(box.firstChild, () => /^invite_used_up/.test(why.message) ? t("friend.used") : friendly(why)); return; }
+  box.replaceChildren(...on ? [el("b", {}), el("span", {})] : []);
+  if (!on) return;
+  say(box.firstChild, () => by ? t("friend.by", { who: by }) : t("friend.someone"));
+  say(box.lastChild, () => t("friend.how"));
+}
+async function lookFriend() {
+  const code = keptFriend();
+  if (!code || S.session) return;
+  try {
+    const { invited_by } = await hubOpen("/v1/invites/look", { code });
+    if (keptFriend() !== code) return;
+    friend.by = invited_by; renderFriend();
+  } catch (err) {
+    if (keptFriend() === code && codeIsOver(err)) { dropFriend(); renderFriend(err); } // else no network: asking for the mail tries again
+  }
+}
+// In without typing a code: the one that opened this account, or the one this browser came with.
+async function redeemKept() {
+  const opened = await hub("/owner/invites/redeem", {}).catch((err) => { if (/^invite_invalid/.test(err.message)) return {}; throw err; }); // an api from before it wants a code
+  if (opened.status === "ok") { dropFriend(); return true; }
+  const code = keptFriend();
+  if (!code) return false;
+  dropFriend();
+  return (await hub("/owner/invites/redeem", { code })).status === "ok";
+}
+
+// ---------------------------------------------------------------------------
 // coming with an invite link
 // ---------------------------------------------------------------------------
 // The token is in the part of the address that is not sent anywhere (#invite=), and
@@ -7525,9 +7636,12 @@ function showHome(on) {
   home.then((h) => { if (!$("login").hidden) h?.start($("login-art"), $("login-card")); });
 }
 // Sign-up needs an invite code (private.invite_settings; off by default).
-function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = null) { // the session as it is by then: it may have been renewed
+async function askInvite(then = () => { if (S.session) signedIn(S.session); }, back = null) { // the session as it is by then: it may have been renewed
+  let why = "";
+  showLoading(t("load.channels"));
+  try { if (await redeemKept()) return await then(); } catch (err) { why = friendly(err); }
   const code = el("input", { id: "invite-code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
-  const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" });
+  const send = el("button", { class: "primary wide" }, t("invite.send")), msg = el("p", { class: "error", role: "status" }, why);
   const form = el("form", { id: "invite-form" }, el("label", { for: "invite-code" }, t("invite.needed")), code, send, msg,
     back && el("button", { type: "button", class: "link-btn", onclick: back }, t("add.back")));
   let taken = false; // a code works once: what comes after it can be tried again
@@ -7632,7 +7746,8 @@ async function signedIn(session) {
     guided = startGuide(); restoreConnect();
     for (const o of carried.splice(0)) deliver(o);
     showLoading(null); $("app").hidden = false; syncLayout();
-    loadPlan();
+    loadPlan(); loadFriends();
+    if (keptFriend() && !onlyMember()) { dropFriend(); toast(t("friend.had"), 8000); } // a member of other people's workspaces may need it for one of their own
     S.secretReady = loadSecret(session);
     if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
     try { await openChannel(S.channelId); } catch (e) {
@@ -7755,13 +7870,13 @@ function signedOut() {
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
   seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
-  S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
+  S.archived = []; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
   showLogin();
   keepLink();
-  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
+  $("login").hidden = false; $("login-invited").hidden = !keptInvite(); renderFriend(); lookFriend(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
   syncLayout(); showHome(true); offering = offerPasskey();
   if ($("login-msg").className === "error" && $("login-msg").textContent) seeWhy();
   offerLeftKeys();
@@ -7845,11 +7960,17 @@ function takeMailLink() {
 if (!takeLink()) linked = keptLink(); // before the others: they clear the address
 takeMailLink();
 
-takeInvite();
+takeInvite(); takeFriend();
 // Opened in a tab that has the page already: only the part after # changes then.
 window.addEventListener("hashchange", () => {
   if (takeMailLink()) {
     if (S.session) { alreadyIn(); if (S.workspace) setAddress(S.channelId); } else { say($("login-msg"), () => ""); showLogin(); }
+    return;
+  }
+  if (takeFriend()) {
+    if (!S.session) { renderFriend(); lookFriend(); }
+    else if (S.workspace) { setAddress(S.channelId); if (!onlyMember()) dropFriend(); toast(t(onlyMember() ? "friend.own" : "friend.had"), 8000); }
+    else location.reload();
     return;
   }
   if (!takeInvite()) {
@@ -7909,12 +8030,17 @@ function countAgain() {
   if (n > 0) waiting = setTimeout(countAgain, 1000);
 }
 async function sendMail(email) {
+  let over = null; // why the code they came with doesn't count
+  if (keptFriend()) try { await hubOpen("/v1/invites/open", { code: friend.code, email }); } catch (err) {
+    if (codeIsOver(err)) { dropFriend(); renderFriend(over = err); } // they may have an account all the same
+    else { $("login-msg").className = "error"; say($("login-msg"), () => t("login.failed", { why: friendly(err) })); seeMsg(); return; }
+  }
   // The mail reads its language at the end of the address.
   const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } });
   if (error) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
-    say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
+    say($("login-msg"), () => t("login.failed", { why: over && NO_ACCOUNT.test(error.message) ? friendly(over) : invited ? t("err.signup.invited") : friendly(error) }));
     seeMsg();
     return;
   }

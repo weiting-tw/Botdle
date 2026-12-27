@@ -60,6 +60,7 @@
     <h1 data-i18n="login.title"></h1>
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
     <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b></div>
+    <div id="login-friend" class="status-box" role="status" hidden></div>
     <form id="login-form">
       <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email webauthn" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
@@ -406,6 +407,7 @@
         <button type="button" id="people-open" data-set="people"><span class="i i-people" aria-hidden="true"></span><span data-i18n="people.title"></span><span id="people-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="archived-open" data-set="archived" hidden><span class="i i-archive" aria-hidden="true"></span><span data-i18n="archived.title"></span><span id="archived-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="plan-open" data-set="plan" hidden><span class="i i-card" aria-hidden="true"></span><span data-i18n="plan.title"></span><span id="plan-name" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
+        <button type="button" id="friends-open" data-set="friends" hidden><span class="i i-share" aria-hidden="true"></span><span data-i18n="friends.title"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="audit-open" data-set="audit" hidden><span class="i i-log" aria-hidden="true"></span><span data-i18n="audit.title"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
       <div>
@@ -465,6 +467,7 @@
         <p id="archived-none" class="muted" data-i18n="archived.none" hidden></p>
       </section>
       <section id="set-plan" hidden><div id="plan-body"></div></section>
+      <section id="set-friends" hidden><div id="friends-body"></div></section>
       <!-- 只給工作區的擁有者和管理員看，資料庫也只給他們 -->
       <section id="set-audit" hidden>
         <p class="help" data-i18n="audit.help"></p>
