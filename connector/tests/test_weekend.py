@@ -83,7 +83,7 @@ class Model:
     def __init__(self, *lines):
         self.lines, self.prompts = list(lines), []
 
-    def run(self, prompt, resume=None, env=None, folder=None):
+    def run(self, prompt, resume=None, env=None, folder=None, names=()):
         self.prompts.append(prompt)
         return botdle.HermesResult(0, self.lines.pop(0), resume or "s1", "")
 
@@ -128,7 +128,7 @@ def main():
                                                       ("coder", "task_request"), ("editor", "task_result")],
           str([(m["sender"], m["type"], m["body"]) for m in ms]))
     check("Scout is told it can bring in another bot, also in a later turn", "@coder" in models["scout"].prompts[0]
-          and "就在回覆裡 @它的名字" in models["scout"].prompts[0], models["scout"].prompts[0])
+          and "半形的 @ 接著它的名字" in models["scout"].prompts[0], models["scout"].prompts[0])
     check("the table is a file, not text in the chat", ms[2]["files"] == [{"name": "週六行程.csv", "data": CSV}]
           and ms[2]["body"] == "表做好了，照上午、下午排。", str(ms[2]))
     check("the task goes to Editor only, one round after what it answers", ms[3]["body"] == "@editor 把這張表寫成一段給家人看的介紹"
@@ -205,7 +205,7 @@ def main():
           str(hub.messages))
     bots = [{"handle": "a", "display_name": "查資料 @b", "online": True}, {"handle": "my-bot", "display_name": "My Bot", "online": False}]
     check("bots are listed with a name that says more than the handle",
-          [botdle.bot_label(b) for b in bots] == ["@a（查資料 ＠b）", "@my-bot（離線）"], str([botdle.bot_label(b) for b in bots]))
+          [botdle.bot_label(b) for b in bots] == ["@a （查資料 ＠b）", "@my-bot（離線）"], str([botdle.bot_label(b) for b in bots]))
     # --- a table for the conversation, a file for a long one
     later = botdle.agent_prompt(ev, False, outbox="/o")
     check("every turn says to write a short table in the reply, not lined up with spaces",

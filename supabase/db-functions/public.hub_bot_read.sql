@@ -18,7 +18,8 @@ begin
              'id', r.id, 'created_at', r.created_at, 'hop', r.hop,
              'from', coalesce('@' || a.handle, case when r.sender_kind = 'human' then 'owner' else r.sender_kind::text end),
              'sender', private.hub_sender(r.workspace_id, r.sender_kind, r.sender_user_id, a.handle, a.display_name),
-             'text', private.message_text(r.m), 'reactions', private.reactions_on(r.id)) order by r.created_at), '[]'::jsonb)
+             'text', private.message_text(r.m), 'reactions', private.reactions_on(r.id))
+             || case when r.task_listed is false then '{"task_listed": false}' else '{}' end::jsonb order by r.created_at), '[]'::jsonb)
           from (select msg as m, msg.* from public.messages msg where channel_id = p_channel_id and sender_kind <> 'system'
                 order by created_at desc limit lim) r
           left join public.agents a on a.id = r.sender_agent_id);

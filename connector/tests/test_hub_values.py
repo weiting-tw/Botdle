@@ -280,7 +280,7 @@ def test_custom_runner_session():
     got = []
 
     class Runner:
-        def run(self, prompt, resume, env, folder):
+        def run(self, prompt, resume, env, folder, names):
             got.append(resume)
             return botdle.HermesResult(0, "ok", "s_new", "")
 
