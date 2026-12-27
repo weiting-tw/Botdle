@@ -5193,6 +5193,7 @@ function clearWork() {
   S.work = null;
   putWork();
   $("work-groups").replaceChildren(); $("work-none").replaceChildren(); drawNoWork.says = "";
+  drawQuota(); $("task-add-full").textContent = $("task-add-msg").textContent = "";
   countWork(0);
   for (const id of ["task-sheet", "task-add-sheet"]) closeSheet(id);
 }

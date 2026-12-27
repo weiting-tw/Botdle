@@ -440,7 +440,7 @@ export default {
     "ws.unread": "Your other workspaces could not be read. Close this menu and open it again.",
     "ws.new": "New workspace",
     "ws.new.help": "A new workspace has its own channels, bots and members.",
-    "ws.new.plan": "The bots in all your workspaces count toward one plan.",
+    "ws.new.plan": "The bots and tasks in all your workspaces count toward one plan.",
     "ws.new.go": "Create",
     "ws.new.busy": "Creating…",
     "ws.new.done": "“{name}” is ready",

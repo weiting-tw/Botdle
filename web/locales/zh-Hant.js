@@ -440,7 +440,7 @@ export default {
     "ws.unread": "讀不到其他工作區，關掉選單再打開試試。",
     "ws.new": "新增工作區",
     "ws.new.help": "新的工作區有自己的頻道、bot 和成員。",
-    "ws.new.plan": "所有工作區的 bot 合起來算在你同一個方案裡。",
+    "ws.new.plan": "所有工作區的 bot 和任務，合起來算在你同一個方案裡。",
     "ws.new.go": "建立",
     "ws.new.busy": "建立中…",
     "ws.new.done": "已建立「{name}」",
