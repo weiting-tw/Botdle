@@ -3,6 +3,7 @@
 // arrive first. boot.js says what is going on, and app.js takes the answers (askedEarly() there).
 (() => {
   const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } }; // storage may be blocked
+  const inTab = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
   // As i18n.js picks it; web/tests/loading.test.mjs compares the two.
   const LANGS = { "zh-Hant": /^(zh|yue|cmn)\b/i, en: /^en\b/i };
   const known = (code) => code && Object.hasOwn(LANGS, code) ? code : "";
@@ -19,8 +20,8 @@
     ask(`${SUPABASE_URL}/auth/v1/user`, { headers });
     // Someone with an invite is asked about that first: see answerInvite().
     try { if (JSON.parse(kept("botdle.invite"))?.until > Date.now()) return; } catch { /* not ours: app.js drops it */ }
-    // As pickWorkspace() asks.
-    const me = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub, last = kept(`botdle.workspace.${me}`);
+    // As pickWorkspace() asks, for the one lastWorkspace() gives.
+    const me = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub, here = `botdle.workspace.${me}`, last = inTab(here) || kept(here);
     const whole = "*,channels(*),agents(*,icon,connectors(id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at)),people:workspace_members(user_id,role,display_name,created_at)";
     read("channel_members", { select: "channel_id", kind: "eq.human", user_id: `eq.${me}`, permission: "eq.admin" });
     if (last) { read("workspaces", { select: whole, id: `eq.${last}`, "channels.order": "name.asc", "agents.order": "handle.asc" }); return; }

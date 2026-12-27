@@ -333,6 +333,7 @@ const which = () => [...$("e2e-body").querySelectorAll("ul li")].map((n) => n.te
 check("done: the window stays, and says that the old passkeys still carry the old keys", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 還帶著舊的鑰匙") && d.activeElement === $("e2e-title"), `${heading()} ${body()}`);
 check("... it names those that opened them, and no other", which() === "Weiting 的 iPhone,Passkey", which());
 check("... and what to do, step by step, with one main button", $("e2e-body").querySelectorAll("ol li").length === 4 && $("e2e-body").querySelectorAll(".primary").length === 1 && body().includes("新的救援碼打開"));
+check("... and that the new recovery code is asked for once more at the end", $("e2e-body").querySelector("ol li:last-child").textContent.includes("再請你輸入一次新的救援碼"), body());
 check("... the code is nowhere any more", !traces(c), traces(c));
 press("晚點再說"); check("... pressed at once, as by a second press of the button before it, it stays", $("e2e-sheet").open && heading() === "鑰匙換好了", heading());
 await ready(); press("晚點再說");
@@ -363,6 +364,27 @@ check("closed while the keys were being saved: nothing opens, and it is said bel
 opened("k1"); await reloaded(); c = await toCode(); db.down = true; await enter(c); db.down = false;
 check("made, and then they can't be read: it says that, as always", !$("e2e-sheet").open && $("toast").textContent.includes("已經存在這台裝置了"), $("toast").textContent);
 
+// --- the list of passkeys marks those that opened the keys from before, until they are deleted
+{ const KEY = `botdle.old-passkeys.${ME}`, kept_ = () => localStorage.getItem(KEY), refuses = (yes) => { for (const f of ["getItem", "setItem", "removeItem"]) if (yes) w.Storage.prototype[f] = new Proxy(real[f], { apply: (g, me, x) => { if (String(x[0]).startsWith("botdle.old")) throw new Error("blocked"); return Reflect.apply(g, me, x); } }); else w.Storage.prototype[f] = real[f]; };
+  const real = Object.fromEntries(["getItem", "setItem", "removeItem"].map((f) => [f, w.Storage.prototype[f]]));
+  const list = async () => { $("settings-sheet").close(); $("set-open").click(); await until(() => $("passkeys").querySelectorAll("li").length === db.passkeys.length); await wait(100); const m = [...$("passkeys").querySelectorAll("li")].filter((n) => n.textContent.includes("還帶著舊的鑰匙")).map((n) => n.dataset.id).sort().join(); $("settings-sheet").close(); return m; };
+  const shutThere = async () => { if ($("e2e-sheet").open) shut(); $("settings-sheet").close(); await wait(); };
+  localStorage.removeItem(KEY); await shutThere(); db.passkeys = structuredClone(PK); opened("k1"); await reloaded(); c = await toCode(); await enter("AAAA-".repeat(8));
+  check("a wrong code, no new keys: nothing is marked", !kept_() && await list() === "", kept_()); await shutThere();
+  c = await toCode(); await enter(c); await shutThere();
+  check("new keys: those that opened the old ones are marked, no other", await list() === "k1", kept_());
+  check("... what is kept is their ids and nothing else", kept_() === '["k1"]', kept_());
+  await reloaded(); check("... also after the page was loaded again", await list() === "k1");
+  opened("k1", "k2"); await reloaded(); check("... set up again: still marked", await list() === "k1");
+  opened("k2"); await reloaded();
+  c = await toCode(); db.saving = new Promise((ok) => { on = ok; }); { const f = $("e2e-body").querySelector("form"); f.querySelector("input").value = c; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); }
+  await wait(); shut(); db.saving = null; on(); await until(() => kept_()?.includes("k2")); await wait(100);
+  check("closed while the next keys were being saved: marked too, beside the one from before", await list() === "k1,k2", kept_());
+  db.passkeys = db.passkeys.filter((x) => x.id !== "k1"); check("one was deleted: it is forgotten here too", await list() === "k2" && kept_() === '["k2"]', kept_());
+  db.passkeys = db.passkeys.filter((x) => x.id !== "k2"); await list(); check("... and with the last one nothing is left", kept_() === null, kept_());
+  db.passkeys = structuredClone(PK); localStorage.setItem(KEY, "{broken"); check("something else is stored there: no mark, and the list is there", await list() === "", kept_()); localStorage.removeItem(KEY);
+  opened("k3"); await reloaded(); refuses(true); c = await toCode(); await enter(c); await shutThere();
+  check("a browser that refuses to store: marked until the page closes", await list() === "k3" && $("me-e2e").textContent.includes("可以讀"), $("me-e2e").textContent); refuses(false); }
 // --- who may make 🔒 channels and who may have keys are two things; neither needs the page to be loaded again
 const access = (open, keys) => { db.access = { open, keys, plan: "Pro" }; };
 const out = async () => { closeAll(); $("settings-sheet").close(); authCb("SIGNED_OUT", null); await wait(); };
