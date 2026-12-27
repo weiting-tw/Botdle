@@ -1758,7 +1758,9 @@ let keysPart = null;
 const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
   : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
 let passkeyLogin = null, passkeys = null;
-// What a passkey they signed in with brought along to open 🔒 channels. It waits here for loadSecret(), and nowhere else.
+// What a passkey they signed in with brought along to open 🔒 channels: in memory only, as a key that can't be read out.
+// It waits here for loadSecret(), and nowhere else, until that has used it, the server says that this account has no keys,
+// or they sign out. While there is no answer it stays, or they would have to be asked for the passkey again.
 let withPasskey = null;
 function takeHeld() {
   const before = withPasskey; // still there when loading is tried again
@@ -7153,7 +7155,7 @@ async function loadSecret(session) {
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
   finally {
     if (run === secretRun) secretBusy = false;
-    if (!gone()) withPasskey = null; // used, or not for this account. Another run that has begun still needs it
+    if (!gone() && (S.secret || S.lock?.keys === false)) withPasskey = null; // another run that has begun still needs it
   }
 }
 // Asked again where the answer shows, while it is no or nothing came of it: since the page was loaded their plan may

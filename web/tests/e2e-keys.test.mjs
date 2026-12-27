@@ -65,7 +65,7 @@ async function rpc(name, a) {
 }
 let authCb, signOuts = 0, leaving;
 globalThis.indexedDB = { databases: async () => [{ name: "botdle-e2e" }] };
-const passkey = { list: async () => db.passkeys ? { data: structuredClone(db.passkeys), error: null } : { data: null, error: { message: "Failed to fetch" } } };
+const passkey = { list: async () => (await db.listing, db.passkeys) ? { data: structuredClone(db.passkeys), error: null } : { data: null, error: { message: "Failed to fetch" } } };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
   auth: { passkey, onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
@@ -339,7 +339,9 @@ check("... and the window is that of the keys again", heading() === "🔒 頻道
 opened("k2"); await reloaded(); db.passkeys = null; await enter(await toCode());
 check("the passkeys can't be read: the same page, without names", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 還帶著舊的鑰匙") && !which() && $("e2e-body").querySelector(".e2e-old").hidden, body());
 db.passkeys = PK; let into = 0; w.HTMLElement.prototype.scrollIntoView = function () { if (this.id === "passkeys") into++; };
-await ready(); press("去換 passkey"); await until(() => into);
+let listed; db.listing = new Promise((ok) => { listed = ok; });
+await ready(); press("去換 passkey"); await wait(150); const unread = into; listed(); db.listing = null; await until(() => into);
+check("... once the list has been read, not before: what comes above it would push it out of sight", unread === 0 && into === 1, `${unread} ${into}`);
 check("the button leads to the list of passkeys in the settings", !$("e2e-sheet").open && $("settings-sheet").open && !$("set-me").hidden && into === 1 && d.activeElement === $("passkeys") && $("passkeys").querySelectorAll("li").length === 3, `${into} ${d.activeElement?.id}`);
 $("settings-sheet").close();
 
