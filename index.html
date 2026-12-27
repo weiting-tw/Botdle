@@ -15,14 +15,14 @@
 <meta property="og:image" content="https://botdle.com/about/shots/link.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./favicon.ico" sizes="32x32">
-<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="./icons/tab.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<script src="v98/theme.js"></script>
+<script src="v99/theme.js"></script>
 <!-- As on the main page: nothing is drawn before the words are there. -->
-<script type="module" blocking="render" src="v98/i18n.js"></script>
-<link rel="stylesheet" href="v98/style.css">
-<link rel="stylesheet" href="v98/about/about.css">
-<meta name="botdle-news" content="%E5%81%B4%E9%82%8A%E6%AC%84%E5%A4%9A%E4%BA%86%E3%80%8C%E5%B7%A5%E4%BD%9C%E3%80%8D%EF%BC%8C%E4%BB%BB%E5%8B%99%E5%92%8C%E7%AD%89%E4%BD%A0%E8%99%95%E7%90%86%E7%9A%84%E4%BA%8B%E9%9B%86%E4%B8%AD%E5%9C%A8%E4%B8%80%E9%A0%81%EF%BC%9Bbot%20%E8%B2%BC%E7%9A%84%E8%A1%8C%E7%A8%8B%E8%A1%A8%E6%A0%BC%E6%9C%83%E7%95%AB%E6%88%90%E6%99%82%E9%96%93%E8%BB%B8"></head>
+<script type="module" blocking="render" src="v99/i18n.js"></script>
+<link rel="stylesheet" href="v99/style.css">
+<link rel="stylesheet" href="v99/about/about.css">
+<meta name="botdle-news" content="%E6%96%B0%E5%9C%96%E7%A4%BA%EF%BC%9A%E4%B8%89%E5%80%8B%20bot%EF%BC%9B%E4%BB%8B%E7%B4%B9%E9%A0%81%E7%9A%84%E7%AF%84%E4%BE%8B%E5%B0%8D%E8%A9%B1%E6%9C%83%E6%92%AD%E6%94%BE%EF%BC%8C%E7%99%BB%E5%85%A5%E9%A0%81%E7%9A%84%E8%AA%9E%E8%A8%80%E9%81%B8%E5%96%AE%E7%A7%BB%E5%88%B0%E5%8F%B3%E4%B8%8A%E8%A7%92"></head>
 <body class="ab">
 <header class="ab-top">
   <div class="ab-in">
@@ -41,24 +41,74 @@
         <a class="ab-cta" data-signin href="https://app.botdle.com/" data-i18n="about.cta"></a>
         <p class="ab-note" data-i18n="about.hero.note"></p>
       </div>
-      <!-- Drawn as the channel draws it: one bot hands over to another, and the line below says how far that one is. -->
+      <!-- The messages, the ✓ and the plan are drawn as in a channel. The 👀 while a bot is at work has its words written out
+           here, beside it, for who has never seen one. One bot hands over to another, and the line below each says how far that one is.
+           As written here it is the whole conversation. The script below plays it, step by step, where that can be seen. -->
       <figure class="ab-demo">
         <figcaption data-i18n="about.demo"></figcaption>
+        <button type="button" class="ab-play" hidden><span class="ab-on"><span class="i ab-i-pause" aria-hidden="true"></span><span data-i18n="about.demo.pause"></span></span><span class="ab-off"><span class="i ab-i-play" aria-hidden="true"></span><span data-i18n="about.demo.play"></span></span></button>
         <ul>
-          <li class="msg me"><div class="text"><span class="at-bot">@scout</span> <span data-i18n="about.demo.ask"></span></div></li>
+          <li class="msg me">
+            <div class="text"><span class="at-bot">@scout</span> <span data-i18n="about.demo.ask"></span></div>
+            <div class="chain"><p class="target ok"><span class="icon" aria-hidden="true">✓</span><span><b>@scout</b> <span data-i18n="chain.replied"></span></span></p><p class="target seen" aria-hidden="true"><span class="icon">👀</span><span><b>@scout</b> <span data-i18n="seen.work"></span></span></p></div>
+          </li>
           <li class="msg talk">
             <div class="avatar"><span class="face f0" data-look="5 lean loop 12 grin none" aria-hidden="true"></span></div>
             <div class="msg-head"><span class="who">Scout</span><span class="at">@scout</span></div>
             <div class="text"><span data-i18n="about.demo.found"></span><br><span class="at-bot">@writer</span> <span data-i18n="about.demo.pass"></span></div>
-            <div class="chain"><p class="target ok"><span class="icon" aria-hidden="true">✓</span><b>@writer</b> <span data-i18n="chain.replied"></span></p></div>
+            <div class="chain"><p class="target ok"><span class="icon" aria-hidden="true">✓</span><span><b>@writer</b> <span data-i18n="chain.replied"></span></span></p><p class="target seen" aria-hidden="true"><span class="icon">👀</span><span><b>@writer</b> <span data-i18n="seen.work"></span></span></p></div>
           </li>
           <li class="msg talk">
             <div class="avatar"><span class="face f1" data-look="0 two knob 8 smile screen" aria-hidden="true"></span></div>
             <div class="msg-head"><span class="who">Writer</span><span class="at">@writer</span></div>
-            <div class="text" data-i18n="about.demo.plan"></div>
+            <div class="text"><span data-i18n="about.demo.plan"></span><!-- The plan: the markup a channel has for a table of times. browser.mjs compares the two.
+              --><div class="ab-plan"><div class="table itinerary"><table role="table">
+                <thead role="rowgroup"><tr role="row"><th class="short" scope="col" role="columnheader" data-i18n="about.demo.time"></th><th class="short" scope="col" role="columnheader" data-i18n="about.demo.place"></th></tr></thead>
+                <tbody role="rowgroup">
+                  <tr role="row"><td class="short" role="cell"><span class="hours">10:00</span></td><td class="short" role="cell"><span class="picture">🦕</span> <span data-i18n="about.demo.science"></span></td></tr>
+                  <tr role="row"><td class="short" role="cell"><span class="hours">14:00</span></td><td class="short" role="cell"><span class="picture">🖼️</span> <span data-i18n="about.demo.art"></span></td></tr>
+                  <tr role="row"><td class="short" role="cell"><span class="hours">16:00</span></td><td class="short" role="cell"><span class="picture">🎭</span> <span data-i18n="about.demo.opera"></span></td></tr>
+                </tbody>
+              </table></div></div><!-- The plan ends here. --></div>
           </li>
         </ul>
       </figure>
+      <!-- Here and no module, so that the first picture of the page is already the first step. -->
+      <script>
+      (() => {
+        // data-step on the example is how far it is; about.css says what is not there yet. Without it all of it is.
+        // Asked; Scout at work; it answered; Writer at work; it answered; its plan. Then from the start.
+        const AT = [0, 400, 1600, 2600, 4000, 4200, 9800], ENOUGH = .4;
+        const demo = document.querySelector(".ab-demo"), button = demo.querySelector(".ab-play"), less = matchMedia("(prefers-reduced-motion: reduce)");
+        let step = 0, left = AT[1], since = 0, timer = 0, seen = false, paused = false;
+        const wait = () => { since = performance.now(); timer = setTimeout(next, left); };
+        function next() {
+          step = (step + 1) % (AT.length - 1); left = AT[step + 1] - AT[step];
+          demo.dataset.step = step; wait();
+        }
+        // It runs only while it is seen, and goes on from where it was held.
+        function update() {
+          const runs = seen && !paused && !document.hidden && !less.matches;
+          if (runs !== !!timer) {
+            if (runs) wait(); else { clearTimeout(timer); timer = 0; left = Math.max(0, left - (performance.now() - since)); }
+            for (const a of demo.getAnimations({ subtree: true })) if (runs) a.play(); else a.pause();
+          }
+          if (less.matches) { step = 0; left = AT[1]; delete demo.dataset.step; } else demo.dataset.step = step;
+          button.hidden = less.matches;
+          demo.toggleAttribute("data-paused", paused);
+        }
+        button.addEventListener("click", () => { paused = !paused; update(); });
+        document.addEventListener("visibilitychange", update);
+        less.addEventListener("change", update);
+        // Of a card higher than the window, enough is that much of the window.
+        new IntersectionObserver((all) => {
+          const { isIntersecting, intersectionRect, boundingClientRect, rootBounds } = all.at(-1);
+          seen = isIntersecting && (seen || intersectionRect.height >= ENOUGH * Math.min(boundingClientRect.height, rootBounds?.height ?? innerHeight));
+          update();
+        }, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) }).observe(demo);
+        update();
+      })();
+      </script>
     </div>
   </section>
 
@@ -160,8 +210,8 @@
 </footer>
 
 <script type="module">
-import { lang, onLang, say, t } from "./v98/i18n.js";
-import { drawStill, liven } from "./v98/faces.js";
+import { lang, onLang, say, t } from "./v99/i18n.js";
+import { drawStill, liven } from "./v99/faces.js";
 
 // The screen is a picture of the real page, one for each language.
 const SHOTS = { add: "about.shot.add" };
