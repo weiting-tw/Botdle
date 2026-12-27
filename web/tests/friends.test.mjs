@@ -226,6 +226,8 @@ const opens = async (T) => { T.$("set-open").click(); T.$("friends-open").click(
   T.hub[`${MINE}/create`] = () => (mine = { enabled: true, left: 0, ready: true, invites: [it("i3", "open"), ...mine.invites] }, { ...mine, code: "WXYZ-9", expires_at: "2027-01-19T04:00:00Z" });
   T.$("friend-make").click(); await wait();
   check("a new link: shown to copy, with the code after #", T.$("friend-url").textContent === "http://localhost:3000/#code=WXYZ-9" && /only once/.test(T.$("friend-made").textContent), text());
+  T.$("friend-copy").dataset.same = "1"; await speak(T, "en"); T.auth("TOKEN_REFRESHED", ANN); T.tick?.(); await wait(200);
+  check("the page reads again: the link and its button stay as they are", T.$("friend-copy").dataset.same === "1");
   check("none left: no button to make another", !T.$("friend-make") && /All your invites are out/.test(text()));
   T.$("set-open").click(); await opens(T);
   T.hub[`${MINE}/i3/take-back`] = () => (mine = { ...mine, left: 1, invites: mine.invites.slice(1) });
