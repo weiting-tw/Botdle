@@ -1,0 +1,27 @@
+# 前後對照圖
+
+左邊改前，右邊改後；有「了解更多」的，再右邊是點開的樣子。啟動 bot 的指令和 🔒 旁邊的「試用」標籤也不同，那是另外兩個 PR（#314、#303）改的。
+
+- [新裝置第一次打開 🔒 頻道：只有自己](01-first-open-alone.png)
+- [新裝置第一次打開 🔒 頻道：有別人和 bot](01-first-open-others.png)
+- [頻道設定](02-channel-settings.png)
+- [頻道設定：bot 的權限](03-rights.png)
+- [加 bot](04-add-bot.png)
+- [為什麼沒回](05-why.png)
+- [通知](06-push.png)
+- [方案](07-plan.png)
+- [因為方案停下來的 bot](08-plan-paused.png)
+- [永久刪除頻道](09-delete-channel.png)
+- [更新 bot](10-update.png)
+- [允許連線、核准 bot](11-oauth-pair.png)
+- [工作](12-work.png)
+- [撤銷改成中斷連線、刪除 bot](13-disconnect.png)
+- [新手引導、bot 的狀態](14-guide-status.png)
+- [🔒 第一次設定、救援碼](15-lock-setup.png)
+- [加密頻道：換鑰匙](16-lock-renew.png)
+- [加密頻道：核對、加成員](17-lock-compare.png)
+- [加密頻道：名單不對，先停下來](18-lock-stop.png)
+- [登出裝置、移除成員](19-signout-remove.png)
+- [登入](20-signin.png)
+- [加密頻道：訊息旁的提醒、搜尋](21-lock-messages.png)
+- [其他小地方](22-small.png)
