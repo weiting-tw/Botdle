@@ -51,6 +51,8 @@
 <script src="boot.js"></script>
 
 <section id="login" hidden>
+  <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
+  <label class="lang"><span class="i i-globe" aria-hidden="true"></span><span data-lang-name aria-hidden="true"></span><span class="i i-fold" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
   <div id="login-art" aria-hidden="true">
     <span class="bot"><span class="face f4" data-look="1 one flop 1 none none"></span></span><span class="bot"><span class="face f1" data-look="0 two knob 8 smile screen"></span></span><span class="bot"><span class="face f2" data-look="3 sprout none 5 smile none"></span></span><span class="bot"><span class="face f0" data-look="5 lean loop 12 grin none"></span></span><span class="bot"><span class="face f5" data-look="2 ring point 0 cat none"></span></span>
   </div>
@@ -92,7 +94,6 @@
     </form>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
-    <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select><span class="i i-fold" aria-hidden="true"></span></label>
     <!-- policies -->
   </div>
 </section>
