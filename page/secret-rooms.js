@@ -154,7 +154,7 @@ export const roomPages = {
     return [this.back("room_add"), line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
       bot ? this.cmdRow(JOIN) : null, number, line(el, "e2e.compare.why"),
       manage && el("label", { class: "check" }, manage, ` ${t("e2e.compare.manage")}`),
-      bot ? line(el, "e2e.compare.both") : null, bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
+      bot ? el("p", { class: "warn-box" }, parts("e2e.compare.both")) : null, bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
       msg, go];
   },
 
