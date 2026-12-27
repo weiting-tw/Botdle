@@ -366,16 +366,29 @@ function health(c) {
 const everyText = (secs) => howLong(secs, "every.");
 const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
+// What starts a bot on its computer: [its name, the line], the name only where there is a choice.
+// "botdle run" alone knows how to run a bot only if that was saved when it was paired. install.sh
+// doesn't save it: it writes a script with the options it was given, which are none for
+// "connect only". So a bot that never ran needs the line for its kind.
+const byInstaller = (c) => { const u = updateCaps(c); return !["clone", "elsewhere", "platform", "connect"].includes(u.manual) && u.auto !== "git" && u.os !== "windows"
+  && !["claude", "hermes", "echo"].some((kind) => c.capabilities?.includes?.(kind)); };
+function startCmds(c, handle) {
+  if (!byInstaller(c)) return [["", runCmd(handle)]];
+  if (hasStarted(c)) return [["", `sh ~/.botdle/run-${handle}.sh`]];
+  const run = `~/.local/bin/${runCmd(handle)}`;
+  return [["Claude Code", `${run} --claude`], ["Hermes", `${run} --hermes`], [t("start.other"), `${run} --command "${t("start.command")}"`]];
+}
+const startRows = (cmds) => [cmds.length > 1 && el("div", {}, t("start.which")), ...cmds.flatMap(([name, cmd]) => [name && el("div", { class: "help" }, name), cmdRow(cmd)])].filter(Boolean);
 // What the owner should do about a connector, in one sentence, or null. wait: how the
 // one line under a message says it.
 function fixFor(c, handle) {
   const h = health(c);
-  if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }), cmd: null };
-  if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted"), cmd: null };
-  if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor"), cmd: null };
-  if (h.notStarted) return { wait: "chain.wait.idle", text: t("fix.idle"), cmd: runCmd(handle) };
-  if (h.offline) return { wait: "chain.wait.offline", text: t("fix.offline"), cmd: runCmd(handle) };
-  if (h.authFailed) return { wait: "chain.wait.auth", text: t("fix.auth"), cmd: null };
+  if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }) };
+  if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted") };
+  if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor") };
+  if (h.notStarted) return { wait: "chain.wait.idle", text: t("fix.idle"), cmds: startCmds(c, handle) };
+  if (h.offline) return { wait: "chain.wait.offline", text: t("fix.offline"), cmds: startCmds(c, handle) };
+  if (h.authFailed) return { wait: "chain.wait.auth", text: t("fix.auth") };
   return null;
 }
 const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
@@ -421,7 +434,7 @@ function leftOff(conn, agent) {
   const fix = c && fixFor(c, agent.handle);
   return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
 }
-const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), fix.cmd ? cmdRow(fix.cmd) : null);
+const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), ...startRows(fix.cmds ?? []));
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
 const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
   : el("span", {}, t("chain.addit"), el("button", { type: "button", class: "small-btn", onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle })));
@@ -585,7 +598,7 @@ function botsAtWork() {
   const ids = new Set();
   for (const l of work.values()) {
     const c = l && S.connectors.find((x) => x.id === l.connector_id);
-    if (!c || !health(c).online) continue;
+    if (!c || !health(c).online || leftOff(c, S.agents.find((a) => a.id === c.agent_id))) continue; // the line under the message says why
     const heard = Math.max(...[l.at, c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((x) => new Date(x).getTime()));
     if (Date.now() - heard < WORK_QUIET) ids.add(c.agent_id);
   }
@@ -1376,9 +1389,9 @@ function stateRows(a, h, all, live, limits, edits) {
   if (a.plan_pause) box.push(el("div", { class: "fix", "data-id": "plan" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
     a.plan_pause === "rate" && !onlyMember() ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => resumeBot(a) }, t("plan.resume"))) : null,
     a.plan_pause === "choice" && botOwner(a) === S.session.user.id ? el("div", {}, el("button", { type: "button", class: "primary", onclick: () => { closeSheet("bot-sheet"); openPlan(); } }, t("plan.keep.title"))) : null));
-  const fix = main ? fixFor(main, a.handle) : { text: t(all.length > live.length ? "fix.revoked" : "fix.none"), cmd: null };
+  const fix = main ? fixFor(main, a.handle) : { text: t(all.length > live.length ? "fix.revoked" : "fix.none") };
   // Yellow is for what needs someone now; the rest only says how things are.
-  if (fix) box.push(el("div", { class: main && health(main).authFailed ? "fix" : "fix quiet", "data-id": "fix" }, el("div", {}, fix.text), fix.cmd ? cmdRow(fix.cmd) : null));
+  if (fix) box.push(el("div", { class: main && health(main).authFailed ? "fix" : "fix quiet", "data-id": "fix" }, el("div", {}, fix.text), ...startRows(fix.cmds ?? [])));
   if (limits) box.push(limits);
   if (S.guard?.failed) box.push(guardFailed());
   const stale = botUpdate(a);
@@ -1754,10 +1767,12 @@ function takeHeld() {
   const before = withPasskey; // still there when loading is tried again
   if (passkeyLogin) withPasskey = passkeysPart().then((m) => m?.takeHeld() ?? before);
 }
+// What a press on the sign-in page came to: on a small phone it can be below what is in view.
+const seeMsg = () => $("login-msg").scrollIntoView?.({ block: "nearest" });
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
-  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
+  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); seeMsg(); } });
   passkeyLogin.show();
 }
 async function openKeys() {
@@ -2196,7 +2211,7 @@ function renderBrief(ch) {
 }
 function editBrief(ch, b) {
   let version = b?.version ?? 0;
-  const msg = el("p", { class: "msg", role: "status" }), save = el("button", { class: "primary" }, t("brief.save"));
+  const msg = el("p", { class: "error", role: "status" }), save = el("button", { class: "primary" }, t("brief.save"));
   const form = el("form", { "data-channel": ch.id }, el("h3", {}, t("brief.title")), el("p", { class: "help" }, t("brief.help")), el("p", { class: "help" }, t("brief.secrets")),
     Object.entries(BRIEF).map(([k, max]) => { const box = el("textarea", { name: k, rows: k === "goal" ? 2 : 3, maxlength: max }); box.value = b?.[k] ?? "";
       return el("label", {}, t(`brief.${k}`), box); }),
@@ -6189,7 +6204,7 @@ function renderConnectStatus() {
   if (h.notStarted) {
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
-      t("add.idle.help"), cmdRow(runCmd(c.handle)));
+      t("add.idle.help"), ...startRows(startCmds(conn, c.handle)));
     return;
   }
   box.classList.add("ok");
@@ -7322,6 +7337,7 @@ async function sendMail(email) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
     say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
+    seeMsg();
     return;
   }
   home?.then((h) => h?.sent());
@@ -7411,7 +7427,7 @@ $("login-link").addEventListener("submit", async (e) => {
   const over = /expired/i.test(`${error.code} ${error.message}`);
   if (!over) mailLink = token_hash; // it was not used: it can be tried again
   $("login-msg").className = "error"; say($("login-msg"), () => verifyWhy(error, "login.expired"));
-  showLogin();
+  showLogin(); seeMsg();
 });
 $("login-link-no").addEventListener("click", () => {
   mailLink = "";

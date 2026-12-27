@@ -144,7 +144,7 @@ check("that it takes people only is on the state row too", $("bot-state").queryS
 T.workspace_members[0].role = "admin"; await settle();
 
 await open("quiet");
-check("asleep: said quietly, briefly, with the command", q(".fix.quiet")?.firstElementChild.textContent === "它的程式停了，或那台電腦睡著了。重新啟動：" && q(".fix.quiet code")?.textContent === "botdle run --profile quiet", sheet.textContent);
+check("asleep: said quietly, briefly, with the command", q(".fix.quiet")?.firstElementChild.textContent.startsWith("它的程式停了，或那台電腦睡著了。") && q(".fix.quiet code")?.textContent === "sh ~/.botdle/run-quiet.sh", sheet.textContent);
 check("the quiet box is grey, the other stays yellow", /\.fix\.quiet \{ background: var\(--mist\); \}/.test(css) && /\.fix \{[^}]*var\(--warn-soft\)/.test(css));
 await open("auth");
 check("its model key stopped working: that one stays yellow", q(".fix") && !q(".fix").classList.contains("quiet"), q(".fix")?.outerHTML);
@@ -164,7 +164,7 @@ setLang("en"); await wait(100);
 await open("gone");
 check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again, get a new connect code in “Add a bot” with the same @name.", sheet.textContent);
 await open("quiet");
-check("the short words in English", q(".fix.quiet").firstElementChild.textContent === "Its program stopped, or its computer is asleep. Restart it:", sheet.textContent);
+check("the short words in English", q(".fix.quiet").firstElementChild.textContent === "Its program stopped, or its computer is asleep. Restart it there (if you started it with a line of your own, use that one):", sheet.textContent);
 
 T.agents.push(agent("a6", "never", { created_by: ME })); await settle();
 await open("never");

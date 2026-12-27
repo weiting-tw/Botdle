@@ -164,12 +164,12 @@ hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
 check("MCP bot labelled as not woken on @", sheet("muse").textContent.includes("@ 不會叫醒它"), sheet("muse").textContent);
-check("a bot that took its credential but never ran says so", row("orca").textContent.includes("已拿到憑證，還沒啟動") && sheet("orca").textContent.includes("botdle run --profile orca"), sheet("orca").textContent);
+check("a bot that took its credential but never ran says so", row("orca").textContent.includes("已拿到憑證，還沒啟動") && ["--claude", "--hermes", "--command"].every((x) => sheet("orca").textContent.includes(`~/.local/bin/botdle run --profile orca ${x}`)), sheet("orca").textContent);
 check("the list itself has no dangerous buttons", !d.querySelector("#bots button.danger"));
 const handles = ["echo", "echo2", "muse", "orca", "never-on"];
 const delBtn = (h) => [...sheet(h).querySelectorAll("button.danger")].find((b) => b.textContent === "刪除這個 bot");
 check("only the never-connected bot offers delete", handles.filter(delBtn).join() === "never-on", handles.filter(delBtn).join());
-{ const c = [...sheet("orca").querySelectorAll("code")].find((x) => x.textContent === "botdle run --profile orca");
+{ const c = [...sheet("orca").querySelectorAll("code")].find((x) => x.textContent === "~/.local/bin/botdle run --profile orca --claude");
   check("a command and its copy button share one row", c?.parentNode.className === "cmd" && c.parentNode.querySelector("button")?.textContent === "複製", c?.parentNode.className); }
 check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，先撤銷它的連線"));
 delBtn("never-on").click();
@@ -266,7 +266,7 @@ tables.agents.push({ id: "a9", handle: "jobs-bot", display_name: "Jobs Bot", wor
 tables.connectors.push({ id: "c9", agent_id: "a9", mode: "polling", status: "connected", paired_at: new Date().toISOString(), capabilities: [] });
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
-check("connect status says credential taken but not running, with the command", d.getElementById("connect-status").textContent.includes("還沒跑起來") && d.getElementById("connect-status").textContent.includes("botdle run --profile jobs-bot"), d.getElementById("connect-status").textContent);
+check("connect status says credential taken but not running, with the command", d.getElementById("connect-status").textContent.includes("還沒跑起來") && d.getElementById("connect-status").textContent.includes("botdle run --profile jobs-bot --claude"), d.getElementById("connect-status").textContent);
 tables.connectors.find((c) => c.id === "c9").last_poll_at = new Date().toISOString();
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
