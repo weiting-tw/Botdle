@@ -270,22 +270,14 @@ class Secret {
     if (code === "passkey_disabled" || /^ERROR_/.test(code)) return t("e2e.passkey.off");
     return this.friendly(e);
   }
-  // The name of the passkey with this credential id, as the list in the settings has it, or null. The list has no such
-  // ids, the copies do: without a copy it is one of those that open nothing, and known only when that is just one.
-  async passkeyName(credential) {
-    try {
-      const all = (await this.sb.auth.passkey.list()).data, copy = this.vault.copies?.find((c) => c.backup?.passkey === credential), opens = this.opens();
-      const may = all.filter((x) => copy ? x.id === copy.passkey_id : !opens?.has(x.id));
-      return may.length === 1 ? may[0].friendly_name || null : null;
-    } catch { return null; }
-  }
-  // It signs in, but gives nothing to open the keys with. No fault of theirs, so it doesn't look like one. The name
-  // comes when it is known. stay: a code stands on the page that leaving would lose.
+  // It signs in, but gives nothing to open the keys with. No fault of theirs, so it doesn't look like one. One that has a
+  // copy opens them elsewhere, and only of such a one is it known which it is in the list, so its name can be said: the
+  // list has no credential ids. stay: a code stands on the page that leaving would lose.
   noneNote(box, credential, stay) {
-    const { el } = this, which = el("p", {}), next = el("p", {});
-    say(which, () => t("e2e.passkey.none")); say(next, () => t(stay ? "e2e.passkey.none.later" : "e2e.passkey.none.add"));
-    box.replaceChildren(...[which, next, !stay && el("button", { type: "button", class: "small-btn", onclick: () => { this.shut(); this.addPasskey(); } }, t("passkeys.add"))].filter(Boolean));
-    this.passkeyName(credential).then((name) => { if (name && which.isConnected) say(which, () => t("e2e.passkey.none.named", { name })); });
+    const { el } = this, which = el("p", {}), next = el("p", {}), copy = this.vault.copies?.find((c) => c.backup?.passkey === credential);
+    say(which, () => t("e2e.passkey.none")); say(next, () => t(copy ? "e2e.passkey.none.elsewhere" : stay ? "e2e.passkey.none.later" : "e2e.passkey.none.add"));
+    box.replaceChildren(...[which, next, !copy && !stay && el("button", { type: "button", class: "small-btn", onclick: () => { this.shut(); this.addPasskey(); } }, t("passkeys.add"))].filter(Boolean));
+    if (copy) this.namesOf([copy.passkey_id], null).then(([name]) => { if (name && which.isConnected) say(which, () => t("e2e.passkey.none.named", { name })); }); // comes when it is known
   }
   // Asks for a passkey. `then` gets it, and gives what there is to say when that was not enough. stay: see noneNote().
   passkeyBtn(label, then, look = "primary wide", stay = false) {
@@ -343,8 +335,8 @@ class Secret {
     };
   }
   // [] when that can't be told.
-  async namesOf(ids) {
-    try { return (await this.sb.auth.passkey.list()).data.filter((x) => ids.includes(x.id)).map((x) => x.friendly_name || "Passkey"); } catch { return []; }
+  async namesOf(ids, unnamed = "Passkey") {
+    try { return (await this.sb.auth.passkey.list()).data.filter((x) => ids.includes(x.id)).map((x) => x.friendly_name || unnamed); } catch { return []; }
   }
   page_renewed(names) {
     const { el } = this, which = el("div", { class: "e2e-old", hidden: true });
@@ -364,8 +356,9 @@ class Secret {
   }
   page_locked() {
     const { el, key } = this, way = this.passkeyWay(), also = this.alsoPasskey((typed, held) => this.vault.restore(typed, held), "e2e.opened", "e2e.opened.also", { offer: !way });
-    // It has a copy and it is still locked here: that copy didn't open.
-    const lead = way ? (key ? "e2e.locked.other.lead" : "e2e.locked.passkey.lead") : !key ? "e2e.locked.lead" : this.vault.copiesOf(key).length ? "e2e.locked.unopened" : "e2e.locked.held";
+    // It has a copy and it is still locked here: that copy didn't open. Without one, it was never let open them.
+    const tried = !!key && this.vault.copiesOf(key).length > 0;
+    const lead = way ? (!key ? "e2e.locked.passkey.lead" : tried ? "e2e.locked.other.lead" : "e2e.locked.other.new") : !key ? "e2e.locked.lead" : tried ? "e2e.locked.unopened" : "e2e.locked.held";
     return [this.leaveBack(), el("p", {}, t(lead)),
       way && el("div", { class: "e2e-way" }, this.passkeyBtn(t(key ? "e2e.passkey.other" : "e2e.passkey.open"), (held, here) => this.openAsked(held, here)), el("p", { class: "e2e-or" }, t("e2e.or"))),
       this.codeForm(t("e2e.code.enter"), t(way ? "e2e.locked.go.code" : "e2e.locked.go"), also.then, also.after, null, { more: also.more, second: way }),

@@ -130,8 +130,8 @@ const openSheet = (id) => { $(id).open = true; }, closeSheet = (id) => { $(id).o
 let mine = "ann@example.test";
 const box = $("passkeys"), sheet = $("confirm-sheet"), rows = () => [...box.querySelectorAll("li")], names = () => calls.map(([n]) => n).join(" ");
 $("settings-sheet").open = true; $("set-me").hidden = false;
-let added = 0, shown;
-const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x, ms) => { toasts.push(x); shown = ms; }, openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++, added: () => added++, opens: () => opening, changed: () => { changed++; }, hasKeys: () => keys, old: () => olds, left: (ids) => { there = ids; },
+let added = 0;
+const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++, added: () => added++, opens: () => opening, changed: () => { changed++; }, hasKeys: () => keys, old: () => olds, left: (ids) => { there = ids; },
   ask: async (title, text, go) => { asked.push([title, [text].flat().join("|"), go]); return yes; } });
 onLang(() => part.draw());
 const go = async (f) => { calls = []; toasts = []; asked = []; fetched = []; f(); await wait(); };
@@ -267,25 +267,25 @@ opening = null;
 
 // ---- whether the one that was added opens them ----
 must = false; const about = () => $("passkeys-note")?.textContent ?? "";
-const NO = /打不開 🔒 頻道，登入不受影響。再加一支.*Google 密碼管理工具或 Apple 的「密碼」/, UNSURE = /能不能打開 🔒 頻道，到「🔒 頻道的鑰匙」試一次就知道/;
+const YES = /^還差一步：到「🔒 頻道的鑰匙」選這支 passkey，再輸入一次救援碼。$/, NO = /在這個瀏覽器打不開 🔒 頻道，登入不受影響。再加一支.*Google 密碼管理工具或 Apple 的「密碼」，通常就可以/, UNSURE = /能不能打開 🔒 頻道，到「🔒 頻道的鑰匙」試一次就知道/;
 const FEW = [{ id: "a", friendly_name: "Mac", created_at: iso(DAY) }];
-for (const [name, says, has, text] of [["no keys for 🔒, whatever the browser says", { enabled: false }, false, null], ["the browser says it can't", { enabled: false }, true, NO], ["the browser says nothing", undefined, true, UNSURE], ["the browser says it can", { enabled: true }, true, null]]) {
+for (const [name, says, has, text] of [["no keys for 🔒, whatever the browser says", { enabled: false }, false, null], ["the browser says it can, no keys for 🔒", { enabled: true }, false, null], ["the browser says it can't", { enabled: false }, true, NO], ["the browser says nothing", undefined, true, UNSURE], ["the browser says it can", { enabled: true }, true, YES]]) {
   list = structuredClone(FEW); keys = has; prf = says; await part.load(); await add();
   if (!text) check(`added, ${name}: as always, not a word of it`, rows().length === 2 && toasts.join() === "加好了，下次可以用這支 passkey 登入" && !about() && !box.textContent.includes("🔒"), [toasts, box.textContent]);
   else {
-    check(`added, ${name}: said after "added", long enough to read`, toasts.length === 1 && toasts[0].startsWith("加好了") && text.test(toasts[0]) && shown >= 10000, [toasts, shown]);
+    check(`added, ${name}: the short message says only that it was added`, toasts.join() === "加好了，下次可以用這支 passkey 登入", toasts);
     check(`added, ${name}: it stays under the list, also when that is read again`, (await part.load(), text.test(about())) && $("passkeys-note").previousElementSibling.classList.contains("help") && !/error/.test($("passkeys-note").className), box.textContent);
   }
-  if (says === undefined) check("... and never that it can't", !/打不開|不支援/.test(toasts[0] + about()), about());
+  if (says === undefined) check("... and never that it can't", !/打不開|不支援/.test(about()), about());
 }
 prf = { enabled: false }; await add(); const saidNo = NO.test(about()); setLang("en");
-check("in English too", saidNo && /can't open 🔒 channels, but still signs you in.*Google Password Manager or Apple's Passwords/.test(about()), about()); setLang("zh-Hant");
-prf = { enabled: true }; await add(); check("the next one can: the words about the last one are gone", !about(), about());
+check("in English too", saidNo && /can't open 🔒 channels in this browser, but still signs you in.*Google Password Manager or Apple's Passwords/.test(about()), about()); setLang("zh-Hant");
+prf = { enabled: true }; await add(); check("the next one can: other words instead", YES.test(about()), about());
 prf = undefined; await add(); const newest = list.at(-1).id, unsure = UNSURE.test(about()); opening = new Set([newest]); part.draw();
-check("it was let open them: nothing is left to try", unsure && !about(), about()); opening = null; part.draw();
+check("it was let open them: nothing is left to try", unsure && !about(), about()); opening = null; prf = { enabled: true }; await add(); const oneLeft = YES.test(about()); opening = new Set([list.at(-1).id]); part.draw(); check("one that can: the step left is gone once it opens them", oneLeft && !about(), about()); prf = undefined; opening = null; part.draw();
 await go(() => row(newest).querySelector(".danger").click()); check("it was deleted: nothing is said of it", !row(newest) && !about(), about());
 list = []; await offer(); prf = { enabled: false }; await go(() => $("passkey-tip-go").click());
-check("added by the line above the messages: said too, and there in the list", NO.test(toasts[0]) && NO.test(about()), toasts); tip.hidden = true; prf = undefined; keys = false;
+check("added by the line above the messages: it stands under the list too", toasts.join() === "加好了，下次可以用這支 passkey 登入" && NO.test(about()), toasts); tip.hidden = true; prf = undefined; keys = false;
 
 // ---- adding from elsewhere: it doesn't wait for the list ----
 { list = structuredClone(FEW); const was = passkey.list; let come; passkey.list = () => new Promise((ok) => { come = () => ok({ data: structuredClone(list), error: null }); });

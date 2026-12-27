@@ -1802,22 +1802,30 @@ function justSignedIn() {
   } catch { return []; }
 }
 const justByMail = () => justSignedIn().some((x) => ["otp", "magiclink", "invite", "email/signup"].includes(x.method));
-// Signed in where the keys of 🔒 channels, made on another device, are not open yet: said once for each sign-in. Where
-// something else is asked or said at the same place, that comes first (style.css).
-const LOCKED_TIP = "botdle.locked-tip"; // the last sign-in it was said for
+// Signed in where the keys of 🔒 channels, made on another device, are not open yet: said until it is answered or they are
+// open, for each sign-in. Where something else is asked or said at the same place, that comes first (style.css), so
+// that it is shown here doesn't mean that it was seen.
+const LOCKED_TIP = "botdle.locked-tip"; // the last sign-in it was answered for
+let lockedAt = null; // the sign-in it is said for
 function tellLocked() {
+  lockedAt = null;
   const [last] = justSignedIn();
   if (!last || !keysLocked()) return;
   const which = `${S.session.user.id} ${last.timestamp}`;
-  try { if (localStorage.getItem(LOCKED_TIP) === which) return; localStorage.setItem(LOCKED_TIP, which); } catch { /* storage may be blocked */ }
-  $("locked-tip").hidden = false;
+  try { if (localStorage.getItem(LOCKED_TIP) === which) return; } catch { /* storage may be blocked */ }
+  lockedAt = which; $("locked-tip").hidden = false;
+}
+function toldLocked() {
+  try { if (lockedAt) localStorage.setItem(LOCKED_TIP, lockedAt); } catch { /* storage may be blocked */ }
+  lockedAt = null;
 }
 $("locked-tip-go").addEventListener("click", () => {
+  toldLocked();
   S.secret?.open();
   // Opened: the button that had the focus is gone with the line.
   $("e2e-sheet")?.addEventListener("close", () => { if ($("locked-tip").hidden) $("body").focus({ preventScroll: true }); }, { once: true });
 });
-$("locked-tip-no").addEventListener("click", () => { $("locked-tip").hidden = true; $("body").focus({ preventScroll: true }); });
+$("locked-tip-no").addEventListener("click", () => { toldLocked(); $("locked-tip").hidden = true; $("body").focus({ preventScroll: true }); });
 async function offerPasskeyTip(guided) {
   const { user } = S.session;
   if (tipOver(user) || !justByMail()) return;
@@ -7132,7 +7140,7 @@ async function loadSecret(session) {
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js"), held = await withPasskey;
     const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, addPasskey, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
-      changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
+      changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (S.secret?.vault.state === "ready") toldLocked(); if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here

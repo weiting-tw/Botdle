@@ -334,7 +334,7 @@ check("those from before aren't", screen().split("晚到").length === 2, screen(
 { const { LOCALES } = await import(path.join(tmp, "i18n.js")), { rooms } = S.secret, says = (name) => Object.values(LOCALES).map((l) => l.text[name]);
   rooms.open = async (id, all) => { for (const m of all) Object.assign(m, { body: "", closed: "waiting" }); }; await read();
   check("a message whose key is still to come: the page says what it waits for", screen().includes(says("e2e.closed.waiting")[0]) && !screen().includes(says("e2e.closed.nokey")[0]), screen().slice(-200));
-  check("... in both languages, and only there", /頻道管理者打開 Botdle/.test(says("e2e.closed.waiting")[0]) && /manages this channel opens Botdle/.test(says("e2e.closed.waiting")[1]) && !says("e2e.closed.nokey").some((x) => x.includes("Botdle")));
+  check("... in both languages, and only there", /加你進來的人，用原本的瀏覽器再打開 Botdle/.test(says("e2e.closed.waiting")[0]) && /Whoever let you in has to open Botdle again, in the browser they used/.test(says("e2e.closed.waiting")[1]) && !says("e2e.closed.nokey").some((x) => x.includes("Botdle")));
   delete rooms.open; await read(); }
 
 // --- new device: the state brings the channel back, a person confirms it
@@ -459,11 +459,13 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
 {
   const { Rooms } = await import(path.join(tmp, "e2e/rooms.js"));
   const [BOSS, ZOE, PAT] = ["a", "b", "c"].map(uuid), states = new Map();
+  let midway = null; // what happens at the server while the next older key is on its way there
   let pays = Infinity; // how many older keys still arrive before the connection is lost
   const sbOf = (user) => ({
     from: (t) => from(t, t === "e2e_history" ? T.e2e_history.filter((h) => h.to === user) : t === "e2e_states" ? states.get(user) ?? [] : T[t]),
     rpc: async (name, a) => {
       if (name === "e2e_save_state") { states.set(user, [...states.get(user) ?? [], { version: a.p_version, state: a.p_state }]); return { data: null, error: null }; }
+      if (name === "e2e_add_history" && midway) { const then = midway; midway = null; await then(); }
       if (name === "e2e_add_history" && pays-- <= 0) return { data: null, error: { message: "Failed to fetch" } };
       return rpc(name, a);
     } });
@@ -540,6 +542,8 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
   check("they let another one in: what they have is passed on, and the rest stays owed", gave === "dan3" && page(HERE, bo).owes.join() === e2e.refOf(dan.contact) && await open(dans, HERE, all) === "waiting waiting three four", `${gave}: ${await open(dans, HERE, all)}`);
   gave = [await passed(() => bos.look(HERE)), await passed(() => bos.look(HERE))].join("|");
   check("... every look after that sends nothing again", gave === "|", gave);
+  const marks = Object.keys(page(HERE, bo).given);
+  check("... what is written down of it is a short mark, and no key", marks.length === 1 && marks[0].length === 12 && !dan.contact.enc.includes(marks[0]) && !dan.contact.sig.includes(marks[0]), marks);
   await boss.look(HERE); pays = 1; gave = await passed(() => bos.look(HERE)); pays = Infinity;
   check("the older keys come, and passing them on breaks off half way: still owed", gave === "dan2Failed to fetch" || gave === "dan2 dan1Failed to fetch", gave);
   gave = [await passed(() => bos.look(HERE)), await passed(() => bos.look(HERE))].join("|");
@@ -562,6 +566,32 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
   const without = async (change) => but(change, async () => { for (const k of [...kept.rooms.keys()]) if (k.startsWith(eva.contact.id)) kept.rooms.delete(k); const rooms = await come(eva, GONE, bos); await looks(rooms, "look", GONE); return open(rooms, GONE, said); });
   got = [await without(() => { T.e2e_history = []; }), await without(() => { for (const h of T.e2e_history) if (h.to === eva.contact.id) h.history.w = bend(h.history.w); })].join();
   check("a key that came and was refused isn't one that is still to come", got === "waiting,unknown_epoch", got);
+
+  // --- a key that is refused after all: Bo waits in a channel, and lets Dan in meanwhile
+  const LATE = await boss.create(WS, "refused later"), three = [await tells(boss, LATE, boss_, "one")];
+  pays = 0; await letIn(boss, LATE, bo, true); pays = Infinity; three.push(await tells(boss, LATE, boss_, "two"));
+  await bos.join(LATE, await boss.code(LATE)); const mark = await open(bos, LATE, three), tab2 = await load(bo);
+  pays = 0; await letIn(bos, LATE, dan); pays = Infinity; await boss.look(LATE); await tab2.sync(LATE);
+  const his = T.e2e_history.find((h) => h.channel_id === LATE && h.epoch === 1 && h.to === e2e.refOf(bo.contact)), good = his.history.w; his.history.w = bend(good);
+  wire.length = 0; const seenBy = [await looks(bos, "look", LATE), await open(bos, LATE, three)].join();
+  check("waiting, and then the key that comes is refused: the waiting is over", mark === "waiting two" && seenBy === "bad_signature,unknown_epoch two", `${mark} / ${seenBy}`);
+  gave = wire.filter(([n]) => n === "e2e_add_history").map(([, a]) => a.p_epoch).join();
+  check("... what is here is passed on all the same, and the rest stays owed", gave === "2" && page(LATE, bo).owes.join() === e2e.refOf(dan.contact), gave);
+  pays = 0; await letIn(bos, LATE, eva); pays = 0; const both = await looks(bos, "look", LATE); pays = Infinity;
+  check("... and when that fails as well, the first error is the one that is told", both === "bad_signature", both);
+  await tab2.sync(LATE); his.history.w = good; await tab2.backfill(LATE); his.history.w = bend(good); await looks(bos, "look", LATE); got = await open(bos, LATE, three);
+  check("refused here, while another tab has taken the right one in: this tab reads what that one stored", got === "one two", got);
+
+  // --- other keys while the older ones are being passed on
+  const SWAP = await boss.create(WS, "other keys midway"), dan2 = await make(dan.contact.id, "person");
+  await letIn(boss, SWAP, bo, true); await bos.join(SWAP, await boss.code(SWAP));
+  pays = 0; await letIn(bos, SWAP, dan); pays = Infinity;
+  midway = async () => { pays = 0; await letIn(bos, SWAP, dan2); pays = Infinity; };
+  await looks(bos, "look", SWAP);
+  check("someone's keys change while the older ones are passed on: they stay owed", bos.epoch(SWAP) === 4 && page(SWAP, bo).owes.join() === e2e.refOf(dan.contact), `${bos.epoch(SWAP)} ${page(SWAP, bo).owes}`);
+  gave = await passed(() => bos.look(SWAP));
+  check("... and are given all of them for the new keys", gave === "dan3 dan2 dan1" && !page(SWAP, bo).owes.length, gave);
+  check("the book has no key of anyone", ![boss_, bo, dan, dan2, eva].some(({ contact }) => w.localStorage.getItem("botdle.e2e").includes(contact.enc) || w.localStorage.getItem("botdle.e2e").includes(contact.sig)));
 }
 
 console.log(`${results.filter(Boolean).length}/${results.length}`);

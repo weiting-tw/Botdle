@@ -197,14 +197,14 @@ async function needed(sb) {
 export function openPasskeys(what) {
   const { sb, el, ask, ago, friendly, toast, stillIn } = what, box = $("passkeys");
   let got = null, bad = null, run = 0, renaming = null, busy = false, loading = null;
-  let last = null; // the one that was added last on this page, while it may not open 🔒 channels: { id, opens: false or null }
+  let last = null; // the one that was added last on this page, until it opens 🔒 channels: { id, opens: whether it can, null when that isn't known }
   const by = (a, b) => new Date(b.created_at) - new Date(a.created_at);
   const opens = (x) => !!what.opens?.()?.has(x.id);
   const nameOf = (x) => x.friendly_name || "Passkey";
 
   const isOld = (x) => !!what.old?.()?.has(x.id);
   // What to say of the one that was just added. Only to who has keys, and until it does open them.
-  const note = () => !last || !what.hasKeys?.() ? null : last.opens === false ? "passkeys.added.no" : "passkeys.added.unsure";
+  const note = () => !last || !what.hasKeys?.() ? null : { true: "passkeys.added.yes", false: "passkeys.added.no", null: "passkeys.added.unsure" }[last.opens];
 
   const load = () => (loading = read());
   async function read() {
@@ -288,9 +288,9 @@ export function openPasskeys(what) {
       // Auth names it after the app that keeps it, when it knows that one.
       const own = deviceName(navigator.userAgent);
       if (nameOf(made) === "Passkey" && own !== t("devices.unknown")) await sb.auth.passkey.update({ passkeyId: made.id, friendlyName: own }).catch(() => { /* it is called Passkey then */ });
-      if (can !== true) last = { id: made.id, opens: can };
+      last = { id: made.id, opens: can };
       what.added();
-      if (note()) toast(`${t("passkeys.added")}\n${t(note())}`, 12000); else toast(t("passkeys.added")); // it stays under the list too
+      toast(t("passkeys.added")); // whether it opens 🔒 channels stands under the list
       await load();
     } else {
       draw();

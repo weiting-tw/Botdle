@@ -26,9 +26,11 @@ const ofRoster = (h) => h.key.startsWith("roster:"); // over as soon as the serv
 //   sure   keys of the holds that were compared
 //   seen   { from, ids }: the newest messages that were read here
 //   owes   people who came in and don't have all of the older keys yet, for whoever let them in
-//   given  { a person's key: the oldest epoch they were given so far }, for those in owes
+//   given  { markOf(person): the oldest epoch they were given so far }, for those in owes
 //   late   { before, from, ids }: at the last change of the key, see #late
 const BOOK = "botdle.e2e"; // { channel id: { person's id: what is above } }
+// A person with the keys they have now, in short: other keys make another mark. Part of a hash, not a key.
+const markOf = async ({ manage, ...contact }) => (await fingerprint(contact)).slice(0, 12);
 const readBook = () => { try { return JSON.parse(localStorage.getItem(BOOK)) ?? {}; } catch { return {}; } };
 
 export class Rooms {
@@ -176,7 +178,18 @@ export class Rooms {
   }
 
   // ---- rosters from the server ----
-  async look(id) { await this.sync(id); await this.backfill(id); await this.#payHistory(id); }
+  // An older key that can't be taken in doesn't keep the ones that are here from those who wait for them.
+  // The first of two errors is the one that is thrown.
+  async look(id) {
+    await this.sync(id);
+    let failed = null;
+    try { await this.backfill(id); } catch (e) { failed = e; }
+    try { await this.#payHistory(id); } catch (e) {
+      if (!failed) throw e;
+      console.warn("🔒 history", code(e) ?? e?.code ?? e?.name);
+    }
+    if (failed) throw failed;
+  }
   async sync(id) {
     if (!this.#rooms.has(id)) return;
     await this.#sendPending(id);
@@ -320,8 +333,8 @@ export class Rooms {
     // first, so that a lost connection only puts it off.
     const came = this.roster(id).filter((m) => m.kind === "person" && !before.some((b) => refOf(b) === refOf(m) && b.enc === m.enc));
     if (came.length) {
-      const { owes = [], given = {} } = this.#page(id);
-      this.#write(id, { owes: [...new Set([...owes, ...came.map(refOf)])], given: Object.fromEntries(Object.entries(given).filter(([enc]) => !came.some((m) => m.enc === enc))) });
+      const marks = await Promise.all(came.map(markOf)), { owes = [], given = {} } = this.#page(id);
+      this.#write(id, { owes: [...new Set([...owes, ...came.map(refOf)])], given: Object.fromEntries(Object.entries(given).filter(([mark]) => !marks.includes(mark))) });
     }
     this.#release(id, ofRoster);
     await this.#saveState();
@@ -349,15 +362,15 @@ export class Rooms {
     const still = now.owes.filter((ref) => { const m = roster.find((x) => refOf(x) === ref); return m && !(all && left.some((x) => x.enc === m.enc)); });
     if (still.length < now.owes.length) this.#write(id, { owes: still, given: still.length ? now.given : {} });
   }
-  async #giveHistory(id, channel, { enc, ...m }) {
-    const from = this.#page(id).given?.[enc] ?? channel.latest;
+  async #giveHistory(id, channel, m) {
+    const mark = await markOf(m), from = this.#page(id).given?.[mark] ?? channel.latest;
     let to = from;
     try {
       for (let epoch = from - 1; epoch >= channel.oldest; epoch--) {
         must(await this.#sb.rpc("e2e_add_history", { p_channel_id: id, p_epoch: epoch, p_history: await channel.makeHistory(epoch, refOf(m)) }));
         to = epoch;
       }
-    } finally { if (to < from) this.#write(id, { given: { ...this.#page(id).given, [enc]: to } }); }
+    } finally { if (to < from) this.#write(id, { given: { ...this.#page(id).given, [mark]: to } }); }
   }
   // Who holds the key and shouldn't any more, as the server tells it. A person decides.
   async outdated(id) { return must(await this.#sb.rpc("e2e_outdated", { p_channel_id: id })); }

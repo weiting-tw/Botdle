@@ -3508,6 +3508,8 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
     await b.context.addInitScript(knowsPasskeys, [true]);
     await page.goto(home); await $("#login").waitFor(); await byCode(b); await $("#app").waitFor(); await $("#passkey-tip").waitFor();
     check(`${what}: one line at a time: the one about a passkey is first`, await until(() => tip.evaluate((n) => !n.hidden)) && !await tip.isVisible());
+    // Nobody has seen it yet, so it is still to be said.
+    await page.reload(); await $("#passkey-tip").waitFor(); check(`${what}: loaded again before that one is answered: it still waits behind it`, await until(() => tip.evaluate((n) => !n.hidden)) && !await tip.isVisible());
     await $("#passkey-tip-no").click(); await tip.waitFor();
     check(`${what}: then this one`, (await tip.innerText()).includes(text["e2e.tip"]) && await $("#body").isEditable(), await tip.innerText());
     await pictures("tip");
@@ -3523,6 +3525,9 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
     await $("#messages .empty button").click(); await $("#e2e-body form").waitFor();
     check(`${what}: its button opens the window for the recovery code`, (await $("#e2e-body").innerText()).includes(text["e2e.locked.lead"]), await $("#e2e-body").innerText());
     await page.keyboard.press("Escape");
+    await page.reload(); check(`${what}: loaded again, not answered: still there`, await until(() => tip.evaluate((n) => !n.hidden)));
+    if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+    await $("#channels li", { hasText: "general" }).click(); await $("#locked-tip-no").click(); check(`${what}: not now: gone`, await tip.isHidden());
     await page.reload(); await $("#me-e2e").waitFor({ state: "attached" }); await page.waitForTimeout(300);
     check(`${what}: loaded again: not said again`, await tip.evaluate((n) => n.hidden));
   });
@@ -3667,24 +3672,31 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
       check(`${what}: with the code, the other one is added`, (await b.$("#toast").innerText()) === text["e2e.passkey.added"] && b.p.tables.e2e_passkey_backups.length === 2, await b.$("#toast").innerText());
       check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
     });
-    // One whose keeper gives nothing for 🔒: why, which one, and another one added from there.
+    // One whose keeper gives nothing for 🔒: what can be done, and another one added from there.
     await there("vault", true, async (b) => {
       b.p.passkeys = [PASSKEYS[0], { ...PASSKEYS[2], friendly_name: "Bitwarden" }]; b.p.rpc.must_confirm = false;
-      await b.page.evaluate(() => { window.device.id = "k3"; window.device.none = true; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open");
-      const none = b.$("#e2e-body .e2e-none"); await until(async () => (await none.innerText()).includes("Bitwarden"));
-      check(`${what}: a passkey that gives nothing: which one, and what can be done, not as an error`, (await none.innerText()).includes(text["e2e.passkey.none.add"]) && !await b.$("#e2e-body .error", { hasText: /./ }).count(), await none.innerText());
+      const none = b.$("#e2e-body .e2e-none"), note = b.$("#passkeys-note"), says = (key) => until(async () => await note.count() && await note.innerText() === text[key]);
+      await b.page.evaluate(() => { window.device.none = true; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open");
+      const named = text["e2e.passkey.none.named"].replace("{name}", PASSKEYS[0].friendly_name);
+      check(`${what}: one set up in another browser gives nothing here: which one, and to use that browser or the code`, await until(async () => (await none.innerText()).includes(named)) && (await none.innerText()).includes(text["e2e.passkey.none.elsewhere"]) && !await none.locator("button").count(), await none.innerText());
+      await none.scrollIntoViewIfNeeded(); await b.see("no-prf-elsewhere", "#e2e-body", ".e2e-way .primary", "form button");
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.go("e2e.passkey.open"); await until(async () => await none.locator("button").count());
+      check(`${what}: one that was never set up gives nothing: what can be done, not as an error, and no name is guessed`, (await none.innerText()).includes(text["e2e.passkey.none"]) && (await none.innerText()).includes(text["e2e.passkey.none.add"]) && !(await none.innerText()).includes("Bitwarden") && !await b.$("#e2e-body .error", { hasText: /./ }).count(), await none.innerText());
       await none.scrollIntoViewIfNeeded(); await b.see("no-prf", "#e2e-body", ".e2e-way .primary", ".e2e-none button", "form button");
-      // Nothing is said when it is added: no word that it can't. The next one says no.
-      await b.go("passkeys.add"); const note = b.$("#passkeys-note"); await note.waitFor();
-      check(`${what}: the button there adds one, and it says to try whether that one opens them`, (await note.innerText()) === text["passkeys.added.unsure"] && (await b.$("#toast").innerText()).includes(text["passkeys.added.unsure"]) && b.p.passkeys.length === 3, await b.$("#toast").innerText());
-      await b.page.evaluate(() => { window.device.adds = { prf: { enabled: false } }; }); await b.$("#passkeys-add").click(); await until(async () => await note.count() && await note.innerText() === text["passkeys.added.no"]);
-      check(`${what}: added one that can't: said below and in the list`, (await note.innerText()) === text["passkeys.added.no"] && (await b.$("#toast").innerText()) === `${text["passkeys.added"]}\n${text["passkeys.added.no"]}`, await b.$("#toast").innerText());
-      check(`${what}: ... and nothing of it went to the server`, !b.p.calls.some((r) => /prf/.test(r.postData() ?? "")));
+      // Nothing is said when it is added: no word that it can't. The next one says no, the one after that yes.
+      await b.go("passkeys.add");
+      check(`${what}: the button there adds one, and it says to try whether that one opens them`, await says("passkeys.added.unsure") && (await b.$("#toast").innerText()) === text["passkeys.added"] && b.p.passkeys.length === 3, await b.$("#toast").innerText());
+      await b.page.evaluate(() => { window.device.adds = { prf: { enabled: false } }; }); await b.$("#passkeys-add").click();
+      check(`${what}: added one that can't: said under the list, and the message says only that it was added`, await says("passkeys.added.no") && (await b.$("#toast").innerText()) === text["passkeys.added"], await b.$("#toast").innerText());
       await note.scrollIntoViewIfNeeded(); await b.see("added-no-prf", "#passkeys", "#passkeys-add", "li button");
+      await b.page.evaluate(() => { window.device.adds = { prf: { enabled: true } }; }); await b.$("#passkeys-add").click();
+      check(`${what}: added one that can: the step that is left`, await says("passkeys.added.yes") && (await b.$("#toast").innerText()) === text["passkeys.added"], await b.$("#toast").innerText());
+      await note.scrollIntoViewIfNeeded(); await b.see("added-yes", "#passkeys", "#passkeys-add", "li button");
+      check(`${what}: ... and nothing of it went to the server`, !b.p.calls.some((r) => /prf/.test(r.postData() ?? "")));
     });
     // One was picked that opens nothing, while another one does: that one is offered, also before new keys.
     await there("tablet", true, async (b) => {
-      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.lead");
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.new");
       await b.see("other", "#e2e-body", ".e2e-way .primary", "form button", "form input", "label.check");
       await b.$("#e2e-body > .link-btn").last().click(); await b.$("#e2e-body .warn-box").waitFor(); check(`${what}: before new keys it says to try the others`, (await b.$("#e2e-body").innerText()).includes(text["e2e.renew.try"].split("**")[1]));
       await b.see("renew-other", "#e2e-body", ".primary");
