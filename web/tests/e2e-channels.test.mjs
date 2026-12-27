@@ -180,12 +180,12 @@ check("not one request carried the text", !JSON.stringify(wire).includes(SECRET)
 const newDevice = async () => { await S.secret.rooms.look(ROOM); kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e"); S.secret.vault.forgetHere(); await S.secret.reload(); await read(); };
 await newDevice(); $("e2e-note").querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-code code"));
 const aloneSays = $("e2e-body").textContent, compare = $("e2e-body").querySelector("details");
-check("alone: it lists them alone, and asks nobody to compare", S.secret.status(ROOM).state === "confirm" && aloneSays.includes("只有你一個人") && !aloneSays.includes("跟頻道裡的人對") && $("e2e-body").querySelectorAll(".e2e-list li").length === 1, aloneSays);
+check("alone: it says they are alone, and asks nobody to compare", S.secret.status(ROOM).state === "confirm" && aloneSays.includes("只有你一個人") && !aloneSays.includes("跟頻道裡的人比對"), aloneSays);
 check("alone: whoever added someone is told not to start", aloneSays.includes("先不要開始"));
 check("alone: the code to compare with another device is put away", compare && !compare.open && compare.textContent.includes("另一台裝置") && compare.querySelector(".e2e-code code").textContent === await S.secret.rooms.code(ROOM));
 wire.length = 0; await say("too early");
 check("alone: nothing goes out before it is checked", !sentHere().length); $("body").value = "";
-check("whoever removed someone is told to compare first", aloneSays.includes("移除過成員的話，先比對代碼"));
+check("whoever removed someone is told to compare first", $("e2e-body").querySelector(":scope > p:nth-of-type(2)").textContent.includes("移除過人，先比對代碼"));
 const yes = () => $("e2e-body").querySelector(".primary"), mayPress = () => until(() => yes() && !yes().disabled);
 const tap = (up = true) => { yes().dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true })); if (up) yes().dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 })); };
 tap(false); await mayPress(); yes().dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 })); await wait();
@@ -212,7 +212,7 @@ check("then the yes is to the list that is shown", S.secret.status(ROOM).state =
 await undo();
 const mineToo = S.secret.rooms.roster; S.secret.rooms.roster = () => [{ ...ann.contact, manage: true }];
 $("e2e-note").querySelector("button").click(); await wait();
-check("one member who is someone else: not called alone", !$("e2e-body").textContent.includes("只有你一個人") && $("e2e-body").textContent.includes("跟頻道裡的人對"), $("e2e-body").textContent);
+check("one member who is someone else: not called alone", !$("e2e-body").textContent.includes("只有你一個人") && $("e2e-body").textContent.includes("跟頻道裡的人比對"), $("e2e-body").textContent);
 S.secret.rooms.roster = mineToo; $("e2e-sheet").close();
 
 // Keys that can't be read, and keys that were changed: neither is "not set up".
@@ -336,7 +336,7 @@ kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e");
 S.secret.vault.forgetHere(); await S.secret.reload(); await read();
 check("on a new device it is there again, and asks to check before writing", S.secret.status(ROOM).state === "confirm" && !$("e2e-note").hidden && screen().includes("written long ago"), S.secret.status(ROOM).state);
 $("e2e-note").querySelector("button").click(); await wait();
-check("with others in it: compare with them, all of it at once", $("e2e-body").textContent.includes("跟頻道裡的人對一下這組代碼") && !$("e2e-body").querySelector("details") && $("e2e-body").querySelectorAll(".e2e-list li").length > 1, $("e2e-body").textContent);
+check("with others in it: compare with them, all of it at once", $("e2e-body").textContent.includes("跟頻道裡的人比對這組代碼") && !$("e2e-body").querySelector("details") && $("e2e-body").querySelectorAll(".e2e-list li").length > 1, $("e2e-body").textContent);
 wire.length = 0; await say("too early");
 check("until then nothing goes out", !sentHere().length && $("body").value === "too early"); $("body").value = "";
 await mayPress(); await press("都對，開始使用"); await read();

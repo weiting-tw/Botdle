@@ -171,9 +171,9 @@ export const roomPages = {
       if (ok) { this.closeSheet("e2e-sheet"); this.changed(); } else if (button.isConnected) this.drawAnew();
     });
     // Nobody to compare with: the list itself is what to check, and the code only with a device of their own.
-    if (alone) return [news, line(el, "e2e.confirm.alone"), list, line(el, "e2e.confirm.alone.no"), line(el, "e2e.confirm.removed"), go,
+    if (alone) return [news, line(el, "e2e.confirm.alone"), line(el, "e2e.confirm.alone.no"), go,
       this.fold(t("e2e.confirm.sure"), null, line(el, "e2e.confirm.sure.how"), this.codeBox(id))];
-    return [news, line(el, "e2e.confirm.lead"), this.codeBox(id), list, line(el, "e2e.confirm.removed"), go, el("p", { class: "help" }, t("e2e.confirm.no"))];
+    return [news, line(el, "e2e.confirm.lead"), this.codeBox(id), line(el, "e2e.confirm.members"), list, line(el, "e2e.confirm.no"), go];
   },
   // Something about this channel changed. The page that asks for a yes must show what is true now.
   lookAgain(id) {
