@@ -166,7 +166,7 @@ def main():
         results.append((name, ok))
         print(("PASS " if ok else "FAIL ") + name + (f"  {extra}" if extra and not ok else ""))
 
-    for part in (basics, processes, claude, fallbacks, old_ways, files, pace, talking, limits, listening):
+    for part in (basics, processes, claude, fallbacks, old_ways, files, pace, talking, limits, trouble_at_the_start, listening):
         try:
             part(check)
         except Exception as e:
@@ -605,6 +605,94 @@ def limits(check):
         c, logs = simulate(url, st, "limit", lambda c, sim: sim.set(), once=True)
         ends.append((list(c.stop.waits), any("plan_limit" in x for x in logs)))
     check("PT409 with --once: says so and ends", ends == [([], True)] * 2, str(ends))
+    srv.shutdown()
+
+
+class Outage:
+    """The hub answers 503, or cuts the line, for the first `n` calls that `hits` picks."""
+
+    def __init__(self, real, n, hits, how="503"):
+        self.real, self.left, self.hits, self.how, self.missed = real, n, hits, how, []
+
+    def __call__(self, method, path, body=None, query=None, apikey=None):
+        if self.left and self.hits(path, body or {}):
+            self.left -= 1
+            self.missed.append(path)
+            if self.how == "503":       # as a gateway says it: no JSON, so the code is http_error
+                raise botdle.HubError(503, "http_error", "Service Unavailable")
+            if self.how == "lost answer":
+                self.real(method, path, body, query, apikey)
+            raise TimeoutError("timed out") if self.how == "timeout" else ConnectionResetError("reset")
+        return self.real(method, path, body, query, apikey)
+
+
+def trouble_at_the_start(check):
+    """A message is left from the run before, and the hub has trouble when the bot starts."""
+    status = lambda state: lambda path, b: path.endswith("/status") and b.get("state") == state
+    reply = lambda path, b: path == "/v1/messages"
+    register = lambda path, b: path == "/v1/register"
+    cases = [("503 when it registers", False, register, "503"), ("503 to the first report", True, status("accepted"), "503"),
+             ("503 to the first report, without the RPC", False, status("accepted"), "503"),
+             ("503 when it says that it works on it", True, status("processing"), "503"), ("503 to the reply", True, reply, "503"),
+             ("timeouts", True, status("accepted"), "timeout"), ("no connection", True, reply, "cut"),
+             ("the reply arrived, but not the answer to it", True, reply, "lost answer")]
+    for i, (what, sync, hits, how) in enumerate(cases):
+        st, srv, url = hub(sync=sync)
+        e = st.post_human("@echo left over")
+        before = botdle.Connector(url, st.token, f"start{i}", botdle.echo_handler, log=lambda m: None, wait=0)
+        before.register()
+        before.store(before.poll())     # taken and ACKed, and then the program was gone
+        clock, logs, handled, ended = Clock(), [], [], []
+        real, botdle.time = botdle.time, clock
+        clock.sleep = lambda s: None    # the short pauses of Hub.call
+        try:
+            c = botdle.Connector(url, st.token, f"start{i}", lambda ev, ctx: handled.append(ev.id) or "done", log=logs.append, wait=0, interval=1)
+            c.hub._call = out = Outage(c.hub._call, 9, hits, how)
+            c.stop = Sim(clock, lambda sim: not c.journal.pending and not out.left and sim.set())
+            guard = threading.Timer(15, c.stop.set)
+            guard.start()
+            try:
+                c.run()
+            except Exception as x:
+                ended.append(repr(x))
+            guard.cancel()
+        finally:
+            botdle.time = real
+        said = [m for m in st.messages if m.get("event") == e]
+        check(f"starting, {what}: the bot goes on", not ended and out.left == 0 and not c.journal.pending, f"{ended} {logs}")
+        check(f"starting, {what}: the message is handled and answered once", handled == [e] and len(said) == 1 and st.events[e]["state"] == "replied",
+              f"{handled} {said} {st.events[e]['state']}")
+        check(f"starting, {what}: it waits longer each time, and says so", c.stop.waits[:2] == [1, 2] and any("後重試" in x for x in logs), f"{c.stop.waits} {logs}")
+        srv.shutdown()
+
+    # What must still end it, and what must not be waited for.
+    st, srv, url = hub(sync=True)
+    e = st.post_human("@echo left over")
+    def left(profile, **kw):
+        c = botdle.Connector(url, st.token, profile, botdle.echo_handler, log=lambda m: None, wait=0, **kw)
+        c.register()
+        if not c.journal.pending:
+            c.journal.receive({"event_id": e, "message": {"id": "m", "body": "@echo left over", "sender": {"kind": "human"}}, "channel": {"id": GENERAL, "name": "general"}})
+        c.stop = Sim(Clock(), lambda sim: len(sim.waits) >= 3 and sim.set())
+        return c
+    def run(c, how):
+        def answer(method, path, body=None, query=None, apikey=None, real=c.hub._call):
+            if path.endswith("/status"):
+                raise how
+            return real(method, path, body, query, apikey)
+        c.hub._call = answer
+        try:
+            c.run()
+        except botdle.HubError as x:
+            return type(x).__name__, x.status, c.stop.waits, len(c.journal.pending)
+        return "ended", None, c.stop.waits, len(c.journal.pending)
+    down = botdle.HubError(503, "http_error", "Service Unavailable")
+    got = run(left("start-401"), botdle.Revoked(401, "unauthorized", "revoked"))
+    check("starting, the credential is revoked: it ends at once", got == ("Revoked", 401, [], 1), str(got))
+    got = run(left("start-once", once=True), down)
+    check("--once doesn't wait: the next scheduled run goes on, with the message kept", got == ("HubError", 503, [], 1), str(got))
+    got = run(left("start-stop"), down)
+    check("stopped while it waits: a normal end, with the message kept", got == ("ended", None, [1, 2, 4], 1), str(got))
     srv.shutdown()
 
 
