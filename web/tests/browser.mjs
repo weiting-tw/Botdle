@@ -2227,15 +2227,15 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
   check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
   if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
-  const arrow = () => first.locator("summary").evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
+  const arrow = () => first.locator("summary").first().evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
   // At the lower edge, where it would open out of sight.
   await first.evaluate((n) => { const box = document.getElementById("messages"); box.scrollTop += n.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4; });
-  await first.locator("summary").tap();
-  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("sh ~/.botdle/run-") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
+  await first.locator("summary").first().tap();
+  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("sh ~/.botdle/run-") && await inner.locator(".cmd button").first().isVisible() && await arrow() !== down, await inner.innerText());
   const over = () => inner.evaluate((n) => n.getBoundingClientRect().bottom - document.getElementById("messages").getBoundingClientRect().bottom);
   check("touch: and what opened is in sight", await until(async () => await over() <= 1, 2000), await over());
   if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
-  await first.locator("summary").focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
+  await first.locator("summary").first().focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
   await page.keyboard.press("Space"); check("touch: the keyboard closes and opens it", shut && await inner.isVisible());
   const near = await overlaps(page, "#messages", ".point button");
   check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
