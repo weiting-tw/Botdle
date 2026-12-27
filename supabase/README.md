@@ -80,6 +80,8 @@ project's migration history.
 | `20261227041000_waiting_on_me` | `waiting_on_me`, for the signed-in person: approvals they may decide, and messages in which they asked a bot by @ that failed or timed out in the last 2 days. Read only; leaves out what is a task. Needs `20261227040000_tasks`; apply it before publishing the web page that calls it |
 | `20261227043000_connector_lock_order` | A bot's answer that asks other bots locks the connectors in the order of the bots' ids, its own in its place, as every other message does (`private.messages_dispatch`). Changes no data. Needs `20261227040000_tasks` |
 | `20261227050000_e2e_passkeys` | A passkey can open 🔒 channels on a new device, beside the recovery code: `e2e_passkey_backups` keeps the person's own keys, locked on their device with something only the passkey gives, at most 5 for each passkey and key pair; `e2e_add_passkey_backup` is the only way in. For who may have keys (`e2e_enabled()`): until `20261227070000_e2e_pro` that is an account in `private.e2e_people`, since then also one on a plan with 🔒 channels, and everyone who ever had keys. Copies go with the passkey, with the account and when the person makes new keys. Changes no data and leaves the recovery backups alone. Apply it before publishing the web page that uses it; no function needs a deploy. What to look at before and after, and how to take it back: "Opening 🔒 with a passkey" |
+| `20261227060000_many_workspaces` | Several workspaces of one's own: `hub_create_workspace` makes one more (the same `request_id` again gives the same one), a trigger on `workspaces` stops at `private.workspace_settings.max_owned` (5), also for a row inserted directly; who has more keeps them. `my_workspaces` tells the page which workspaces the person is in and whether there is something new, `workspace_seen` that they have one open; both answer for the person of the token only. `hub_own_workspace` answers as before. Everything from before counts as seen. Apply it before deploying the `api` function, and that before publishing the web page. The number: "Plans and invite codes" |
+| `20261227061000_mcp_workspace_choice` | The person picks the workspace an AI assistant's bot goes into, on the page where they allow it: `private.mcp_workspace_choices`, written by `hub_mcp_choose_workspace` (owner or admin there), read with the rest the page shows by `hub_mcp_workspaces`. `private.mcp_token_for` makes the bot there; without a choice, where the assistant's revoked bot was, else as before. A choice that is no longer good is refused with `workspace_choose` while there is any other, also a single one. A connected bot stays where it is. Changes no data. Apply it before deploying `api` and `mcp`, and those before publishing the web page |
 | `20261227070000_e2e_pro` | 🔒 channels come with a plan: `private.plans.e2e_channels` (Pro), and every account that is there when it is applied goes on `private.e2e_people` for good. Nobody else can open a 🔒 channel, be let into one or register keys. `private.e2e_may_open`, `private.e2e_may_join` and `private.e2e_may_have_keys` are the rules, `private.plan_settings.e2e_guests` (false) opens joining to every plan, `e2e_access()` and `e2e_joinable()` tell the page. When a plan ends nothing changes in the channels the person is in. Does not look at `enforce`. Edits `hub_plan_status`. Apply it before publishing the web page that calls `e2e_access()`; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and plans" |
 | `20261227075000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Needs `20261227040000_tasks` and `20261227070000_e2e_pro`. Stops after 0.8 seconds without its locks, as that one does: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
 
@@ -357,7 +359,8 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 What only the server needs is in the `private` schema, which the Data API doesn't
 serve: hosted and test bots, MCP sign-ins, webhook subscriptions and deliveries,
 routine wake-ups, workspace invite links (the token's hash, channels, uses,
-attempts, who left when), who started each bot message, and the list of message
+attempts, who left when), how many workspaces a person can have, which request
+made one and when each person last had it open, who started each bot message, and the list of message
 keys (the keys themselves are in Vault).
 
 ## Access model
@@ -998,6 +1001,10 @@ update private.plan_settings set downgrade_grace_days = 7;
 -- for the month and for each bot's hour.
 update private.plan_settings set enforce = true;
 
+-- workspaces of their own a person can have; who has more keeps them. Plans go by person,
+-- so more workspaces give nobody more units or messages
+update private.workspace_settings set max_owned = 5;
+
 -- who manages codes (one person; a role in a workspace gives nobody this), then codes needed from now on
 update private.invite_settings set admin_user_id = '<user uuid>';
 update private.invite_settings set required_from = now();   -- null = off
@@ -1181,8 +1188,10 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_reactions.sql           # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_access.sql              # rolled back; what a member sees
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_workspace_choice.sql        # rolled back; which workspace an AI assistant's bot goes into, and when it is refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_rename.sql            # rolled back; only the owner, only through the hub, always logged
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_default_name.sql      # rolled back; what a new workspace is called, in which language
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/many_workspaces.sql             # rolled back; how many, one more, what is new and for whom, and that a plan holds the same with four
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/wake_block.sql                  # rolled back; every combination of the rules that keep a message from a bot, for a new message and a reassigned task
 python3 supabase/tests/wake_block_race.py          # a bot or the budget changes while a message is on its way; set PSQL to change the connection
@@ -1218,6 +1227,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_rename.py    # the rename route, and eight renames at once
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_default_name.py  # lang through the owner routes, and calls without it
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_many_workspaces.py    # making one more, many at once at the limit and with one request_id; changes the limit and the invite setting for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
@@ -1257,6 +1268,8 @@ deno test --no-lock --allow-env supabase/functions/mcp/tools_test.ts   # every t
 node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_mcp_workspace_choice.py  # an assistant signs in with OAuth and its bot goes where the person chose; needs Docker
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

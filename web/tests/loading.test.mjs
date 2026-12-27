@@ -42,10 +42,11 @@ check("the connection to the project of config.js is opened at once", head.inclu
 // --- the words, before i18n.js is there
 const KEY = `sb-${new URL(hub).host.split(".")[0]}-auth-token`, b64 = (x) => Buffer.from(JSON.stringify(x)).toString("base64url");
 const TOKEN = `x.${b64({ sub: "u1" })}.y`, LINK = `#access_token=${TOKEN}&refresh_token=r&expires_in=3600&token_type=bearer&type=magiclink`;
-function open({ hash = "", search = "", device = ["zh-TW"], kept = {}, blocked = false } = {}) {
+function open({ hash = "", search = "", device = ["zh-TW"], kept = {}, tab = {}, blocked = false } = {}) {
   const w = new JSDOM(html.replace(/<script[^>]*><\/script>/g, ""), { url: `http://localhost/${search}${hash}`, runScripts: "outside-only" }).window, asked = [];
   Object.defineProperty(w.navigator, "languages", { value: device });
   for (const [k, v] of Object.entries(kept)) w.localStorage.setItem(k, v);
+  for (const [k, v] of Object.entries(tab)) w.sessionStorage.setItem(k, v);
   if (blocked) for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(w, name, { get() { throw new Error("storage is blocked"); } });
   w.fetch = (url, init) => { asked.push([String(url), init]); return Promise.reject(new Error("offline")); };
   // jsdom has no import(); config.js is read here instead
@@ -100,6 +101,8 @@ let got = await calls({ hash: LINK });
 check("back from the mail: who this is and their workspace, all at once and with their own token", got.map(table).sort().join() === [me, "channel_members", "workspace_members", api].sort().join() && selects(got.find((c) => table(c) === "workspace_members")) === `role,workspace:workspaces(${WHOLE})` && got.every((c) => c[1].headers.Authorization === `Bearer ${TOKEN}`), got);
 got = await calls({ hash: LINK, kept: { "botdle.workspace.u1": "ws7" } });
 check("the workspace they were in last, where this device knows it", got.map(table).sort().join() === [me, "channel_members", "workspaces"].sort().join() && got.some((c) => c[0].includes("id=eq.ws7") && selects(c) === WHOLE), got);
+got = await calls({ hash: LINK, kept: { "botdle.workspace.u1": "ws7" }, tab: { "botdle.workspace.u1": "ws8" } });
+check("in a tab that was in another one: that one", got.some((c) => c[0].includes("id=eq.ws8")) && !got.some((c) => c[0].includes("ws7")), got);
 got = await calls({ hash: LINK, kept: { "botdle.invite": JSON.stringify({ token: "t", until: Date.now() + 1e6 }) } });
 check("with an invite waiting no workspace is made before they answered", got.map((c) => c[0]).join() === me, got);
 check("nothing without a link: not signed in, signed in, or with an expired one", !(await Promise.all([{}, { kept: { [KEY]: "{}" } }, { hash: "#error=access_denied" }, { hash: "#token_hash=abc" }].map(calls))).flat().length);

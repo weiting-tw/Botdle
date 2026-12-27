@@ -19,6 +19,8 @@ const scrolledTo = [];
 w.HTMLElement.prototype.scrollIntoView = function () { scrolledTo.push(this.dataset.id); };
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+// A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
+const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < end; await wait(20)) if (ok()) return true; return false; };
 
 const WS = "ws1", U = "u1";
 const human = (id, body, ago, x = {}) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, sender_agent_id: null, type: "text", body, created_at: iso(ago), hop: 0, reply_to_id: null, attachments: [], meta: {}, ...x });
@@ -143,7 +145,7 @@ check("a reply to a person wakes nobody by itself", $("body").value === "" && $(
 reply("from-away");
 check("nor does one to a bot that is not in this channel", $("body").value === "", $("body").value);
 refuse = "nope"; type("body", "try"); await submit(); refuse = null;
-const takeBack = async () => { [...$("messages").querySelectorAll(".out-failed button")].at(-1).click(); await wait(200); };
+const takeBack = async () => { await until(() => $("messages").querySelector(".out-failed")); [...$("messages").querySelectorAll(".out-failed button")].at(-1).click(); await wait(200); };
 await takeBack();
 check("if sending fails, the text and the reply come back", $("body").value === "try" && !$("reply-to").hidden && $("reply-to").textContent.includes("I was here"));
 const go = async (name) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await wait(400); };

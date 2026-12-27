@@ -37,6 +37,8 @@ Object.defineProperty(w.HTMLElement.prototype, "isContentEditable", { configurab
 const $ = (id) => document.getElementById(id);
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+// A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
+const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < end; await wait(20)) if (ok()) return true; return false; };
 const results = [];
 const check = (name, ok, detail) => { results.push(!!ok); console.log(ok ? "ok  " : "FAIL", touchy ? `[${DEVICE}] ${name}` : name, ok ? "" : detail ?? ""); };
 
@@ -108,7 +110,7 @@ async function leave() {
     Object.defineProperty(T.$("attach-input"), "files", { configurable: true, value: [new T.w.File(["12345678"], "secret.pdf", { type: "application/pdf" })] });
     T.$("attach-input").dispatchEvent(new T.w.Event("change")); await wait();
     T.$("send-btn").click(); await wait();
-    return { T, fail: async () => { fail(); await wait(300); } };
+    return { T, fail: async () => { fail(); await wait(3300); } }; // past the 3 seconds: also to see that nothing is said
   };
   const bobSees = async (T, what) => {
     T.reload?.(); await wait(300);
@@ -539,7 +541,7 @@ if (!touchy) {
       await pick(doc("c.pdf"));
       await paste({ files: [doc("d.pdf")] });
       await drop($("messages"), { files: [doc("e.pdf")] });
-      fail(); await wait(300);
+      fail(); await until(() => $("messages").querySelector(".out-failed"));
       check("a failed send leaves the box alone, its files show in the conversation", list() === "c.pdf|d.pdf|e.pdf" && $("messages").querySelector(".out-failed")?.parentElement.textContent.includes("b.pdf"), list());
       [...document.querySelectorAll("#messages .out-failed button")].at(-1).click(); await wait(200);
       check("files attached during a send that fails are kept, after the failed ones", away === "" && list() === "a.pdf|b.pdf|c.pdf|d.pdf|e.pdf" && $("body").value === "here", `${away} / ${list()}`);
@@ -562,7 +564,7 @@ if (!touchy) {
     slots.length = 0; inserted.length = 0;
     $("send-btn").click(); await wait(100);
     upload = insertion = null;
-    return async () => { done({ data: null, error: new Error("offline") }); await wait(300); };
+    return async () => { $("toast").hidden = true; done({ data: null, error: new Error("offline") }); await until(() => /沒有?送出|not sent/i.test(toasted())); await wait(); };
   };
   // Nothing may be left over for the next group.
   const tidy = async () => {

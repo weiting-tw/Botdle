@@ -15,24 +15,31 @@ function inPlace(x) {
   return Array.isArray(x) && x.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? x : null;
 }
 const wipe = (bytes) => { try { bytes?.fill(0); } catch { /* a list that can't be written to */ } };
-// As a key, or null: without one the sign-in goes on just the same. The bytes are overwritten either way.
+// prf: the result as a key, or null: without one the sign-in goes on just the same. The bytes are overwritten either way.
+// opens: whether this passkey can give one here: true, false, or null when that isn't said. Many say it only when a
+// passkey is added, some not even then.
 async function keyOf(credential) {
-  let there = null, copy = null;
+  let there = null, copy = null, prf = null, opens = null;
   try {
-    there = inPlace(credential.getClientExtensionResults().prf?.results?.first);
-    if (there?.length !== 32) return null;
-    copy = Uint8Array.from(there);
-    return await globalThis.crypto.subtle.importKey("raw", copy, "HKDF", false, ["deriveBits"]);
-  } catch { return null; } finally { wipe(copy); wipe(there); }
+    const got = credential.getClientExtensionResults().prf, first = got?.results?.first; // asked once: each time may be another copy
+    there = inPlace(first);
+    opens = got?.enabled === true ? true : got?.enabled === false && first == null ? false : null;
+    if (there?.length === 32) {
+      copy = Uint8Array.from(there);
+      prf = await globalThis.crypto.subtle.importKey("raw", copy, "HKDF", false, ["deriveBits"]);
+      opens = true;
+    }
+  } catch { /* what is known by now */ } finally { wipe(copy); wipe(there); }
+  return { prf, opens };
 }
 
-// -> { payload: for Auth, held: { passkey, prf } or null }
+// -> { payload: for Auth, held: { passkey, prf } or null, opens: see keyOf() }
 export async function take(credential) {
-  const prf = await keyOf(credential), { id, response: r } = credential;
+  const { prf, opens } = await keyOf(credential), { id, response: r } = credential;
   const response = { clientDataJSON: base64url(r.clientDataJSON) };
   if (r.attestationObject) Object.assign(response, { attestationObject: base64url(r.attestationObject), transports: r.getTransports?.() });
   else Object.assign(response, { authenticatorData: base64url(r.authenticatorData), signature: base64url(r.signature), userHandle: r.userHandle ? base64url(r.userHandle) : undefined });
-  return { payload: { id, rawId: id, type: "public-key", response, clientExtensionResults: {} }, held: prf && { passkey: id, prf } };
+  return { payload: { id, rawId: id, type: "public-key", response, clientExtensionResults: {} }, held: prf && { passkey: id, prf }, opens };
 }
 
 // The codes of supabase-js for what a browser says, which passkeys.js has the words for. Always a new error: nobody
@@ -61,7 +68,7 @@ async function ceremony(how, codes, signal, options) {
 const ours = (options) => ({ ...options, challenge: bytesOf(options.challenge), extensions: { ...options.extensions, ...PRF } });
 const known = (list) => (list ?? []).map((x) => ({ ...x, id: bytesOf(x.id) }));
 
-// Both: -> { challengeId, payload, held }. Which address the passkeys are for is for the server to say. A finger, a face
+// Both: -> { challengeId, payload, held, opens }. Which address the passkeys are for is for the server to say. A finger, a face
 // or a PIN is asked for whatever it says: who only holds the device must not get in.
 export async function ask(sb, { mediation, signal } = {}) {
   const { data, error } = await sb.auth.passkey.startAuthentication();

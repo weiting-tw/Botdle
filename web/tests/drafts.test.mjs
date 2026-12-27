@@ -15,6 +15,8 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, value: { pl
 w.HTMLElement.prototype.scrollIntoView = () => {};
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+// A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
+const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < end; await wait(20)) if (ok()) return true; return false; };
 
 const WS = "ws1", U = "u1", at = new Date().toISOString();
 const bot = (id, ch, agent, body) => ({ id, workspace_id: WS, channel_id: ch, sender_kind: "agent", sender_user_id: null, sender_agent_id: agent, type: "text", body, created_at: at, hop: 1, reply_to_id: null, attachments: [], meta: {} });
@@ -100,7 +102,8 @@ check("and is sent as that reply", inserts.at(-1).reply_to_id === "g1" && insert
 let fail; sent = () => new Promise((r) => { fail = () => r(new Error("offline")); });
 type("第一則"); await submit();
 w.document.querySelector('[data-id="g1"] .reply-btn').click(); type("@orca 接著打的");
-await go("dev"); type("dev 的草稿"); fail(); await wait();
+await go("dev"); type("dev 的草稿"); fail(); await until(() => !$("toast").hidden && $("toast").textContent.includes("#general"));
+check("a send that fails elsewhere is said, with the channel's name", !$("toast").hidden && $("toast").textContent.includes("#general"), $("toast").textContent);
 check("a send that fails elsewhere leaves the draft here alone", $("body").value === "dev 的草稿", box());
 await go("general");
 check("what was typed there since is still there, as the reply it is", $("body").value === "@orca 接著打的" && !$("reply-to").hidden, box());
