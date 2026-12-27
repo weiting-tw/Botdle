@@ -294,7 +294,7 @@ SK_KEY = sk_sign.new_key(SK)
 P384, P384_KEY = key("p384", "ecdsa", "-b", "384")
 P384_OTHER, _ = key("p384-other", "ecdsa", "-b", "384")
 BROKEN = ("def main(argv=None):\n", "def main(argv=None):\n    sys.exit(5)\n")
-RUN = "    def run(self):\n        if self.register("
+RUN = "    def _run(self):\n        if self.register("
 RAISES = (RUN, RUN.replace("        if", "        if not self.trial:\n            raise KeyError('boom')\n        if", 1))
 DIES = (RUN, RUN.replace("        if", "        if not self.trial:\n            os._exit(9)\n        if", 1))
 
@@ -540,9 +540,16 @@ def network_error_after_the_update(m, ok):
     p.kill()
     p.wait()
     hub.down = True
-    for _ in range(4):
-        m.start().wait(20)
-    ok("starts that end because the hub is away don't count", m.version() == NEW and not m.state()["failed"], m.state())
+    for i in range(4):
+        p = m.start()
+        ok(f"start {i + 1} while the hub is away: it waits", until(lambda: "後重試" in m.log().partition(f"PID {p.pid} ")[2]) and p.poll() is None, p.poll())
+        p.send_signal(signal.SIGTERM)
+        ok(f"start {i + 1}: it can still be stopped", p.wait(10) == 0, p.returncode)
+    ok("starts that were stopped while the hub was away don't count", m.version() == NEW and not m.state()["failed"], m.state())
+    p = m.start()
+    until(lambda: "後重試" in m.log().partition(f"PID {p.pid} ")[2])
+    hub.down = False
+    ok("when the hub is back the same process goes on", until(lambda: m.on(p, NEW)) and len(m.ask("@echo back", timeout=20)) == 1 and p.poll() is None, p.poll())
 
 
 @scenario()
