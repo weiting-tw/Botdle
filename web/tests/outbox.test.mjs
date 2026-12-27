@@ -15,6 +15,8 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, value: { pl
 w.HTMLElement.prototype.scrollIntoView = () => {};
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+// A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
+const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < end; await wait(20)) if (ok()) return true; return false; };
 
 const WS = "ws1", U = "u1";
 const T = {
@@ -50,12 +52,14 @@ globalThis.__mock = { createClient: () => ({
   channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
   storage: { from: () => ({ uploadToSignedUrl: async () => { if (stuckUpload) await new Promise(() => {}); return { error: uploadError }; } }) },
 }) };
+let toHub = null; // why the hub refuses a file that it is to encrypt itself; "": it takes it
 globalThis.fetch = async (url, { body }) => {
+  if (url === "hub-file") return { ok: !toHub, status: toHub ? 422 : 200, json: async () => ({ message: toHub }) };
   if (!url.endsWith("/attachments")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) };
   if (stuckSlot) await new Promise(() => {});
   const f = JSON.parse(body); slots.push(f.name);
   if (noSlot) return { ok: false, status: 400, json: async () => ({ message: noSlot }) };
-  return { ok: true, json: async () => ({ path: `p${slots.length}`, token: "t", attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } }) };
+  return { ok: true, json: async () => ({ path: `p${slots.length}`, ...(toHub === null ? { token: "t" } : { upload_url: "hub-file", method: "PUT", headers: {} }), attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } }) };
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
@@ -82,6 +86,7 @@ const box = () => JSON.stringify([$("body").value, files(), $("reply-to").textCo
 const rows = (text) => [...$("messages").querySelectorAll(".msg")].filter((n) => n.querySelector(".text, .attachments")?.textContent.includes(text));
 const one = (text) => rows(text).length === 1 ? rows(text)[0] : null;
 const real = (text) => !!one(text)?.dataset.id.startsWith("real-");
+const failed = (text) => until(() => one(text)?.classList.contains("failed"));
 const show = (text) => rows(text).map((n) => `${n.dataset.id.slice(0, 6)} ${n.className} ${n.textContent}`).join(" | ") || "none";
 const press = async (text, name) => { [...one(text).querySelectorAll("button")].find((b) => b.textContent === name).click(); await wait(); };
 const held = () => { let go; const answer = new Promise((r) => { go = r; }); return { answer, go }; };
@@ -96,7 +101,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   check("the box is free for the next one", $("body").value === "" && !$("send-btn").disabled);
   check("it can't be answered or marked before it is there", !one("馬上看到").querySelector(".reply-btn, .react-btn"));
   await wait(); a.go(Object.assign(new Error("new row violates row-level security policy"), { code: "42501" })); await wait(200);
-  check("refused: it says so and why, with a way to send it again", one("馬上看到")?.classList.contains("failed") && one("馬上看到").textContent.includes("沒送出") && one("馬上看到").textContent.includes("重送") && !one("馬上看到").textContent.includes("傳送中"), show("馬上看到"));
+  check("refused: it says so at once and why, with a way to send it again", one("馬上看到")?.classList.contains("failed") && one("馬上看到").textContent.includes("沒送出") && one("馬上看到").textContent.includes("重送") && !one("馬上看到").textContent.includes("傳送中"), show("馬上看到"));
   await press("馬上看到", "重送"); await wait(400);
   check("sent again: the real one, once", real("馬上看到"), show("馬上看到"));
   check("with the same key both times", keys("馬上看到").length === 2 && new Set(keys("馬上看到")).size === 1, keys("馬上看到").join());
@@ -110,7 +115,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
 }
 {
   const a = held(); await say("事件先到，回應丟了", { answer: a.answer }); await wait(400);
-  a.go(lost()); await wait(400);
+  a.go(lost()); await wait(3400); // past the 3 seconds before a failure is said
   check("the event comes, the answer gets lost: not called a failure", real("事件先到，回應丟了") && $("toast").hidden | !$("toast").textContent.includes("事件"), show("事件先到，回應丟了"));
 }
 {
@@ -124,21 +129,21 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
 // ---- it arrived, but no answer came ----
 {
   const on = heard.messages; heard.messages = null;
-  await say("到了但沒回應", { answer: lost() }); await wait(400);
+  await say("到了但沒回應", { answer: lost() }); await until(() => real("到了但沒回應"));
   check("no answer, but it is there: found by its key and not called a failure", real("到了但沒回應"), show("到了但沒回應"));
-  const a = held(); await say("斷線了", { answer: a.answer }); offline = true; a.go(lost()); await wait(200);
+  const a = held(); await say("斷線了", { answer: a.answer }); offline = true; a.go(lost()); await failed("斷線了");
   check("offline: not sent, as far as can be told", one("斷線了")?.classList.contains("failed"), show("斷線了"));
   await press("斷線了", "放回輸入框"); await wait();
   check("nor can it go back into the box then: it may have arrived", $("body").value === "" && one("斷線了")?.classList.contains("failed") && $("toast").textContent.includes("查不到"), `${$("body").value} ${$("toast").textContent}`);
   offline = false; await press("斷線了", "重送"); await wait(400);
   check("sent again after it had arrived: one message, not two", real("斷線了") && T.messages.filter((m) => m.body === "斷線了").length === 1 && new Set(keys("斷線了")).size === 1, show("斷線了"));
-  const b = held(); await say("其實到了", { answer: b.answer }); offline = true; b.go(lost()); await wait(200); offline = false;
+  const b = held(); await say("其實到了", { answer: b.answer }); offline = true; b.go(lost()); await failed("其實到了"); offline = false;
   await press("其實到了", "放回輸入框"); await wait(400);
   check("taking back one that did arrive: it says so, and the box stays empty", $("body").value === "" && real("其實到了") && $("toast").textContent.includes("已經送到"), `${$("body").value} ${show("其實到了")}`);
   heard.messages = on;
 }
 {
-  await say("要改字", { store: false, answer: lost() }); await wait(200);
+  await say("要改字", { store: false, answer: lost() }); await failed("要改字");
   type("後來打的"); await press("要改字", "放回輸入框"); await wait();
   check("taking back one that did not: in the box, before what was typed since, and off the page", $("body").value === "要改字\n後來打的" && !rows("要改字").length, `${$("body").value} ${show("要改字")}`);
   await submit(); await wait(300);
@@ -149,7 +154,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   await say("卡住", { store: false, answer: new Promise(() => {}) }); await wait(300);
   await say("排在後面"); await wait(100);
   check("the next one is shown too, and waits its turn", one("排在後面")?.textContent.includes("傳送中") && !keys("排在後面").length, show("排在後面"));
-  await wait(900);
+  await until(() => one("卡住")?.classList.contains("failed") && real("排在後面"));
   check("no answer for long: not sent, and the next one goes", one("卡住")?.classList.contains("failed") && real("排在後面"), `${show("卡住")} / ${show("排在後面")}`);
   await press("卡住", "重送"); await wait(400);
 }
@@ -163,11 +168,11 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
 // ---- files, and a reply ----
 {
   w.document.querySelector('[data-id="first"] .reply-btn').click();
-  pick("a.pdf"); pick("b.pdf"); await say("有附件", { store: false, answer: lost() }); await wait(200);
+  pick("a.pdf"); pick("b.pdf"); await say("有附件", { store: false, answer: lost() }); await failed("有附件");
   check("files and the message it answers are shown while it is not there yet", one("有附件")?.textContent.includes("a.pdf") && one("有附件").textContent.includes("b.pdf") && !!one("有附件").querySelector(".quote"), show("有附件"));
   await press("有附件", "重送"); await wait(400);
   check("sent again without uploading them again", slots.join() === "a.pdf,b.pdf" && inserts.at(-1).attachments.length === 2 && inserts.at(-1).reply_to_id === "first", slots.join());
-  slots.length = 0; uploadError = new Error("offline"); pick("c.pdf"); await say("上傳失敗"); await wait(200);
+  slots.length = 0; uploadError = new Error("offline"); pick("c.pdf"); await say("上傳失敗"); await failed("上傳失敗");
   check("an upload that fails: not sent, nothing was written", one("上傳失敗")?.classList.contains("failed") && !keys("上傳失敗").length, show("上傳失敗"));
   uploadError = null; await press("上傳失敗", "重送"); await wait(400);
   check("the upload is tried again too", slots.join() === "c.pdf,c.pdf" && keys("上傳失敗").length === 1 && T.messages.at(-1).body === "上傳失敗", slots.join());
@@ -178,12 +183,15 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   const quiet = async () => { for (const tell of [() => heard.messages?.({}), () => w.document.dispatchEvent(new Event("visibilitychange")), () => w.dispatchEvent(new Event("online"))]) { tell(); await wait(200); } await wait(1600); };
   for (const [what, text, refuse, asks] of [
     ["when asking for its place", "位置不給", () => { noSlot = program; }, [1, 0]],
+    ["when the hub gets it", "檔案不收", () => { toHub = program; }, [1, 0]],
     ["when the message is written", "訊息不收", () => { next.push({ store: false, answer: Object.assign(new Error(program), { code: "22023" }) }); }, [1, 1]],
   ]) {
-    slots.length = 0; refuse(); pick("c.pdf"); await say(text); await wait(200); await quiet();
+    slots.length = 0; refuse(); pick("c.pdf"); await say(text); await wait(200);
+    check(`refused ${what}: it says so at once`, one(text)?.classList.contains("failed"), show(text));
+    await quiet();
     check(`refused ${what}: it stays, with its text and file, and says why`, one(text)?.classList.contains("failed") && one(text).textContent.includes("c.pdf") && one(text).textContent.includes("不能傳執行檔（exe、apk、msi、dmg 等）"), show(text));
     check(`refused ${what}: it isn't sent again by itself`, slots.length === asks[0] && keys(text).length === asks[1], `${slots} ${keys(text)}`);
-    noSlot = null; type(""); await press(text, "放回輸入框"); await wait(200);
+    noSlot = toHub = null; type(""); await press(text, "放回輸入框"); await wait(200);
     check(`refused ${what}: back in the box, the file can be taken out and the text sent`, box() === JSON.stringify([text, "c.pdf", ""]), box());
     w.document.querySelector("#attach-list .x").click(); await submit(); await wait(300);
     check(`refused ${what}: and it goes without the file`, real(text) && !inserts.at(-1).attachments, show(text));
@@ -193,7 +201,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
 {
   const a = held(); await say("在 general 送", { store: false, answer: a.answer }); await go("dev");
   check("another channel doesn't show it", !rows("在 general 送").length, show("在 general 送"));
-  a.go(lost()); await wait(200);
+  a.go(lost()); await until(() => !$("toast").hidden && $("toast").textContent.includes("#general"));
   check("a failure is said there, with the channel's name", $("toast").textContent.includes("#general") && !$("toast").hidden && !rows("在 general 送").length, $("toast").textContent);
   await go("general");
   check("and it waits in its own channel", one("在 general 送")?.classList.contains("failed"), show("在 general 送"));
@@ -211,27 +219,27 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   await go("dev"); await say("別的頻道照送"); await wait(200);
   check("an upload that hangs holds up no other channel", real("別的頻道照送"), show("別的頻道照送"));
   await go("general");
-  await wait(700);
+  await until(() => one("上傳卡住")?.classList.contains("failed") && real("同頻道的下一則"));
   check("after a while it is not sent, with a way to send it again, and the next one goes", one("上傳卡住")?.classList.contains("failed") && one("上傳卡住").textContent.includes("重送") && one("上傳卡住").textContent.includes("沒送出：網路逾時") && real("同頻道的下一則"), `${show("上傳卡住")} / ${show("同頻道的下一則")}`);
-  pick("big.pdf", 60000); await say("大檔"); await wait(840);
+  pick("big.pdf", 60000); await say("大檔"); await wait(3840); // a small one has failed by now: after 0.7 seconds here, and the 3 before it is said
   check("a big file gets longer", !one("大檔")?.classList.contains("failed"), show("大檔"));
-  await wait(700);
+  await failed("大檔");
   check("but not for ever", one("大檔")?.classList.contains("failed"), show("大檔"));
   stuckUpload = false; await press("上傳卡住", "重送"); await press("大檔", "重送"); await wait(400);
   check("sent again, both arrive once with their file", real("上傳卡住") && real("大檔") && inserts.at(-1).attachments.length === 1, `${show("上傳卡住")} / ${show("大檔")}`);
-  stuckSlot = true; pick("slot.pdf"); await say("位置卡住"); await wait(900); stuckSlot = false;
+  stuckSlot = true; pick("slot.pdf"); await say("位置卡住"); await failed("位置卡住"); stuckSlot = false;
   check("nor is the place for a file waited for without end", one("位置卡住")?.classList.contains("failed"), show("位置卡住"));
   await press("位置卡住", "重送"); await wait(300);
 }
 check("nothing was written twice", new Set(T.messages.map((m) => m.idempotency_key)).size === T.messages.length);
 // ---- signing out ----
 {
-  await say("還沒送出", { store: false, answer: lost() }); await wait(200);
+  await say("還沒送出", { store: false, answer: lost() }); await failed("還沒送出");
   const a = held(); await say("在路上", { store: false, answer: a.answer }); await say("在排隊");
   const before = inserts.length;
   authCb("SIGNED_OUT", null); await wait();
   authCb("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "next@example.com" } }); await wait(400);
-  a.go(lost()); await wait(300);
+  a.go(lost()); await wait(3400); // past the 3 seconds before a failure is said
   check("the next person sees nothing of it, and nothing goes out in their name", !$("app").hidden && !rows("還沒送出").length && !rows("在路上").length && !rows("在排隊").length && inserts.length === before, `${inserts.length - before} ${show("在")}`);
 }
 
