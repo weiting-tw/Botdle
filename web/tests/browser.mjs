@@ -1992,13 +1992,14 @@ for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], [
   const wrong = await misplaced($);
   check(`${name}: each has its room`, !wrong.length, wrong.join("\n  "));
 });
-await Promise.all([320, 360, 390].flatMap((width) => ["zh-TW", "en-US"].map((locale) => part(`message buttons stay put, a phone, ${width}, ${locale}`, { ...PHONE, viewport: { width, height: 740 }, locale }, async (b) => {
+// One after another: crowded() changes what the site gives to every page.
+for (const width of [320, 360, 390]) for (const locale of ["zh-TW", "en-US"]) await part(`message buttons stay put, a phone, ${width}, ${locale}`, { ...PHONE, viewport: { width, height: 740 }, locale }, async (b) => {
   const { page, $ } = b, name = `message buttons, a phone, ${width}, ${locale}`;
   await crowded(b, true);
   const all = await $("#messages .msg:has(.reply-btn)").count(), wrong = await misplaced($), near = await overlaps(page, "#messages", ".third");
   check(`${name}: three under each, always there`, all > 10 && (await inSight(page)).split(",").length === all && await $("#messages .third").count() === all, await inSight(page));
   check(`${name}: each has its room, and takes nothing of a neighbour's`, !wrong.length && !near.length, [...wrong, ...near].join("\n  "));
-}))));
+});
 
 // ---- the conversation while it is read, and where its top edge falls ----
 const TRIP = "c-trip";
