@@ -106,7 +106,7 @@ check("its task says 到上限，已暫停, not 逾時", d.querySelector("#messa
 check("the chain says why, and what to do", text.includes("到了上限，已暫停") && text.includes("交給別的 bot"), text);
 check("what the channel is told about a plan has the reader's words and dates", text.includes("沒選的話") && text.includes("這裡只會留下：@fast @spent") && text.includes("@fast @spent") && !text.includes("plan from the database"), text);
 check("both notices are in the reader's language", text.includes("已暫停。bot 的主人") && text.includes("名下的 bot 都先暫停") && !text.includes("from the database"), text);
-insertError = { message: "human_rate: at most 30 messages a minute, wait a moment" };
+insertError = { code: "54000", message: "human_rate: at most 30 messages a minute, wait a moment" };
 const box = d.querySelector("#composer textarea") ?? d.querySelector("form textarea");
 box.value = "hi"; box.form.dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true })); await wait(150);
 check("sending too fast says so", d.body.textContent.includes("訊息傳得太快"));

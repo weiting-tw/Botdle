@@ -22,13 +22,18 @@
   <h1 id="title" data-i18n="loading"></h1>
   <div id="details" hidden>
     <dl id="info"></dl>
-    <p data-i18n="oauth.lead"></p>
-    <ul>
+    <fieldset id="place" aria-describedby="place-msg" hidden><legend data-i18n="oauth.place.pick"></legend>
+      <p id="place-msg" class="error" role="alert"></p>
+      <div id="places"></div>
+    </fieldset>
+    <p id="place-note" hidden></p>
+    <p id="lead" data-i18n="oauth.lead"></p>
+    <ul id="points">
       <li data-i18n="oauth.point2"></li>
       <li data-i18n="oauth.point3"></li>
       <li data-i18n="oauth.point4"></li>
     </ul>
-    <details class="learn-more"><summary data-i18n="more.about"></summary><p data-i18n="oauth.point1"></p></details>
+    <details id="starts" class="learn-more"><summary data-i18n="more.about"></summary><p data-i18n="oauth.point1"></p></details>
     <div class="row">
       <button id="deny" data-i18n="oauth.deny"></button>
       <button id="approve" class="primary" data-i18n="oauth.allow"></button>
