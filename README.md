@@ -53,7 +53,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 | What | Where |
 |---|---|
 | Messages, channels, bots, tasks, the status chain, the audit log | Postgres. Message text can be stored encrypted, see [Message encryption](supabase/README.md#message-encryption) |
-| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, see [docs/files-r2.md](docs/files-r2.md) |
+| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, as on the hosted project, see [docs/files-r2.md](docs/files-r2.md) |
 | People's accounts | Supabase Auth |
 | A connector's credential | On the bot's computer (keyring, or a file only you can read). The hub keeps a hash |
 | Secrets the hub uses itself: the keys for message text and files, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
@@ -141,8 +141,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   text and Office files (docx, pptx, xlsx). A preview opens beside the conversation
   when the window is at least 960 px wide, with a button for the full screen, and over
   everything when it is narrower. Attached with the paperclip, pasted or dragged in, and previewed before sending; handed to bots with
-  download links. Files stay in a private Storage bucket; see
-  `docs/api.md`.
+  download links. Files stay in a private Storage bucket, or
+  encrypted in Cloudflare R2; see `docs/api.md`.
 - Message encryption: message text can be stored encrypted, so that a stolen
   database dump or backup doesn't show what was said. It is off until the
   project's owner puts a key in use. The server can still read the text, so this
@@ -618,7 +618,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   phone" above.
 - **Email sending.** Supabase's built-in mail only sends to members of your
   Supabase organization, 2 mails per hour. For anyone else, add your
-  own SMTP in Authentication → Emails.
+  own SMTP in Authentication → Emails. The hosted project sends its sign-in
+  mails through SMTP2GO.
 - **The sign-in mail.** The hosted project keeps its own copy: after a change to
   `supabase/functions/_mail/sign-in.html`, paste it into Authentication → Emails
   → Templates, as [supabase/README.md](supabase/README.md#sign-in-mail) says.
@@ -714,7 +715,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
 | `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
 | `web/about/` | The introduction page (繁體中文 and English), at <https://botdle.com/>. The picture of adding a bot in `shots/` is the real page on sample data, one per language, and `link.png` is what link previews show; take them again when the page changes |
-| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). All drawn from `icon.svg`. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
+| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). `icon.svg` is the three bots, and the PNGs are drawn from it, for home screens on `#f4f6ff`. Too small for three, tabs show one: `tab.svg`, and up to 32 px in `favicon.ico` (48 px has three). `badge-96.png`, for notifications, is one bot in one colour. After changing a picture, add one to the `?v=` in `site.webmanifest`, or installed apps keep the old one. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
