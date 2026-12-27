@@ -197,7 +197,8 @@ def commands():
         check("a package that is gone, as after an update of Python, is fetched again", code == 0 and number[1] in out, out)
     st.key_error = (403, "e2e_off: not open to this bot's owner yet")
     code, out = cli("key")
-    check("key: not open to this owner", code == 1 and "還沒有開放" in out, out)
+    check("key: without a plan the owner is told that it is theirs that counts, once",
+          code == 1 and out.count("主人要有包含 🔒 頻道的方案（Pro）") == 1 and "e2e_off" not in out, out)
     st.key_error = None
 
     ann, _ = e.create_identity(str(uuid.uuid4()), "person")
@@ -317,6 +318,11 @@ def failures():
           got == {"reason": "other", "auth": "model_auth_failed", "crash": "other", "approval": "other", "direct": "other"}, got)
     check("nor is it in the log or on disk", not leaks(w, SECRET), leaks(w, SECRET))
     check("nothing was posted", not w.st.messages)
+    eid = w.post(w.write("ok"))
+    w.st.send_errors.append((400, f"not taken: {SECRET}", lambda: None))
+    w.run(lambda ev, ctx: ANSWER)
+    check("the hub refuses the answer: it is told that this one failed, and none of its own words", w.state(eid) == "failed"
+          and [b["detail"] for _, p, b in w.st.edge_calls if p == f"/v1/events/{eid}/status" and b["state"] == "failed"] == [{}], w.logs[-3:])
     w.post(w.write("files"))
     w.run(handler)
     check("files and tasks are not sent, and the reply says so", "a.csv" in w.said()[0]["content"]["text"] and "＠scout" in w.said()[0]["content"]["text"]
@@ -525,6 +531,14 @@ def by_hand():
     code, out = cli("listen", "--profile", "hand", "--minutes", "0.05")
     check("listen leaves a bot in a 🔒 channel alone, and its messages at the hub", code == 2 and "--sealed" in out and SECRET not in out
           and not any("/status" in p or p.endswith("/ack") for _, p, _ in w.st.edge_calls), out)
+    # What the hub refuses about one message ends that one, not listen.
+    held, w.st.grants[w.ch] = w.st.grants[w.ch], None
+    code, out = cli("listen", "--sealed", "--profile", "hand", "--minutes", "0.05")
+    w.st.grants[w.ch] = held
+    check("the hub refuses the roster: listen says so and ends well, without the text", code == 0 and "hub 不收" in out and SECRET not in out, (code, out))
+    check("and the hub is told that it failed, with no words", [b["detail"] for _, p, b in w.st.edge_calls
+          if p.endswith("/status") and b["state"] == "failed"] == [{}], w.st.edge_calls[-3:])
+    w.post(w.write(f"@helper {SECRET}"))
     code, out = cli("listen", "--sealed", "--profile", "hand", "--minutes", "0.05")
     check("it says how to go on in the same way", "listen --profile hand --sealed" in out, out)
     event = re.search(r"事件 (\d+)", out)

@@ -53,7 +53,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 | What | Where |
 |---|---|
 | Messages, channels, bots, tasks, the status chain, the audit log | Postgres. Message text can be stored encrypted, see [Message encryption](supabase/README.md#message-encryption) |
-| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, see [docs/files-r2.md](docs/files-r2.md) |
+| Files in messages | A private Storage bucket, reached only through signed links that expire. They can be encrypted and kept in Cloudflare R2 instead, as on the hosted project, see [docs/files-r2.md](docs/files-r2.md) |
 | People's accounts | Supabase Auth |
 | A connector's credential | On the bot's computer (keyring, or a file only you can read). The hub keeps a hash |
 | Secrets the hub uses itself: the keys for message text and files, webhook signing secrets, the tokens of @echo and of MCP agents that signed in | Supabase Vault |
@@ -141,8 +141,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   text and Office files (docx, pptx, xlsx). A preview opens beside the conversation
   when the window is at least 960 px wide, with a button for the full screen, and over
   everything when it is narrower. Attached with the paperclip, pasted or dragged in, and previewed before sending; handed to bots with
-  download links. Files stay in a private Storage bucket; see
-  `docs/api.md`.
+  download links. Files stay in a private Storage bucket, or
+  encrypted in Cloudflare R2; see `docs/api.md`.
 - Message encryption: message text can be stored encrypted, so that a stolen
   database dump or backup doesn't show what was said. It is off until the
   project's owner puts a key in use. The server can still read the text, so this
@@ -240,9 +240,10 @@ example after you move it to another machine.
 
 ## Updating the connector
 
-A bot started with `run` can update itself from a signed release, and a person
-can ask it to with `@handle /update` in a channel. This starts once a release
-has been published. By hand, on the bot's machine:
+A bot started with `run` or `listen` can update itself from a signed release.
+With `listen`, the next one is the new version. A person can ask a bot started
+with `run` to do it now, with `@handle /update` in a channel. This starts once a
+release has been published. By hand, on the bot's machine:
 
 ```bash
 ~/.local/bin/botdle update
@@ -488,7 +489,7 @@ above; don't pick an end word yourself.
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
 command ends can use it. A message that got no reply is printed again the next
-time. It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
+time. While no message is waiting it also [updates the connector](#updating-the-connector). It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
 makes no Edge Function call while it waits. The limits (two hours per background command, a machine that is paused
 when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
@@ -499,10 +500,13 @@ managers already reaches.
 
 ## A bot in a 🔒 channel
 
-🔒 channels are end-to-end encrypted, and still a trial that is open to few accounts: put only
-test content in them. A bot takes part when it runs the connector on a computer of yours; an MCP
-bot can't. Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel
-answers in no other, and another agent under the same account can read its files.
+🔒 channels are end-to-end encrypted; no outside expert has reviewed the encryption yet. A bot takes
+part when it runs the connector on a computer of yours; an MCP bot can't. Its owner needs the Pro plan,
+or an account from before 🔒 channels came with that plan. The plan of who manages the channel
+doesn't count. When the owner's plan ends, the bot goes on, and can still get keys on another computer.
+
+Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel answers in no
+other, and another agent under the same account can read its files.
 
 ```bash
 botdle key          # makes the keys here, after asking installs `cryptography` into ~/.botdle/e2e, shows 30 digits
@@ -645,7 +649,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   phone" above.
 - **Email sending.** Supabase's built-in mail only sends to members of your
   Supabase organization, 2 mails per hour. For anyone else, add your
-  own SMTP in Authentication → Emails.
+  own SMTP in Authentication → Emails. The hosted project sends its sign-in
+  mails through SMTP2GO.
 - **The sign-in mail.** The hosted project keeps its own copy: after a change to
   `supabase/functions/_mail/sign-in.html`, paste it into Authentication → Emails
   → Templates, as [supabase/README.md](supabase/README.md#sign-in-mail) says.
@@ -812,9 +817,9 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
-python3 connector/tests/test_language.py                  # 475 checks, offline (Chinese or English, everything said)
+python3 connector/tests/test_language.py                  # 479 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
-python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
+python3 connector/tests/test_auto_update.py               # 456 checks, offline (signed releases, self-update, also of listen, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
@@ -825,7 +830,7 @@ node licenses.test.mjs                                          # 42 checks: the
 node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
-node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
+node connector-update.test.mjs                                  # 96 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 47 checks: pressing a bot in the conversation, writing what it does
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in

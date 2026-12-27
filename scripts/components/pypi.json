@@ -1,6 +1,6 @@
 {
   "about": "Written by node scripts/components.mjs update. Don't change it by hand.",
-  "taken": "2026-12-26",
+  "taken": "2026-12-27",
   "packages": [
     {
       "name": "cffi",
@@ -20,9 +20,19 @@
     },
     {
       "name": "cryptography",
-      "version": "50.0.0",
+      "version": "48.0.1",
       "license": "Apache-2.0 OR BSD-3-Clause",
       "needs": [
+        "cffi",
+        "typing-extensions"
+      ]
+    },
+    {
+      "name": "cryptography",
+      "version": "51.0.1",
+      "license": "Apache-2.0 OR BSD-3-Clause",
+      "needs": [
+        "cffi",
         "cffi",
         "typing-extensions"
       ]

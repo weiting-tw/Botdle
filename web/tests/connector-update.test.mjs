@@ -70,6 +70,16 @@ bot("thawed", NEW("update_failed::write"), { channels: ["ch9", "ch1"] });
 bot("stored", NEW("update_failed::write"), { channels: ["ch8", "ch2"] });
 bot("planned", NEW("update_failed::write")); agents.at(-1).plan_pause = "quota";
 bot("autooff", NEW("auto_update"), { offline: true });
+// `botdle listen`: the same, without update_command.
+bot("lauto", ["os:linux", "auto_update"]);
+bot("lautocur", ["os:linux", "auto_update"], { version: "0.10.0" });
+bot("loff", ["os:linux", "update_manual:off"]);
+bot("loffcur", ["os:linux", "update_manual:off"], { version: "0.10.0" });
+bot("lclone", ["os:linux", "update_manual:clone"], { version: "0.10.0" });
+bot("ltool", ["os:linux", "update_manual:tool"], { version: "0.10.0" });
+bot("lcrash", ["os:linux", "update_failed:0.10.0:crash"]);
+bot("lwrite", ["os:linux", "update_failed:0.10.0:write"]);
+bot("oldcur", ["os:linux"], { version: "0.10.0" });
 for (const h of ["slow", "quick", "unread", "keys"]) bot(h, NEW("update_failed::write"));
 
 const T = {
@@ -239,6 +249,25 @@ m = await sent("clone");
 check("clone: the request is to git pull", m && m[1].body.includes("git pull --ff-only") && !m[1].body.includes("install.sh"), JSON.stringify(m));
 m = await sent("win");
 check("Windows: the request has no shell line", m && !m[1].body.includes("curl") && m[1].body.includes("botdle.py"), JSON.stringify(m));
+// --- a bot that receives with `botdle listen`
+await open("lauto");
+check("listen: it updates itself, against the published version, and nothing is to do", !pill("lauto") && text().includes("有新版 0.10.0") && text().includes("幾小時內自己更新"), text());
+check("listen: no button, as /update would go to its agent", !askBtn() && codes().join("|") === UPDATE, text() + codes());
+for (const h of ["lautocur", "loffcur"]) {
+  await open(h);
+  check(`${h}: at the published version nothing shows, though main is ahead`, !pill(h) && !block(), text());
+}
+await open("loff");
+check("listen, turned off: told with the published version, and how to turn it on", pill("loff") && text().includes("有新版 0.10.0") && codes().join("|") === `~/.local/bin/botdle auto-update on|${UPDATE}`, text() + codes());
+for (const h of ["lclone", "ltool", "oldcur"]) {
+  await open(h);
+  check(`${h}: still compared with main`, pill(h) && text().includes("有新版 0.11.0"), text());
+}
+m = await sent("lcrash");
+check("listen, a version that failed: its agent is asked to have it tried again, not to install it", m && !m[1].body.includes("/update") && m[1].body.includes("`~/.local/bin/botdle auto-update retry`") && !m[1].body.includes("botdle update"), JSON.stringify(m));
+m = await sent("lwrite");
+check("listen, another failure: a request to run botdle update", m && !m[1].body.includes("/update") && m[1].body.includes(UPDATE), JSON.stringify(m));
+
 insertError = "boom";
 await open("start"); askBtn()?.click(); await wait(80);
 check("a refused message keeps the button and says why", !!askBtn() && $("toast").textContent === "沒送出：發生錯誤，請再試一次", $("toast").textContent);

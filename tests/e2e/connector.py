@@ -48,12 +48,15 @@ def main():
 
 
 def walk(url):
-    ann_id, channel = str(uuid.uuid4()), str(uuid.uuid4())
-    sql("insert into auth.users (id, email, aud, role) values (%s, %s, 'authenticated', 'authenticated')", ann_id, f"{ann_id}@example.test")
-    ws = sql("select public.hub_bootstrap(%s)", ann_id)["workspace"]["id"]
+    boss_id, ann_id, channel = (str(uuid.uuid4()) for _ in range(3))
+    for i in (boss_id, ann_id):
+        sql("insert into auth.users (id, email, aud, role) values (%s, %s, 'authenticated', 'authenticated')", i, f"{i}@example.test")
+    ws = sql("select public.hub_bootstrap(%s)", boss_id)["workspace"]["id"]
+    sql("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'admin')", ws, ann_id)
+    sql("insert into private.e2e_people (user_id) values (%s)", boss_id)
     code = sql("select public.hub_connect_create(%s, %s, 'helper', null, '{}', '[]')", ann_id, ws)["connect_code"]
     botdle("connect", code, "--hub", url, "--capabilities", "echo", "--profile-file", str(TMP / "name"))
-    says("no keys for a bot whose owner can't try it yet", "還沒有開放", botdle("key", "--yes", code=1))
+    says("no keys for a bot whose owner may have none, though the workspace's owner may", "主人要有包含 🔒 頻道的方案", botdle("key", "--yes", code=1))
     sql("insert into private.e2e_people (user_id) values (%s)", ann_id)
     number = re.search(r"\n    ([\d ]{35,})\n", botdle("key", "--yes"))[1]
 
@@ -84,6 +87,9 @@ def walk(url):
 
     said, event, out = ask(f"@helper {WORDS}", "--command", "cat")
     same("the bot reads it on its computer and answers", said, f"@helper {WORDS}")
+    sql("delete from private.e2e_people where user_id = %s", ann_id)
+    same("its owner may no longer have keys: the bot goes on in the channel", ask("方案結束", "--command", "cat")[0], "方案結束")
+    sql("insert into private.e2e_people (user_id) values (%s)", ann_id)
     upload = ann("prepare", roster=roster)
     sql("select public.e2e_grant(%s, %s)", channel, upload, user=ann_id)
     ann("accept", delivery=ann("for_member", upload=upload, ref=ann_id))
