@@ -293,8 +293,8 @@ function friendly(err) {
   if (limit) return t("err.toobig", { n: limit[1] });
   const taken = raw.match(/^task_taken: (@\S+)/);
   if (taken) return t("err.task.taken", { who: taken[1] });
-  const full = raw.match(/^task_limit: at most (\d+) .*?, on the plan (.+)$/); // of whose workspace it is
-  if (full) return t("err.task.limit", { n: Number(full[1]), plan: full[2] });
+  const full = raw.match(/^task_limit(?:: at most (\d+) .*?, on the plan (.+)$)?/); // of whose workspace it is
+  if (full) return full[1] && myWorkspace() ? t("err.task.limit", { n: Number(full[1]), plan: full[2] }) : t("work.full.others");
   const cant = raw.match(/^(\w+): this bot can't be given the task/); // why it can't, as under a message
   if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
   const known = ERRORS.find(([re]) => re.test(raw));
@@ -305,9 +305,10 @@ function friendly(err) {
   if (!noWords.has(e)) { noWords.add(e); console.error("no words for this error:", e.code ?? "", raw); }
   return t("err.unknown");
 }
-// The plan has room for so many unfinished tasks at a time, as task_quota() says it. It tells only the owner of the workspace how
-// many there really are, so only they can be told that finishing one makes room. The others get the words of the hub's refusal, which are always true.
-const fullSays = ({ used, limit: n, plan }) => t(used === n && S.workspace.owner_id === S.session.user.id ? "work.full" : "err.task.limit", { plan, n });
+const myWorkspace = () => !!S.workspace && S.workspace.owner_id === S.session?.user.id;
+// The plan has room for so many unfinished tasks at a time. Whoever is not the owner of the workspace sees only whether it is full.
+// Finishing one makes room only where it is not over the limit.
+const fullSays = ({ used, limit: n, plan }) => n === undefined ? t("work.full.others") : t(used === n ? "work.full" : "err.task.limit", { plan, n });
 const hhmm = (iso) => iso ? time(iso) : "";
 const fmtTime = (iso) => iso ? time(iso, true) : "";
 const dayTime = (at) => dayOf(at) === dayOf(Date.now()) ? time(at) : `${date(at, { month: "numeric", day: "numeric" })} ${time(at)}`;
@@ -2838,7 +2839,7 @@ function cardView(m) {
     const ids = [...new Set([...(m.mentioned_agent_ids ?? []),
       ...S.log.filter((l) => l.message_id === m.id && l.detail?.agent_id).map((l) => l.detail.agent_id)])]
       .filter((id) => id !== m.sender_agent_id);
-    if (notListed(m)) body.push(el("div", { class: "muted small" }, t("work.notlisted")));
+    if (notListed(m)) body.push(el("div", { class: "muted small" }, t(ids.length ? "work.notlisted" : "work.notlisted.nobot")));
     if (!ids.length) return card(pill([t("task.nobot"), "bad"]), null, ...body);
     return card(S.filling ? null : ids.map((id) => pill(taskStatus(m, id), ids.length > 1 ? botName(id) : null)), ids.map(botName).join(t("list.comma")), ...body);
   }
@@ -4971,9 +4972,12 @@ async function readWork() {
   if ($("task-add-sheet").open) drawAddTask();
   if (work.again) workSoon();
 }
-const askQuota = async () => quotaOf(must(await sb.rpc("task_quota", { p_workspace_id: S.workspace.id })));
-const quotaOf = (x) => x?.limit >= 0 && x.used >= 0 ? x : null; // null: no limit, or limits are off
-const fullNow = () => { const q = S.work?.quota; return q && q.used >= q.limit ? q : null; };
+// Asked while someone waits for the answer, so not for long: "add" can't be pressed meanwhile.
+const askQuota = async () => quotaOf(must(await within(5000, sb.rpc("task_quota", { p_workspace_id: S.workspace.id }))));
+// As the hub says it: { used, limit, plan } to the owner, { full } to the others. null: no limit, or limits are off.
+const quotaOf = (x) => typeof x?.full === "boolean" ? { full: x.full }
+  : !(x?.limit >= 0 && x.used >= 0) ? null : myWorkspace() ? { ...x, full: x.used >= x.limit } : { full: x.used >= x.limit };
+const fullNow = () => S.work?.quota?.full ? S.work.quota : null;
 // Live, over all channels: that some task changed, and that a message failed. Only a sign to read the list again. On its own
 // connection: a server without this table would refuse all that is asked for together with it. When it goes down, the
 // next read of everything (tick) starts another.
@@ -5141,10 +5145,10 @@ async function changeTask(x, what, body) {
   renderWork(); drawTask(); readWorkAgain();
   return now;
 }
-// was: how it stood before, null when it is new. The number of the plan follows at once, the next read says it again.
+// was: how it stood before, null when it is new. The owner's number of the plan follows at once, the next read says it again.
 function putTask(x, was) {
   const more = (x.state !== "done") - (!!was && was.state !== "done"), quota = S.work?.quota;
-  if (S.work) S.work = { ...S.work, quota: quota && { ...quota, used: quota.used + more }, tasks: [x, ...S.work.tasks.filter((y) => y.task_id !== x.task_id)] };
+  if (S.work) S.work = { ...S.work, quota: quota?.limit === undefined ? quota : quotaOf({ ...quota, full: undefined, used: quota.used + more }), tasks: [x, ...S.work.tasks.filter((y) => y.task_id !== x.task_id)] };
   if (task.x?.task_id === x.task_id) task.x = x;
 }
 // ---- drawing it ----
@@ -5203,11 +5207,11 @@ function drawWork(groups) {
   const to = on.isConnected && !on.closest("details:not([open])") ? on : row && all.includes(row) ? row.querySelector(`[data-do="${on.dataset.do}"]`) ?? row.firstChild : all[Math.min(Math.max(at, 0), all.length - 1)]?.firstChild;
   (to ?? $("work-none").querySelector("button") ?? view).focus({ preventScroll: true });
 }
-// How much of the plan is taken; when that is all, what then.
+// How much of the plan is taken, for its owner; when that is all, what then.
 function drawQuota() {
-  const q = S.work?.quota, box = $("work-quota"), full = $("work-full"), why = fullNow();
+  const q = S.work?.quota?.limit === undefined ? null : S.work.quota, box = $("work-quota"), full = $("work-full"), why = fullNow();
   // It counts for all workspaces of the owner: full, there may be fewer to finish here, or none.
-  const more = !!why && workItems().filter(({ kind, x }) => kind === "task" && x.state !== "done").length < q.used, says = q ? JSON.stringify([lang, q, more]) : "";
+  const more = !!q?.full && workItems().filter(({ kind, x }) => kind === "task" && x.state !== "done").length < q.used, says = q || why ? JSON.stringify([lang, q, more]) : "";
   if ((box.dataset.says ?? "") === says) return;
   box.dataset.says = says;
   box.hidden = !q; full.hidden = !why;
@@ -5296,8 +5300,8 @@ async function addTask(e) {
   try {
     // No goal is made for a task that finds no room. Whether there is some is asked again: a place may be free by now.
     if ($("task-add-goal").value === NEW_GOAL && fullNow()) {
-      const q = await askQuota();
-      if (q && q.used >= q.limit) throw Object.assign(new Error("full"), { says: fullSays(q) });
+      const q = await askQuota().catch(() => ({ ...fullNow(), used: NaN })); // no answer: as it was read last, without how many
+      if (q?.full) throw Object.assign(new Error("full"), { says: fullSays(q) });
     }
     const goal_id = await pickedGoal("task-add", m.channel_id);
     const x = await hub("/owner/tasks", { message_id: m.id, title, goal_id, agent_id });
@@ -5310,8 +5314,8 @@ async function addTask(e) {
   } catch (err) {
     const full = /^task_limit/.test(err.message);
     // The refusal doesn't say by how many it is over.
-    const q = full && S.workspace?.owner_id === S.session?.user.id ? await askQuota().catch(() => null) : null;
-    const why = err.says ?? (q?.used >= q?.limit && S.session ? fullSays(q) : full ? friendly(err) : t("work.add.failed", { why: friendly(err) }));
+    const q = full && myWorkspace() ? await askQuota().catch(() => null) : null;
+    const why = err.says ?? (q?.full && S.session ? fullSays(q) : full ? friendly(err) : t("work.add.failed", { why: friendly(err) }));
     if (adding.m === m) $("task-add-msg").textContent = why; else if (S.session) toast(why);
     if (full && S.session) readWorkAgain(); // others have taken what was free
   } finally { if (adding.m === m) { adding.busy = false; drawAddTask(); } }

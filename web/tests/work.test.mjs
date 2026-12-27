@@ -453,13 +453,49 @@ await (async () => {
   check("over it by now, after a change of plan: not that one of them makes room", now === same.replace(FULL, LESS), now);
   says.task_quota = () => ({ data: null, error: { message: "down" } }); now = await full();
   check("how many can't be read: what is true in any case", now === same.replace(FULL, LESS), now); says.task_quota = () => ({ data: structuredClone(QUOTA), error: null });
-  $("task-add-sheet").close(); QUOTA.used = 2; S.workspace.owner_id = "u2"; await show([]); await show(two); // a member: the hub says 2, there may be more
-  check("someone else's plan: nobody says that one of them makes room", quota().includes("2 / 2") && note() === LESS, note());
-  menuOf("plain").click(); item().click(); const said = tidy($("task-add-full"));
-  hubSays = () => ({ error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" }); now = await full();
-  check("nor when it is refused, in the same words", said === LESS && now === same.replace(FULL, LESS), [said, now]);
+  // The answer about how many never comes: only so long is it waited for.
+  const stuck = async (f) => {
+    const { setTimeout: set } = globalThis, ends = [], held = []; says.task_quota = () => new Promise((ok) => held.push(ok));
+    globalThis.setTimeout = (g, ms, ...rest) => ms === 5000 ? ends.push(g) : set(g, ms, ...rest);
+    try { await f(); await until(() => ends.length); const shut = $("task-add-go").disabled; ends.forEach((g) => g()); await until(() => tidy($("task-add-msg"))); await wait(30); return [ends.length, shut, tidy($("task-add-msg")), $("task-add-go").disabled].join("|"); }
+    finally { globalThis.setTimeout = set; says.task_quota = () => ({ data: structuredClone(QUOTA), error: null }); held.forEach((ok) => ok(says.task_quota())); await wait(60); }
+  };
+  await quietly(async () => { now = await stuck(() => { set("task-add-title", "我打的標題"); submit("task-add-form"); }); });
+  check("refused, and how many is never answered: after five seconds what is true in any case, and it can be pressed again", now === `1|true|${LESS}|false`, now);
+  $("task-add-sheet").close(); QUOTA.used = 2; await show([]); await show(two); menuOf("plain").click(); item().click(); set("task-add-goal", "new", "change"); set("task-add-goal-name", "新的"); hub.length = 0;
+  await quietly(async () => { now = await stuck(() => { set("task-add-title", "我打的標題"); submit("task-add-form"); }); });
+  check("nor does it wait longer before a goal is made; none is", now === `1|true|${LESS}|false` && !hub.length, [now, hub]);
+  $("task-add-sheet").close();
+  // The window is open while the list is read.
+  QUOTA.used = 1; await show([two[1]]); menuOf("plain").click(); item().click(); const before = $("task-add-full").hidden; QUOTA.used = 2; await show(two);
+  check("the last place goes while the window is open: it says so by itself", before && tidy($("task-add-full")) === FULL && !$("task-add-full").hidden, [before, tidy($("task-add-full"))]);
+  $("task-add-sheet").close();
+  says.task_quota = () => ({ data: null, error: { message: "down" } }); await show([two[1], task("q5", "doing")]);
+  check("the number can't be read this time: the last one stays, beside the list of now", quota().includes("2 / 2") && note() === FULL && !!li("q5"), [quota(), note()]);
+  says.task_quota = () => ({ data: structuredClone(QUOTA), error: null });
+
+  // ---- whoever is not the owner sees only whether it is full
+  const OTHERS = "任務已滿，有任務完成後才能再加", bare = () => $("work-quota").hidden && !tidy($("work-quota")) && !rest();
+  S.workspace.owner_id = "u2"; hubSays = () => ({ error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" });
+  QUOTA = { full: false }; await show(two);
+  check("not the owner, and there is room: nothing of it", bare() && $("work-full").hidden && !note(), [tidy($("work-quota")), note()]);
+  QUOTA = { full: true }; await show(two);
+  check("full: one sentence without a number", bare() && !$("work-full").hidden && note() === OTHERS, [tidy($("work-quota")), note(), rest()]);
+  now = await late(async () => { answers(task("q1", "done")); press("q1", "done"); await wait(60); });
+  check("one of them is done: it stays as it is until the list is read again", now === `,${OTHERS}`, now);
+  QUOTA = { full: false }; await show([two[1]]); check("read again: gone", $("work-full").hidden && !note(), note());
+  QUOTA = { full: true }; await show([]);
+  check("full with nothing listed: that, and no word of adding one", bare() && note() === OTHERS && tidy($("work-none")) === "這裡沒有任務回到 #general", [note(), tidy($("work-none"))]);
+  await show(two); hubSays = () => ({ error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" });
+  menuOf("plain").click(); item().click(); const told = tidy($("task-add-full")), asks = asked.task_quota.length; now = await full();
+  check("the window says the same, before and after it is refused", told === OTHERS && now === same.replace(FULL, OTHERS), [told, now]);
+  hubSays = () => ({ error: "task_limit" }); now = await full(); check("also where the refusal has no number", now === same.replace(FULL, OTHERS), now);
   $("task-add-sheet").close(); setLang("en"); await wait(60);
-  check("in English too", note() === "The Free plan has room for 2 tasks at a time. Once there are fewer than 2, you can add another", note()); setLang("zh-Hant"); S.workspace.owner_id = U; await show([]); await show(two);
+  check("in English too", note() === "The task list is full. You can add another once tasks are finished", note()); setLang("zh-Hant");
+  QUOTA = { used: 2, limit: 2, plan: "Free" }; await show([]); await show(two); check("a database that answers as before: the same", bare() && note() === OTHERS, [tidy($("work-quota")), note()]);
+  QUOTA.used = 1; await show(two); check("and with room nothing", bare() && $("work-full").hidden, tidy($("work-quota")));
+  QUOTA = { full: true }; S.workspace.owner_id = U; await show(two); check("the owner, to whom it answers without numbers: no broken ones", bare() && note() === OTHERS, [tidy($("work-quota")), note()]);
+  QUOTA = { used: 2, limit: 2, plan: "Free" }; await show([]); await show(two);
   setLang("en"); await wait(60);
   check("in English", note() === "The Free plan has room for 2 tasks at a time. Finish one to add another" && spoken() === "2 unfinished tasks, up to 2 allowed", [note(), spoken()]);
   QUOTA = { used: 1, limit: 1, plan: "Free" }; await show([two[1]]);
@@ -471,10 +507,11 @@ await (async () => {
 
   // ---- a hand-off that is not in the list, because it was full
   const sent = (id, x) => msg(id, "ch1", 1, "@orca 訂車票", { type: "task_request", mentioned_agent_ids: ["a1"], ...x }), LOST = "送出時任務已滿，沒有進任務清單。派工照常。";
-  T.messages.push(sent("h-both", { task_listed: false, body: "@orca 訂車票，訂好跟 @阿明 說", mentioned_people: [{ id: "u2", at: 14, len: 3 }] }), sent("h-out", { task_listed: false }), sent("h-in", { task_listed: true }), sent("h-old", { task_listed: null }));
+  T.messages.push(sent("h-both", { task_listed: false, body: "@orca 訂車票，訂好跟 @阿明 說", mentioned_people: [{ id: "u2", at: 14, len: 3 }] }), sent("h-out", { task_listed: false }), sent("h-in", { task_listed: true }), sent("h-none", { task_listed: false, body: "訂車票", mentioned_agent_ids: [] }), sent("h-old", { task_listed: null }));
   await show(two); click("general"); S.refreshedAt = 0; tick(); const card = (id) => tidy($("messages").querySelector(`[data-id="${id}"] .card`));
   await until(() => card("h-old"));
   check("its card says that it is not in the list, why, and that the bot has it all the same; the others say nothing", card("h-out").includes(LOST) && !card("h-in").includes("清單") && !card("h-old").includes("清單"), [card("h-out"), card("h-in")]);
+  check("one that names no bot: that it is not in the list, and not that a bot has it", card("h-none").includes("沒有指定 bot") && card("h-none").includes("送出時任務已滿，沒有進任務清單。") && !card("h-none").includes("照常"), card("h-none"));
   check("one that calls a person too: whom, and that it is not in the list", card("h-both").includes("訂好跟 @阿明 說") && tidy($("messages").querySelector('[data-id="h-both"] .card .at-person')) === "@阿明" && card("h-both").includes(LOST), card("h-both"));
   check("that is no failure", !$("messages").querySelector('[data-id="h-out"] .card .bad') && !/失敗/.test(card("h-out")), card("h-out"));
   await show([task("later", "open", { source_message_id: "h-out" })]); await until(() => !card("h-out").includes(LOST));
