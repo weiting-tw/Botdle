@@ -104,8 +104,9 @@ login.stop(); $("login").hidden = true;
 // ---- the settings ----
 const DAY = 86400000, iso = (ms) => new Date(Date.now() - ms).toISOString();
 let list = [], calls = [], toasts = [], asked = [], yes = true, must = false, registered = [], still = 0, updates = null;
+let prf; // what the browser says of 🔒 when one is added
 let refused = null; // why the next one is not added
-navigator.credentials.create = async () => { if (fromBrowser(refused)) throw refused; return { ...credential, response: { clientDataJSON: bytes, attestationObject: bytes } }; };
+navigator.credentials.create = async () => { if (fromBrowser(refused)) throw refused; return { ...credential, response: { clientDataJSON: bytes, attestationObject: bytes }, getClientExtensionResults: () => prf === undefined ? {} : { prf } }; };
 const passkey = {
   list: async () => list instanceof Error ? { data: null, error: list } : { data: structuredClone(list), error: null },
   update: async (x) => { calls.push(["update", x]); if (updates) return { data: null, error: updates }; list.find((y) => y.id === x.passkeyId).friendly_name = x.friendlyName; return { data: {}, error: null }; },
@@ -116,7 +117,7 @@ const passkey = {
 const sb = { rpc: async (name, args) => { calls.push([name, args]); return must instanceof Error ? { data: null, error: must } : { data: typeof must === "function" ? must() : must, error: null }; },
   auth: { passkey,
     signInWithOtp: async (x) => { calls.push(["mail", x]); await slow; return { error: mailing }; } } };
-let opening = null, changed = 0;
+let opening = null, changed = 0, keys = false, olds = null, there = null;
 let slow = null, who = "ann", mailing = null, codes = [], made = [];
 globalThis.beside = (url, key, o) => { made.push(o); return { auth: { verifyOtp: async (x) => { calls.push(["verify", x]); const e = codes.shift(); return e ? { data: {}, error: e } : { data: { session: { access_token: "aside", user: { id: who } } }, error: null }; } } }; };
 const el = (tag, attrs = {}, ...kids) => {
@@ -130,7 +131,7 @@ let mine = "ann@example.test";
 const box = $("passkeys"), sheet = $("confirm-sheet"), rows = () => [...box.querySelectorAll("li")], names = () => calls.map(([n]) => n).join(" ");
 $("settings-sheet").open = true; $("set-me").hidden = false;
 let added = 0;
-const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++, added: () => added++, opens: () => opening, changed: () => { changed++; },
+const part = openPasskeys({ sb, el, ago: (at) => `${Math.round((Date.now() - new Date(at)) / 3600e3)}h`, friendly, toast: (x) => toasts.push(x), openSheet, closeSheet, linkToken: (x) => x.startsWith("http") ? "hash" : "", email: () => mine, me: () => "ann", stillIn: () => still++, added: () => added++, opens: () => opening, changed: () => { changed++; }, hasKeys: () => keys, old: () => olds, left: (ids) => { there = ids; },
   ask: async (title, text, go) => { asked.push([title, [text].flat().join("|"), go]); return yes; } });
 onLang(() => part.draw());
 const go = async (f) => { calls = []; toasts = []; asked = []; fetched = []; f(); await wait(); };
@@ -263,6 +264,44 @@ check("it could not be deleted: nothing has changed", !changed && row("b")); upd
 await go(() => row("b").querySelector(".danger").click());
 check("deleted: the 🔒 window hears of it", changed === 1 && !row("b"), changed);
 opening = null;
+
+// ---- whether the one that was added opens them ----
+must = false; const about = () => $("passkeys-note")?.textContent ?? "";
+const YES = /^還差一步：到「🔒 頻道的鑰匙」選這支 passkey，再輸入一次救援碼。$/, NO = /在這個瀏覽器打不開 🔒 頻道，登入不受影響。再加一支.*Google 密碼管理工具或 Apple 的「密碼」，通常就可以/, UNSURE = /能不能打開 🔒 頻道，到「🔒 頻道的鑰匙」試一次就知道/;
+const FEW = [{ id: "a", friendly_name: "Mac", created_at: iso(DAY) }];
+for (const [name, says, has, text] of [["no keys for 🔒, whatever the browser says", { enabled: false }, false, null], ["the browser says it can, no keys for 🔒", { enabled: true }, false, null], ["the browser says it can't", { enabled: false }, true, NO], ["the browser says nothing", undefined, true, UNSURE], ["the browser says it can", { enabled: true }, true, YES]]) {
+  list = structuredClone(FEW); keys = has; prf = says; await part.load(); await add();
+  if (!text) check(`added, ${name}: as always, not a word of it`, rows().length === 2 && toasts.join() === "加好了，下次可以用這支 passkey 登入" && !about() && !box.textContent.includes("🔒"), [toasts, box.textContent]);
+  else {
+    check(`added, ${name}: the short message says only that it was added`, toasts.join() === "加好了，下次可以用這支 passkey 登入", toasts);
+    check(`added, ${name}: it stays under the list, also when that is read again`, (await part.load(), text.test(about())) && $("passkeys-note").previousElementSibling.classList.contains("help") && !/error/.test($("passkeys-note").className), box.textContent);
+  }
+  if (says === undefined) check("... and never that it can't", !/打不開|不支援/.test(about()), about());
+}
+prf = { enabled: false }; await add(); const saidNo = NO.test(about()); setLang("en");
+check("in English too", saidNo && /can't open 🔒 channels in this browser, but still signs you in.*Google Password Manager or Apple's Passwords/.test(about()), about()); setLang("zh-Hant");
+prf = { enabled: true }; await add(); check("the next one can: other words instead", YES.test(about()), about());
+prf = undefined; await add(); const newest = list.at(-1).id, unsure = UNSURE.test(about()); opening = new Set([newest]); part.draw();
+check("it was let open them: nothing is left to try", unsure && !about(), about()); opening = null; prf = { enabled: true }; await add(); const oneLeft = YES.test(about()); opening = new Set([list.at(-1).id]); part.draw(); check("one that can: the step left is gone once it opens them", oneLeft && !about(), about()); prf = undefined; opening = null; part.draw();
+await go(() => row(newest).querySelector(".danger").click()); check("it was deleted: nothing is said of it", !row(newest) && !about(), about());
+list = []; await offer(); prf = { enabled: false }; await go(() => $("passkey-tip-go").click());
+check("added by the line above the messages: it stands under the list too", toasts.join() === "加好了，下次可以用這支 passkey 登入" && NO.test(about()), toasts); tip.hidden = true; prf = undefined; keys = false;
+
+// ---- adding from elsewhere: it doesn't wait for the list ----
+{ list = structuredClone(FEW); const was = passkey.list; let come; passkey.list = () => new Promise((ok) => { come = () => ok({ data: structuredClone(list), error: null }); });
+  registered = [denied()]; await go(() => { part.load(); part.add(); });
+  check("the list is still on its way: the browser is asked at once", names() === "must_confirm register", names());
+  come(); await wait(); check("... cancelled meanwhile: said under the list when it is there", rows().length === 1 && /再按一次/.test($("passkeys-msg").textContent), $("passkeys-msg")?.textContent);
+  passkey.list = was; list = new Error("ill"); registered = [denied()]; await go(() => { part.load(); part.add(); });
+  check("the list can't be read: said below", /再按一次/.test(toasts[0]), toasts); }
+
+// ---- those that carry the keys from before ----
+list = [...structuredClone(FEW), { id: "b", friendly_name: "iPhone", created_at: iso(2 * DAY) }]; olds = new Set(["b", "gone"]); await part.load();
+check("one that carries the old keys says so, and what to do; the others don't", /還帶著舊的鑰匙，請刪掉再加一支/.test(row("b").textContent) && !/舊的/.test(row("a").textContent), box.textContent);
+check("... and it is told which there still are", there?.join() === "a,b", there);
+opening = new Set(["b"]); part.draw(); check("set up again: both are said", /也能打開/.test(row("b").textContent) && /還帶著舊的鑰匙/.test(row("b").textContent), row("b").textContent); opening = null;
+setLang("en"); check("in English too", /Still carries your old keys\. Delete it and add a new one/.test(row("b").textContent), row("b").textContent); setLang("zh-Hant");
+there = null; list = new Error("ill"); await part.load(); check("a list that can't be read says nothing of which there are", there === null, there); olds = null;
 
 list = new Error("ill"); await part.load();
 check("can't be read: said, with a button to try again", /讀不到 passkey：\(ill\)/.test(box.textContent) && box.querySelectorAll("button").length === 1 && !part.any(), box.textContent);

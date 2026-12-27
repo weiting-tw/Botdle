@@ -121,6 +121,8 @@ function answer(p, req) { // -> [status, body, headers]
   if (path === "/auth/v1/otp") return [200, {}];
   if (path === "/auth/v1/settings") return [200, { passkeys_enabled: !!p.passkeys }]; // p.passkeys: the list of them, where they are on
   if (path === "/auth/v1/passkeys" && p.passkeys) return [200, p.passkeys];
+  if (path === "/auth/v1/passkeys/registration/options" && p.passkeys) return [200, { challenge_id: "ch2", options: { challenge: "Y2hhbGxlbmdl", rp: { id: "127.0.0.1", name: "Botdle" }, user: { id: "dTE", name: "me", displayName: "me" }, pubKeyCredParams: [{ type: "public-key", alg: -7 }] }, expires_at }];
+  if (path === "/auth/v1/passkeys/registration/verify" && p.passkeys) { const made = { id: `made${p.passkeys.length}`, friendly_name: "Bitwarden", created_at: new Date().toISOString() }; p.passkeys = [...p.passkeys, made]; return [200, made]; }
   if (path === "/auth/v1/passkeys/authentication/options" && p.passkeys) return [200, { challenge_id: "ch1", options: { challenge: "Y2hhbGxlbmdl", rpId: "127.0.0.1", timeout: 300000, userVerification: "preferred" }, expires_at: expires_at }];
   if (path === "/auth/v1/passkeys/authentication/verify" && p.passkeys) return [200, session];
   if (path === "/auth/v1/user") return [200, user];
@@ -3772,6 +3774,42 @@ const byCode = async ({ $ }) => { await $("#email").fill("demo@example.com"); aw
     });
   }
 }
+// Signed in where the keys of 🔒 channels are not open yet: a line says so, after the one about a passkey, and so does an empty 🔒 channel.
+for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
+  const what = `🔒 not open here, ${size}, ${locale}`, { text } = locale === "en-US" ? en : zhHant;
+  await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2, answers: asksOnce().answers }, async (b) => {
+    const { page, $, p } = b, look = sweeper(b, what, ["light", "dark"]), tip = $("#locked-tip");
+    const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `lock-${name}-${size}-${locale}-${colorScheme}`); } };
+    lockable(p); p.passkeys = []; p.rpc.must_confirm = false;
+    p.tables.e2e_identities.push({ id: "i1", user_id: U, enc: "made", sig: "elsewhere", created_at: iso(), retired_at: null });
+    p.tables.channels.push({ ...p.tables.channels[0], id: "22222222-2222-4222-8222-222222222222", name: "plans", e2e: true });
+    await b.context.addInitScript(knowsPasskeys, [true]);
+    await page.goto(home); await $("#login").waitFor(); await byCode(b); await $("#app").waitFor(); await $("#passkey-tip").waitFor();
+    check(`${what}: one line at a time: the one about a passkey is first`, await until(() => tip.evaluate((n) => !n.hidden)) && !await tip.isVisible());
+    // Nobody has seen it yet, so it is still to be said.
+    await page.reload(); await $("#passkey-tip").waitFor(); check(`${what}: loaded again before that one is answered: it still waits behind it`, await until(() => tip.evaluate((n) => !n.hidden)) && !await tip.isVisible());
+    await $("#passkey-tip-no").click(); await tip.waitFor();
+    check(`${what}: then this one`, (await tip.innerText()).includes(text["e2e.tip"]) && await $("#body").isEditable(), await tip.innerText());
+    await pictures("tip");
+    if (options.hasTouch) await fits(b, what, "#channel", "#locked-tip-go", "#locked-tip-no");
+    check(`${what}: the text box stays in view`, await $("#body").evaluate((n) => n.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
+    await look("the line", "#locked-tip", ["#locked-tip-go", "#locked-tip-no"], undefined, "button");
+    if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+    await $("#channels li", { hasText: "plans" }).click(); await $("#messages .empty-lock").waitFor();
+    check(`${what}: an empty 🔒 channel says it itself, so the line isn't there as well`, (await $("#messages").innerText()).includes(text["e2e.empty.locked"]) && !(await $("#messages").innerText()).includes(text["e2e.empty.help"]) && !await tip.isVisible(), await $("#messages").innerText());
+    await pictures("empty");
+    if (options.hasTouch) await fits(b, `${what}: the empty channel`, "#channel", "#messages .empty button");
+    await look("the empty channel", "#messages", [".empty button"], undefined, "button");
+    await $("#messages .empty button").click(); await $("#e2e-body form").waitFor();
+    check(`${what}: its button opens the window for the recovery code`, (await $("#e2e-body").innerText()).includes(text["e2e.locked.lead"]), await $("#e2e-body").innerText());
+    await page.keyboard.press("Escape");
+    await page.reload(); check(`${what}: loaded again, not answered: still there`, await until(() => tip.evaluate((n) => !n.hidden)));
+    if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click();
+    await $("#channels li", { hasText: "general" }).click(); await $("#locked-tip-no").click(); check(`${what}: not now: gone`, await tip.isHidden());
+    await page.reload(); await $("#me-e2e").waitFor({ state: "attached" }); await page.waitForTimeout(300);
+    check(`${what}: loaded again: not said again`, await tip.evaluate((n) => n.hidden));
+  });
+}
 for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) {
   const what = `passkeys, ${size}, ${locale}`;
   await part(what, { ...options, locale, signedIn: false, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
@@ -3822,13 +3860,15 @@ const devicePasskeys = ([device, id]) => {
   window.device = { device, id, says: null, gave: [] };
   const four = new Uint8Array(4).buffer, base64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
   (window.kept = navigator.credentials).get = async (o) => {
-    const { device, id, says } = window.device;
+    const { device, id, says, none } = window.device;
     if (says) throw new DOMException("not now", says);
+    if (none) return { id: btoa(`credential-${id}`).replaceAll("=", ""), type: "public-key", response: { clientDataJSON: four, authenticatorData: four, signature: four, userHandle: null }, getClientExtensionResults: () => ({}) };
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(device + id), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const first = await crypto.subtle.sign("HMAC", key, o.publicKey.extensions.prf.eval.first);
     window.device.gave.push(base64(first));
     return { id: btoa(`credential-${id}`).replaceAll("=", ""), type: "public-key", response: { clientDataJSON: four, authenticatorData: four, signature: four, userHandle: null }, getClientExtensionResults: () => ({ prf: { results: { first } } }) };
   };
+  window.kept.create = async () => { window.device.made = true; return { id: btoa("credential-made").replaceAll("=", ""), type: "public-key", response: { clientDataJSON: four, attestationObject: four }, getClientExtensionResults: () => window.device.adds ?? {} }; };
 };
 for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const locale of ["zh-TW", "en-US"]) {
   const what = `🔒 with a passkey, ${size}, ${locale}`, { text } = locale === "en-US" ? en : zhHant, how = { ...options, locale, reducedMotion: "reduce", deviceScaleFactor: 2 };
@@ -3910,9 +3950,31 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
       check(`${what}: with the code, the other one is added`, (await b.$("#toast").innerText()) === text["e2e.passkey.added"] && b.p.tables.e2e_passkey_backups.length === 2, await b.$("#toast").innerText());
       check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
     });
+    // One whose keeper gives nothing for 🔒: what can be done, and another one added from there.
+    await there("vault", true, async (b) => {
+      b.p.passkeys = [PASSKEYS[0], { ...PASSKEYS[2], friendly_name: "Bitwarden" }]; b.p.rpc.must_confirm = false;
+      const none = b.$("#e2e-body .e2e-none"), note = b.$("#passkeys-note"), says = (key) => until(async () => await note.count() && await note.innerText() === text[key]);
+      await b.page.evaluate(() => { window.device.none = true; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open");
+      const named = text["e2e.passkey.none.named"].replace("{name}", PASSKEYS[0].friendly_name);
+      check(`${what}: one set up in another browser gives nothing here: which one, and to use that browser or the code`, await until(async () => (await none.innerText()).includes(named)) && (await none.innerText()).includes(text["e2e.passkey.none.elsewhere"]) && !await none.locator("button").count(), await none.innerText());
+      await none.scrollIntoViewIfNeeded(); await b.see("no-prf-elsewhere", "#e2e-body", ".e2e-way .primary", "form button");
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.go("e2e.passkey.open"); await until(async () => await none.locator("button").count());
+      check(`${what}: one that was never set up gives nothing: what can be done, not as an error, and no name is guessed`, (await none.innerText()).includes(text["e2e.passkey.none"]) && (await none.innerText()).includes(text["e2e.passkey.none.add"]) && !(await none.innerText()).includes("Bitwarden") && !await b.$("#e2e-body .error", { hasText: /./ }).count(), await none.innerText());
+      await none.scrollIntoViewIfNeeded(); await b.see("no-prf", "#e2e-body", ".e2e-way .primary", ".e2e-none button", "form button");
+      // Nothing is said when it is added: no word that it can't. The next one says no, the one after that yes.
+      await b.go("passkeys.add");
+      check(`${what}: the button there adds one, and it says to try whether that one opens them`, await says("passkeys.added.unsure") && (await b.$("#toast").innerText()) === text["passkeys.added"] && b.p.passkeys.length === 3, await b.$("#toast").innerText());
+      await b.page.evaluate(() => { window.device.adds = { prf: { enabled: false } }; }); await b.$("#passkeys-add").click();
+      check(`${what}: added one that can't: said under the list, and the message says only that it was added`, await says("passkeys.added.no") && (await b.$("#toast").innerText()) === text["passkeys.added"], await b.$("#toast").innerText());
+      await note.scrollIntoViewIfNeeded(); await b.see("added-no-prf", "#passkeys", "#passkeys-add", "li button");
+      await b.page.evaluate(() => { window.device.adds = { prf: { enabled: true } }; }); await b.$("#passkeys-add").click();
+      check(`${what}: added one that can: the step that is left`, await says("passkeys.added.yes") && (await b.$("#toast").innerText()) === text["passkeys.added"], await b.$("#toast").innerText());
+      await note.scrollIntoViewIfNeeded(); await b.see("added-yes", "#passkeys", "#passkeys-add", "li button");
+      check(`${what}: ... and nothing of it went to the server`, !b.p.calls.some((r) => /prf/.test(r.postData() ?? "")));
+    });
     // One was picked that opens nothing, while another one does: that one is offered, also before new keys.
     await there("tablet", true, async (b) => {
-      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.lead");
+      await b.page.evaluate(() => { window.device.id = "k3"; }); await b.settings(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead"); await b.go("e2e.passkey.open"); await b.at("e2e.locked.other.new");
       await b.see("other", "#e2e-body", ".e2e-way .primary", "form button", "form input", "label.check");
       await b.$("#e2e-body > .link-btn").last().click(); await b.$("#e2e-body .warn-box").waitFor(); check(`${what}: before new keys it says to try the others`, (await b.$("#e2e-body").innerText()).includes(text["e2e.renew.try"].split("**")[1]));
       await b.see("renew-other", "#e2e-body", ".primary");
@@ -3946,6 +4008,8 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     const box_ = await $("#passkeys").evaluate((n) => { const r = n.querySelector("li").getBoundingClientRect(), s = document.getElementById("set-body").getBoundingClientRect(); return [document.activeElement === n, r.top >= s.top && r.top < s.bottom]; });
     check(`${what}: its button leads to the list of passkeys, in sight`, box_.every(Boolean) && await $("#e2e-sheet").isHidden(), box_);
     await shot(first, `lock-passkey-renewed-list-${size}-${locale}`);
+    check(`${what}: the old ones are marked there, in words`, await $("#passkeys li", { hasText: text["passkeys.old"] }).count() === 2, await $("#passkeys").innerText());
+    await one.see("old-marked", "#passkeys", "li button", "#passkeys-add");
     gave.push([first, await first.page.evaluate(() => window.device.gave)]);
     const sent = gave.flatMap(([b]) => b.p.calls.map((r) => `${r.url()} ${r.postData() ?? ""} ${JSON.stringify(r.headers())}`)).join("\n"), all = gave.flatMap(([, x]) => x);
     check(`${what}: what the passkeys gave is in no request`, all.length >= 3 && !all.some((x) => sent.includes(x) || sent.includes(x.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""))), all.length);
