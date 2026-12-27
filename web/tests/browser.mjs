@@ -655,7 +655,7 @@ await part("example, without scripts", { signedIn: false, javaScriptEnabled: fal
   const now = await page.evaluate(seenOf);
   check("example, without scripts: all three messages and the plan, with no button", now === WHOLE && await $(".ab-plan").isVisible() && await $(".ab-play").isHidden(), now);
 });
-for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part(`example, ${lang}, ${width} wide`, { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), signedIn: false, viewport: { width, height: 740 } }, async (b) => {
+await Promise.all(["zh-Hant", "en"].flatMap((lang) => [360, 390].map((width) => part(`example, ${lang}, ${width} wide`, { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), signedIn: false, viewport: { width, height: 740 } }, async (b) => {
   const { page, $ } = b, say = (what, ok, more) => check(`example, ${lang}, ${width} wide: ${what}`, ok, more);
   const { demo, is } = await example(b, { lang });
   await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
@@ -672,7 +672,7 @@ for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part
   say("the button is in the language", await $(".ab-play").innerText() === words[0]);
   await $("[data-lang]").selectOption(lang === "en" ? "zh-Hant" : "en");
   say("and in the other one, once that is picked", await until(async () => await $(".ab-play").innerText() === words[1]) && (await is("1")).ok && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-});
+}))));
 
 // The plan in it is what a channel makes of the same table: a change of one has to be made to the other.
 const planned = (within) => {
@@ -1823,7 +1823,7 @@ await part("mentions, the buttons of a phone", PHONE, async (b) => {
 
 // ---- times, half an hour after midnight ----
 // The same clock wherever a time is written: 00:28 where a day has 24 hours, 12:28 AM where it has two halves.
-for (const [locale, clock, others] of [["zh-TW", /^00:28$/, /[上下]午|凌晨|中午|24:28|12:28/], ["en-GB", /^00:28$/, /\b[ap]m\b|24:28|12:28/i], ["en-US", /^12:28\sAM$/, /00:28|24:28/]]) await part(`times, ${locale}`, { locale, timezoneId: "Asia/Taipei" }, async (b) => {
+await Promise.all([["zh-TW", /^00:28$/, /[上下]午|凌晨|中午|24:28|12:28/], ["en-GB", /^00:28$/, /\b[ap]m\b|24:28|12:28/i], ["en-US", /^12:28\sAM$/, /00:28|24:28/]].map(([locale, clock, others]) => part(`times, ${locale}`, { locale, timezoneId: "Asia/Taipei" }, async (b) => {
   const { page, $, p } = b, at = "2026-01-05T00:28:09+08:00", says = clock.source.slice(1, -1), many = (n) => new RegExp(says, "g")[Symbol.match](n)?.length ?? 0;
   busy(p);
   const [first] = p.tables.messages;
@@ -1845,7 +1845,7 @@ for (const [locale, clock, others] of [["zh-TW", /^00:28$/, /[上下]午|凌晨|
   await page.keyboard.press("Escape"); await $("#search-sheet").waitFor({ state: "hidden" });
   await $("#set-open").click(); await $('#set-nav [data-set="audit"]').click(); await $("#audit-list li").first().waitFor();
   await right("the audit log", "#audit-list li:first-child time", 1);
-});
+})));
 
 // ---- the buttons under a message, and room for one more ----
 // Nothing on the page may move when they come and go, not by a hair, and they lie on nothing. Also with a third button
@@ -1869,7 +1869,7 @@ const misplaced = ($) => $("#messages").evaluate((box) => {
   })];
 });
 // ---- 👀: one for the bots that have a message and the people who pressed it ----
-for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) await part(`👀, ${size}, ${locale}`, { ...options, locale, reducedMotion: "no-preference" }, async (b) => {
+await Promise.all([["wide", {}], ["phone", PHONE]].flatMap(([size, options]) => ["zh-TW", "en-US"].map((locale) => part(`👀, ${size}, ${locale}`, { ...options, locale, reducedMotion: "no-preference" }, async (b) => {
   const { page, $, p } = b, say = (what, ...rest) => check(`👀, ${size}, ${locale}: ${what}`, ...rest), zh = locale === "zh-TW", T = p.tables;
   T.agents.push({ ...T.agents[1], id: "a3", handle: "writer", display_name: "Writer" });
   T.connectors.push({ ...T.connectors[1], id: "k3", agent_id: "a3", last_heartbeat_at: iso(9000), last_poll_at: iso(9000) });
@@ -1963,7 +1963,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   say("the bots have answered: one's own 👀 stays, without an arrow, a badge or anything open", alone && await pressed("mine") === `${zh ? "你" : "You"}|true|1` && !await row("mine").locator(".badge, .eyes-all").count() && await names("mine").evaluate((n) => n.matches(".reaction")), await row("mine").innerText());
   say("it looks as before and did not move up or down, and the keyboard is on it", plain.same === placed.same && Math.abs(plain.high - placed.high) < .1 && Math.abs(plain.name - placed.name) < .1 && await at(names("mine")), [placed, plain]);
   await names("mine").click(); say("taken back, it is gone", await until(async () => !await ones("mine")), await row("mine").innerText());
-});
+}))));
 
 for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {
   const { page, $ } = b, name = `message buttons, ${size}${third ? ", a third one" : ""}`;
@@ -1992,13 +1992,13 @@ for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], [
   const wrong = await misplaced($);
   check(`${name}: each has its room`, !wrong.length, wrong.join("\n  "));
 });
-for (const width of [320, 360, 390]) for (const locale of ["zh-TW", "en-US"]) await part(`message buttons stay put, a phone, ${width}, ${locale}`, { ...PHONE, viewport: { width, height: 740 }, locale }, async (b) => {
+await Promise.all([320, 360, 390].flatMap((width) => ["zh-TW", "en-US"].map((locale) => part(`message buttons stay put, a phone, ${width}, ${locale}`, { ...PHONE, viewport: { width, height: 740 }, locale }, async (b) => {
   const { page, $ } = b, name = `message buttons, a phone, ${width}, ${locale}`;
   await crowded(b, true);
   const all = await $("#messages .msg:has(.reply-btn)").count(), wrong = await misplaced($), near = await overlaps(page, "#messages", ".third");
   check(`${name}: three under each, always there`, all > 10 && (await inSight(page)).split(",").length === all && await $("#messages .third").count() === all, await inSight(page));
   check(`${name}: each has its room, and takes nothing of a neighbour's`, !wrong.length && !near.length, [...wrong, ...near].join("\n  "));
-});
+}))));
 
 // ---- the conversation while it is read, and where its top edge falls ----
 const TRIP = "c-trip";
@@ -2127,7 +2127,7 @@ const cutAtTop = (page) => page.evaluate(() => {
 const atRest = (page) => page.evaluate(async () => { const n = document.getElementById("messages"); for (let was = "", same = 0; same < 6; await new Promise((r) => setTimeout(r, 50))) { const now = [n.scrollTop, n.scrollHeight, n.clientHeight, n.getAnimations().length].join(); same = now === was ? same + 1 : 0; was = now; } });
 // How far from the middle a message is that was looked for, once the page has gone there.
 const foundPlace = async ({ page, $ }, id) => { await $(`[data-id="${id}"].found`).waitFor(); await atRest(page); return $(".found").evaluate((n) => { const l = document.getElementById("messages"), a = l.getBoundingClientRect(), r = n.getBoundingClientRect(); return { aside: (r.top + r.bottom - a.top - a.bottom) / 2, end: l.scrollHeight - l.scrollTop - l.clientHeight, under: a.bottom - l.lastElementChild.getBoundingClientRect().bottom }; }); };
-for (const [size, options, heights] of [["wide", {}, [700, 717, 733, 748, 764, 781, 800, 823, 850, 877, 900]], ["phone", PHONE, [600, 619, 640, 655, 673, 690, 712, 740, 761, 780]]]) await part(`top of the conversation, ${size}`, options, async (b) => {
+const edges = [["wide", {}, [700, 717, 733, 748, 764, 781, 800, 823, 850, 877, 900]], ["phone", PHONE, [600, 619, 640, 655, 673, 690, 712, 740, 761, 780]]].map(([size, options, heights]) => part(`top of the conversation, ${size}`, options, async (b) => {
   const { page, $, p } = b, say = (what, ok, detail) => check(`top of the conversation, ${size}: ${what}`, ok, detail), width = page.viewportSize().width;
   talkative(p); await enter(b);
   const bad = [], whole = [], under = [];
@@ -2207,7 +2207,7 @@ for (const [size, options, heights] of [["wide", {}, [700, 717, 733, 748, 764, 7
   say("so is one that was searched for, also from another channel", !away.length, away);
   await goInto(b, "general"); await goInto(b, "trip"); await atRest(page);
   const last = await look("near"); say("one at the end is in sight, with the usual room under it", last.end <= 1 && Math.abs(last.under - usual) <= 1.5 && last.aside > 0, [await fit(), last]);
-});
+}));
 
 // ---- back in a channel: at the first message that was not seen, under a line, or else at the end ----
 // The line, where it stands from the top edge (the day right above it goes with it), and the message under it.
@@ -2248,7 +2248,7 @@ const someMessages = (p, req) => {
 };
 const photo = (id) => ({ body: "照片", attachments: [{ path: `ws1/${id}/photo.png`, name: "photo.png", mime: "image/png", size: FILES["photo.png"].body.length }] });
 const DAY_OUT = { body: "| 時間 | 地點 | 說明 |\n|---|---|---|\n| 10:00 | 科博館 | 看恐龍 |\n| 14:00 | 美術館 | 散步 |" };
-await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part(`back in a channel, ${size}`, { ...options, answers: someMessages }, async (b) => {
+await Promise.all([...edges, ...[["wide", {}], ["phone", PHONE]].map(([size, options]) => part(`back in a channel, ${size}`, { ...options, answers: someMessages }, async (b) => {
   const { page, $, p } = b, say = (what, ok, detail) => check(`back in a channel, ${size}: ${what}`, ok, detail), list = $("#messages"), row = (id) => $(`#messages [data-id="${id}"]`);
   const ROOM = "22222222-2222-4222-8222-222222222222"; // an address leads only to what looks like the id of a channel
   talkative(p); p.tables.channels.push({ ...p.tables.channels[0], id: ROOM, name: "linked" });
@@ -2394,7 +2394,7 @@ await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part
     await work(); await rest(); ids = more(30); await row(ids.at(-1)).waitFor({ state: "attached" }); await rest(); await back();
     say(`back from the list of work, ${how}, with new messages: at the line`, ...await atLine(ids[0]));
   }
-})));
+}))]);
 
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
