@@ -107,7 +107,7 @@ await scene("settings empty", open(), async (b) => {
 });
 await scene("brief writing", open(), async (b) => {
   await settings(b); await b.$("#brief-edit").click(); await b.$("#channel-brief textarea").first().waitFor(); await snap(b, "room-24-brief-edit", { title: "寫給 bot 的說明", how: `${GEAR} › 編輯說明` });
-  b.p.hub[`/owner/channels/${CH}/brief`] = () => [409, { message: "the brief is at version 4" }]; await b.$("#channel-brief .primary").click(); await b.$("#channel-brief .msg", { hasText: "有人在你編輯" }).waitFor();
+  b.p.hub[`/owner/channels/${CH}/brief`] = () => [409, { message: "the brief is at version 4" }]; await b.$("#channel-brief .primary").click(); await b.$("#channel-brief [role=status]", { hasText: "有人在你編輯" }).waitFor();
   await snap(b, "room-25-brief-changed", { title: "說明剛剛被別人改過", how: `${GEAR} › 編輯說明 › 點「儲存」時別人先存了` });
   b.p.hub[`/owner/channels/${CH}/brief`] = () => ({}); await b.$("#channel-brief .primary").click(); await toast(b, "說明存好了"); await snap(b, "room-26-brief-saved", { title: "說明存好了", how: `${GEAR} › 編輯說明 › 點「儲存」`, tall: false });
 });
