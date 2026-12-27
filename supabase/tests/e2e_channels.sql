@@ -188,7 +188,7 @@ begin
   -- like the good one below, with what makes it wrong done before and taken back.
   select * into b from keys where device = dev;
   for c in select * from (values
-      ('taken away', format('update public.connectors set status = ''revoked'', revoked_at = now() where agent_id = %L', a), format('update public.connectors set status = ''online'', revoked_at = null where agent_id = %L', a), up),
+      ('taken away', format('update public.connectors set status = ''revoked'', revoked_at = now() where agent_id = %L', a), format('update public.connectors set status = ''paired'', revoked_at = null where agent_id = %L', a), up),
       ('a computer that was cut off', format('update public.connector_credentials set revoked_at = now() where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a),
          format('update public.connector_credentials set revoked_at = null where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a), up),
       ('archived', format('update public.agents set archived_at = now() where id = %L', a), format('update public.agents set archived_at = null where id = %L', a), up),
@@ -201,7 +201,7 @@ begin
     if x <> '55000 e2e_member' then failures := failures || format('no such bot in the roster: %s: %s', c.what, x); end if;
     execute c.back;
   end loop;
-  checks := checks + 1; e := pg_temp.head(up); e := jsonb_set(e, array['roster', (select (n - 1)::text from jsonb_array_elements(e->'roster') with ordinality r (j, n) where j->>'kind' = 'bot'), 'manage'], 'true');
+  checks := checks + 1; e := pg_temp.head(up); e := jsonb_set(e, array['roster', (select (o.at - 1)::text from jsonb_array_elements(e->'roster') with ordinality o (j, at) where o.j->>'kind' = 'bot'), 'manage'], 'true');
   x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up || jsonb_build_object('h', pg_temp.b64(e::text)))); if x <> '22023 e2e_malformed' then failures := failures || format('a bot manages nothing: %s', x); end if;
   -- A bot of a normal channel comes in as well, and stays there.
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''both'', %L)', ws, ch3, pg_temp.roster(ch3, 1, u, array[u], '{}', array[dev2])));
