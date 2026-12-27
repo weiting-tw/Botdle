@@ -2334,7 +2334,7 @@ function renderChannelPanel(ch) {
   panelFor(ch);
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
-  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, noKeysSay())] : []);
+  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, secretBusy ? t("loading") : noKeysSay())] : []);
   fill($("channel-push"), ch && !ch.archived_at && S.push ? S.push.muteRow(ch) : []); // nothing new comes in an archived one
   if (ch) $("channel-sheet-title").replaceChildren(...hashName(ch));
   if (!ch || ch.archived_at) return fill($("channel-settings"), []);
@@ -5908,7 +5908,9 @@ function openNewChannel() {
   mayPickLocked(); newKind();
   $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
-  askLock().then(() => { if ($("new-sheet").open) { mayPickLocked(); newKind(); } });
+  const look = () => { if ($("new-sheet").open) { mayPickLocked(); newKind(); } };
+  S.secretReady?.then(look); // what is known by then: askLock() may ask once more
+  askLock().then(look);
 }
 // Everyone sees that there are 🔒 channels. Who may not make one can pick it all the same, and reads why
 // (newKind); who may but has no keys here yet can't, and gets the way to them.
@@ -7163,6 +7165,7 @@ async function loadSecret(session) {
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
   finally {
     if (run === secretRun) secretBusy = false;
+    if (!gone() && !S.secret && $("channel-sheet").open) renderChannelPanel(channelById()); // it says that it is loading
     if (!gone() && (S.secret || S.lock?.keys === false)) withPasskey = null; // another run that has begun still needs it
   }
 }

@@ -1356,7 +1356,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #new-kind-note > .help { margin: 0; padding-left: 30px; } /* under the words of the kind, not under its circle */
 .kind:has(input:disabled) b { color: var(--muted); }
 .e2e-code.long code { display: block; font-size: 15px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
-.e2e-pick { display: grid; gap: 12px; } #channel-people .e2e-more button { width: auto; }
+.e2e-pick { display: grid; gap: 12px; } .e2e-along { display: grid; gap: 8px; } .e2e-along:empty { display: none; } #channel-people .e2e-more button { width: auto; }
 #e2e-body .check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 14px; }
 .e2e-way { display: grid; gap: 12px; } .e2e-or { text-align: center; font-size: 14px; color: var(--muted); }
 .e2e-also { display: grid; gap: 4px; margin: 12px 0; } #e2e-body .e2e-also .help { padding-left: 28px; }
