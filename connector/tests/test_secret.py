@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -781,6 +782,40 @@ def hermes():
     check("an ordinary channel is as before, and its conversation is kept", "web,terminal" in last and json.loads((TMP / "hermes" / "sessions.json").read_text()), last)
 
 
+def hub_away():
+    """A bot that stays on, and a hub that fails for a while: it waits, and answers once."""
+    for what, path, how in (("503 to the reply", "/v1/messages", 503), ("503 when it asks for the roster", "/v1/e2e/grants", 503),
+                            ("no connection for the reply", "/v1/messages", ConnectionResetError("reset"))):
+        w = World(f"away-{len(what)}")
+        eid = w.post(w.write("嗨"))
+        c, missed, waits = w.connector(interval=1), [], []
+        c.once, real = False, c.hub.call
+
+        def call(method, to, *args, **kw):
+            if to == path and len(missed) < 3:
+                missed.append(to)
+                raise botdle.HubError(how, "http_error", "Service Unavailable") if how == 503 else how
+            return real(method, to, *args, **kw)
+
+        class Stop(threading.Event):
+            def wait(self, timeout=None):
+                if timeout == 30:               # the heartbeat's
+                    return super().wait(timeout)
+                waits.append(timeout)
+                if len(waits) > 20 or (len(missed) == 3 and not c.journal.pending):
+                    self.set()
+                return super().wait(0.01)
+        c.hub.call, c.stop, ended = call, Stop(), None
+        try:
+            c.run()
+        except Exception as e:
+            ended = e
+        check(f"{what}: the bot goes on, and the message is handled and answered once",
+              ended is None and waits[:3] == [1, 2, 4] and len(w.seen) == 1 and len(w.st.messages) == 1
+              and w.state(eid) == "replied" and w.said()[0]["content"]["text"] == ANSWER, (ended, waits, len(w.seen), w.state(eid), w.logs[-3:]))
+        check(f"{what}: nothing is in the clear", not leaks(w, ANSWER), leaks(w, ANSWER))
+
+
 def main():
     if sys.version_info < (3, 9, 2):
         print("SKIP the encryption package needs Python 3.9.2")
@@ -793,7 +828,7 @@ def main():
     (site / "keyring.py").write_text("import cryptography\n")
     packed()
     commands()
-    for part in (talk, failures, stops, limits, restart, package_gone, broken, by_hand, gate, names, talking, owner, claude, hermes):
+    for part in (talk, failures, stops, limits, restart, package_gone, broken, by_hand, gate, names, talking, owner, claude, hermes, hub_away):
         part()
     print(f"\n{OK} passed, {FAIL} failed")
     return 1 if FAIL else 0

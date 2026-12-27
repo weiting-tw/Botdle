@@ -2213,7 +2213,7 @@ class Connector:
         """reply() for a 🔒 channel. The hub refuses one for an earlier roster; then it is
         encrypted for the new one. A repeated reply posts nothing: the key is the same."""
         for last in (False, True):
-            sealed = self.secret.seal(ev, cut(text))
+            sealed = self.patiently(lambda: self.secret.seal(ev, cut(text)))
             try:
                 r = self.send("POST", "/v1/messages", {
                     "reply_to_event_id": ev.id, "idempotency_key": f"reply:{ev.id}", "e2e": sealed})
@@ -2233,7 +2233,7 @@ class Connector:
             return self.secret.apart(raw)
         self.hub.sealed_events.add(str(raw["event_id"]))
         try:
-            return self.secret.open(raw, self.journal.pending)
+            return self.patiently(lambda: self.secret.open(raw, self.journal.pending))
         except (AttributeError, KeyError, TypeError, ValueError):       # not made like an event
             raise Unreadable("malformed") from None
 
