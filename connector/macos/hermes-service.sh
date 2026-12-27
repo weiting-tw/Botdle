@@ -44,8 +44,10 @@ DOMAIN="gui/$(id -u)"
 # languages that is one of the two (perl ends `defaults` should it hang). LANG in our
 # plists is only there for UTF-8: the owner's language is in LC_MESSAGES, except in
 # plists from before that: there the Mac's languages decide.
-LOC="${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}"
-case "${XPC_SERVICE_NAME:-}" in "$LABEL"|"$UPDATE_LABEL") LOC="${LC_ALL:-${LC_MESSAGES:-C}}" ;; esac
+# LC_ALL=C.UTF-8 is there for the encoding: the language is what the others say.
+ALL="${LC_ALL:-}"; case "$ALL" in C.*) ALL="" ;; esac
+LOC="${ALL:-${LC_MESSAGES:-${LANG:-C}}}"
+case "${XPC_SERVICE_NAME:-}" in "$LABEL"|"$UPDATE_LABEL") LOC="${ALL:-${LC_MESSAGES:-C}}" ;; esac
 case "${LOC%%.*}" in C|POSIX)
     [ "$(uname -s)" != Darwin ] || LOC="$({ perl -e 'alarm 2; exec @ARGV' defaults read -g AppleLanguages |
         tr -d ' "' | grep -E '^(zh|yue|cmn|en)([^a-z]|$)' | head -n 1; } 2>/dev/null || true)" ;;
