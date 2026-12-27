@@ -1,8 +1,8 @@
 // Sample data only, in memory: for pictures of "invite friends". ?scene=
 export const SUPABASE_URL = "https://sample.invalid", SUPABASE_PUBLISHABLE_KEY = "sample", HUB_API = "https://sample.invalid/api";
 const q0 = new URLSearchParams(location.search), scene = q0.get("scene"), en = q0.get("lang") === "en";
-localStorage.clear(); sessionStorage.clear();
-localStorage.setItem("botdle.lang", en ? "en" : "zh-Hant"); if (q0.get("mode")) localStorage.setItem("botdle.theme", q0.get("mode"));
+localStorage.clear(); sessionStorage.clear(); await new Promise((k) => { const r = indexedDB.deleteDatabase("botdle-e2e"); r.onsuccess = r.onerror = r.onblocked = k; });
+localStorage.setItem("botdle.lang", en ? "en" : "zh-Hant"); if (q0.get("mode")) localStorage.setItem("botdle.mode", q0.get("mode"));
 const uuid = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`, ME = uuid(1), HELPER = uuid(3), WS = uuid(5), GEN = uuid("c");
 const at = (m) => new Date(Date.now() - m * 60000).toISOString(), days = (n) => at(-n * 1440);
 localStorage.setItem(`botdle.guide.${ME}`, "off");
@@ -13,7 +13,7 @@ const T = {
   agents: [{ id: HELPER, handle: "helper", display_name: en ? "Helper" : "小幫手", workspace_id: WS, created_by: ME, audience: "owner" }],
   connectors: [{ id: "k1", agent_id: HELPER, workspace_id: WS, status: "connected", mode: "polling", self_status: "ok", version: "botdle-py/0.18.1", observed_poll_interval_seconds: 5, capabilities: [], paired_at: at(9000), last_poll_at: at(0), last_heartbeat_at: at(0) }],
   channel_members: [{ id: "m1", channel_id: GEN, kind: "agent", agent_id: HELPER, user_id: null, workspace_id: WS, permission: "post" }],
-  messages: [msg(1, false, en ? "Morning! Can you sum up yesterday?" : "早安，幫我整理昨天的進度"), msg(2, true, en ? "Sure, three points." : "好，一共三點。")],
+  messages: [msg(2, true, en ? "Sure, three points." : "好，一共三點。"), msg(1, false, en ? "Morning! Can you sum up yesterday?" : "早安，幫我整理昨天的進度")],
 };
 const from = (t) => { let rows = T[t] ?? []; const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no) };
   for (const m of ["select", "gt", "or", "not", "delete", "update", "insert", "gte", "lte", "lt", "order", "limit", "is", "neq", "contains", "overlaps", "range"]) q[m] = () => q;
