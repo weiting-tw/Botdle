@@ -781,6 +781,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chain details[open] > summary::after, .eyes-open[aria-expanded="true"]::after { transform: rotate(-90deg); }
 .chain .all > .chain { margin-top: 6px; }
 .msg.me .chain .all > summary { justify-content: flex-end; }
+.chain .body :is(.start-kinds, .learn-more) > summary { justify-content: flex-start; color: var(--muted); }
 .chain .icon { flex: none; width: 1.1em; text-align: center; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
 .chain .i.icon { width: 16px; height: 16px; }
@@ -936,7 +937,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--chip); }
 .tabs button { border: 0; background: none; border-radius: 11px; padding: 0 8px; color: var(--muted); }
 .tabs [aria-selected="true"] { background: var(--tab); color: var(--text); box-shadow: var(--shadow-sm); }
-@media (forced-colors: active) { .tabs [aria-selected="true"]:not(:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; } #bot-rights-dot::before { forced-color-adjust: none; } }
+@media (forced-colors: active) { :is(.tabs [aria-selected="true"], .seg [aria-pressed="true"]):not(:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; } #bot-rights-dot::before { forced-color-adjust: none; } }
 .notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; font-size: 14px; }
 .notes b { display: block; }
 .status-box { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: var(--mist); font-size: 14px; }
@@ -966,7 +967,7 @@ details.self { display: block; } details.self > .self { margin-top: 10px; }
 .cmd { display: flex; align-items: stretch; gap: 8px; }
 .cmd code { flex: 1; min-width: 0; padding: 9px 12px; background: var(--paper); border-radius: 10px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
 .cmd .small-btn { flex: none; }
-.cmd .flag { white-space: nowrap; } .start-kinds > summary { min-height: 44px; padding: 12px 0; font-size: 13px; cursor: pointer; } .start-kinds .cmd { margin: 2px 0 8px; }
+.cmd .flag { white-space: nowrap; } .start-kinds > summary { min-height: 44px; padding: 12px 0; font-size: 13px; cursor: pointer; } .kind-pick, .kind-line { display: grid; gap: 8px; } .kind-pick { margin-top: 6px; } .fix .kind-pick { margin-top: 0; } .kind-pick .seg { justify-self: start; max-width: 100%; flex-wrap: wrap; }
 .learn-more > summary { min-height: 44px; padding: 10px 0; color: var(--muted); font-size: 13px; cursor: pointer; } .learn-more > :not(summary) { margin: 0 0 8px; }
 #bot-body .learn-more > p + p { margin-top: 8px; }
 .learn-more code { display: inline-block; max-width: 100%; } /* a command goes to the next line whole */
@@ -1119,6 +1120,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #set-look > .help { margin: 16px 0 0; }
 #settings-sheet .member { min-height: 60px; border-top: 1px solid var(--line); } #ws-people details .member { border-top: 0; } #ws-people details { border-top: 1px solid var(--line); } #ws-mine > .link-btn { justify-self: start; min-height: 44px; }
 .seg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--chip); }
+.seg button { min-width: 0; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 14px; } .seg [aria-pressed="true"] { background: var(--paper); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--edge); }
 .seg label { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 9px; font-size: 14px; color: var(--muted); white-space: nowrap; cursor: pointer; } .seg .i { width: 18px; height: 18px; }
 .seg label:has(:checked) { background: var(--paper); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--edge); }
 .hues { display: flex; margin-right: -8px; } .hues label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }

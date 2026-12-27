@@ -145,20 +145,32 @@ T.workspace_members[0].role = "admin"; await settle();
 
 await open("quiet");
 check("asleep: said quietly, briefly, with the command", q(".fix.quiet")?.firstElementChild.textContent.startsWith("它的程式停了，或那台電腦睡著了。") && q(".fix.quiet code")?.textContent === "sh ~/.botdle/run-quiet.sh", sheet.textContent);
-const kinds = () => q(".fix .start-kinds"), codes = (at = q(".fix")) => [...at.querySelectorAll("code")].map((x) => x.textContent), HOW = ["--claude", "--hermes", "--echo", '--command "你的 bot 指令"'];
-check("its script may not know the kind (connect only): the lines that do are under it, folded", kinds() && !kinds().open && codes(kinds()).join("|") === HOW.map((x) => `~/.local/bin/botdle run --profile quiet ${x}`).join("|"), q(".fix").outerHTML);
+const kinds = () => q(".fix .start-kinds"), codes = (at = q(".fix")) => [...at.querySelectorAll("code")].map((x) => x.textContent), line = (how) => `~/.local/bin/botdle run --profile quiet ${how}`;
+const kindTab = (kind) => q(`.fix .seg [data-kind="${kind}"]`), kindOn = () => [...q(".fix").querySelectorAll('.seg [aria-pressed="true"]')].map((x) => x.dataset.kind).join();
+check("its script may not know the kind (connect only): the line that does is under it, folded, for Claude Code first", kinds() && !kinds().open && codes(kinds()).join("|") === line("--claude") && kindOn() === "claude", q(".fix").outerHTML);
 kinds().open = true; await wait(20); T.connectors.find((c) => c.id === "k5").last_poll_at = iso(9100); await settle();
 check("open, it stays open when news comes", kinds().open);
 check("a flag is never cut in two at the end of a line", [...q(".fix").querySelectorAll(".flag")].some((x) => x.textContent === "--claude") && /\.cmd \.flag \{ white-space: nowrap; \}/.test(css));
+kindTab("hermes").focus(); kindTab("hermes").click();
+check("Hermes: only its own line", codes(kinds()).join("|") === line("--hermes") && kindOn() === "hermes", codes().join(" | "));
+T.connectors.find((c) => c.id === "k5").last_poll_at = iso(9200); await settle();
+check("news comes: it stays picked, and the keyboard stays on it", codes(kinds()).join("|") === line("--hermes") && kindOn() === "hermes" && d.activeElement === kindTab("hermes"), d.activeElement?.outerHTML);
+kindTab("other").click();
+check("other: your own command, and Echo", codes(kinds()).join("|") === [line('--command "你的 bot 指令"'), line("--echo")].join("|") && q(".fix").textContent.includes("引號裡換成你的指令"), codes().join(" | "));
+kindTab("claude").click();
 for (const [what, capabilities, first, more] of [
-  ["Windows", ["os:windows", "update_manual:platform"], "botdle run --profile quiet", 4], ["Windows, which says only that", ["os:windows"], "botdle run --profile quiet", 4],
-  ["a git checkout", ["os:linux", "auto_update:git"], "botdle run --profile quiet", 4], ["started by connect", ["os:macos", "update_manual:connect"], "botdle run --profile quiet", 4],
+  ["Windows", ["os:windows", "update_manual:platform"], "botdle run --profile quiet", 1], ["Windows, which says only that", ["os:windows"], "botdle run --profile quiet", 1],
+  ["a git checkout", ["os:linux", "auto_update:git"], "botdle run --profile quiet", 1], ["started by connect", ["os:macos", "update_manual:connect"], "botdle run --profile quiet", 1],
   ["pair --claude, which saved its kind", ["os:linux", "claude"], "botdle run --profile quiet", 0]]) {
   Object.assign(T.connectors.find((c) => c.id === "k5"), { capabilities, last_poll_at: iso(9000) }); await settle();
   check(`${what}: nothing about files that install.sh makes`, codes()[0] === first && codes().length === 1 + more && !q(".fix").textContent.includes("~/."), codes().join(" | "));
 }
 Object.assign(T.connectors.find((c) => c.id === "k5"), { capabilities: [], last_poll_at: null }); await settle();
-check("it never ran: one line for each kind, and what to do without that file", codes().length === 4 && !kinds() && q(".fix").textContent.includes("找不到 ~/.local/bin/botdle？") && q(".fix").firstElementChild.textContent.includes("哪一種 bot"), q(".fix").textContent);
+const about = () => q(".fix .learn-more");
+check("it never ran: pick its kind, and one line", codes().join("|") === line("--claude") && !kinds() && kindOn() === "claude" && q(".fix").firstElementChild.textContent.includes("哪一種"), q(".fix").textContent);
+check("what to do without that file is one press away", about() && !about().open && about().textContent.includes("找不到 ~/.local/bin/botdle？"), q(".fix").textContent);
+about().open = true; await wait(20); T.connectors.find((c) => c.id === "k5").status = "active"; T.agents.find((a) => a.handle === "quiet").display_name = "Quiet 2"; await settle();
+check("and it stays open when news comes", about().open);
 Object.assign(T.connectors.find((c) => c.id === "k5"), { last_poll_at: iso(9000) }); await settle();
 check("the quiet box is grey, the other stays yellow", /\.fix\.quiet \{ background: var\(--mist\); \}/.test(css) && /\.fix \{[^}]*var\(--warn-soft\)/.test(css));
 await open("auth");

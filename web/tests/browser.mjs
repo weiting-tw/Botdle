@@ -4572,13 +4572,14 @@ say("of bots with one name, also in other capitals or with a hyphen, each has it
   }
   await shot(b, `side-states-${where.replace(" ", "-")}`);
 
-  const spoken = (await $("#bots").ariaSnapshot()).split("\n");
+  const plainly = (tree) => tree.replace(/^( *- )'(.*)'(:?)$/gm, "$1$2$3"); // a line with a colon in it comes in quotes
+  const spoken = plainly(await $("#bots").ariaSnapshot()).split("\n");
   for (const [id, want] of Object.entries(says)) say(`a screen reader hears all of ${ill[id.slice(1)].display_name}, each thing once`, want.every((x) => spoken.find((l) => l.includes(`- button "${ill[id.slice(1)].display_name} `))?.split(x).length === 2), spoken);
   p.tables.delivery_events = [];
 
   // What a screen reader says: the name in one piece, the @handle and how it is, each once.
   await show([...long, ...make([["paused", "paused"]]).map((a) => ({ ...a, id: "ill", human_only: true, plan_pause: "rate" }))], { ill: old });
-  const heard = await $("#bots").ariaSnapshot(), online = words["health.online"];
+  const heard = plainly(await $("#bots").ariaSnapshot()), online = words["health.online"];
   for (const a of long) say(`a screen reader hears "${a.display_name} @${a.handle}" and how it is`, heard.split("\n").some((x) => x.trim() === `- button "${a.display_name} @${a.handle} ${online}"`), heard);
   say("and of one with more to say, each thing once", [`paused @paused`, plan, off, only].every((x) => heard.split("\n").find((l) => l.includes("@paused") && l.includes("- button"))?.split(x).length === 2), heard);
 

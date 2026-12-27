@@ -60,6 +60,7 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
+  startKind: new Map(), // @name -> which kind of bot its owner said it is, for the line that starts it
   mayLock: false, // the server lets this account have keys for 🔒 channels
   // What it may do with 🔒 channels: { open: make new ones, keys: have keys, plan: the name of a plan that lets one
   // make them }. Only the server decides; this is for what the page offers. null: it couldn't be told.
@@ -373,21 +374,39 @@ const lastSeen = (c) => ago(c.last_poll_at || c.last_heartbeat_at);
 const runCmd = (handle) => `botdle run --profile ${handle}`;
 // What starts a bot on its computer. "botdle run" alone knows how to run a bot only if its kind was
 // saved when it was paired. install.sh doesn't save it: it writes a script with the options it was
-// given, which are none for "connect only". So a bot of an unknown kind has a line for each kind:
-// alone if it never ran, else for when its first line asks for one.
+// given, which are none for "connect only". So for a bot of an unknown kind, you say which it is and
+// get its line: at once if it never ran, else folded, for when its first line asks for one.
 const KINDS = ["claude", "hermes", "echo"];
 const byInstaller = (c) => { const u = updateCaps(c); return !["clone", "elsewhere", "platform", "connect"].includes(u.manual) && u.auto !== "git" && u.os !== "windows"; };
 const knowsKind = (c) => KINDS.some((kind) => c.capabilities?.includes?.(kind));
-function startRows(c, handle) {
-  if (knowsKind(c)) return [cmdRow(runCmd(handle))];
-  const here = byInstaller(c), run = `${here ? "~/.local/bin/" : ""}${runCmd(handle)}`;
-  const kinds = [["Claude Code", "--claude"], ["Hermes", "--hermes"], ["Echo", "--echo"], [t("start.other"), `--command "${t("start.command")}"`]]
-    .flatMap(([name, how]) => [el("div", { class: "help" }, name), cmdRow(`${run} ${how}`)]);
-  if (here) kinds.push(el("div", { class: "help" }, t("start.path")));
-  if (!hasStarted(c)) return kinds;
-  const key = `start|${handle}`, more = el("details", { class: "start-kinds", ontoggle: () => { S.openSteps[more.open ? "add" : "delete"](key); } }, el("summary", {}, t("start.which")), ...kinds);
-  more.open = S.openSteps.has(key);
-  return [cmdRow(here ? `sh ~/.botdle/run-${handle}.sh` : run), more];
+// Open or closed as it was left, though the page around it is drawn anew.
+function leftOpen(key, box) {
+  box.open = S.openSteps.has(key);
+  box.addEventListener("toggle", () => { S.openSteps[box.open ? "add" : "delete"](key); });
+  return box;
+}
+// about: more to read, for the same fold.
+function startRows(c, handle, ...about) {
+  const more = (...notes) => notes.length ? [leftOpen(`start-more|${handle}`, learnMore(...notes.map((x) => el("p", {}, x))))] : [];
+  if (knowsKind(c)) return [cmdRow(runCmd(handle)), ...more(...about)];
+  const here = byInstaller(c), run = `${here ? "~/.local/bin/" : ""}${runCmd(handle)}`, notes = more(...here ? [t("start.path")] : [], ...about);
+  if (!hasStarted(c)) return [kindPick(run, handle), ...notes];
+  const which = el("details", { class: "start-kinds" }, el("summary", {}, t("start.which")), kindPick(run, handle), ...notes);
+  return [cmdRow(here ? `sh ~/.botdle/run-${handle}.sh` : run), leftOpen(`start|${handle}`, which)];
+}
+function kindPick(run, handle) {
+  const line = el("div", { class: "kind-line" }), help = (key) => el("div", { class: "help" }, t(key));
+  const names = { claude: "Claude Code", hermes: "Hermes", other: t("start.other") };
+  const tabs = Object.keys(names).map((kind) => el("button", { type: "button", "data-kind": kind, onclick: () => { S.startKind.set(handle, kind); show(); } }, names[kind]));
+  function show() {
+    const now = S.startKind.get(handle) ?? "claude";
+    for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.kind === now));
+    line.replaceChildren(...now === "other"
+      ? [help("start.own"), cmdRow(`${run} --command "${t("start.command")}"`), help("start.echo"), cmdRow(`${run} --echo`)]
+      : [cmdRow(`${run} --${now}`)]);
+  }
+  show();
+  return el("div", { class: "kind-pick" }, el("div", { class: "seg", role: "group", "aria-label": t("start.kind") }, ...tabs), line);
 }
 // What the owner should do about a connector, in one sentence, or null. wait: how the
 // one line under a message says it.
@@ -6264,9 +6283,11 @@ function renderConnectStatus() {
     return;
   }
   if (h.notStarted) {
+    const said = /^--(claude|hermes|echo)/.exec($("connect-run").value)?.[1]; // picked for the command, one page back
+    if (said && !S.startKind.has(c.handle)) S.startKind.set(c.handle, said === "echo" ? "other" : said);
     box.classList.add("warn");
     box.replaceChildren(el("b", {}, t("add.idle", { handle: c.handle })),
-      t(knowsKind(conn) ? "add.idle.help" : "add.idle.pick"), ...startRows(conn, c.handle), learnMore(el("p", {}, t("add.idle.more"))));
+      t(knowsKind(conn) ? "add.idle.help" : "add.idle.pick"), ...startRows(conn, c.handle, t("add.idle.more")));
     return;
   }
   box.classList.add("ok");

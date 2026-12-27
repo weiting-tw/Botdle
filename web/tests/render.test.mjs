@@ -165,7 +165,7 @@ hop.value = "30"; hop.dispatchEvent(new w.Event("change"));
 await new Promise((r) => setTimeout(r, 50));
 check("out-of-range value is refused and reset", updates.length === 1 && hop.value === "12", hop.value);
 check("MCP bot labelled as not answering an @ at once", sheet("muse").textContent.includes("被 @ 通常不會馬上回"), sheet("muse").textContent);
-check("a bot that took its credential but never ran says so", row("orca").textContent.includes("還沒啟動") && ["--claude", "--hermes", "--command"].every((x) => sheet("orca").textContent.includes(`~/.local/bin/botdle run --profile orca ${x}`)), sheet("orca").textContent);
+check("a bot that took its credential but never ran says so", row("orca").textContent.includes("還沒啟動") && sheet("orca").textContent.includes("~/.local/bin/botdle run --profile orca --claude") && !/--(hermes|command|echo)/.test(sheet("orca").textContent), sheet("orca").textContent);
 check("the list itself has no dangerous buttons", !d.querySelector("#bots button.danger"));
 const handles = ["echo", "echo2", "muse", "orca", "never-on"];
 const delBtn = (h) => [...sheet(h).querySelectorAll("button.danger")].find((b) => b.textContent === "刪除這個 bot");
