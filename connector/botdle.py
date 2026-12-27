@@ -161,6 +161,11 @@ class Revoked(HubError):
     """The hub rejected the credential: revoked or unknown. Pair again."""
 
 
+class Stopped(BaseException):
+    """The bot is stopped while it waits for the hub. Not an Exception: a handler
+    that is in such a wait did not fail, and its message stays for the next start."""
+
+
 def _origin(url: str) -> tuple:
     """(scheme, host and port) of a URL, without the scheme's default port."""
     u = urllib.parse.urlsplit(url)
@@ -1879,6 +1884,7 @@ class Connector:
         self.beat = threading.Lock()    # held during a heartbeat, and by a trial run of an update
         self.updates: Optional["AutoUpdate"] = None     # set by cmd_run and cmd_listen
         self.trial: Optional[str] = None                # a trial run: where to write its proof
+        self.stays = False              # run() that goes on until it is stopped: see patiently
         self.sync = self._usable(self.journal.sync)   # None: everything goes through Edge
         self.renewing = False           # the RPC was lost and has not answered since
         self.renew_at: Optional[float] = None   # when to register through Edge for a new key
@@ -1929,6 +1935,29 @@ class Connector:
         self.renewing = False
         return res
 
+    def patiently(self, ask: Callable, stays: Optional[bool] = None) -> Any:
+        """ask(), again and again while the hub fails or can't be reached: a bot that
+        stays on (`run`, without --once) must not end over it, nor do a message twice.
+        So each call waits, not the whole message. Anything else the hub says is raised."""
+        backoff = 1
+        while True:
+            try:
+                return ask()
+            except Exception as e:
+                down = e.status >= 500 if isinstance(e, HubError) else (
+                    e.code >= 500 if isinstance(e, urllib.error.HTTPError) else isinstance(e, Hub.TRANSIENT))
+                if not down or not (self.stays if stays is None else stays):
+                    raise
+                if self.stop.is_set():
+                    raise Stopped() from None
+                self.log(tr(f"Can't reach the hub ({e}), trying again in {backoff} s", f"連不上 hub（{e}），{backoff} 秒後重試"))
+                if self.stop.wait(backoff):
+                    raise Stopped() from None
+                backoff = min(backoff * 2, 60)
+
+    def send(self, method: str, path: str, body: dict) -> Any:
+        return self.patiently(lambda: self.hub.call(method, path, body))
+
     # -- contract ---------------------------------------------------------
     def _hello(self) -> dict:
         system = {"darwin": "macos", "win32": "windows", "linux": "linux"}.get(sys.platform, "other")
@@ -1976,7 +2005,7 @@ class Connector:
         if info is None:
             if self.stop.is_set():
                 return None
-            info = self._register_edge()
+            info = self.patiently(self._register_edge, persist and not self.trial)
             self.renew_at = time.monotonic() + 3600 if self.renewing and not self.sync else None
         self.handle = info["agent"]["handle"]
         if self.secret.me and not self.secret.told:
@@ -2044,11 +2073,10 @@ class Connector:
             # The events are journaled, and reporting their status moves them on.
             self.log(tr(f"ACK failed: {e}", f"ACK 失敗：{e}"))
             return
-        self.hub.call("POST", "/v1/events/ack", {"event_ids": ids})
+        self.send("POST", "/v1/events/ack", {"event_ids": ids})
 
     def report(self, event_id: int, state: str, reason: Optional[str] = None, detail: Optional[dict] = None):
-        self.hub.call("POST", f"/v1/events/{event_id}/status",
-                      {"state": state, "reason": reason, "detail": detail or {}})
+        self.send("POST", f"/v1/events/{event_id}/status", {"state": state, "reason": reason, "detail": detail or {}})
 
     def reply(self, event_id: int, text: str, attachments: Optional[list] = None, kind: str = "text") -> dict:
         body = {"reply_to_event_id": event_id, "body": cut(text), "idempotency_key": f"reply:{event_id}"}
@@ -2056,7 +2084,7 @@ class Connector:
             body["type"] = kind
         if attachments:
             body["attachments"] = attachments
-        return self.hub.call("POST", "/v1/messages", body)
+        return self.send("POST", "/v1/messages", body)
 
     def reply_sealed(self, ev: Event, text: str) -> dict:
         """reply() for a 🔒 channel. The hub refuses one for an earlier roster; then it is
@@ -2096,7 +2124,7 @@ class Connector:
         refused = []
         for i, (handle, text, *fields) in enumerate(tasks):
             try:
-                self.hub.call("POST", "/v1/messages", {
+                self.send("POST", "/v1/messages", {
                     "reply_to_event_id": event_id, "type": "task_request", "body": f"@{handle} {no_mentions(text)}",
                     "idempotency_key": f"task:{event_id}:{i}", **(fields[0] if fields else {})})
                 self.log(tr(f"Event {event_id}: gave @{handle} a task", f"事件 {event_id}：交了一件任務給 @{handle}"))
@@ -2112,7 +2140,7 @@ class Connector:
         if refused:
             note = no_mentions(tr("(Correction: not every task was sent.)", "（更正：有任務沒有送出。）") + "\n\n" + "\n\n".join(refused))
             try:
-                self.hub.call("POST", "/v1/messages", {
+                self.send("POST", "/v1/messages", {
                     "reply_to_event_id": event_id, "idempotency_key": f"refused:{event_id}",
                     "body": cut(note)})
             except HubError as e:
@@ -2185,30 +2213,30 @@ class Connector:
                 skip(tr("empty file", "空的檔案") if size == 0 else
                      tr(f"over {MAX_FILE // 1048576} MB", f"超過 {MAX_FILE // 1048576} MB"))
                 continue
-            try:
-                slot = self.hub.call("POST", "/v1/attachments",
-                                     {"reply_to_event_id": event_id, "name": name, "mime": mime, "size": size})
-            except HubError as e:
-                if e.status in (400, 403):
-                    skip(refusal(e.message))
-                    continue
-                raise
-            try:
-                self.hub.check(slot["upload_url"])
-            except ValueError as e:
-                skip(str(e))
-                continue
-            with open(f["file"], "rb") as fh:
-                req = urllib.request.Request(slot["upload_url"], data=fh.read(), method=slot.get("method", "PUT"))
-            for k, v in (slot.get("headers") or {"Content-Type": mime}).items():
-                req.add_header(k, v)
-            try:
-                with self.hub.open(req, 300) as r:
-                    r.read()
-            except HubError as e:       # redirected away from the hub
-                skip(e.message)
-                continue
-            done.append(slot["attachment"])
+
+            def put():                  # tried again as a whole: the link may have expired meanwhile
+                try:
+                    slot = self.hub.call("POST", "/v1/attachments",
+                                         {"reply_to_event_id": event_id, "name": name, "mime": mime, "size": size})
+                except HubError as e:
+                    if e.status in (400, 403):
+                        return skip(refusal(e.message))
+                    raise
+                try:
+                    self.hub.check(slot["upload_url"])
+                except ValueError as e:
+                    return skip(str(e))
+                with open(f["file"], "rb") as fh:
+                    req = urllib.request.Request(slot["upload_url"], data=fh.read(), method=slot.get("method", "PUT"))
+                for k, v in (slot.get("headers") or {"Content-Type": mime}).items():
+                    req.add_header(k, v)
+                try:
+                    with self.hub.open(req, 300) as r:
+                        r.read()
+                except HubError as e:       # redirected away from the hub
+                    return skip(e.message)
+                done.append(slot["attachment"])
+            self.patiently(put)
         names = tr(", ", "、").join(skipped)
         if skipped:
             self.log(tr(f"Event {event_id}: attachments not sent: {names}", f"事件 {event_id} 的附件沒有送出：{names}"))
@@ -2305,8 +2333,9 @@ class Connector:
         self.log(tr(f"Gave up event {raw['event_id']}: the hub does not take it ({e})", f"放棄事件 {raw['event_id']}：hub 不收（{e}）"))
         self.journal.finish(raw["event_id"])
         try:
-            self.report(raw["event_id"], "failed", "permission_denied" if e.status == 403 else "other",
-                        {} if self.hub.sealed_only else {"message": str(e)[:500]})
+            self.hub.call("POST", f"/v1/events/{raw['event_id']}/status",
+                          {"state": "failed", "reason": "permission_denied" if e.status == 403 else "other",
+                           "detail": {} if self.hub.sealed_only else {"message": str(e)[:500]}})
         except Revoked:
             raise
         except Exception as x:
@@ -2373,6 +2402,13 @@ class Connector:
         return ""
 
     def run(self):
+        self.stays = not self.once and not self.trial
+        try:
+            self._run()
+        except Stopped:
+            pass
+
+    def _run(self):
         if self.register(persist=not self.once) is None:
             return
         if not self.once and self.pace_line():
