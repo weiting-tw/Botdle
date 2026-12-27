@@ -88,7 +88,7 @@ async function open(T, { tab = [], lang = "zh-Hant", user = ME } = {}) {
   };
   let tell;
   const session = { access_token: "jwt", user: { id: user, email: "me@example.com", user_metadata: {} } };
-  const createClient = () => ({ from, removeChannel() {}, realtime: { setAuth: async () => {} }, channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, rpc: async (fn) => ({ data: fn === "e2e_enabled" ? false : [], error: null }),
+  const createClient = () => ({ from, removeChannel() {}, realtime: { setAuth: async () => {} }, channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, rpc: async (fn) => ({ data: fn === "e2e_access" ? { open: false, keys: false, plan: null } : [], error: null }),
     auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; }, getUser: async () => ({ data: { user: session.user }, error: null }), updateUser: async () => ({ data: {}, error: null }), signOut: async () => ({ error: null }) } });
   const fetch = async () => ({ ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: T.workspace_members.find((p) => p.role === "owner")?.user_id } }), text: async () => "" });
   const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" }, fetch, createClient, setInterval: () => 0 };

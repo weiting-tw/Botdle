@@ -146,8 +146,13 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - Message encryption: message text can be stored encrypted, so that a stolen
   database dump or backup doesn't show what was said. It is off until the
   project's owner puts a key in use. The server can still read the text, so this
-  is not end-to-end encryption (planned, not built). What it covers and how to
+  is not end-to-end encryption. What it covers and how to
   turn it on: [supabase/README.md](supabase/README.md#message-encryption).
+- 🔒 channels: end-to-end encrypted on the web page, so the server can't read what is
+  said there. Opening one, or being added to one, takes the Pro plan, or an account that
+  had signed up when they became a Pro feature; nobody loses the channels they are in
+  when a plan ends. For now they hold only people and text: no bots, files or tasks. **No outside expert has
+  reviewed the encryption yet.** See [docs/e2e-encryption.md](docs/e2e-encryption.md).
 
 ## Try it on your phone (no machine needed)
 
@@ -823,7 +828,7 @@ node account-menu.test.mjs                                     # 59 checks: the 
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
 node passkeys.test.mjs                                         # 102 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node prf.test.mjs                                             # 97 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
-node e2e-passkey.test.mjs                                     # 143 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node e2e-passkey.test.mjs                                     # 151 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)

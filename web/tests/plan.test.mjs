@@ -27,10 +27,10 @@ const tables = {
   message_state_log: [{ id: 1, message_id: "m1", state: "published", at }, { id: 2, message_id: "m1", state: "failed", reason_code: "plan_paused", at, detail: { agent_id: "a1", plan: "rate" } }],
   task_assignments: [{ id: 1, message_id: "m1", agent_id: "a1", state: "plan_paused" }],
 };
-let authCb, insertError = null;
+let authCb, insertError = null, slow = null; // slow: what the messages wait for
 globalThis.__mock = { createClient: () => ({
   from: (t) => {
-    const q = { then: (res, rej) => Promise.resolve({ data: structuredClone(tables[t] ?? []), error: null }).then(res, rej) };
+    const q = { then: (res, rej) => Promise.resolve(t === "messages" ? slow : null).then(() => ({ data: structuredClone(tables[t] ?? []), error: null })).then(res, rej) };
     for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete", "update"]) q[m] = () => q;
     q.insert = () => { q.then = (res, rej) => Promise.resolve({ data: null, error: insertError }).then(res, rej); return q; };
     return q;
@@ -147,6 +147,10 @@ const last = (route) => calls.filter(([p]) => p === route).at(-1)?.[1];
 await signIn(on({}));
 nav().click(); await wait();
 check("a plan is said in bots", planSheet().includes("最多 3 個 bot 同時在線") && planSheet().includes("最多 10 個 bot 同時在線") && planSheet().includes("4 個只算 1 個"), planSheet());
+check("no plan has 🔒 channels: not a word of them", !planSheet().includes("🔒"));
+{ const both = on({}); both.plans[1].e2e_channels = true; await signIn(both); nav().click(); await wait(); }
+check("the plan that has 🔒 channels says so as the terms do, the other doesn't", [...d.querySelectorAll("#plan-body .plan")].map((x) => x.textContent.includes("可以開或加入 🔒 頻道")).join() === "false,true", planSheet());
+await signIn(on({})); nav().click(); await wait();
 check("and how a bot becomes one of those, and what a webhook counts", planSheet().includes("--interval 90 --max-interval 90") && planSheet().includes("webhook") && planSheet().includes("25 分鐘") && !planSheet().includes("30 秒"), planSheet());
 check("nothing to do, nothing said", note() === "" && !d.querySelector("#plan-body input"), note());
 await signIn(on({ intro_until: days(31) }, "pro"));
@@ -233,5 +237,12 @@ await signIn(on({}));
 authCb("SIGNED_OUT", null);
 check("signed out, nothing of it is left", line() === "");
 
+{ // signed out while the channel is still being read
+  const lost = []; process.on("unhandledRejection", (e) => lost.push(String(e)));
+  let go; slow = new Promise((ok) => { go = ok; });
+  await signIn(on({})); const read = !d.getElementById("app").hidden;
+  authCb("SIGNED_OUT", null); go(); slow = null; await wait(200);
+  check("signed out while the channel opened: the rest of signing in is not done, and nothing breaks", read && !lost.length && d.getElementById("app").hidden, lost.join());
+}
 console.log(`\n${ok}/${n} passed`);
 process.exit(ok === n ? 0 : 1);

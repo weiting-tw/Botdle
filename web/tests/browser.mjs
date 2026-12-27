@@ -135,7 +135,7 @@ function answer(p, req) { // -> [status, body, headers]
     if (row) tell(p, "UPDATE", row.message_id);
     return [method === "POST" ? 201 : 204, ""];
   }
-  if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
+  if (method === "POST") { arrive(p, { type: "text", hop: 0, attachments: [], reply_to_id: null, created_at: iso(), id: `sent${p.calls.length}`, ...req.postDataJSON() }); return [201, ""]; }
   let rows = (p.tables[table] ?? []).filter(kept);
   const keys = (url.searchParams.get("order") ?? "").split(",").filter(Boolean).map((k) => k.split("."));
   if (keys.length) rows = rows.toSorted((a, b) => { for (const [by, way] of keys) if (a[by] !== b[by]) return (a[by] < b[by] ? -1 : 1) * (way === "desc" ? -1 : 1); return 0; });
@@ -146,7 +146,7 @@ function lockable(p) {
   const T = Object.assign(p.tables, { e2e_identities: [], e2e_backups: [], e2e_passkey_backups: [], e2e_bot_keys: [], e2e_states: [], e2e_channels: [], e2e_grants: [], e2e_roster: [], e2e_history: [] });
   for (const c of T.channels) c.e2e = false;
   Object.assign(p.rpc, {
-    e2e_enabled: true,
+    e2e_access: { open: true, keys: true, plan: "Pro" },
     e2e_set_identity: ({ p_enc: enc, p_sig: sig, p_backup: backup, p_replaces }) => {
       const now = T.e2e_identities.find((i) => !i.retired_at), id = `i${T.e2e_identities.length + 1}`;
       if ((now?.id ?? null) !== p_replaces) return [400, { code: "55000", message: "e2e_identity_changed: other keys" }];
@@ -174,6 +174,7 @@ function lockable(p) {
       }
       return [200, { epoch, grant: hash, duplicate: false }];
     },
+    e2e_joinable: () => [200, p.joinable ?? T.workspace_members.map((m) => m.user_id)], // who may be in one, by their plan
     e2e_save_state: ({ p_version: version, p_state: state }) => { T.e2e_states.push({ version, state }); return [200, null]; },
   });
 }
@@ -2594,7 +2595,9 @@ await part("🔒 keys from the settings", LOCK, async (b) => {
   await fits(b, "the page of the keys", "#e2e-sheet", "summary", ".small-btn", ".e2e-last .link-btn");
   await $("#e2e-body summary").first().click(); await number.waitFor();
   check(`${what}: the number is there when it is asked for`, /^\d{5}( \d{5}){5}$/.test((await number.textContent()).trim()), await number.textContent());
-  await $("#e2e-body summary").nth(1).click(); await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
+  await $("#e2e-body summary").nth(1).click();
+  check(`${what}: what 🔒 protects, opened: also that nobody outside has reviewed the encryption`, await $("#e2e-body").getByText(zhHant.text["e2e.unreviewed"], { exact: true }).isVisible());
+  await fits(b, "the page of the keys, all of it open", "#e2e-sheet", "summary");
   await $("#e2e-sheet .sheet-close").click();
   check(`${what}: the code is kept nowhere`, !(await traces(b, code)).length, await traces(b, code));
 
@@ -3513,6 +3516,102 @@ await part("signed out from elsewhere", { answers: REFUSES, fine: /Failed to loa
   check("signed out from elsewhere: Auth was asked once, no error was shown on the way", call("GET", "/auth/v1/user").length === before + 1 && !await page.evaluate(() => sessionStorage.getItem("toasts")), [call("GET", "/auth/v1/user").length - before, await page.evaluate(() => sessionStorage.getItem("toasts"))]);
   check("signed out from elsewhere: the message is not left there", !await $("#body").inputValue() && !await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not for them")));
 });
+// An account that may not make 🔒 channels: it sees that there are some, and why not here. Then with the plan, and after it.
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 without the plan, ${size}`, options, async (b) => {
+  const { page, $, p, call } = b, what = `🔒 without the plan, ${size}`, t = (k) => words.text[k].replaceAll("{name}", "Pro"), files = [];
+  page.on("request", (r) => { if (/\/(secret|secret-rooms)\.js|\/e2e\//.test(new URL(r.url()).pathname)) files.push(r.url()); });
+  const access = (open, keys) => { p.rpc.e2e_access = { open, keys, plan: "Pro" }; }, note = $("#new-kind-note"), submit = $("#new-channel-submit");
+  const wide = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("#new-sheet, #new-channel, #new-channel *")].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline").map((n) => n.id || n.className || n.tagName));
+  lockable(p); access(false, false); p.hub["/owner/plan"] = () => ({ enforced: false });
+  await enter(b); await openNew(b); await $("#new-kind-plan").waitFor();
+  check(`${what}: listed with the name of the plan, nothing explained yet, and nothing came up by itself`, await $("#new-kind-plan").innerText() === "Pro" && !await note.innerText() && await $("#new-kind-keys").isHidden() && await page.locator("dialog[open]").count() === 1);
+  await $("#new-channel-name").fill("secret-trip");
+  await $("#new-kind-open").focus(); await page.keyboard.press("ArrowDown"); // as with a keyboard
+  const says = await note.innerText();
+  check(`${what}: picked with the keyboard, it says what it protects and whose it is, and no more`, await $("#new-kind-locked").isChecked() && says.replace(/\s+/g, " ").trim() === `${t("new.kind.why")} ${t("e2e.unreviewed")} ${t("new.kind.plan")}` && !await note.locator("button, a").count(), says);
+  check(`${what}: the button says to a screen reader that it is off, and why`, await until(async () => { const tree = await submit.ariaSnapshot(); return tree.includes("[disabled]"); }) && await submit.evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent) === `${t("new.kind.why")}${t("e2e.unreviewed")}${t("new.kind.plan")}` && await page.getByRole("status").filter({ hasText: "Pro" }).count() === 1);
+  await $("#new-channel-name").press("Enter"); await submit.click({ force: true });
+  check(`${what}: neither Enter nor a press makes anything`, await $("#new-sheet").isVisible() && await page.evaluate(() => document.activeElement.id) === "new-channel-submit" && !call("POST", "/rest/v1/channels").length && !call("POST", "/rest/v1/rpc/e2e_create_channel").length);
+  check(`${what}: nothing sticks out sideways`, !(await wide()).length, await wide());
+  if (options.hasTouch) await fits(b, `${what}: a new channel`, "#new-sheet", ".kind", "#new-channel-submit", "#new-channel-name");
+  await sweeper(b, size, ["light", "dark"])("🔒 without the plan", "#new-sheet", ["#new-kind-plan", "#new-kind-note .fix"]);
+  check(`${what}: none of the code for the encryption was loaded`, !files.length, files);
+  await $("#new-kind-open").check();
+  check(`${what}: back to a normal one, with the name`, !await note.innerText() && await submit.getAttribute("aria-disabled") === "false" && await $("#new-channel-name").inputValue() === "secret-trip" && await $("#new-channel-bots").isVisible());
+  // On the plan now, in the same page.
+  await $("#new-sheet .sheet-close").click(); access(true, true); await openNew(b);
+  check(`${what}: with the plan since: the way to the keys, and Pro isn't written there`, await until(() => $("#new-kind-keys").isVisible()) && await $("#new-kind-plan").isHidden() && await $("#new-kind-keys").innerText() === t("new.kind.keys"));
+  await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click();
+  check(`${what}: where keys are made it says that nobody outside has reviewed this, and nothing of a trial`, (await $("#e2e-body").innerText()).includes(t("e2e.unreviewed")) && !/試用|trial/i.test(await $("#e2e-sheet").innerText()));
+  await makeKeys(b); await chosen(b, "secret-trip");
+  // Who may make one is told as well: under the kind that is picked, small and without a box.
+  const plain = note.locator("p.help");
+  check(`${what}: with keys and 🔒 picked: the same there, and nothing else`, (await note.innerText()).trim() === t("e2e.unreviewed") && await plain.isVisible() && await plain.evaluate((n) => getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(n).color === getComputedStyle(document.querySelector(".kind .help")).color), await note.innerText());
+  check(`${what}: that fits as well`, !(await wide()).length, await wide());
+  await sweeper(b, size, ["light", "dark"])("🔒 with the plan", "#new-sheet", ["#new-kind-note .help"]);
+  await makesIt(b, "secret-trip", what);
+  // And over again: what is there goes on.
+  access(false, true); await page.reload(); await drawn(b); await $("#e2e-note").waitFor({ state: "hidden" });
+  if (!(await $("#channel-title").innerText()).includes("secret-trip")) { if (options.hasTouch) await $("#menu").click(); await $("#channels button", { hasText: "secret-trip" }).first().click(); }
+  await $("#body").fill("still here"); await $("#send-btn").click();
+  const sent = await until(() => p.tables.messages.find((m) => m.e2e));
+  check(`${what}: the plan over: writing in the 🔒 channel goes on, encrypted`, !!sent && !sent.body && await until(async () => (await $("#messages").innerText()).includes("still here")) && await $("#e2e-note").isHidden(), sent);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await page.waitForLoadState("networkidle"); // now as the server has it
+  check(`${what}: ... and is read again from what was sent`, (await $("#messages").innerText()).includes("still here"), await $("#messages").innerText());
+  await openNew(b); await $("#new-kind-plan").waitFor(); await $("#new-kind-locked").check();
+  check(`${what}: the plan over: no new ones, and that what they have stays`, (await note.innerText()).includes(t("new.kind.kept")) && await submit.getAttribute("aria-disabled") === "true" && await $("#new-kind-keys").isHidden(), await note.innerText());
+  check(`${what}: that fits too`, !(await wide()).length, await wide());
+});
+// Something of 🔒 can't be read, and is tried again: with a keyboard, first in vain.
+const NO_READ = (p, req) => p.down && new URL(req.url()).pathname.endsWith(`/${p.down}`) ? [500, { message: "internal error" }] : answer(p, req);
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["desktop, in English", { ...WIDE, locale: "en-US" }, en]]) await part(`🔒 tried again, ${size}`, { ...options, answers: NO_READ, fine: /Failed to load resource: .* status of 500/ }, async (b) => {
+  const { page, $, p } = b, t = (k) => words.text[k], button = $("#e2e-note button"), at = () => page.evaluate(() => document.activeElement.outerHTML.slice(0, 160)), on = (loc) => loc.evaluate((n) => n === document.activeElement);
+  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", `🔒 tried again, ${size}`);
+  const T = p.tables; T.channels = T.channels.filter((c) => c.name === "secret-trip");
+  for (const [down, bar, still] of [["e2e_access", "e2e.bar.unloaded", "e2e.still"], ["e2e_states", "e2e.bar.failed", "e2e.state.still"]]) {
+    const what = `🔒 tried again, ${size}, ${down}`, says = t(still).split("{why}")[0];
+    p.down = down; await page.reload(); await $("#e2e-note", { hasText: t(bar) }).waitFor(); await page.waitForLoadState("networkidle");
+    await $("#toast").evaluate((n) => n.replaceChildren());
+    await button.evaluate((n) => { n.old = true; }); await button.focus(); await page.keyboard.press("Enter");
+    check(`${what}: in vain: it says so where it can be seen`, await until(async () => await $("#toast").isVisible() && (await $("#toast").innerText()).includes(says)) && (await $("#e2e-note").innerText()).includes(t(bar)), await $("#toast").textContent());
+    await page.waitForLoadState("networkidle");
+    check(`${what}: the keyboard is on the button that took its place`, await button.evaluate((n) => !n.old) && await on(button), await at());
+    p.down = null; await page.keyboard.press("Enter"); await $("#e2e-note").waitFor({ state: "hidden" }); await page.waitForLoadState("networkidle");
+    // A phone would open its keyboard in the box.
+    check(`${what}: read: the keyboard goes on to ${options.hasTouch ? "the channel's settings" : "the box to write in"}`, await on($(options.hasTouch ? "#channel-gear" : "#body")) && await $("#e2e-sheet").isHidden(), await at());
+  }
+  p.down = "e2e_joinable"; await $("#channel-gear").click(); await $("#e2e-add").click(); const list = $("#e2e-body .e2e-pick"); await list.locator("[role=alert]").waitFor();
+  check(`🔒 tried again, ${size}: who may join can't be read: that and why, nobody to add and not that there is nobody`, (await list.innerText()).trim() === t("e2e.add.failed").replace("{why}", t("err.server")) && !await list.locator("button, .member").count(), await list.innerText());
+});
+// Who can't be added for their plan is told apart before any number is compared, and who manages it alone reads what that means.
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 members and plans, ${size}`, options, async (b) => {
+  const { page, $, p, call } = b, what = `🔒 members and plans, ${size}`, t = (k) => words.text[k].replaceAll("{name}", "Pro").replaceAll("{manage}", words.text["e2e.compare.manage"]).replaceAll("**", "");
+  const [MEI, BO, KAI] = [1, 2, 3].map((n) => `${String(n).repeat(8)}-2222-4222-8222-222222222222`), sweep = sweeper(b, size, ["light", "dark"]);
+  const wide = (within) => page.evaluate((s) => [document.documentElement, ...document.querySelectorAll(`${s}, ${s} *`)].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline" && !n.closest(".face")).map((n) => n.id || n.className || n.tagName), within);
+  lockable(p); p.tables.workspace_members.push(...[[MEI, "Mei"], [BO, "Bo"], [KAI, "Kai"]].map(([user_id, display_name]) => ({ user_id, workspace_id: WS, role: "member", display_name })));
+  p.joinable = [U, MEI, KAI];
+  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
+  // Mei and Bo have keys, Kai has none; Bo isn't on a plan.
+  for (const id of [MEI, BO]) p.tables.e2e_identities.push({ id: `i-${id}`, user_id: id, retired_at: null, created_at: iso(), ...await page.evaluate(async (id) => { const { identity } = await (await import(performance.getEntriesByType("resource").find((r) => r.name.endsWith("/e2e/e2e.js")).name)).createIdentity({ id, kind: "person" }); return { enc: identity.contact.enc, sig: identity.contact.sig }; }, id) });
+  await $("#channel-gear").click(); await $("#e2e-sole").scrollIntoViewIfNeeded();
+  check(`${what}: the only manager reads what that means and what to do, and nothing came up`, (await $("#e2e-sole").innerText()).replace(/\s+/g, " ").trim() === `${t("e2e.sole")} ${t("e2e.sole.alone")}` && await page.locator("dialog[open]").count() === 1, await $("#e2e-sole").innerText());
+  check(`${what}: that fits`, !(await wide("#channel-sheet")).length, await wide("#channel-sheet"));
+  await sweep("🔒 the only manager", "#channel-sheet", ["#e2e-sole"]);
+  await whoCan(b); const row = (name) => $(".e2e-pick .member", { hasText: name }), at = async (name) => ({ text: await row(name).innerText(), buttons: await row(name).locator("button").count() + await row(name).evaluate((n) => +n.matches("button")) });
+  const [mei, bo, kai] = [await at("Mei"), await at("Bo"), await at("Kai")];
+  check(`${what}: who isn't on the plan: that beside the name, and no button, though they have keys`, bo.text.includes(t("e2e.add.plan")) && !bo.buttons && !bo.text.includes(t("e2e.add.nokeys")), bo);
+  check(`${what}: who has no keys and who can be added are as before`, kai.text.includes(t("e2e.add.nokeys")) && !kai.buttons && mei.buttons === 1, [mei, kai]);
+  check(`${what}: the list fits`, !(await wide("#e2e-sheet")).length, await wide("#e2e-sheet"));
+  await sweep("🔒 who can be added", "#e2e-sheet", [".e2e-pick .member"]);
+  // Mei's plan ends while the numbers are compared.
+  p.rpc.e2e_grant = () => [400, { code: "42501", message: `e2e_member: ${MEI} can't be added on their plan` }];
+  await row("Mei").locator("button").click(); const go = $("#e2e-body .primary"); await until(() => go.isEnabled()); await go.click();
+  const said = async () => await $("#e2e-body .error").innerText();
+  await until(said);
+  check(`${what}: refused after comparing: what they need and what to do then, not that keys changed`, call("POST", "/rest/v1/rpc/e2e_grant").length && (await said()).includes(t("err.e2e.guest")) && !/鑰匙|keys/.test(await said()) && await go.isEnabled(), await said());
+  check(`${what}: and that fits too`, !(await wide("#e2e-sheet")).length, await wide("#e2e-sheet"));
+  b.log.splice(0, b.log.length, ...b.log.filter((x) => !/status of 400/.test(x))); // that refusal
+});
 // The question before a device is signed out, for an account without 🔒 keys and for one that has them.
 const LOST = "裝置弄丟了？也換一組 🔒 鑰匙";
 for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`signing out a device, ${size}`, { ...options, reducedMotion: "reduce", deviceScaleFactor: 2 }, async (b) => {
@@ -3523,7 +3622,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   const when = () => $("#devices li", { hasText: "iPhone" }).locator("small").textContent(), TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。";
   await account(); await phone.click(); await $("#ask").waitFor(); await pictures("plain");
   check(`signing out a device, ${size}: which one and what happens, nothing about keys for who has none`, await lines() === `${await when()}|${TEXT}`, await lines());
-  p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
+  p.rpc.e2e_access = { open: true, keys: true, plan: "Pro" }; p.tables.e2e_identities = [];
   await account(); await $("#me-e2e").waitFor(); await phone.click(); await $("#ask").waitFor();
   check(`signing out a device, ${size}: nor for who may have keys and made none`, await lines() === `${await when()}|${TEXT}`, await lines());
   p.tables.e2e_identities = [{ id: "i1", enc: "x", sig: "y", user_id: U, created_at: iso(90000) }];
@@ -3854,7 +3953,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE]]) for (const lo
   const { page, $, p, context } = b;
   const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `account-${name}-${size}-${locale}-${colorScheme}`); } };
   await context.addInitScript(knowsPasskeys, [true]); p.passkeys = PASSKEYS.slice(0, 1); p.rpc.my_sign_ins = MANY();
-  p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
+  p.rpc.e2e_access = { open: true, keys: true, plan: "Pro" }; p.tables.e2e_identities = [];
   await accountPage(b); await $("#passkeys li").waitFor();
   await pictures("top");
   const what = `the account page, ${size}, ${locale}`, rows = $("#devices > ul > li"), box = $("#set-body"), red = () => page.evaluate(() => { const bad = getComputedStyle(document.getElementById("signout")).color; return [...document.querySelectorAll("#devices button, #assistants button")].filter((n) => getComputedStyle(n).color === bad).map((n) => n.textContent); });
