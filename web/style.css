@@ -727,8 +727,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .msg.swiping { position: relative; translate: var(--swipe); }
 .msg > .swipe-act { grid-area: auto; position: absolute; z-index: 3; top: var(--y); translate: 0 -50%; display: grid; justify-items: center; gap: 6px; width: max-content; min-width: 48px; max-width: 56px; color: var(--act); font-size: 12px; line-height: 14px; font-weight: 600; text-align: center; pointer-events: none; }
-.swipe-act[data-act="reply"] { --act: var(--accent-text); --act-fill: var(--accent); --on-act: var(--on-accent); right: calc(100% + 8px); }
-.swipe-act[data-act="task"] { --act: var(--text); --act-fill: var(--text); --on-act: var(--paper); left: calc(100% + 8px); }
+.swipe-act[data-act="reply"] { --act: var(--accent-text); --act-fill: var(--accent); --on-act: var(--on-accent); left: calc(100% + 8px); }
+.swipe-act[data-act="task"] { --act: var(--text); --act-fill: var(--text); --on-act: var(--paper); right: calc(100% + 8px); }
 .swipe-act .i { width: 18px; height: 18px; margin: 9px; }
 .swipe-act::before { content: ""; position: absolute; z-index: -1; top: 0; left: calc(50% - 18px); width: 36px; height: 36px; border: 1.5px solid var(--act); border-radius: 50%; transition: scale .12s ease-out; }
 .msg.ready > .swipe-act::before { scale: 1.12; background: var(--act-fill); } .msg.ready > .swipe-act .i { background: var(--on-act); }
@@ -1368,7 +1368,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 @media (prefers-reduced-motion: reduce) {
   /* The message stands still: in one line at its foot, over the buttons and not the words. */
   .msg > .swipe-act { translate: 0 -100%; display: flex; align-items: center; gap: 6px; max-width: none; padding: 0 12px; min-height: 36px; border: 1.5px solid var(--act); border-radius: 18px; background: var(--paper); font-size: 14px; }
-  .swipe-act[data-act="reply"] { right: auto; left: 0; } .swipe-act[data-act="task"] { left: auto; right: 0; }
+  .swipe-act[data-act="reply"] { left: auto; right: 0; } .swipe-act[data-act="task"] { right: auto; left: 0; }
   .swipe-act .i { margin: 0; } .swipe-act::before { content: none; }
   .msg.ready > .swipe-act { background: var(--act-fill); color: var(--on-act); }
 }

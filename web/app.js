@@ -5675,7 +5675,7 @@ function closeMsgMenu(back = false) {
   if (back) button?.focus({ preventScroll: true });
 }
 // ---- a finger drawn sideways over a message ----
-// To the right it answers, to the left it makes a task: what the buttons do, and only where they can. A swipe is one that
+// To the left it answers, to the right it makes a task: what the buttons do, and only where they can. A swipe is one that
 // starts sideways; up and down is the browser's (touch-action in style.css), and so are the edges of the screen.
 const SWIPE = 56, SWIPE_MOST = 72, SWIPE_EDGE = 24;
 const rowMessage = (li) => S.messages.find((m) => m.id === li.dataset.id);
@@ -5689,7 +5689,7 @@ let swipe = null; // the finger that is down: li, on (what it went down on), x a
 let swiped = 0; // when the last one ended: the click that may still come of it presses nothing
 const picksIn = (li) => { const s = getSelection(); return !!s?.rangeCount && !s.isCollapsed && s.getRangeAt(0).intersectsNode(li); };
 const scrollsIn = (n, li) => { for (; n && n !== li; n = n.parentElement) if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; };
-const swipeTo = ({ li, dx }) => { const act = dx > 0 ? "reply" : "task"; return dx && SWIPES[act].can(li) ? act : null; };
+const swipeTo = ({ li, dx }) => { const act = dx < 0 ? "reply" : "task"; return dx && SWIPES[act].can(li) ? act : null; };
 function swipeStart(e) {
   stopSwipe(); swiped = 0;
   const on = e.target, li = on.closest?.(".msg"), { clientX: x, clientY: y } = e.touches[0];

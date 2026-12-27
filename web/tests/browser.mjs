@@ -4326,7 +4326,7 @@ await part("work, not there yet", { fine: /404/ }, async (b) => {
   check("work, not there yet: no way to it and no menu at the messages, which are there", hidden && !await $(".more-btn").count() && await $(".reply-btn").count() > 0 && call("POST", "/rest/v1/rpc/task_list").length === 1);
 });
 
-// ---- swipe to reply: a finger moves a message to the right to answer it, to the left to make it a task ----
+// ---- swipe to reply: a finger moves a message to the left to answer it, to the right to make it a task ----
 // In Chromium the fingers come in over the debugging protocol, so what the browser does with them itself is real too:
 // scrolling, and the click after a tap. The others have no such way: there the page is told of touches, and nothing scrolls.
 const ASIDE = { ...PHONE, viewport: { width: 390, height: 844 }, reducedMotion: "no-preference" };
@@ -4414,11 +4414,11 @@ const swiped = ({ page }) => page.evaluate(() => window.swiped.splice(0));
 // A gesture that isn't for the page: nothing moved or came beside a message, and nothing opened.
 const untouched = async (b) => { const got = { swiped: await swiped(b), answers: await b.$("#reply-to").isVisible(), makes: await b.$("#task-add-sheet").isVisible(), left: await remains(b) }; return [!got.swiped.length && !got.answers && !got.makes && !got.left.length, got]; };
 // First in every part, or "nothing happens" would prove nothing.
-const answers = async (b, hand, say, id = "other", words = "我可以開車") => { await swipe(b, hand, id, 90); say(`to the right, ${id} is answered`, await quotes(b, words) && (await swiped(b)).some((x) => x.startsWith(`${id} reply`)), await answering(b)); await putAway(b); await clean(b); await swiped(b); };
-const makes = async (b, hand, say, id = "other", words = "我可以開車") => { await swipe(b, hand, id, -90); say(`to the left, ${id} is made a task`, await asksFor(b, words) && (await swiped(b)).some((x) => x.startsWith(`${id} task`)), await making(b)); await putAway(b); await clean(b); await swiped(b); };
+const answers = async (b, hand, say, id = "other", words = "我可以開車") => { await swipe(b, hand, id, -90); say(`to the left, ${id} is answered`, await quotes(b, words) && (await swiped(b)).some((x) => x.startsWith(`${id} reply`)), await answering(b)); await putAway(b); await clean(b); await swiped(b); };
+const makes = async (b, hand, say, id = "other", words = "我可以開車") => { await swipe(b, hand, id, 90); say(`to the right, ${id} is made a task`, await asksFor(b, words) && (await swiped(b)).some((x) => x.startsWith(`${id} task`)), await making(b)); await putAway(b); await clean(b); await swiped(b); };
 const both = async (...of) => { await answers(...of); await makes(...of); };
 const aside = (what, options, walk) => part(`swipe to reply, ${what}`, { ...ASIDE, ...options }, async (b) => { const hand = await fingers(b); await walk(b, hand, (text, ...is) => check(`swipe to reply, ${what}: ${text}`, ...is)); });
-const WAYS = [["right", 1, "reply"], ["left", -1, "task"]];
+const WAYS = [["right", 1, "task"], ["left", -1, "reply"]];
 
 await Promise.all([
   ...[["390 wide, light", { deviceScaleFactor: 2, colorScheme: "light" }, zhHant], ["360 wide, dark, English", { viewport: { width: 360, height: 740 }, colorScheme: "dark", locale: "en-US" }, en], ["320 wide, English", { viewport: { width: 320, height: 640 }, locale: "en-US" }, en]].map(([what, options, words]) => aside(what, options, async (b, hand, say) => {
@@ -4458,7 +4458,7 @@ await Promise.all([
       say(`${name}: let go, it is there to be ${act === "reply" ? "answered" : "made a task"}, and none is made yet`, await (act === "reply" ? quotes : asksFor)(b, quoted) && !made(b), [await answering(b), await making(b)]);
       say(`${name}: and the message is back in its place`, await clean(b) && await until(async () => { const now = await look(id); return ["left", "right"].every((k) => Math.abs(now.text[k] - before.text[k]) < .5); }, 2000), [await remains(b), before.text, (await look(id)).text]);
       if (shoot) await shot(b, `swipe-${way}-after`);
-      await putAway(b);
+      await putAway(b); await page.evaluate(() => document.activeElement.blur()); // or its ring is in the next picture
     }
     say("the two sides have colours of their own", colours.reply && colours.task && colours.reply !== colours.task, colours);
   })),
@@ -4487,11 +4487,11 @@ await Promise.all([
     };
     const differ = (a, b, fine) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]) || !fine(b[k], k)).map((k) => [k, a[k], b[k]]);
     const pressed = await reply(press), chosen = await task(async (id) => { await press(id, ".more-btn"); await $("#msg-menu button").tap(); });
-    const drawn = await reply((id) => swipe(b, hand, id, 90)), box = await answering(b), asked = await task((id) => swipe(b, hand, id, -90)), now = await answering(b);
+    const drawn = await reply((id) => swipe(b, hand, id, -90)), box = await answering(b), asked = await task((id) => swipe(b, hand, id, 90)), now = await answering(b);
     let no = differ(pressed, drawn, ([quote, words, on], k) => quote && words.endsWith(k.split(",")[1]) && on === "body");
-    say("to the right, its reply button: quote, draft and focus, also in place of another one", !no.length, no);
+    say("to the left, its reply button: quote, draft and focus, also in place of another one", !no.length, no);
     no = differ(chosen, asked, (got, id) => got[0] && got[1] && got.at(-1) === id);
-    say("to the left, its menu: the same window, the title chosen, and the focus after it", !no.length, no);
+    say("to the right, its menu: the same window, the title chosen, and the focus after it", !no.length, no);
     say("what was being written is left alone behind the window", box[0] && now[0] === box[0] && now[1] === box[1], [box, now]);
     say("no task was made by any of it", !made(b), made(b));
   }),
@@ -4532,7 +4532,7 @@ await Promise.all([
       const { y } = await middleOf(b, id); await hand.put(x, y); await hand.by(dx); await hand.up();
       say(`${id}, from ${x}px, the ${what} edge: left to the system`, ...await untouched(b));
     }
-    for (const [x, dx, opens] of [[30, 90, quotes], [wide - 30, -90, asksFor]]) {
+    for (const [x, dx, opens] of [[30, 90, asksFor], [wide - 30, -90, quotes]]) {
       const { y } = await middleOf(b, "bot"); await hand.put(x, y); await hand.by(dx); await hand.up();
       say(`from ${x}px on it is a swipe`, await opens(b, "車票查好了"), await answering(b)); await putAway(b); await clean(b); await swiped(b);
     }
@@ -4556,7 +4556,7 @@ await Promise.all([
     }
     // Lines of code break to fit, and so does a small table: like any words.
     for (const [id, what, words] of [["small", ".table", "植物園"], ["code", "pre", "用這一行重排"]]) {
-      await swipe(b, hand, id, 90, { what }); say(`${id}, which has its room: it is answered`, await quotes(b, words), await answering(b));
+      await swipe(b, hand, id, -90, { what }); say(`${id}, which has its room: it is answered`, await quotes(b, words), await answering(b));
       await putAway(b); await clean(b); await swiped(b);
     }
     for (const dx of [-90, 90]) { await swipe(b, hand, "tone", dx, { what: "audio" }); say(`a recording keeps its own bar, ${dx}px`, ...await untouched(b)); }
@@ -4584,13 +4584,13 @@ await Promise.all([
     say("a task already: its menu says so", await until(async () => await $("#msg-menu").textContent() === zhHant.text["work.show"], 2000), await $("#msg-menu").textContent()); await page.keyboard.press("Escape");
     await both(b, hand, say);
     // Over to the other side in one go: what it does goes by where the finger is.
-    for (const [sign, opens, act] of [[1, asksFor, "task"], [-1, quotes, "reply"]]) {
+    for (const [sign, opens, act] of [[1, quotes, "reply"], [-1, asksFor, "task"]]) {
       await swipe(b, hand, "bot", 80 * sign, { lift: false }); const first = await move("bot"); await hand.by(-160 * sign); const then = await move("bot"); await hand.up();
       say(`from one side to the other: ${act}`, first[0] * sign > 0 && first[1] !== act && first[2] && then[0] * sign < 0 && then[1] === act && then[2] && await opens(b, "車票查好了"), [first, then]); await putAway(b); await clean(b); await swiped(b);
     }
-    await swiped(b); await swipe(b, hand, "tasked", -90); say("a task already: not to the left", ...await untouched(b));
-    await swipe(b, hand, "tasked", 80, { lift: false }); const first = await move("tasked"); await hand.by(-160); const then = await move("tasked"); await hand.up();
-    say("a task already: over to the left it stops at its place, and nothing opens", first[1] === "reply" && then[0] === 0 && then[1] === null && await clean(b) && await $("#reply-to").isHidden() && await $("#task-add-sheet").isHidden() && await $("#task-sheet").isHidden(), [first, then]); await swiped(b);
+    await swiped(b); await swipe(b, hand, "tasked", 90); say("a task already: not to the right", ...await untouched(b));
+    await swipe(b, hand, "tasked", -80, { lift: false }); const first = await move("tasked"); await hand.by(160); const then = await move("tasked"); await hand.up();
+    say("a task already: over to the right it stops at its place, and nothing opens", first[1] === "reply" && then[0] === 0 && then[1] === null && await clean(b) && await $("#reply-to").isHidden() && await $("#task-add-sheet").isHidden() && await $("#task-sheet").isHidden(), [first, then]); await swiped(b);
     await answers(b, hand, say, "tasked", "找一家離車站近的旅館");
     for (const dx of [-90, 90]) { await swipe(b, hand, "system", dx); const [ok, got] = await untouched(b); say(`a notice, ${dx}px`, ok && !await $('#messages [data-id="system"] .reply-btn').count(), got); }
     // Words of it are chosen, by a finger held on it: a finger on them moves the choice.
@@ -4606,7 +4606,7 @@ await Promise.all([
     const { $, p } = b, not = () => [404, { code: "PGRST202", message: "Could not find the function", details: null, hint: null }];
     chatting(p); Object.assign(p.rpc, { task_list: not, waiting_on_me: not });
     await enter(b); await until(async () => await $("#work-open").isHidden() && !await $(".more-btn").count()); await settled($); await watchSwipes(b.page);
-    await answers(b, hand, say); await swipe(b, hand, "other", -90); say("not to the left", ...await untouched(b));
+    await answers(b, hand, say); await swipe(b, hand, "other", 90); say("not to the right", ...await untouched(b));
   }),
   aside("a 🔒 channel", { ...LOCK, reducedMotion: "no-preference" }, async (b, hand, say) => {
     const { $, p, page } = b;
@@ -4615,7 +4615,7 @@ await Promise.all([
     await until(() => p.tables.messages.some((m) => m.e2e)); await page.waitForLoadState("networkidle");
     const row = $("#messages .msg", { hasText: "鑰匙放在老地方" }); await row.locator(".more-btn").waitFor(); await settled($); await watchSwipes(page);
     const id = await row.getAttribute("data-id");
-    await answers(b, hand, say, id, "鑰匙放在老地方"); await swipe(b, hand, id, -90); say("not to the left", ...await untouched(b));
+    await answers(b, hand, say, id, "鑰匙放在老地方"); await swipe(b, hand, id, 90); say("not to the right", ...await untouched(b));
   }),
   aside("reduced motion", { reducedMotion: "reduce" }, async (b, hand, say) => {
     const { $ } = b;
