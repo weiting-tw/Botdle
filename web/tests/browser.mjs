@@ -2365,19 +2365,20 @@ const lockedChannel = async (b) => { // a person with keys, in the settings of t
   await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").check(); await $("#new-channel-submit").click();
   await $("#new-sheet").waitFor({ state: "hidden" }); await $("#channel-gear").click();
 };
-const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick .member").first().waitFor(); return await b.$(".e2e-pick").innerText(); };
+const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick h3").waitFor(); return await b.$(".e2e-pick").innerText(); };
 await part("🔒 adding bots", LOCK, async (b) => {
-  const { page, $, p } = b, old = "現在用的連線程式版本還不支援 🔒 頻道", times = (text, part) => text.split(part).length - 1;
+  const { page, $, p } = b, none = "現在還沒有 bot 能加入 🔒 頻道", times = (text, part) => text.split(part).length - 1;
   lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.0";
   await lockedChannel(b);
   let text = await whoCan(b);
-  check("🔒 adding bots: two of an old connector, and the reason is said once, above both", times(text, old) === 1 && text.indexOf(old) < Math.min(text.indexOf("@scout"), text.indexOf("@coder")), text);
+  check("🔒 adding bots: all of an old connector: one sentence, and no list that looks like something to fix", times(text, none) === 1 && !/@scout|@coder/.test(text), text);
+  await shot(b, "locked-no-bots");
   check("🔒 adding bots: nothing sounds as if an update helped now", !/更新/.test(text), text);
-  p.tables.connectors[1].capabilities = ["mcp"];
+  p.tables.connectors[0].version = "botdle-py/0.19.0"; p.tables.connectors[1].capabilities = ["mcp"];
   await page.reload(); await $("#channel-gear").click();
   text = await whoCan(b);
   const rows = await $(".e2e-pick .member").allInnerTexts();
-  check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
+  check("🔒 adding bots: once a connector can, each bot has its own reason", !text.includes(none) && rows.find((r) => r.includes("@scout"))?.includes("連線程式還沒有 🔒 頻道的鑰匙") && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
 });
 // The sign-in page is one column: the form, what is written under it and the language picker.
 const column = async ({ page }, what, step, field, texts) => {

@@ -88,11 +88,14 @@ export const roomPages = {
       if (this.page !== "room_add" || this.room !== id) return;
       const row = (m, more) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), more && el("span", {}, more)),
         m.enc ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
+      const bots = cannot.filter(([m]) => m.kind === "bot");
+      // While no bot has a connector that could take part, one sentence says so. A list of all of them would look like something to fix.
+      const none = bots.length > 0 && !can.some((m) => m.kind === "bot") && bots.every(([, k]) => k === "e2e.add.oldconnector" || k === "e2e.add.mcp") && bots.some(([, k]) => k === "e2e.add.oldconnector");
       // Bots that all wait for the same thing: it is said once, above them.
-      const bots = cannot.filter(([m]) => m.kind === "bot"), why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
+      const why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
       list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind === "bot" ? "e2e.member.bot" : "e2e.member.person"))) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
         ...(cannot.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.filter(([m]) => m.kind !== "bot").map(([m, k]) => row(m, t(k))),
-          why && el("p", { class: "muted small" }, t(ALL[why] ?? why)), ...bots.map(([m, k]) => row(m, why ? null : t(k)))].filter(Boolean) : []));
+          ...(none ? [el("p", { class: "muted" }, t("e2e.add.nobots"))] : [why && el("p", { class: "muted small" }, t(ALL[why] ?? why)), ...bots.map(([m, k]) => row(m, why ? null : t(k)))])].filter(Boolean) : []));
     }, (e) => list.replaceChildren(el("p", { class: "error" }, this.friendly(e))));
     return [line(el, "e2e.add.lead"), list];
   },
