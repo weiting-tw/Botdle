@@ -6738,14 +6738,17 @@ async function pickWorkspace(id) {
   return unpack(usual, manages);
 }
 // What this page leaves for the one that opens next in this tab: the words of drafts, and messages that are still on their
-// way, with their key, so that the database takes each once. all: to go to another workspace; otherwise the page was loaded
-// again or left. Nothing of a 🔒 channel is written down, ever. Files can't be kept, only what the hub has of them.
+// way or may have arrived, with their key, so that the database takes each once. all: to go to another workspace, where one
+// that surely didn't arrive is a draft again; otherwise the page was loaded again or left. Nothing of a 🔒 channel is
+// written down, ever. Files can't be kept, only what the hub has of them.
 // (The box has autocomplete="off": else, on Back, the browser puts its text there too, in whatever channel is open.)
 let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
+const lockedText = (ch, x) => !!x.locked || isLocked(ch);
+const goesAlong = (o, all) => (o.state === "sending" || (o.state === "failed" && (!all || o.tried))) && !lockedText(o.channel_id, o) && o.uploaded.length >= o.files.length;
 function leaveTexts(all) {
   followPeople();
-  const box = $("body").value, locked = (ch, x) => !!x.locked || isLocked(ch), may = ([ch, x]) => !locked(ch, x);
-  const out = S.outbox.filter((o) => (all ? o.state === "sending" : o.state !== "sent") && !locked(o.channel_id, o) && o.uploaded.length >= o.files.length);
+  const box = $("body").value, may = ([ch, x]) => !lockedText(ch, x);
+  const out = S.outbox.filter((o) => goesAlong(o, all));
   const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
   const drafts = [...S.drafts, ...back, ...(box === resuming ? [] : [[S.channelId, { body: box, people: inBox.people, replyTo: S.replyTo }]])].filter(may);
   const texts = drafts.map(([ch, x]) => { const body = withoutAt(x); return [ch, body, shifted(x.people ?? [], body.length - x.body.length)]; }).filter(([, body]) => body.trim());
@@ -6813,16 +6816,25 @@ async function leavesLocked() {
 }
 let going = 0;
 async function goToWorkspace(id, said, channel) {
-  const run = ++going;
-  if (S.outbox.some((o) => o.state === "sending")) {
-    toast(t("ws.sending"), 8000);
-    while (S.outbox.some((o) => o.state === "sending")) await new Promise((go) => { setTimeout(go, 200); });
-    if (run !== going || !S.session) return; // they chose another one meanwhile
+  const run = ++going, elsewhere = () => run !== going || !S.session; // they chose another one meanwhile, or signed out
+  let told = false;
+  const sending = () => {
+    const some = S.outbox.some((o) => o.state === "sending");
+    if (some && !told) { told = true; toast(t("ws.sending"), 8000); }
+    return some;
+  };
+  sending(); // said at once
+  // Before the questions: what is typed while this waits is asked about too. What is sent meanwhile is waited for, and what
+  // came in while that took was seen as well: so it is said again, until nothing is on its way when it was said.
+  for (;;) {
+    await Promise.race([leftWorkspace(), new Promise((go) => { setTimeout(go, 1000); })]);
+    if (elsewhere()) return;
+    if (!sending()) break;
+    while (sending()) await new Promise((go) => { setTimeout(go, 200); });
+    if (elsewhere()) return;
   }
-  // Before the questions: what is typed while this waits is asked about too.
-  await Promise.race([leftWorkspace(), new Promise((go) => { setTimeout(go, 1000); })]);
-  if (run !== going || !S.session) return;
-  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed")].some((x) => x.files.length || x.uploaded?.length);
+  // From here to openAgain() nothing can be sent: the questions are over the page.
+  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed" && !goesAlong(o, true))].some((x) => x.files.length || x.uploaded?.length);
   if (files && !await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) return false; // they stay
   if (!await leavesLocked()) return false;
   openAgain(id, said, channel);
