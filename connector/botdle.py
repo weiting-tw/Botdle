@@ -696,8 +696,20 @@ _AT = re.compile(r"@(?!$)([A-Za-z0-9_-]*)")        # one that stands alone, as i
 def only_text(prompt: str, names=(), cwd: Optional[str] = None) -> str:
     """The prompt with ＠ for @, but for the names of the channel's bots, which the model needs to see as
     they are written. A name stays only as a word of its own, with at most punctuation or plain writing after it,
-    and not when `cwd` has something else of that name."""
-    known = {n.lower() for n in names if isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", n)} - {"diff", "staged"}
+    and not when `cwd` has something else of that name, or, with writing after it, something that begins so."""
+    known = {n.lower() for n in names if isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", n)
+             and not re.match(r"(?:diff|staged)(?:-|$)|(?:file|folder|git|url)$", n, re.I)}
+    begins: dict = {}
+
+    def in_cwd(name: str, more: bool) -> bool:
+        if not cwd or not more:
+            return bool(cwd) and os.path.lexists(os.path.join(cwd, name))
+        if name.lower() not in begins:
+            try:
+                begins[name.lower()] = any(x.casefold().startswith(name.lower()) for x in os.listdir(cwd))
+            except OSError:
+                begins[name.lower()] = True
+        return begins[name.lower()]
 
     def word(m) -> str:
         w = m[0]
@@ -706,8 +718,7 @@ def only_text(prompt: str, names=(), cwd: Optional[str] = None) -> str:
         end = max(w.rstrip(".:,;!?\"'`)*").rfind(c) for c in "/\\:.~#\"'`")
 
         def at(a) -> str:
-            name = a[1].lower()
-            stays = name in known and a.end() > end and not (cwd and os.path.lexists(os.path.join(cwd, a[1])))
+            stays = a[1].lower() in known and a.end() > end and not in_cwd(a[1], a.end() < len(w))
             return a[0] if stays else "＠" + a[1]
         return _AT.sub(at, w)
     return _WORD.sub(word, prompt)

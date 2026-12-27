@@ -283,6 +283,19 @@ def main():
                                   "channel": dict(GENERAL, bots=[{"handle": "scout", "display_name": "找資料/翻譯 v1.2", "online": True, "connection": {"replies": "at_once"}, "duty": {"text": "查 a/b.c"}},
                                                                  {"handle": "editor", "display_name": "x/y", "online": True}, {"handle": "bot", "you": True}])}))
     check("and so does the list of them, whatever their names and duties are", "@scout （找資料/翻譯 v1.2）、@editor （x/y）]" in got and "- @scout： " in got, got)
+    here = tmp / "names"
+    here.mkdir()
+    for name in ("pair請看", "Kite-b", "lone"):
+        (here / name).write_text("x")
+    known = ["pair", "kite", "lone", "scout"]
+    for text in ("@pair請看", "@pair，b", "@pair.", "@kite,x", "@KITE請", "@lone", "@lone請"):
+        got = botdle.only_text(f"看 {text} 好", known, str(here))
+        check(f"{text!r}, when the working folder has a name that begins so: only text", got == f"看 {text.replace('@', '＠')} 好", got)
+    for text in ("@pair", "@kite", "@scout", "@scout請看", "@scout，b"):
+        got = botdle.only_text(f"看 {text} 好", known, str(here))
+        check(f"{text!r}, when it has none: a bot's name", got == f"看 {text} 好", got)
+    got = botdle.only_text("@scout @scout請看", known, str(tmp / "nowhere"))
+    check("a working folder that can't be listed: a name stays only by itself", got == "@scout ＠scout請看", got)
     ours = botdle.Event({"event_id": 10, "attempt": 1, "session_id": None, "you": {"handle": "bot"}, "message": {"id": "m10", "body": "嗨", "hop": 0},
                          "channel": dict(GENERAL, hop_limit=5, bots=[{"handle": "bot", "you": True}, {"handle": "scout", "online": True, "human_only": True, "connection": {"replies": "at_once"}}])})
     got = prompt_of(ours)
