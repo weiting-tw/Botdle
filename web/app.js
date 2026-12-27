@@ -7401,6 +7401,9 @@ function setFriends(mine) {
   if (setOpen("friends")) renderFriends();
 }
 function renderFriends() {
+  const says = JSON.stringify([document.documentElement.lang, S.friends, S.newFriend]);
+  if (says === renderFriends.says) return; // drawn again while it says the same, it would take the focus along
+  renderFriends.says = says;
   const { left = 0, ready, invites = [] } = S.friends ?? {}, made = S.newFriend;
   const msg = el("p", { class: "error", role: "alert" });
   const change = async (btn, path) => {
@@ -7410,8 +7413,9 @@ function renderFriends() {
   const make = el("button", { type: "button", class: made ? "" : "primary", id: "friend-make", onclick: async () => { if (await change(make, "/owner/invites/mine/create")) $("friend-copy")?.focus(); } }, t(made ? "link.another" : "friends.make"));
   const back = (i) => el("button", { type: "button", class: "small-btn", onclick: async (e) => {
     if (!await ask(t("friends.back.ask"), t("friends.back.text"), t("link.revoke"))) return;
-    if (S.newFriend?.id === i.id) S.newFriend = null;
-    if (await change(e.target, `/owner/invites/mine/${i.id}/take-back`)) toast(t("friends.back.done"));
+    const was = S.newFriend;
+    if (was?.id === i.id) S.newFriend = null;
+    if (await change(e.target, `/owner/invites/mine/${i.id}/take-back`)) toast(t("friends.back.done")); else S.newFriend = was;
   } }, t("link.revoke"));
   const line = (i) => el("div", { class: "member" }, el("div", { class: "bot-text" }, el("b", {}, t(`friends.state.${i.state}`)),
     el("span", {}, t(i.state === "open" ? "friends.line.open" : "friends.line", { made: shortDay(i.created_at), ends: i.expires_at && shortDay(i.expires_at) }))),
