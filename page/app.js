@@ -7386,7 +7386,7 @@ function linkSection() {
 // ---------------------------------------------------------------------------
 // Only while the server has it on (private.invite_settings.member_codes_enabled). A link is shown once;
 // after that the page only knows that there is one, and what became of it.
-const friendUrl = (code) => `${location.origin}${location.pathname}#code=${code}`;
+const friendUrl = (code) => "https://app.botdle.com/#code=" + code;
 const shortDay = (at) => date(at, { month: "short", day: "numeric" });
 async function loadFriends() {
   const { id } = S.session.user;
@@ -7407,7 +7407,7 @@ function renderFriends() {
     btn.disabled = true; msg.textContent = "";
     try { setFriends(await hub(path)); return true; } catch (err) { btn.disabled = false; msg.textContent = friendly(err); return false; }
   };
-  const make = el("button", { type: "button", class: "primary", id: "friend-make", onclick: async () => { if (await change(make, "/owner/invites/mine/create")) $("friend-copy")?.focus(); } }, t("friends.make"));
+  const make = el("button", { type: "button", class: made ? "" : "primary", id: "friend-make", onclick: async () => { if (await change(make, "/owner/invites/mine/create")) $("friend-copy")?.focus(); } }, t(made ? "link.another" : "friends.make"));
   const back = (i) => el("button", { type: "button", class: "small-btn", onclick: async (e) => {
     if (!await ask(t("friends.back.ask"), t("friends.back.text"), t("link.revoke"))) return;
     if (S.newFriend?.id === i.id) S.newFriend = null;
