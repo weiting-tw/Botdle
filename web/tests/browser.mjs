@@ -510,6 +510,164 @@ await part("consent, signed out", { signedIn: false }, async ({ page, $ }) => {
   check("consent: says to sign in, with a way there", await $("#msg a").evaluate((a) => a.href) === home && await $("#details").isHidden());
 });
 
+// ---- the example on the about page, which plays by itself ----
+// Its clock is run by hand, and stands still in between. What is seen of it, step by step: the messages, the plan, and the line below each.
+const EXAMPLE = [[0, "1"], [400, "1 👀@scout"], [1600, "1✓@scout 2"], [2600, "1✓@scout 2 👀@writer"], [4000, "1✓@scout 2✓@writer 3"], [4200, "1✓@scout 2✓@writer 3 plan"]], ROUND = 9800, WHOLE = EXAMPLE.at(-1)[1];
+const seenOf = () => {
+  const there = (n) => { let o = 1; for (let x = n; x && !x.matches(".ab-demo"); x = x.parentElement) o *= getComputedStyle(x).opacity; return o === 1 ? true : o === 0 ? false : null; }; // null: on its way
+  const all = [...document.querySelectorAll(".ab-demo .msg")].map((m, i) => {
+    const plan = m.querySelector(".ab-plan");
+    return [[m, i + 1], ...[...m.querySelectorAll(".target")].map((n) => [n, `${n.matches(".ok") ? "✓" : " 👀"}${n.querySelector("b").textContent}`]), ...(plan ? [[plan, " plan"]] : [])].map(([n, says]) => [there(n), says]);
+  });
+  return all.flat(2).includes(null) ? "between" : all.map((m) => m.filter(([on]) => on).map(([, says]) => says).join("")).filter(Boolean).join(" ");
+};
+const example = async (b, { lang = "zh-Hant", still = false } = {}) => {
+  const { page, $ } = b, demo = $(".ab-demo"), button = $(".ab-play");
+  if (!still) { await page.clock.install({ time: 0 }); await page.clock.pauseAt(1000); }
+  await page.goto(`${home}about/?lang=${lang}`); await $("#stuck code").waitFor({ state: "attached" });
+  const is = async (want) => { let got; return { ok: await until(async () => (got = await page.evaluate(seenOf)) === want, 3000), get got() { return got; } }; };
+  const later = async (ms) => { await page.clock.runFor(ms); return page.evaluate(seenOf); };
+  // Where it lies, and what is below it; whether it runs shows in whether the clock moves it.
+  const lies = () => page.evaluate(() => JSON.stringify([document.querySelector(".ab-demo").offsetHeight, ...[...document.querySelectorAll(".ab-demo li, .ab-demo .ab-plan, .ab-use, .ab-foot")].map((n) => { let y = 0; for (let x = n; x; x = x.offsetParent) y += x.offsetTop; return [y, n.offsetHeight]; })]));
+  return { demo, button, is, later, lies };
+};
+// The browser tells of what is in sight a moment after it is so, and by no clock of the page.
+const told = (page) => page.evaluate(() => new Promise((ok) => { const see = new IntersectionObserver(() => { see.disconnect(); ok(); }); see.observe(document.querySelector(".ab-demo")); }));
+// The phone is low, so that its first screen does not have enough of the card yet.
+for (const [size, options] of [["wide", {}], ["phone", { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), viewport: { width: 390, height: 560 } }]]) await part(`example, ${size}`, { ...options, signedIn: false }, async (b) => {
+  const { page, $ } = b, say = (what, ok, more) => check(`example, ${size}: ${what}`, ok, more);
+  const { demo, button, is, later, lies } = await example(b);
+  if (size === "phone") {
+    // Three tenths of it are not enough.
+    await page.evaluate((by) => scrollBy({ top: by, behavior: "instant" }), await demo.evaluate((n) => n.getBoundingClientRect().top - innerHeight + n.offsetHeight * .3)); await told(page);
+    await later(3 * ROUND + 1300); // had it begun, it would be further on
+    const now = await is("1"); say("before enough of it is in sight it waits at the first message", now.ok, now.got);
+    await page.evaluate((by) => scrollBy({ top: by, behavior: "instant" }), await demo.evaluate((n) => n.offsetHeight * .15)); await told(page);
+  } else await told(page);
+  const first = await lies(), moved = [], wrong = [];
+  for (let round = 0; round < 2; round++) for (const [i, [, want]] of EXAMPLE.entries()) {
+    const now = await is(want); if (!now.ok) wrong.push([round, i, want, now.got]);
+    if (await lies() !== first) moved.push([round, i]);
+    const long = (EXAMPLE[i + 1]?.[0] ?? ROUND) - EXAMPLE[i][0];
+    await later(long - 1); // not a moment sooner
+    const early = await is(want); if (!early.ok) wrong.push([round, i, "too soon", early.got]);
+    await later(1);
+  }
+  say("each step in its order and at its time, and once more from the start", !wrong.length, wrong);
+  say("nothing in it or below it moves", !moved.length, moved);
+  await later(400); say("at work, the second time", (await is(EXAMPLE[1][1])).ok);
+
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })); await told(page);
+  await later(3 * ROUND + 1300); say("out of sight it stands still", (await is(EXAMPLE[1][1])).ok);
+  await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
+  await later(1200); say("in sight again it goes on", (await is(EXAMPLE[2][1])).ok);
+  const hide = (hidden) => page.evaluate((v) => { Object.defineProperty(document, "hidden", { configurable: true, get: () => v }); document.dispatchEvent(new Event("visibilitychange")); }, hidden);
+  await hide(true); await later(3 * ROUND + 1300); say("so it does behind another tab", (await is(EXAMPLE[2][1])).ok);
+  await hide(false); await later(1000); say("and goes on after that", (await is(EXAMPLE[3][1])).ok);
+
+  // With the keyboard: Enter stops it, Space lets it go on.
+  say("the button says that it can be stopped", await button.innerText() === "暫停" && await button.evaluate((n) => n.offsetHeight >= 44 && n.offsetWidth >= 44));
+  await $("[data-signin]").last().evaluate((n) => n.blur()); await $(".ab-hero .ab-cta").focus(); await page.keyboard.press("Tab");
+  say("Tab leads to it, and that shows", await button.evaluate((n) => { const s = getComputedStyle(n); return document.activeElement === n && s.outlineStyle === "solid" && parseFloat(s.outlineWidth) >= 2 && s.outlineColor !== getComputedStyle(document.querySelector(".ab-demo")).backgroundColor; }));
+  await later(500); await page.keyboard.press("Enter");
+  say("stopped, it says that it can be played", await button.innerText() === "播放");
+  await later(3 * ROUND + 1000); say("stopped, it stands still", (await is(EXAMPLE[3][1])).ok);
+  const paper = async (when) => { await page.emulateMedia({ media: "print" }); const now = await is(WHOLE); say(`on paper it is whole, ${when}`, now.ok && await demo.evaluate((n) => +n.dataset.step < 5), now.got); await page.emulateMedia({ media: "screen" }); };
+  await paper("printed half way");
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })); await told(page);
+  await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
+  await hide(true); await hide(false); await later(ROUND + 1000);
+  say("also after it was out of sight and behind another tab", (await is(EXAMPLE[3][1])).ok);
+  await button.focus(); await page.keyboard.press("Space"); await later(900);
+  say("played again, it goes on from there", (await is(EXAMPLE[4][1])).ok && await button.innerText() === "暫停");
+  // Stopped half way through a movement, it stops there.
+  await later(200); await is(WHOLE); await later(5600);
+  const held = await page.evaluate(() => {
+    const demo = document.querySelector(".ab-demo"), plan = demo.querySelector(".ab-plan"), going = demo.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition);
+    demo.querySelector(".ab-play").click();
+    return { going: going.length, plays: demo.getAnimations({ subtree: true }).filter((a) => a.playState !== "paused").length, plan: getComputedStyle(plan).opacity };
+  });
+  say("stopped half way through a movement, that stops too", held.going > 0 && held.plays === 0, held);
+
+  await paper("also in the middle of a movement");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const now = await is(WHOLE); say("no movement wanted, asked for while it is open: whole, with no button", now.ok && await until(() => button.isHidden()), now.got);
+  say("and all of it is where it was", await lies() === first);
+  await later(ROUND + 500); say("and stays so", (await is(WHOLE)).ok);
+});
+await part("example, a window lower than the card", { signedIn: false, viewport: { width: 390, height: 300 } }, async (b) => {
+  const { demo, is, later } = await example(b);
+  const share = await demo.evaluate((n) => { const top = n.getBoundingClientRect().top - 60; scrollBy({ top, behavior: "instant" }); return (innerHeight - 60) / n.offsetHeight; }); await told(b.page);
+  await later(400); const now = await is(EXAMPLE[1][1]);
+  check("example, a window lower than the card: it plays though the window never has four tenths of it", now.ok && share < .55, [share, now.got]);
+});
+await part("example, no movement wanted", { signedIn: false, reducedMotion: "reduce" }, async (b) => {
+  const { button, is, demo } = await example(b, { still: true }), now = await is(WHOLE);
+  check("example, no movement wanted: whole from the start, at no step, with no button", now.ok && await demo.getAttribute("data-step") === null && await button.isHidden(), now.got);
+});
+await part("example, without scripts", { signedIn: false, javaScriptEnabled: false }, async (b) => {
+  const { page, $ } = b;
+  await page.goto(`${home}about/`); await $(".ab-demo").waitFor();
+  const now = await page.evaluate(seenOf);
+  check("example, without scripts: all three messages and the plan, with no button", now === WHOLE && await $(".ab-plan").isVisible() && await $(".ab-play").isHidden(), now);
+});
+for (const lang of ["zh-Hant", "en"]) for (const width of [360, 390]) await part(`example, ${lang}, ${width} wide`, { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }), signedIn: false, viewport: { width, height: 740 } }, async (b) => {
+  const { page, $ } = b, say = (what, ok, more) => check(`example, ${lang}, ${width} wide: ${what}`, ok, more);
+  const { demo, is } = await example(b, { lang });
+  await demo.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); await told(page);
+  const at = await page.evaluate(() => {
+    const box = (s) => document.querySelector(`.ab-demo ${s}`).getBoundingClientRect(), card = document.querySelector(".ab-demo").getBoundingClientRect(), second = ".msg:nth-child(2)", first = ".msg:nth-child(1)";
+    return { page: document.documentElement.scrollWidth - innerWidth, over: [...document.querySelectorAll(".ab-demo *")].filter((n) => n.checkVisibility() && !n.closest("thead")).filter((n) => { const r = n.getBoundingClientRect(); return r.right > card.right + .5 || r.left < card.left - .5 || n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== "visible"; }).map((n) => n.className || n.localName),
+      left: ["ok", "seen"].map((s) => box(`${second} .${s} .icon`).left - box(`${second} .text`).left), right: ["ok", "seen"].map((s) => box(`${first} .${s} > :last-child`).right - box(`${first} .text`).right), face: box(`${second} .face`).width, handle: document.querySelector(".ab-demo .at").checkVisibility() };
+  });
+  say("nothing goes sideways, not the page and nothing in the card", at.page <= 0 && !at.over.length, at);
+  say("the line below a message is in line with it", [...at.left, ...at.right].every((x) => Math.abs(x) <= 1), at);
+  say("a small face, and no handle beside the name", at.face === 28 && !at.handle, at);
+  await $(".ab-play").click(); // in the other language as well, and stopped all the while
+  const words = lang === "en" ? ["Play", "播放"] : ["播放", "Play"];
+  say("the button is in the language", await $(".ab-play").innerText() === words[0]);
+  await $("[data-lang]").selectOption(lang === "en" ? "zh-Hant" : "en");
+  say("and in the other one, once that is picked", await until(async () => await $(".ab-play").innerText() === words[1]) && (await is("1")).ok && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+// The plan in it is what a channel makes of the same table: a change of one has to be made to the other.
+const planned = (within) => {
+  const card = document.querySelector(`${within} .itinerary`), table = document.querySelector(`${within} table`);
+  if (!table) return null;
+  // Tags, attributes and words. What only puts the words of a language in place is left out.
+  const tree = (n) => n.nodeType === 3 ? n.data : n.nodeType !== 1 ? "" : n.matches("span[data-i18n]") ? n.textContent
+    : `<${[n.localName, ...[...n.attributes].filter((a) => a.value && a.name !== "data-i18n").map((a) => `${a.name}=${a.value}`).sort()].join(" ")}>${[...n.childNodes].map(tree).join("")}</>`;
+  const looks = ["display", "position", "float", "color", "backgroundColor", "fontSize", "fontWeight", "lineHeight", "fontVariantNumeric", "textAlign", "whiteSpace", "overflowWrap", "minWidth", "maxWidth", "columnGap", "padding", "margin", "border", "borderRadius", "clipPath", "boxShadow"];
+  // The card itself has no words of its own, and the size of those around it is not its own either.
+  const at = (n) => `${n.localName}.${n.className} ${n.closest("tr")?.rowIndex ?? ""}`, styles = {}, all = [table.parentElement, ...table.parentElement.querySelectorAll(":not([data-i18n]), th")];
+  for (const [i, n] of all.entries()) {
+    const own = getComputedStyle(n), line = getComputedStyle(n, "::after");
+    styles[`${i} ${at(n).replace(/ ?short/, "")}`] = [...looks.filter((k) => i || !/^(fontSize|lineHeight)$/.test(k)).map((k) => `${k} ${own[k]}`), ...(line.content === "none" ? [] : ["position", "backgroundColor", "top", "bottom", "left", "width"].map((k) => `line ${k} ${line[k]}`))];
+  }
+  const text = table.closest(".text"), s = getComputedStyle(text), room = text.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+  return { tree: tree(table.parentElement).replace(/>\s+</g, "><"), styles, times: [...table.querySelectorAll(".hours")].map((n) => n.getBoundingClientRect().width).join(), wide: !!card && Math.abs(card.getBoundingClientRect().width - Math.min(416, room)) <= 1 };
+};
+for (const width of [360, 1280]) await part(`example, as in a channel, ${width} wide`, { viewport: { width, height: 800 }, reducedMotion: "reduce" }, async ({ p, page, $ }) => {
+  for (const [lang, { text }] of [["zh-Hant", zhHant], ["en", en]]) {
+    const say = (what, ok, more) => check(`example, as in a channel, ${width} wide, ${lang}: ${what}`, ok, more), word = (k) => text[`about.demo.${k}`];
+    p.tables.messages = [{ ...p.tables.messages[0], id: "trip", attachments: [], body: `${word("plan")}\n\n| ${word("time")} | ${word("place")} |\n|---|---|\n| 10:00 | 🦕 ${word("science")} |\n| 14:00 | 🖼️ ${word("art")} |\n| 16:00 | 🎭 ${word("opera")} |` }];
+    const got = {};
+    for (const [where, address, within] of [["channel", home, '.msg[data-id="trip"]'], ["about", `${home}about/`, ".ab-demo"]]) {
+      await page.goto(`${address}?lang=${lang}`); await $(`${within} table`).waitFor(); await page.waitForLoadState("networkidle");
+      for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await page.evaluate(() => document.documentElement.dataset.mode) === colorScheme); got[`${where} ${colorScheme}`] = await page.evaluate(planned, within); }
+    }
+    // "short" goes by how long the words are, and the page is written once for both languages. That it makes no difference here is seen in the styles.
+    const same = (x) => lang === "en" ? x.replace(/(<td )class=short /g, "$1") : x;
+    say("the same tags, classes, roles and words", same(got["channel light"].tree) === same(got["about light"].tree), [got["channel light"].tree, got["about light"].tree].join("\n  "));
+    for (const colorScheme of ["light", "dark"]) {
+      const there = got[`channel ${colorScheme}`], here = got[`about ${colorScheme}`];
+      const other = [...new Set([...Object.keys(there.styles), ...Object.keys(here.styles)])].flatMap((k) => { const [x, y] = [there.styles[k] ?? [], here.styles[k] ?? []]; return x.join() === y.join() ? [] : [`${k}: ${x.filter((v) => !y.includes(v)).join("; ")} | ${y.filter((v) => !x.includes(v)).join("; ")}`]; });
+      say(`${colorScheme}, the same look`, !other.length && there.times === here.times && there.times && there.wide && here.wide, [there.times, here.times, there.wide, here.wide, ...other].join("\n  "));
+    }
+    say("light and dark are two", JSON.stringify(got["about light"].styles) !== JSON.stringify(got["about dark"].styles));
+  }
+});
+
 // ---- signing in with a password: only for an address that asks for it, docs/reviewer-account.md ----
 const BY_PASSWORD = "signin=password", SECRET = "sample-pass-1", RIGHT = "demo@example.com";
 // As Auth answers: the same for a wrong password and for an address without an account.
@@ -2379,7 +2537,7 @@ await part("🔒 adding bots", LOCK, async (b) => {
   const rows = await $(".e2e-pick .member").allInnerTexts();
   check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
 });
-// The sign-in page is one column: the form, what is written under it and the language picker.
+// The sign-in page is one column: the form and what is written under it.
 const column = async ({ page }, what, step, field, texts) => {
   const got = await page.evaluate(([step, field, under]) => {
     const $ = (s) => document.querySelector(s), edges = (s) => { const r = $(s).getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), width: +r.width.toFixed(1), height: +r.height.toFixed(1) }; };
@@ -2396,12 +2554,12 @@ const column = async ({ page }, what, step, field, texts) => {
       }
       return rows.map((r) => ({ off: +((r.left + r.right) / 2 - middle).toFixed(1), left: +r.left.toFixed(1), right: +r.right.toFixed(1) }));
     };
-    return { form, field: edges(field), picker: edges("#login-card .lang select"),
+    return { form, field: edges(field),
       texts: under.map((s) => [s, [...document.querySelectorAll(s)].filter((n) => n.checkVisibility()).flatMap(lines)]),
       sideways: [document.documentElement, $("#login")].map((n) => n.scrollWidth - n.clientWidth) };
   }, [step, field, texts]);
-  const { form, field: box, picker } = got;
-  for (const [name, as] of [["the form", form], [field, box]]) check(`${what}: the language picker is as wide as ${name}`, ["left", "right", "width"].every((k) => Math.abs(picker[k] - as[k]) <= 1), { picker, [name]: as });
+  const { form, field: box } = got;
+  check(`${what}: ${field} is as wide as the form`, ["left", "right", "width"].every((k) => Math.abs(box[k] - form[k]) <= 1), { form, [field]: box });
   for (const [s, lines] of got.texts) check(`${what}: ${s} is centred under the form`, lines.length && lines.every((l) => Math.abs(l.off) <= 2 && l.left >= form.left - 1 && l.right <= form.right + 1), { form, lines });
   return got;
 };
@@ -2418,10 +2576,9 @@ for (const [size, options] of [["desktop", {}], ["phone", { ...PHONE, viewport: 
   steps.push(await code(`login column, ${size}, the code`));
   if (size === "phone") {
     check("login column, phone: nothing scrolls sideways", steps.every((got) => got.sideways.every((x) => x <= 0)), steps.map((got) => got.sideways));
-    check("login column, phone: the language picker is 44 high", steps.every((got) => got.picker.height >= 44), steps.map((got) => got.picker));
     return;
   }
-  await $("#login-card select[data-lang]").selectOption("en");
+  await $("#login select[data-lang]").selectOption("en");
   await until(() => page.evaluate(() => document.documentElement.lang.startsWith("en")));
   await code("login column, desktop, English, the code");
   await $("#login-other").click();
@@ -2964,6 +3121,105 @@ async function pressThroughRead({ page, $ }, target, change, at) {
   await page.mouse.up();
   return !!redrawn;
 }
+// The language on the sign-in page: small and in the same corner in every state of that page, and over nothing.
+const cornerNow = ({ page }) => page.evaluate(async () => {
+  const login = document.getElementById("login"), lang = login.querySelector(".lang"), out = { over: [], at: [] };
+  for (const to of [0, login.scrollHeight]) { // where it is on the page, so also: it goes along when that is scrolled
+    login.scrollTop = to;
+    const box = (r) => ({ left: r.left, right: r.right, top: r.top + login.scrollTop, bottom: r.bottom + login.scrollTop }), mine = box(lang.getBoundingClientRect()), range = document.createRange();
+    out.at.push([login.getBoundingClientRect().right - mine.right, mine.top].map(Math.round).join());
+    // The whole picture: what is said there can be anywhere in it, but for its first 12px (put() in home.js).
+    const art = document.getElementById("login-art").getBoundingClientRect(), rects = [["#login-art", new DOMRect(art.x, art.y + 12, art.width, art.height - 12)]], walk = document.createTreeWalker(document.getElementById("login-card"), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      if (n.nodeType === 3 && n.data.trim() && n.parentElement.checkVisibility()) { range.selectNodeContents(n); rects.push(...[...range.getClientRects()].map((r) => [n.data.trim().slice(0, 20), r])); }
+      else if (n.nodeType === 1 && n.matches("input, button, a, .status-box") && n.checkVisibility()) rects.push([n.id || n.className, n.getBoundingClientRect()]);
+    }
+    out.seen = rects.length;
+    for (const [name, r] of rects) { const o = box(r); if (r.width && r.height && o.left < mine.right && o.right > mine.left && o.top < mine.bottom && o.bottom > mine.top) out.over.push(name); }
+  }
+  login.scrollTop = 0;
+  const box = lang.getBoundingClientRect(), select = lang.querySelector("select"), s = select.getBoundingClientRect();
+  return { ...out, box: { left: box.left, right: box.right, top: box.top }, says: [...lang.children].filter((n) => getComputedStyle(n).opacity !== "0").map((n) => n.textContent).join(""), width: Math.min(box.width, s.width), height: Math.min(box.height, s.height), type: parseFloat(getComputedStyle(select).fontSize), words: parseFloat(getComputedStyle(lang).fontSize),
+    sideways: Math.max(...[document.documentElement, login].map((n) => n.scrollWidth - n.clientWidth)) };
+});
+// Its words, its icons and its ring against what they really lie on; and the list when it is open, against its own ground.
+const cornerFaint = ({ page }) => page.evaluate(() => {
+  const lang = document.querySelector("#login .lang"), r = lang.getBoundingClientRect(), style = (n) => getComputedStyle(n), select = lang.querySelector("select");
+  const rgb = (text) => { const m = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(text); if (!m) throw new Error(`can't read the colour ${text}`); return m.slice(1).map(Number); };
+  const light = (c) => c.map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [light(rgb(a)), light(rgb(b))].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+  const ground = style(document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).find((n) => !lang.contains(n) && style(n).backgroundColor !== "rgba(0, 0, 0, 0)")).backgroundColor;
+  const all = { words: ratio(style(lang.querySelector("[data-lang-name]")).color, ground), list: ratio(style(select.options[0]).color, style(select).backgroundColor) };
+  for (const i of lang.querySelectorAll(".i")) all[i.className] = ratio(style(i).backgroundColor, ground);
+  if (style(lang).outlineStyle !== "none") all.ring = ratio(style(lang).outlineColor, ground);
+  const dark = document.documentElement.dataset.mode === "dark";
+  return { all, low: Object.entries(all).filter(([, x]) => x < 4.5), scheme: style(select).colorScheme === (dark ? "dark" : "light") && (light(rgb(style(select).backgroundColor)) < .2) === dark };
+});
+for (const [size, options] of [["wide", {}], ["wide and low", { viewport: { width: 800, height: 360 } }], ["phone, 390", { ...PHONE, viewport: { width: 390, height: 844 } }], ["phone, 360", { ...TINY, locale: "en-US" }], ["phone on its side", { ...PHONE, viewport: { width: 667, height: 375 } }]]) await part(`sign-in language, ${size}`, { ...options, ...LOOK, signedIn: false, colorScheme: "light" }, async (b) => {
+  const { page, $, context } = b, say = (what, ...more) => check(`sign-in language, ${size}: ${what}`, ...more), device = options.locale ? en : zhHant, kept = () => page.evaluate(() => localStorage.getItem("botdle.lang"));
+  const states = {
+    "the address": ["", "#login-form"], "a link that is too old": ["#error=access_denied&error_code=otp_expired", "#login-msg.error"], "a password": ["?signin=password", "#login-password"],
+    "the button in the mail": ["?mail=en#token_hash=abc", "#login-link"], "an invite": ["#invite=tok", "#login-invited"], "the code": ["", "#login-form"],
+  };
+  const open = async (to, there) => { await page.evaluate(() => { sessionStorage.clear(); for (const k of Object.keys(localStorage)) if (k !== "botdle.lang") localStorage.removeItem(k); }); await page.goto("about:blank"); await page.goto(home + to); await $(there).waitFor(); };
+  const walk = async (words, more = "", notched = 0) => {
+    const all = {};
+    for (const [name, [to, there]] of Object.entries(states)) {
+      await open(to, there);
+      if (name === "the code") { await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-code").waitFor(); }
+      all[name] = await cornerNow(b);
+      if (process.env.SHOTS) await shot(b, `corner-${size}-${words.name === "English" ? "en" : "zh"}-${name}${more}`.replace(/[ ,]+/g, "-"));
+    }
+    const list = Object.values(all), tell = (f) => Object.entries(all).map(([name, x]) => `\n  ${name}: ${JSON.stringify(f(x))}`).join("");
+    say(`${words.name}${more}, in the same corner in every state, also when it is scrolled`, new Set(list.flatMap((x) => x.at)).size === 1 && list.every((x) => x.box.top < notched + 10 && x.box.right > page.viewportSize().width - 100), tell((x) => [x.at, x.box]));
+    say(`${words.name}${more}, over nothing in any state`, list.every((x) => x.seen > 4 && !x.over.length), tell((x) => x.over));
+    say(`${words.name}${more}, it names the language in use`, list.every((x) => x.says === words.name), tell((x) => x.says));
+    say(`${words.name}${more}, 44 to press, small to read, and 16 for an iPhone not to zoom in`, list.every((x) => x.width >= 44 && x.height >= 44 && x.words <= 14 && x.type >= 16), tell(({ width, height, words, type }) => ({ width, height, words, type })));
+    say(`${words.name}${more}, nothing scrolls sideways`, list.every((x) => x.sideways <= 0), tell((x) => x.sideways));
+    return list;
+  };
+  await page.goto(home); await $("#login").waitFor();
+  await walk(device);
+  // Another language: at once, and after the page is loaded again. Following the device again, it still says which one that is.
+  const other = device === en ? zhHant : en, code = other === en ? "en" : "zh-Hant", pick = $("#login select[data-lang]"), title = () => $("#login h1").innerText();
+  await open("", "#login-form"); await pick.selectOption(code);
+  say("another one is there at once", (await cornerNow(b)).says === other.name && await title() === other.text["login.title"] && await kept() === code, await title());
+  await page.reload(); await $("#login").waitFor();
+  say("and after the page is loaded again", (await cornerNow(b)).says === other.name && await title() === other.text["login.title"] && await pick.inputValue() === code, await title());
+  await walk(other);
+  await open("", "#login-form"); await pick.selectOption("");
+  const auto = async () => (await cornerNow(b)).says === device.name && await title() === device.text["login.title"] && await pick.inputValue() === "" && await kept() === null;
+  say("the device's again: it says which that is, not that it follows", await auto(), await title());
+  await page.reload(); await $("#login").waitFor();
+  say("and that after the page is loaded again", await auto(), await title());
+  say("following the device is in the list", (await pick.locator("option").allTextContents()).join() === [device.text["lang.auto"], zhHant.name, en.name].join(), await pick.locator("option").allTextContents());
+  // With the keyboard it comes right before the form, and shows where one is.
+  await $("#email").focus(); await page.keyboard.press("Shift+Tab");
+  say("it comes before the form", await pick.evaluate((n) => n === document.activeElement), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme);
+    const bad = [];
+    for (const theme of THEMES) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme);
+      const got = await cornerFaint(b);
+      if (got.low.length || !got.all.ring || !got.scheme || Object.keys(got.all).length !== 5) bad.push([theme, got]);
+    }
+    say(`${colorScheme}: words, icons, the ring of the keyboard and the open list can be told from their ground`, !bad.length, bad);
+    await shot(b, `corner-${size}-${colorScheme}-ring`.replace(/[ ,]+/g, "-"));
+  }
+  // Its row takes room above the card: what a press came to is seen all the same.
+  const otp = "**/auth/v1/otp*", down = (route) => route.fulfill({ status: 500, headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" }, body: JSON.stringify({ message: "down" }) });
+  await open("", "#login-form"); await context.route(otp, down);
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-msg.error:not(:empty)").waitFor();
+  const seen = () => $("#login-msg").evaluate((n) => { const r = n.getBoundingClientRect(); return [r.top, r.bottom, innerHeight].map(Math.round); }), [top, bottom, high] = await seen();
+  say("why the mail was not sent is in view", top >= 0 && bottom <= high, [top, bottom, high]);
+  await context.unroute(otp, down);
+  if (engine !== "chromium") return; // only there can a notch be made
+  const cdp = await context.newCDPSession(page), notch = options.isMobile && size !== "phone on its side" ? { top: 59, bottom: 34 } : { top: 20, left: 59, right: 59, bottom: 21 };
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: notch });
+  const list = await walk(device, ", with a notch", notch.top);
+  say("clear of the notch", list.every((x) => x.box.top >= notch.top && x.box.right <= page.viewportSize().width - (notch.right ?? 0)), list.map((x) => x.box));
+});
 await part("pressed while drawn", {}, async (b) => {
   const { page, $, p } = b;
   await enter(b);
