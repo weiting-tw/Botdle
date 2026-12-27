@@ -69,8 +69,8 @@ def main():
         check("no invites before one's own bot has answered (409)", st == 409 and r["message"].startswith("invite_not_ready"), (st, r))
         st, said = rest("POST", "messages", {"workspace_id": ws, "channel_id": general, "sender_kind": "human", "sender_user_id": ann_id, "body": "@helper hi"})
         assert st == 201, (st, said)
-        event = call("GET", API + "/v1/events?wait=0", None, bot)[1]["events"][0]
-        st, r = call("POST", API + "/v1/messages", {"reply_to_event_id": event["id"], "body": "hello"}, bot)
+        event = call("GET", API + "/v1/events?cursor=0&wait=0", None, bot)[1]["events"][0]
+        st, r = call("POST", API + "/v1/messages", {"reply_to_event_id": event["event_id"], "body": "hello"}, bot)
         check("the bot answers", st in (200, 201), (st, r))
         st, made = owner("invites/mine/create", {}, ann)
         check("then there is a code to give away", st == 200 and made["left"] == 2 and [x["state"] for x in made["invites"]] == ["open"], (st, made))
