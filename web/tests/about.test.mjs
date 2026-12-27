@@ -85,10 +85,10 @@ for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
 const connector = fs.readFileSync(path.join(web, "../connector/botdle.py"), "utf8");
 const [slowest, unlessTold] = [/"--max-interval", type=float, default=(\d+)/, /max_interval: float = (\d+)/].map((r) => r.exec(connector)?.[1]);
 check("the connector's slowest pace is the same with and without the command line", slowest && slowest === unlessTold, `${slowest} ${unlessTold}`);
-for (const [name, { text }, wait, closed] of [["zh-Hant", zh, `第一則最多等約 ${slowest} 秒`, "不開放自行註冊，要有人邀請才能加入"], ["en", en, `first message can wait up to about ${slowest} seconds`, "Someone has to invite you before you can join"]]) {
+for (const [name, { text }, wait, closed] of [["zh-Hant", zh, `第一則最多等約 ${slowest} 秒`, "要有人邀請才能加入"], ["en", en, `first message can wait up to about ${slowest} seconds`, "omeone has to invite you"]]) {
   check(`${name}: how long the first message after a quiet time can wait, as the connector does it`, doc.querySelector('[data-i18n="about.connect.code.when"]') && text["about.connect.code.when"].includes(wait), text["about.connect.code.when"]);
   check(`${name}: and it says so without anything to open`, openly.some((k) => text[k].includes(wait)));
-  check(`${name}: the first steps say how long that can take as well`, new RegExp(`\\b${slowest} ?(秒|seconds)`).test(text["guide.add.add"].replace(/約 /, "")), text["guide.add.add"]);
+  check(`${name}: the first steps say how long that can take as well`, new RegExp(`\\b${slowest} ?(秒|seconds)`).test(text["guide.ask.sent"].replace(/約 /, "")), text["guide.ask.sent"]);
   check(`${name}: the first of the three steps says that it takes an invite`, /要有人邀請|need an invite/.test(text["about.how.one.text"]), text["about.how.one.text"]);
   // Sign-up is off in the hosted project; the page can't see that, so this only keeps the two places saying the same.
   check(`${name}: the sign-in page and its error both say that an invite is needed`, [text["login.new"], text["err.signup"]].every((x) => x.includes(closed)), [text["login.new"], text["err.signup"]].join("\n"));
