@@ -193,7 +193,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     const real = window.setInterval.bind(window);
     window.setInterval = (f, ms, ...args) => ms === 5000 ? 0 : real(f, ms, ...args);
   }, [REFUSED, noTick]);
-  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), async (route) => {
+  const outside = async (route) => {
     const url = new URL(route.request().url());
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
@@ -202,7 +202,12 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     // Only on a local stack: the function knows Storage by its name inside Docker, and signs links with that.
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
-  });
+  };
+  // page.unroute() lets go of what is on its way through the page's own route by then, also when it has come as far as
+  // here. The answer given here is then one too many, and nothing is wrong. Any other error still ends the test.
+  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), (route) => outside(route).catch((e) => {
+    if (!/^route\.\w+: Route is already handled!/.test(e.message)) throw e;
+  }));
   const page = await context.newPage();
   page.on("websocket", (ws) => {
     if (!ws.url().startsWith(`${stack.replace("http:", "ws:")}/realtime/`)) strays.push(ws.url());
