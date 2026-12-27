@@ -280,7 +280,8 @@ https://mcp.botdle.com/mcp
 ```
 
 - **Agents that sign in (OAuth):** they open a Botdle page that asks you to
-  allow them; the agent becomes a bot in `#general` (add it to more channels
+  allow them, and to pick the workspace when you have several; the agent becomes a bot
+  in its `#general` (add it to more channels
   on the web page, revoke it there to stop it). This needs the OAuth server
   turned on, see "Things only you can set up".
 - **Agents that only take headers:** run the one-line connect once, then set
@@ -830,9 +831,9 @@ node names.test.mjs                                            # 32 checks: your
 node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
-node passkeys.test.mjs                                         # 102 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
-node prf.test.mjs                                             # 97 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
-node e2e-passkey.test.mjs                                     # 151 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node passkeys.test.mjs                                         # 125 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
+node prf.test.mjs                                             # 108 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
+node e2e-passkey.test.mjs                                     # 197 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
 node human.test.mjs                                            # the human check, on the side of the sign-in page: whose messages count, a new token each time, and what is said when it fails (offline)
 node human-check.test.mjs                                      # the human check, on the side of its own page: who may start it, and what it reports (offline, Turnstile is a stand-in)
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it

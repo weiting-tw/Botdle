@@ -4,6 +4,11 @@ body { background: var(--ink); align-items: center; justify-content: safe center
 main { --paper: var(--paper-elevated); --accent-soft: var(--accent-soft-elevated); width: min(460px, 100%); background: var(--paper); padding: 28px 24px; border-radius: 22px; display: grid; gap: 16px; }
 main h1 { font-size: 22px; line-height: 1.35; overflow-wrap: anywhere; }
 #details { display: grid; gap: 16px; }
-#msg:empty { display: none; }
+#msg:empty, #points[hidden] { display: none; }
 #home { color: var(--accent-text); } @media (pointer: coarse), (max-width: 760px) { #home { padding: 10px 0; margin: -10px 0; } } /* room for a finger */
 main ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 15px; }
+#places { display: grid; gap: 8px; }
+#places .kind { align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; cursor: pointer; }
+#places .kind > span { min-width: 0; } #places .kind input { margin: 0; }
+#places .kind:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+#place-msg { margin: 0 0 8px; } #place-note { margin: 0; }
