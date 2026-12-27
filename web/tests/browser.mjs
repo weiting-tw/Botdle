@@ -3090,6 +3090,21 @@ await Promise.all([
     const { bad } = await contrasts(b.page, "#channel");
     check("contrast: a colour that is too weak is found", bad.length && bad.every((x) => x.includes("#777f87")), bad);
   }),
+  part("a code that is over, and a brief that someone else changed", { ...PHONE, fine: /status of 409/, ...LOOK, viewport: { width: 390, height: 844 }, colorScheme: "light" }, async (b) => {
+    const { page, $, p } = b, make = p.hub["/owner/connect"] ?? HUB["/owner/connect"], ch = p.tables.channels[0].id;
+    p.hub = { ...p.hub, "/owner/connect": (body, p) => ({ ...(make?.(body, p) ?? { connect_code: "bdd_sample0000code" }), agent: { handle: "orca", display_name: "Orca" }, expires_at: new Date(Date.now() - 60000).toISOString() }),
+      [`/owner/channels/${ch}/brief`]: () => [409, { message: "the brief was changed meanwhile: it is at version 4" }] };
+    await enter(b);
+    await $("#menu").click(); await $("#add-open").click(); await $("#pick-code").click(); await $("#connect-form input").first().fill("Orca"); await $("#connect-submit").click();
+    await $("#connect-status.bad").waitFor();
+    const { bad, count } = await contrasts(page, "#add-code .row.end");
+    check("a code that is over: the button for a new one can be read", count && !bad.length && await $("#connect-again.primary").count() === 1, bad);
+    await $("#add-sheet .sheet-head button").last().click(); await page.keyboard.press("Escape"); await page.reload(); await $("#messages .msg").first().waitFor();
+    await $("#channel-gear").click(); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
+    const said = $("#channel-brief form [role=status]", { hasText: "有人在你編輯" }); await said.waitFor();
+    const [mine, form] = [await said.boundingBox(), await $("#channel-brief form").boundingBox()];
+    check("a brief that someone else changed: that is said across the whole form", mine.width > form.width * 0.9, { mine, form });
+  }),
   part("contrast, phone", { ...PHONE, ...LOOK, viewport: { width: 390, height: 844 }, colorScheme: "dark" }, (b) => tour(b, sweeper(b, "phone", ["dark"]))),
   part("contrast, signing in", { ...LOOK, signedIn: false, app: true, colorScheme: "light", answers: (p, req) => req.url().includes("/auth/v1/otp") ? [500, { message: "down" }] : answer(p, req) }, async (b) => {
     const { page, $ } = b;

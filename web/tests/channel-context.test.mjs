@@ -138,7 +138,8 @@ check("news from the hub leaves a form that is being filled in alone", field("go
 hubError = "the brief was changed meanwhile: it is at version 4";
 T.channel_briefs[0].version = 4;
 await submit();
-check("changed by someone else meanwhile: says so and keeps the text", field("goal")?.value === "換一個目標" && brief().textContent.includes("有人"), brief().textContent);
+check("changed by someone else meanwhile: says so and keeps the text", field("goal")?.value === "換一個目標" && brief().textContent.includes("有人")
+  && brief().querySelector("form > .error")?.textContent.includes("有人"), brief().textContent);
 hubError = null;
 await submit();
 check("saving again goes over that version, knowingly", hubCalls.filter(([p]) => p === "/owner/channels/ch1/brief").map(([, b]) => b.version).join() === "3,4", JSON.stringify(hubCalls));
