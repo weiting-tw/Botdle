@@ -16,6 +16,7 @@ const snap = async (b, ...more) => {
   if (h) { await high(false); await b.page.setViewportSize(size); }
 };
 // ---- helpers ----
+const unfolded = async (b, name, more) => { await b.page.evaluate(() => { for (const n of document.querySelectorAll("dialog[open] .learn-more")) n.open = true; }); await snap(b, name, more); await b.page.evaluate(() => { for (const n of document.querySelectorAll("dialog[open] .learn-more")) n.open = false; }); };
 const old = { last_heartbeat_at: iso(90000), last_poll_at: iso(90000), status: "offline" };
 const menu = async ({ $ }) => { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); };
 const quiet = ({ $ }) => $("#toast").waitFor({ state: "hidden" });
@@ -91,7 +92,10 @@ await scene("add expired", phone(fine), async (b) => {
 const joined = (p, more) => p.tables.connectors.push({ ...line(p), id: "k-orca", agent_id: "orca", paired_at: iso(), last_poll_at: iso(), last_heartbeat_at: iso(), ...more });
 await scene("add idle", phone(fine), async (b) => {
   await waiting(b); joined(b.p, { last_poll_at: null, last_heartbeat_at: null }); await again(b); await b.$("#connect-status.warn").waitFor();
-  await snap(b, "bot-14-add-not-started", { title: "bot 拿到連線碼，但程式沒跑", how: `${WAIT}，bot 用了這組碼但還沒啟動` });
+  await snap(b, "bot-14-add-not-started", { title: "bot 拿到連線碼，但程式沒跑", how: `${WAIT}，bot 用了這組碼但還沒啟動` }); await unfolded(b, "bot-14-add-not-started-open", { title: "bot 拿到連線碼，但程式沒跑", how: `${WAIT}，bot 用了這組碼但還沒啟動` });
+  await b.$("#connect-status .learn-more").evaluate((n) => { n.open = false; });
+  await b.$('#connect-status [data-kind="hermes"]').click(); await snap(b, "bot-14-add-not-started-hermes", { title: "還沒啟動：選 Hermes", how: `${WAIT}，bot 還沒啟動 › Hermes` });
+  await b.$('#connect-status [data-kind="other"]').click(); await snap(b, "bot-14-add-not-started-other", { title: "還沒啟動：選其他", how: `${WAIT}，bot 還沒啟動 › 其他` });
 });
 await scene("add connected", phone(fine), async (b) => {
   await waiting(b); joined(b.p); await again(b); await b.$("#connect-status.ok").waitFor(); await b.page.waitForTimeout(1500);
@@ -111,7 +115,7 @@ await scene("add mcp done", phone(fine), async (b) => {
 });
 await scene("add mcp page", phone(fine), async (b) => {
   await openAdd(b); await b.$("#pick-mcp").click(); await b.$("#mcp-schedule-copy").waitFor();
-  await snap(b, "bot-19-mcp", { title: "用 MCP 連", how: `${NEW} › 用 MCP 連` });
+  await snap(b, "bot-19-mcp", { title: "用 MCP 連", how: `${NEW} › 用 MCP 連` }); await unfolded(b, "bot-19-mcp-open", { title: "用 MCP 連", how: `${NEW} › 用 MCP 連` });
   await b.page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.execCommand = () => false; });
   await b.$("#mcp-copy").click(); await b.$("#toast").waitFor();
   await snap(b, "bot-20-copy-failed", { title: "複製不了", how: `${NEW} › 用 MCP 連 › 複製網址，瀏覽器不准複製` });
@@ -132,7 +136,7 @@ await scene("pair errors", phone(fine), async (b) => {
   await look(b); await b.$("#pair-msg", { hasText: "10 分鐘" }).waitFor(); await snap(b, "bot-23-pair-blocked", { title: "配對碼輸錯太多次", how: `${PAIR} › 連續輸錯 › 查詢` });
 });
 await scene("pair review", phone(fine), async (b) => {
-  await pairing(b); await look(b); await b.$("#pair-review").waitFor(); await snap(b, "bot-24-pair-review", { title: "核對要接的 bot", how: `${PAIR} › 輸入配對碼 › 查詢` });
+  await pairing(b); await look(b); await b.$("#pair-review").waitFor(); await snap(b, "bot-24-pair-review", { title: "核對要接的 bot", how: `${PAIR} › 輸入配對碼 › 查詢` }); await unfolded(b, "bot-24-pair-review-open", { title: "核對要接的 bot", how: `${PAIR} › 輸入配對碼 › 查詢` });
   b.p.hub["/owner/pair/approve"] = () => [500, { message: "internal error" }];
   await b.$("#pair-approve").click(); await b.$("#pair-msg", { hasText: "核准失敗" }).waitFor(); await snap(b, "bot-26-pair-approve-failed", { title: "核准失敗", how: `${PAIR} › 查詢 › 核准，伺服器出錯` });
   b.p.hub["/owner/pair/approve"] = () => ({ agent: { handle: "helper" } });
@@ -260,9 +264,9 @@ await scene("set tab", phone(fine), async (b) => {
   let n = 0;
   await b.$("input.audience").click(); await said(b, "都能叫"); await snap(b, "bot-73-audience-on", { title: "打開「讓成員也能叫它做事」", how: `${OPEN} › 設定 › 打開「讓工作區的成員也能叫它做事」` }); await quiet(b);
   await b.$("input.audience").click(); await said(b, "只聽你的"); await snap(b, "bot-74-audience-off", { title: "關掉「讓成員也能叫它做事」", how: `${OPEN} › 設定 › 關掉「讓工作區的成員也能叫它做事」` }); await quiet(b);
-  await b.$("input.human-only").click(); await said(b, "只接受真人"); await quiet(b);
+  await b.$("input.human-only").click(); await said(b, "只聽真人"); await quiet(b);
   await b.$("input.human-only").click(); await said(b, "也會被"); await quiet(b);
-  n = 3; await b.$("input.human-only").click(); await said(b, "標為失敗"); await snap(b, "bot-75-human-only-on-failed", { title: "打開「只聽真人的指令」，有訊息作廢", how: `${OPEN} › 設定 › 打開「只聽真人的指令」，有 bot 的訊息還沒取走` });
+  n = 3; await b.$("input.human-only").click(); await said(b, "標成失敗"); await snap(b, "bot-75-human-only-on-failed", { title: "打開「只聽真人的指令」，有訊息作廢", how: `${OPEN} › 設定 › 打開「只聽真人的指令」，有 bot 的訊息還沒取走` });
 });
 await scene("set rename", phone(fine), async (b) => {
   const { p } = b; roster(p); await openBot(b); await tab(b, "set"); await b.$("#bot-body .rename").click();
@@ -322,7 +326,7 @@ await scene("icon theirs", phone(fine), async (b) => {
 // ---- rights ----
 await scene("rights", phone(fine), async (b) => {
   const { p } = b; roster(p); p.tables.bot_permission_blocks = []; await openBot(b); await tab(b, "rights"); await b.$(".guard table").waitFor();
-  await snap(b, "bot-89-rights", { title: "bot 的權限", how: `${OPEN} › 權限` });
+  await snap(b, "bot-89-rights", { title: "bot 的權限", how: `${OPEN} › 權限` }); await unfolded(b, "bot-89-rights-open", { title: "bot 的權限", how: `${OPEN} › 權限` });
   const put = (...rows) => { p.tables.bot_permission_blocks = rows.map(([layer, action, channel_id = null]) => ({ agent_id: "a2", workspace_id: WS, layer, action, channel_id })); };
   p.hub["/owner/agents/a2/permissions"] = () => { put(["bot_owner", "wake_bots"], ["workspace", "wake_bots"], ["workspace", "attach_files"], ["workspace", "create_tasks", CH]); return {}; };
   await b.$(".guard input").first().click(); await said(b, "不能再"); await b.$(".guard .why").first().waitFor();
@@ -340,8 +344,8 @@ await scene("link", phone(fine), async (b) => {
   const { p } = b; p.tables.connectors.push({ ...line(p), id: "k0", status: "revoked" }); roster(p); await openBot(b); await tab(b, "link");
   await snap(b, "bot-92-connection", { title: "bot 的連線", how: `${OPEN} › 連線` });
   await b.$("button.revoke").click(); await b.$("#ask").waitFor(); await snap(b, "bot-93-revoke-ask", { title: "撤銷連線的確認", how: `${OPEN} › 連線 › 撤銷` });
-  p.hub["/owner/connectors/k2/revoke"] = () => [500, { message: "internal error" }]; await b.$("#ask-yes").click(); await said(b, "撤銷失敗"); await snap(b, "bot-94-revoke-failed", { title: "撤銷失敗", how: `${OPEN} › 連線 › 撤銷 › 撤銷連線，伺服器出錯` }); await quiet(b);
-  p.hub["/owner/connectors/k2/revoke"] = () => { line(p).status = "revoked"; return { failed_events: 2 }; }; await b.$("button.revoke").click(); await b.$("#ask-yes").click(); await said(b, "已撤銷"); await b.$(".danger-zone button", { hasText: "刪除這個 bot" }).waitFor();
+  p.hub["/owner/connectors/k2/revoke"] = () => [500, { message: "internal error" }]; await b.$("#ask-yes").click(); await said(b, "沒有中斷成功"); await snap(b, "bot-94-revoke-failed", { title: "撤銷失敗", how: `${OPEN} › 連線 › 撤銷 › 撤銷連線，伺服器出錯` }); await quiet(b);
+  p.hub["/owner/connectors/k2/revoke"] = () => { line(p).status = "revoked"; return { failed_events: 2 }; }; await b.$("button.revoke").click(); await b.$("#ask-yes").click(); await said(b, "已中斷連線"); await b.$(".danger-zone button", { hasText: "刪除這個 bot" }).waitFor();
   await snap(b, "bot-95-revoked", { title: "已撤銷，可以刪除 bot 了", how: `${OPEN} › 連線 › 撤銷 › 撤銷連線` }); await quiet(b);
   await b.$(".danger-zone button").click(); await b.$("#ask").waitFor(); await snap(b, "bot-96-delete-ask", { title: "刪除 bot 的確認", how: `${OPEN} › 連線 › 刪除這個 bot` });
   p.hub["/owner/agents/a2/delete"] = () => [409, { message: "this bot is still connected" }]; await b.$("#ask-yes").click(); await said(b, "刪除失敗"); await quiet(b);

@@ -25,3 +25,4 @@
 - [登入](20-signin.png)
 - [加密頻道：訊息旁的提醒、搜尋](21-lock-messages.png)
 - [其他小地方](22-small.png)
+- [bot 接好、還沒啟動：先選種類，只看到一行指令](23-start-line.png)
