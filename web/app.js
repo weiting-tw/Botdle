@@ -3407,7 +3407,7 @@ function toggleText(btn, key, opened = S.unfolded) {
   const li = [...ol.children].find((x) => x.dataset.id === id), again = li?.querySelector(`.${btn.className}`);
   if (!again) return;
   again.focus({ preventScroll: true });
-  ol.scrollTop += (open ? li : again).getBoundingClientRect().top - before;
+  scrollOn(ol, (open ? li : again).getBoundingClientRect().top - before);
   stick = nearBottom(); atEnd = false;
 }
 // @all means something only when a person writes it.
@@ -3483,7 +3483,7 @@ function drawPoints(id) {
   const held = () => inside ? text(row(first)) : row(first), before = at(held());
   renderMessages();
   if (!held() || before === undefined) return;
-  ol.scrollTop += at(held()) - before;
+  scrollOn(ol, at(held()) - before);
   stick = nearBottom(); atEnd = false;
 }
 // "Orca joined the channel" and the like, written by the database. The text is
@@ -3572,6 +3572,13 @@ function faceButton(a) {
 }
 const fromEnd = () => { const ol = $("messages"); return ol.scrollHeight - fitted - ol.scrollTop - ol.clientHeight; }; // with the usual room under the last message
 const nearBottom = () => fromEnd() < 80;
+// Scroll by as much as something above got higher or lower. WebKit drops what comes after the point, and with it up to
+// 1px each time, always the same way; there it goes to the nearest whole one.
+function scrollOn(box, by) {
+  const to = box.scrollTop + by;
+  box.scrollTop = to;
+  if (to - box.scrollTop > .5) box.scrollTop = Math.ceil(to);
+}
 // ---- a message that comes in while someone is here ----
 // It moves into place and makes a sound (sound.js). What was there already does
 // neither: not when a channel is opened, nor what is read after a time away.
@@ -3586,6 +3593,7 @@ function noteArrivals(ch, at, messages, began, up, known) {
   if (channel !== ch || !latest || at || !(began - before < NO_GAP || (document.hidden && live))) return;
   const had = new Set(S.messages.map((m) => m.id));
   const fresh = messages.filter((m) => !had.has(m.id) && m.created_at >= first);
+  if (fresh.length && atEnd && !unread.looking) unread.on = false; // someone waits here at the end: it is followed again
   // Your own is on the page already: the row takes the place of the one from the outbox.
   for (const m of fresh.filter((m) => !S.outbox.some((o) => o.key === m.idempotency_key))) arriving.set(m.id, { start: 0, li: null, moves: [] });
   const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
@@ -3769,22 +3777,67 @@ function toBottom(fit = !held && highOf($("messages")) !== fitFor) {
   const box = $("messages");
   if (fit) fitEnd(box);
   box.scrollTop = box.scrollHeight; atEnd = true; endTop = box.scrollTop; $("to-latest").hidden = !S.at;
+  noteSeen();
 }
 // A message that was looked for, in the middle. The room under the last one is the usual again, or one near the end would
 // stand elsewhere, and it stays that way while the page keeps to that message.
 function toMiddle(li) {
   if (fitted) $("messages").style.setProperty("--fit", `${fitted = 0}px`);
-  opening = false;
+  opening = unread.on = unread.go = false;
   li.scrollIntoView({ block: "center" });
 }
 async function toLatest() {
+  unread.on = unread.go = false;
   if (S.at) { S.at = S.found = null; renderMessages.first = true; await loadChannel(); renderAll(); ensureUrls(); }
   toBottom(true);
 }
+// ---- back in a channel: what others said meanwhile ----
+// Until where someone has seen each channel: its newest message once the end of the conversation was in sight, else the
+// last one that was. In memory only, so a channel that is opened for the first time has nothing unread.
+const seenTo = new Map(); // channel id -> { id, created_at }
+function noteSeen() {
+  const newest = S.messages.at(-1), was = seenTo.get(S.channelId);
+  if (!newest || document.hidden || work.open || S.at || S.shown !== S.channelId) return;
+  if (follow.channel !== S.shown || !follow.latest || (S.found && !foundAt)) return; // the latest ones may not be here yet, or it is on the way to a message
+  let m = newest;
+  if (!atEnd) {
+    if (was && !later(newest, was)) return; // further up in what is known
+    const ol = $("messages"), end = ol.getBoundingClientRect().bottom - 40, id = [...ol.children].findLast((li) => li.dataset.id && li.getBoundingClientRect().top < end)?.dataset.id;
+    m = S.messages.find((x) => x.id === id);
+    if (!m || (was && !later(m, was))) return;
+  }
+  seenTo.set(S.shown, { id: m.id, created_at: m.created_at });
+}
+// from: where that was when the channel was opened. id: the first message after it from someone else, with the line above
+// it; it stays there until the channel is opened again. turn: the last read before that. looking: the first read since then is not through, so the line
+// may still come. go: and the page goes there when it does. on: it keeps to it until the person does something.
+const unread = { from: null, id: null, looking: false, go: false, on: false, turn: 0 };
+const later = (m, than) => m.created_at > than.created_at || (m.created_at === than.created_at && m.id > than.id);
+function lookUnread(from) { Object.assign(unread, { from, id: null, looking: !!from, go: true, on: false, turn: readChannel.turn ?? 0 }); }
+function findUnread() {
+  if (!unread.looking || S.at || S.shown !== S.channelId) return;
+  const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
+  const id = S.messages.find((m) => m.sender_kind !== "system" && !mine(m) && later(m, unread.from))?.id, had = unread.id;
+  if (!id) return;
+  unread.id = id; if (!had) unread.on = unread.go;
+}
+// The line at the top, with the day if that stands right above it, or as far up as the end allows. False: there is none.
+function toUnread() {
+  const box = $("messages"), line = unread.on && box.querySelector(".unread");
+  if (!line) return false;
+  const first = line.previousElementSibling?.matches(".day") ? line.previousElementSibling : line;
+  fitEnd(box);
+  box.scrollTop = Math.min(box.scrollTop + first.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, box.scrollHeight - box.clientHeight);
+  endTop = box.scrollTop;
+  atEnd = box.scrollHeight - endTop - box.clientHeight < 4; stick = atEnd || nearBottom();
+  $("to-latest").hidden = !S.at && fromEnd() < 400;
+  noteSeen();
+  return true;
+}
 // Show one message where it was said, wherever that is. focus: the keyboard goes there too.
 async function goTo({ id, channel_id, created_at }, focus = false) {
-  leaveWork();
   const was = S.at, here = channel_id === S.channelId;
+  if (here) leaveWork(); // else openChannel() does
   unmark();
   S.found = id;
   S.unfolded.add(id); // what was looked for may be in the folded part
@@ -3816,7 +3869,8 @@ function unmark() {
   li?.classList.remove("found"); li?.removeAttribute("tabindex");
 }
 function acted(e) {
-  held = opening = false;
+  held = opening = unread.on = false;
+  if (S.stale) unread.go = false; // they read on in what is there
   if (foundAt && Date.now() - foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark();
 }
 // A picture or recording that is on the page stays in its row while the new one is made, with this in its place there:
@@ -3873,6 +3927,7 @@ function renderMessages() {
       if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
     }
+    if (m.id === unread.id && !empty) { rows.push(el("li", { class: "day unread" }, t("unread.line"))); last = null; }
     if (m.sender_kind === "system") { rows.push(noticeView(m)); last = m; continue; }
     const agent = m.sender_agent_id ? S.agents.find((a) => a.id === m.sender_agent_id) : null;
     const gone = !agent && m.sender_agent_id ? S.goneAgents.find((a) => a.id === m.sender_agent_id) : null;
@@ -3942,6 +3997,11 @@ function renderMessages() {
   }
   $("old-note").hidden = !S.at;
   if (S.at) $("to-latest").hidden = false;
+  if (toUnread()) {
+    renderMessages.first = false;
+    if (atEnd && arriving.size) moveIn(ol, end?.dataset.id, was); else arriving.clear();
+    return;
+  }
   if (renderMessages.first || atBottom || (near && lastRow(ol) !== newest)) {
     toBottom(renderMessages.first || opening || undefined); renderMessages.first &&= !here;
     if (arriving.size) moveIn(ol, end?.dataset.id, was);
@@ -3953,7 +4013,7 @@ function renderMessages() {
     const li = [...ol.children].find((x) => x.dataset.id === id);
     if (!li) continue; // gone: hold on to the next one
     const moved = li.getBoundingClientRect().top - top;
-    if (moved) ol.scrollTop += moved;
+    if (moved) scrollOn(ol, moved);
     return;
   }
 }
@@ -4612,7 +4672,7 @@ async function loadWorkspace(had = {}) {
   if (!before || gone) { S.channelId = homeChannel()?.id ?? null; setAddress(S.channelId); }
   if (gone) {
     openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
-    takeChannel(); renderMessages.first = true;
+    lookUnread(seenTo.get(S.channelId) ?? null); takeChannel(); renderMessages.first = true;
     if (S.realtime) subscribe(); // the live connection was for the one that is gone; signing in, openChannel() does it
   }
   bringBack(); // the open one may be another now
@@ -4679,7 +4739,7 @@ function takeChannel() {
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
 // A read failed. If the open channel was not read since it was opened, what is shown may be old.
-function readFailed() { S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
+function readFailed() { if (!opening) unread.go = false; /* they read on in what is there */ S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
 let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
   loads++;
@@ -4695,9 +4755,12 @@ async function readChannel() {
   // New messages push the oldest out of the latest 100. While you read further up
   // it reads from the oldest one shown, until you are back at the bottom.
   const oldest = renderMessages.first || nearBottom() ? null : S.messages[0];
+  const { looking, from } = unread;
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null),
+    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null)
+      // More came than one read gives: from the first of them on, up to 200.
+      .then((got) => looking && !got.at && got.messages.length === 100 && later(got.messages[0], from) ? readMessages(ch, null, from.created_at) : got),
     ($("channel-sheet").open || $("bot-sheet").open) && loadAbout().catch(console.error),
     syncLocked(ch),
   ]);
@@ -4709,7 +4772,7 @@ async function readChannel() {
     Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
     wanted = at; // too few newer ones for a view of older messages: these are the latest
     renderMessages.first = !at;
-    emptyOutbox(); redraw(); ensureUrls();
+    findUnread(); emptyOutbox(); redraw(); ensureUrls();
     if (follow.channel) comeIn(); // not when the page has just been loaded
   }
   const since = messages[0]?.created_at ?? new Date().toISOString();
@@ -4732,6 +4795,7 @@ async function readChannel() {
   noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin });
   readChannel.done = turn;
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
+  if (turn > unread.turn) { findUnread(); unread.looking = false; } // what comes from now on comes while they are here
   // One that was sent before this read and is not in it was deleted again.
   S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
   emptyOutbox();
@@ -4958,7 +5022,7 @@ function redraw() {
   const atWork = botsAtWork().map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, unread.id, S.messages, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -5118,24 +5182,33 @@ function tick() {
   lookWakes();
 }
 // `at`: open it at the messages from around then.
-// One that was open before is there at once, at its newest message, also when it was
-// left further up. Of several opened quickly after each other the last one counts.
+// One that was open before is there at once, at what came since it was seen, else at its newest
+// message, also when it was left further up. Of several opened quickly after each other the last one counts.
 async function openChannel(id, at = null) {
-  if (leaveWork() && id === S.channelId && S.shown === id && !S.stale && !at) return; // it was there all the time, and is as it was left
+  noteSeen(); // before the list of work closes: what came under it was not seen
+  // From that list back to the channel under it. It was read all the time, so nothing has to be read now.
+  if (leaveWork() && id === S.channelId && S.shown === id && !S.stale && !S.at && !at && !loads) {
+    lookUnread(seenTo.get(id) ?? null); findUnread(); unread.looking = false; opening = true; unmark(); redraw();
+    if (!toUnread()) toBottom(true);
+    return;
+  }
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
   if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id; opening = true;
+  lookUnread(at ? null : seenTo.get(id) ?? null);
   setAddress(id);
+  const past = !other && S.at; // what is there are older messages
   S.at = at;
   if (!at) unmark(); // not on the way to a message (anymore)
   if (other) takeChannel();
+  if (!past) findUnread();
   bringBack();
   renderMessages.first = !at;
   closeEmoji(); closeMsgMenu();
   redraw(); // what is in the box goes there, also while it is still being read
   S.push?.looks();
   if (other) { slideTo(was); if (S.shown) comeIn(); }
-  if (S.shown && !at) { toBottom(true); ensureUrls(); }
+  if (S.shown && !at) { if (!toUnread()) toBottom(true); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
     if (turn === openChannel.turn) { readFailed(); S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
     throw e;
@@ -6006,6 +6079,7 @@ function send(e) {
   fillBox(""); S.replyTo = null; renderReplyTo(); bodyChanged(); S.files = []; renderFiles();
   if (S.at) { S.at = null; refreshSoon(); } // the new message is among the latest
   arriving.set(outId(out), { start: 0, li: null, moves: [] });
+  unread.on = unread.go = false;
   renderMessages.first = true; // your own message: always scroll down to it
   renderMessages();
   deliver(out);
@@ -7543,7 +7617,7 @@ function signedOut() {
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu(); closeWsMenu();
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
-  kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
+  seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
@@ -8040,16 +8114,19 @@ let atEnd = true, endTop = 0;
 const grown = globalThis.ResizeObserver && new ResizeObserver(() => {
   const li = held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
   if (li) toMiddle(li);
-  else if (atEnd) toBottom();
+  else if (!toUnread() && atEnd) toBottom();
 });
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled() {
   const box = $("messages");
+  // Not only by wheel, finger or key: a screen reader scrolls as well.
+  if (unread.on && size === sizeOf(box) && Math.abs(box.scrollTop - endTop) > 1) unread.on = false;
   if (size && size !== sizeOf(box)) return; // the browser, fitting the text to another width: not someone reading
   atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 4 || (atEnd && box.scrollTop >= endTop - 1);
   endTop = box.scrollTop;
   stick = atEnd || nearBottom();
   $("to-latest").hidden = !S.at && fromEnd() < 400;
+  noteSeen();
 }
 $("messages").addEventListener("scroll", scrolled);
 // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
@@ -8061,12 +8138,13 @@ $("messages").addEventListener("click", (e) => {
   if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
 });
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
+document.addEventListener("visibilitychange", noteSeen);
 document.addEventListener("visibilitychange", () => { if (foundAt) foundAt = Date.now(); }); // not seen while the page was hidden
 // Another window or a turned phone: once it stays as it is, not at every step on the way.
 let still = 0;
 window.addEventListener("resize", () => { opening = false; clearTimeout(still); still = setTimeout(() => { if (atEnd && !held) toBottom(true); }, 250); });
 if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { size = sizeOf($("messages")); if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
+  new ResizeObserver(() => { size = sizeOf($("messages")); if (toUnread()) return; if (stick) toBottom(opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
 }
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"], ["mcp-schedule-copy", "mcp-schedule-text", "prompt"], ["connect-schedule-copy", "connect-schedule-text", "prompt"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
@@ -8136,7 +8214,7 @@ function keepPlace(change) {
   const before = li && top(li), width = box.clientWidth;
   change();
   if (box.clientWidth === width) return;
-  if (stick) toBottom(); else if (li) box.scrollTop += top(li) - before;
+  if (stick) toBottom(); else if (li) scrollOn(box, top(li) - before);
 }
 // Puts the open file on the right, or over everything when it doesn't fit there
 // or that was asked for.
