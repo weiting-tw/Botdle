@@ -10,11 +10,11 @@
 <link rel="icon" href="../../icons/tab.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
 <link rel="manifest" href="../../icons/site.webmanifest">
-<script src="../../v100/theme.js"></script>
+<script src="../../v101/theme.js"></script>
 <!-- As on the main page: nothing is drawn before the words are there. -->
-<script type="module" blocking="render" src="../../v100/i18n.js"></script>
-<link rel="stylesheet" href="../../v100/style.css">
-<link rel="stylesheet" href="../../v100/oauth/consent/consent.css">
+<script type="module" blocking="render" src="../../v101/i18n.js"></script>
+<link rel="stylesheet" href="../../v101/style.css">
+<link rel="stylesheet" href="../../v101/oauth/consent/consent.css">
 </head>
 <body>
 <div class="brand"><span class="face f1 e0" aria-hidden="true"><i></i><i></i></span><b>Botdle</b></div>
@@ -29,11 +29,11 @@
     <p id="place-note" hidden></p>
     <p id="lead" data-i18n="oauth.lead"></p>
     <ul id="points">
-      <li id="starts" data-i18n="oauth.point1"></li>
       <li data-i18n="oauth.point2"></li>
       <li data-i18n="oauth.point3"></li>
       <li data-i18n="oauth.point4"></li>
     </ul>
+    <details id="starts" class="learn-more"><summary data-i18n="more.about"></summary><p data-i18n="oauth.point1"></p></details>
     <div class="row">
       <button id="deny" data-i18n="oauth.deny"></button>
       <button id="approve" class="primary" data-i18n="oauth.allow"></button>
@@ -44,7 +44,7 @@
   <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
 </main>
 <!-- No module, and before consent.js: see supabase.js. -->
-<script defer src="../../v100/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="../../v100/oauth/consent/consent.js"></script>
+<script defer src="../../v101/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="../../v101/oauth/consent/consent.js"></script>
 </body>
 </html>
