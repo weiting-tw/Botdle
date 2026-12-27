@@ -47,6 +47,7 @@ html:has(.ab) { height: auto; scroll-padding-top: 76px; }
 .ab-demo .target { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; }
 .ab-demo .me .target { justify-content: flex-end; }
 .ab-demo .seen { opacity: 0; }
+.ab-demo .seen .icon { width: 1.4em; } /* wider than a ✓ */
 .ab-play { min-width: 44px; margin-right: -10px; padding: 0 10px; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
 .ab-play:hover { background: none; color: var(--text); }
 .ab-play > span { display: flex; align-items: center; gap: 6px; }
