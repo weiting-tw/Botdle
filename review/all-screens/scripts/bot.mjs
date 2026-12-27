@@ -1,5 +1,5 @@
 // Bots: adding one, its window with four tabs, updating, its duty, face and picture.
-import { x, scene, snap as picture, phone, done } from "./base.mjs";
+import { x, scene, snap as picture, phone, desk, done } from "./base.mjs";
 const { U, enter, pick, until, HUB, PLAN } = x;
 const OPEN = "點左上選單 › 在 bot 名單點這個 bot";
 const NEW = "點左上選單 › 新增 bot";
@@ -96,6 +96,10 @@ await scene("add idle", phone(fine), async (b) => {
   await b.$("#connect-status .learn-more").evaluate((n) => { n.open = false; });
   await b.$('#connect-status [data-kind="hermes"]').click(); await snap(b, "bot-14-add-not-started-hermes", { title: "還沒啟動：選 Hermes", how: `${WAIT}，bot 還沒啟動 › Hermes` });
   await b.$('#connect-status [data-kind="other"]').click(); await snap(b, "bot-14-add-not-started-other", { title: "還沒啟動：選其他", how: `${WAIT}，bot 還沒啟動 › 其他` });
+});
+await scene("add idle desk", desk(fine), async (b) => {
+  await waiting(b); joined(b.p, { last_poll_at: null, last_heartbeat_at: null }); await again(b); await b.$("#connect-status.warn").waitFor();
+  await snap(b, "bot-14-add-not-started-desk", { title: "bot 還沒啟動（電腦）", how: `${WAIT}，bot 還沒啟動` });
 });
 await scene("add connected", phone(fine), async (b) => {
   await waiting(b); joined(b.p); await again(b); await b.$("#connect-status.ok").waitFor(); await b.page.waitForTimeout(1500);

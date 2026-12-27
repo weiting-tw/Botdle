@@ -26,3 +26,4 @@
 - [加密頻道：訊息旁的提醒、搜尋](21-lock-messages.png)
 - [其他小地方](22-small.png)
 - [bot 接好、還沒啟動：先選種類，只看到一行指令](23-start-line.png)
+- 同一個畫面單張：[手機](23-start-line-phone.png)、[電腦](23-start-line-desk.png)
