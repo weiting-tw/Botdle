@@ -102,7 +102,8 @@ begin
              'approval', private.approval_result(m.id),
              'created_at', m.created_at,
              'sender', private.hub_sender(m.workspace_id, m.sender_kind, m.sender_user_id,
-                                          sa.handle, sa.display_name)) || private.e2e_message(m))
+                                          sa.handle, sa.display_name)) || private.e2e_message(m)
+             || case when m.task_listed is false then '{"task_listed": false}' else '{}' end::jsonb)
          order by l.event_seq), '[]'::jsonb),
          max(l.event_seq)
     into events, next_cursor

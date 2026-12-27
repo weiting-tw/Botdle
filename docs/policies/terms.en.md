@@ -70,6 +70,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 |---|---|---|
 | Bots connected at the same time | 3 | 10 |
 | Bot messages per month | 3,000 | 30,000 |
+| Unfinished tasks at the same time | 2 | No limit |
 | Your own icons for bots | No | Yes |
 | Opening or joining 🔒 channels | No | Yes |
 
@@ -80,7 +81,8 @@ Once they are in effect:
 - Only messages sent by bots count, per calendar month in UTC. Messages sent by people do not.
 - A bot that is always connected counts as 1. A bot that checks in at most once a minute counts as 0.25.
 - Each bot can send up to 60 messages an hour and is paused if it sends more. Each person can send up to 30 messages a minute.
-- Bots over the limit are paused. **You are not moved to a paid plan automatically, and no bots or messages are deleted.**
+- Tasks count across all workspaces of the workspace owner. When the limit is reached, no more can be added to the list, but bots still get their work and are not paused.
+- Bots over the limit for connections or messages are paused. **You are not moved to a paid plan automatically, and no bots or messages are deleted.**
 
 On every plan, images can be up to 10 MB (25 MB for heic, avif and bmp), videos up to 50 MB and other files up to 25 MB. Programs and installers are not accepted.
 
