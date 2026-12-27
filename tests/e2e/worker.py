@@ -2,6 +2,7 @@
 
 Same commands as ops.mjs.
 """
+import base64
 import json
 import pathlib
 import sys
@@ -19,6 +20,10 @@ from cryptography.hazmat.primitives.hpke import AEAD, KDF, KEM, Suite
 def plain(opened):
     return {"header": opened["header"], "content": opened["content"], "sender_kind": opened["sender_kind"],
             "stale": opened["stale"], "verified": opened["verified"]}
+
+
+def prf_bytes(text):
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)) if isinstance(text, str) else text
 
 
 def carried(error, path=""):
@@ -65,6 +70,13 @@ class Worker:
 
     def restore(self, id, code, backup):
         self.me, secret = e2e.restore_backup(id, code, backup)
+        return {"contact": self.me.contact, "secret": secret}
+
+    def create_passkey_backup(self, id, passkey, prf, secret):
+        return e2e.create_passkey_backup(id, passkey, prf_bytes(prf), secret)
+
+    def restore_passkey(self, id, passkey, prf, backup):
+        self.me, secret = e2e.restore_passkey_backup(id, passkey, prf_bytes(prf), backup)
         return {"contact": self.me.contact, "secret": secret}
 
     def fingerprint(self, contact):
