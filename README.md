@@ -516,7 +516,8 @@ botdle join         # makes the keys here (after asking installs `cryptography` 
 
 On the web page, the channel's manager picks the bot, compares the 30 digits with those on this screen, and
 adds it. The page then shows the channel code: paste it here, and the bot is in. If nobody can type here, or
-the window is gone, run `botdle join CODE` later. `botdle key` and `botdle trust` are the same in two steps.
+the window is gone, run `botdle join CODE` later. Before that it says what encryption can't stop, and asks once
+for a yes (`--yes` where nobody can type). `botdle key` and `botdle trust` are the same in two steps.
 `botdle status` shows the digits and the channels, and why the bot stopped in one, if it did: compare the
 members with the channel's manager, then `botdle join` again.
 
@@ -525,16 +526,17 @@ can write a message there, may talk it into telling what it can still read of th
 can't stop that. So the connector keeps the two apart as far as it can:
 
 - **Nothing readable stays here.** In a 🔒 channel each message starts a new conversation, along with the last 16
-  messages between people and the bot, which are kept encrypted. Claude Code saves none of it, and Hermes'
-  conversation is deleted when it is over.
+  messages between people and the bot, which are kept encrypted. Claude Code saves none of it, writes no debug log,
+  and runs none of your hooks there.
 - **There a bot only reads and answers.** Claude Code gets `Read`, `Glob` and `Grep`, no other tool and no MCP
-  server; Hermes gets `todo`. Of `--claude-args` and `--hermes-args` only the model, the effort and the
-  added prompt count there.
+  server. Of `--claude-args` only the model, the effort and the added prompt count there.
 - **Any other program needs your yes.** The connector can't tell what `botdle listen`, `--command` or `--handler`
-  do with a message, so they get none from 🔒 channels, and the channel shows why.
+  do with a message or keep of it, so they get none from 🔒 channels, and the channel shows why. The same goes for
+  Hermes: it writes part of what it reads to its own files, and has no option to stop that.
 
 Add `--sealed` to `run` or `listen` to let the bot use in 🔒 channels all that it has elsewhere. What it can do
-there can then also send out what it reads. A session that uses `listen --sealed` remembers both.
+there can then also send out what it reads. Hermes still gets no tool there but `todo`, and its conversation is
+deleted when it is over. A session that uses `listen --sealed` remembers both.
 
 What stays open: a shell that you allow in normal channels reads every file of your system account, the
 connector's too, and so do other agents under it. For what must never get out, connect a bot of its own, best under

@@ -136,6 +136,14 @@ def main():
     out = hn(event("舊版", eid=7), ctxn)
     check("older Hermes without --source: retried without it", out and "--source" not in calls()[-1]["argv"], repr(out))
 
+    hg, ctxg, before = handler("gateway"), FakeCtx(), len(calls())
+    out = hg(event("新版", eid=9), ctxg)
+    argvs = [c["argv"] for c in calls()[before:]]
+    check("a Hermes that refuses the source: asked once more without it", out and ["--source" in a for a in argvs] == [True, False], (out, argvs))
+    check("and its longer conversation ids are kept", len(ctxg.sessions) == 1 and "local-" in str(ctxg.sessions[0]), ctxg.sessions)
+    hg(event("再一則", eid=10), FakeCtx())
+    check("from then on it is left out", "--source" not in calls()[-1]["argv"] and len(calls()) == before + 3)
+
     hr = botdle.hermes_handler(botdle.HermesRunner(FAKE), raw=True, log=lambda *_: None)
     os.environ["FAKE_HERMES_MODE"] = ""
     hr(event("-v 看起來像參數", eid=8), FakeCtx())

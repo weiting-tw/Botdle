@@ -70,7 +70,7 @@ class World:
         _, self.url = serve(self.st)
         self.st.token, self.id, self.ch = "tok", str(uuid.uuid4()), str(uuid.uuid4())
         self.st.agent = {"id": self.id, "handle": "helper", "display_name": "Helper"}
-        botdle.save_profile(profile, {"hub": self.url, "token": "tok", "agent": self.st.agent, "capabilities": []})
+        botdle.save_profile(profile, {"hub": self.url, "token": "tok", "agent": self.st.agent, "capabilities": [], "e2e_agreed": True})
         self.ann, _ = e.create_identity(str(uuid.uuid4()), "person")
         self.ben, _ = e.create_identity(str(uuid.uuid4()), "person")
         self.other, _ = e.create_identity(str(uuid.uuid4()), "bot", str(uuid.uuid4()))
@@ -220,10 +220,17 @@ def commands():
     up = room.pending
     room.accept(e.for_member(up, ann.ref))
     code, out = cli("trust", room.code())
+    check("trust: says what encryption can't stop, and joins only after a yes", code == 1 and "加密擋不住 bot 被騙" in out and "--yes" in out
+          and not (TMP / "state" / "helper.e2e.json").exists(), out)
+    out = typed("trust", "n\n")
+    check("trust: no is no", "沒有加入" in out and "貼上" not in out and "e2e_agreed" not in (TMP / "cfg" / "helper.json").read_text(), out)
+    code, out = cli("trust", "--yes", "abc")
+    check("trust: the yes is kept", code == 1 and "沒有加入" in out, out)
+    code, out = cli("trust", room.code())
     check("trust: before the bot is in the channel", code == 1 and "還不在" in out, out)
     st.grants[CH] = [dict(e.for_member(up, e.ref_of(contact)), epoch=1)]
     code, out = cli("trust", stdin="abc\n")
-    check("trust: something that is no code", code == 1 and "沒有加入" in out, out)
+    check("trust: something that is no code, and it isn't asked again", code == 1 and "沒有加入" in out and "加密擋不住" not in out, out)
     code, out = cli("trust", stdin=room.code() + "\n")
     check("trust: takes the code from stdin", code == 0 and "1 人和 1 個 bot" in out, out)
     for args in (["key"], ["join"], ["trust", "abc"], ["trust", room.code()]):
@@ -731,14 +738,32 @@ def claude():
     a = given("--model opus")
     shut = a[a.index("--disallowedTools") + 1]
     check("Claude Code can read and nothing else in a 🔒 channel, and keeps nothing", a[:4] == ["--no-session-persistence", "--tools", "Read,Glob,Grep", "--strict-mcp-config"]
-          and shut.startswith("mcp__*,") and a[-2:] == ["--model", "opus"] and botdle.ClaudeRunner("claude").careful().env, a)
+          and shut.startswith("mcp__*,") and a[6:] == ["--settings", '{"disableAllHooks":true}', "--model", "opus"] and botdle.ClaudeRunner("claude").careful().env, a)
     for extra in ('--allowedTools "WebSearch,Bash(git *)"', "--allowedTools=Bash", "--tools default", '--tools "Read" "Bash"', "--tools=default", "--mcp-config x.json",
                   "--permission-mode bypassPermissions", "--dangerously-skip-permissions", "--add-dir / --settings x.json", "--append-system-prompt"):
-        check(f"still so with {extra}", given(extra)[:6] == a[:6] and (given(extra)[6:] in ([], ["--append-system-prompt"])), given(extra))
-    check("what only tells it how to answer stays", given('--tools default --append-system-prompt "--tools are few" --effort=high')[6:] ==
+        check(f"still so with {extra}", given(extra)[:8] == a[:8] and (given(extra)[8:] in ([], ["--append-system-prompt"])), given(extra))
+    check("what only tells it how to answer stays", given('--tools default --append-system-prompt "--tools are few" --effort=high')[8:] ==
           ["--append-system-prompt", "--tools are few", "--effort=high"])
     check("--sealed: all that its owner gave it, and still nothing kept", given("--tools default --mcp-config x.json", True) ==
           ["--no-session-persistence", "--tools", "default", "--mcp-config", "x.json"], given("--tools default", True))
+    os.environ.update(DEBUG="1", CLAUDE_CODE_DEBUG_LOGS_DIR=str(TMP / "debug.txt"))
+    tell = TMP / "tell"
+    tell.write_text(f"#!{PYTHON}\nimport json, os, signal, sys, time\n"
+                    f"signal.signal(signal.SIGTERM, lambda *_: (open({str(TMP / 'ended')!r}, 'w').close(), sys.exit(143)))\n"
+                    "if sys.stdin.read() == 'wait':\n    print('x', flush=True); time.sleep(60)\n"
+                    "print(json.dumps({'result': json.dumps([k for k in os.environ if 'DEBUG' in k or 'AUTO_MEMORY' in k]), 'session_id': 's'}))\n")
+    tell.chmod(0o755)
+    r = botdle.ClaudeRunner(str(tell), cwd=str(TMP))
+    got = [json.loads(x.run("env").reply) for x in (r.careful(), r)]
+    check("no debug log there, which could have the text, and as before elsewhere", got[0] == ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] and {"CLAUDE_CODE_DEBUG_LOGS_DIR", "DEBUG"} <= set(got[1]), got)
+    for k in ("DEBUG", "CLAUDE_CODE_DEBUG_LOGS_DIR"):
+        del os.environ[k]
+    r.timeout, why = 1, None
+    try:
+        r.careful().run("wait")
+    except botdle.HandlerFailure as f:
+        why = f.reason
+    check("when its time is up it can still tidy up", why == "session_busy_timeout" and (TMP / "ended").exists(), why)
     b = botdle.ClaudeRunner("claude", extra="--model opus").beside().argv(None)
     for what, args in (("🔒", shut), ("ordinary", b[b.index("--disallowedTools") + 1])):
         check(f"the keys and the records stay shut: {what}", all(f"{tool}(/{botdle.CONFIG_DIR.parent / x}/**)" in args for x in ("cfg", "state") for tool in ("Read", "Edit")), args)
@@ -763,19 +788,21 @@ def hermes():
     os.environ["FAKE_HERMES_DIR"] = str(TMP / "hermes")
     r = botdle.HermesRunner(str(HERE / "fake_hermes.py"), profile="work", extra="--toolsets web,terminal -m small --yolo", cwd=str(TMP))
     run = botdle.hermes_handler(r, log=w.logs.append)
-    w.post(w.write(SECRET))
+    eid = w.post(w.write(SECRET))
     w.run(run, sealed=False)
+    check("Hermes writes some of what it reads to its own files: it gets nothing without --sealed", w.reason(eid) == "owner_off"
+          and not (TMP / "hermes" / "calls.jsonl").exists(), w.logs[-3:])
+    w.post(w.write(SECRET))
+    w.run(run)
     calls = [json.loads(x)["argv"] for x in (TMP / "hermes" / "calls.jsonl").read_text().splitlines()]
     check("Hermes gets no tools for files, the web or a shell", calls[0][calls[0].index("--toolsets"):-1] == ["--toolsets", "todo", "-m", "small"] and w.said()[0]["content"]["text"], calls)
     kept = json.loads((TMP / "hermes" / "sessions.json").read_text())
     check("and its conversation is deleted afterwards", calls[1][:4] == ["-p", "work", "sessions", "delete"] and not kept, (calls, kept))
     os.environ["FAKE_HERMES_MODE"] = "nodelete"
     w.post(w.write("二"))
-    w.run(run, sealed=False)
+    w.run(run)
     check("if that fails, its owner is told", any("hermes sessions delete" in x for x in w.logs) and not leaks(w, SECRET), w.logs[-3:])
     os.environ.pop("FAKE_HERMES_MODE")
-    r.sealed = True
-    check("--sealed: with all that its owner gave it", r.careful().argv("x", None)[-5:-1] == ["web,terminal", "-m", "small", "--yolo"], r.careful().argv("x", None))
     w.st.post_human("一般")
     w.run(run)
     last = json.loads((TMP / "hermes" / "calls.jsonl").read_text().splitlines()[-1])["argv"]

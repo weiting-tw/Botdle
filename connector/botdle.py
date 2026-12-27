@@ -980,6 +980,7 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
 # ---------------------------------------------------------------------------
 # Hermes (NousResearch hermes-agent) on this machine
 # ---------------------------------------------------------------------------
+_NO_SOURCE = re.compile(r"^\W*(?:error:\s*)?Gateway does not support source\b", re.MULTILINE | re.IGNORECASE)
 _SESSION_LINE = re.compile(r"^\s*session_id:\s*(\S+)\s*$", re.MULTILINE)
 _SESSION_GONE = re.compile(r"session not found|no session found|no conversation found", re.IGNORECASE)
 _AUTH_FAIL = re.compile(r"api[ _-]?key|unauthori[sz]ed|\b401\b|authentication|invalid.*credential|not logged in"
@@ -1033,19 +1034,18 @@ class HermesRunner:
         self.extra = shlex.split(extra) if extra else []
         self.timeout = timeout
         self.cwd = cwd or str(Path.home())
-        self.sealed = False             # run --sealed: its owner lets it have in 🔒 channels what it has elsewhere
 
     def careful(self) -> "HermesRunner":
-        """For a 🔒 channel: it reads and answers. `todo`, its list for the task in hand, is the smallest set of
-        tools that Hermes can be given; without one named, it would have all."""
+        """For a 🔒 channel, where it comes only with `run --sealed`: it can't be kept from leaving readable text
+        on this computer (see forget). There it still only answers. `todo`, its list for the task in hand, is the
+        smallest set of tools that Hermes can be given; without one named, it would have all."""
         runner = copy.copy(self)
-        if not self.sealed:
-            runner.extra = ["--toolsets", "todo", *_only_args(self.extra, ("-m", "--model", "--provider"))]
+        runner.extra = ["--toolsets", "todo", *_only_args(self.extra, ("-m", "--model", "--provider"))]
         return runner
 
     def forget(self, session: Optional[str], log=print) -> None:
         """Hermes keeps every conversation, and one of a normal channel can search them all. So one of a 🔒
-        channel is deleted as soon as it is over."""
+        channel is deleted as soon as it is over. What Hermes writes elsewhere stays: no option of it stops that."""
         if not safe_session_id(session, log):
             return
         a = [self.binary, *(["-p", self.profile] if self.profile else []), "sessions", "delete", session]
@@ -1080,8 +1080,11 @@ class HermesRunner:
                                                                f"Hermes 超過 {self.timeout} 秒沒有回覆"))
         except (FileNotFoundError, PermissionError):
             raise HandlerFailure("agent_not_running", tr(f"Hermes not found: {self.binary}", f"找不到 Hermes：{self.binary}"))
-        if p.returncode == 2 and "unrecognized arguments" in p.stderr and "--source" in p.stderr and self.source:
-            # Older Hermes without --source: drop it for good and try again.
+        said = f"{p.stderr or ''}\n{p.stdout or ''}"
+        if self.source and not _SESSION_LINE.search(said) and (p.returncode == 2 and "unrecognized arguments" in said and "--source" in said
+                                                               or p.returncode and _NO_SOURCE.search(said)):
+            # An older Hermes without --source, or a newer one that takes only the names it knows. Neither
+            # has started a turn yet, so nothing is done twice: drop it for good and try again.
             self.source = ""
             return self.run(prompt, resume, env, folder)
         ids = _SESSION_LINE.findall(p.stderr or "")
@@ -1306,7 +1309,7 @@ def session_handler(runner, name: str, raw: bool = False, log=print) -> Handler:
                 f"（這個 bot 沒有開放上網搜尋，以上沒有查證過。要開放，在它的啟動指令加 {option}。）")).strip()
         return reply
 
-    handle.in_secret = True             # it is held to reading and answering there: see careful()
+    handle.in_secret = isinstance(runner, ClaudeRunner)     # held to reading and answering there, and leaves nothing: see careful()
     return handle
 
 
@@ -1333,6 +1336,22 @@ def find_claude(explicit: Optional[str] = None) -> Optional[str]:
     return None
 
 
+def _run_politely(argv: list, text: str, timeout: float, cwd: str, env: dict) -> subprocess.CompletedProcess:
+    """subprocess.run, but when the time is up the program is asked to end before it is made to:
+    Claude Code then takes its temporary files along."""
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd, env=env) as p:
+        try:
+            out, err = p.communicate(text, timeout=timeout)
+        except BaseException as e:
+            p.terminate() if isinstance(e, subprocess.TimeoutExpired) else p.kill()
+            try:
+                p.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            raise
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+
+
 class ClaudeRunner:
     """Runs one Claude Code turn without a terminal:
     `claude -p --output-format json [--resume <session>] [--add-dir <files>]
@@ -1349,8 +1368,8 @@ class ClaudeRunner:
         self.extra = shlex.split(extra) if extra else []
         self.timeout = timeout
         self.cwd = cwd or str(Path.home())
-        self.env: dict = {}
-        self.sealed = False             # as in HermesRunner
+        self.env: dict = {}             # what a turn's environment has besides; None: not that one
+        self.sealed = False             # run --sealed: its owner lets it have in 🔒 channels what it has elsewhere
 
     def argv(self, resume: Optional[str], folder: Optional[str] = None) -> list:
         a = [self.binary, "-p", "--output-format", "json"]
@@ -1363,12 +1382,14 @@ class ClaudeRunner:
     def careful(self) -> "ClaudeRunner":
         """For a 🔒 channel: it can read files, and has nothing that sends or runs something. Of the options
         that its owner gave it, only those that open nothing stay, since they were meant for normal channels
-        too; with `run --sealed` it has all of them. Nothing of the turn is written to this computer."""
+        too; with `run --sealed` it has all of them, and the hooks that its owner set up, which get the text too.
+        Nothing of the turn stays on this computer: a debug log could have some of it, so there is none."""
         runner = copy.copy(self)
-        runner.env = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+        runner.env = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", **{k: None for k in os.environ if k in ("DEBUG", "DEBUG_SDK") or k.startswith("CLAUDE_CODE_DEBUG")}}
         # "mcp__*" too: its own server for publishing pages is there even with --strict-mcp-config.
         runner.extra = ["--no-session-persistence", *(self.extra if self.sealed else [
             "--tools", ",".join(E2E_TOOLS), "--strict-mcp-config", "--disallowedTools", ",".join(["mcp__*", *self.shut()]),
+            "--settings", '{"disableAllHooks":true}',
             *_only_args(self.extra, CLAUDE_PLAIN)])]
         return runner
 
@@ -1392,8 +1413,8 @@ class ClaudeRunner:
             folder: Optional[str] = None) -> HermesResult:
         Path(self.cwd).mkdir(parents=True, exist_ok=True)
         try:
-            p = subprocess.run(self.argv(resume, folder), input=prompt, capture_output=True,
-                               text=True, timeout=self.timeout, env={**(env or os.environ), **self.env}, cwd=self.cwd)
+            p = _run_politely(self.argv(resume, folder), prompt, self.timeout, self.cwd,
+                              {k: v for k, v in {**(env or os.environ), **self.env}.items() if v is not None})
         except subprocess.TimeoutExpired:
             raise HandlerFailure("session_busy_timeout", tr(f"Claude Code did not answer within {self.timeout} s",
                                                                f"Claude Code 超過 {self.timeout} 秒沒有回覆"))
@@ -1457,8 +1478,8 @@ E2E_WHY = {
                         "這是 🔒 頻道，但收到的訊息沒有加密"),
     "agent_too_old": tr("this Claude Code is too old for 🔒 channels. Update it: claude update",
                         "這個 Claude Code 太舊，不能用在 🔒 頻道。請更新：claude update"),
-    "owner_off": tr("the connector can't tell what this bot's program does with a message, and its owner has not allowed it in 🔒 channels (--sealed)",
-                    "連線程式管不到這個 bot 用的程式會怎麼處理訊息，主人還沒有允許它收 🔒 頻道的（--sealed）"),
+    "owner_off": tr("the connector can't tell what this bot's program does with a message or keeps of it, and its owner has not allowed it in 🔒 channels (--sealed)",
+                    "連線程式管不到這個 bot 用的程式會怎麼處理、留下什麼，主人還沒有允許它收 🔒 頻道的訊息（--sealed）"),
     "bad_state": tr("the 🔒 records on this computer are damaged. Run botdle trust again",
                     "本機的 🔒 紀錄壞了。請重新執行 botdle trust"),
     "missing_roster": tr("the server says that the member list changed, but did not give all of it",
@@ -3648,7 +3669,6 @@ def cmd_run(a):
         handler = claude_handler(runner, raw=a.hermes_raw)
     elif a.hermes or (not a.command and not a.handler and "hermes" in (prof.get("capabilities") or [])):
         runner = make_hermes_runner(a)
-        runner.sealed = a.sealed
         line = " ".join(shlex.quote(x) for x in runner.argv(tr("<message>", "<訊息>"), None))
         print(tr(f"Using Hermes: {line}", f"使用 Hermes：{line}"))
         handler = hermes_handler(runner, raw=a.hermes_raw)
@@ -3783,25 +3803,46 @@ def _show_keys(a, c: Connector):
     prof = load_profile(a.profile)
     print(tr(f"The 🔒 keys of @{prof['agent']['handle']} are on this computer and were not sent anywhere.\n"
              f"\nVerification code (not a secret):\n\n    {c.secret.number}\n\n"
-             "Whoever adds the bot to a 🔒 channel compares these digits with this screen, not with what someone posted in a chat.\n"
-             "\nThe bot can be in normal channels too, but then people there, or whoever controls the server, may talk it into telling "
-             "what it read in a 🔒 channel. Encryption can't stop that. For what must not get out, connect a bot of its own.\n"
-             "Other programs under this system account can read its files.",
+             "Whoever adds the bot to a 🔒 channel compares these digits with this screen, not with what someone posted in a chat.\n",
              f"@{prof['agent']['handle']} 的 🔒 鑰匙在這台電腦上，沒有傳出去。\n"
              f"\n核對碼（不是秘密）：\n\n    {c.secret.number}\n\n"
-             "把 bot 加進 🔒 頻道的人，要看著這個畫面核對這串數字，不要照聊天室裡別人貼的。\n"
-             "\n這個 bot 也可以同時在一般頻道，但那裡的人，或控制伺服器的人，可能會騙它說出在 🔒 頻道讀到的內容，加密擋不住這件事。"
-             "絕對不能外流的內容，請另外接一個專用的 bot。\n"
-             "同一個系統帳號下的其他程式讀得到它的檔案。"))
+             "把 bot 加進 🔒 頻道的人，要看著這個畫面核對這串數字，不要照聊天室裡別人貼的。\n"))
+
+
+def _note(prof: dict):
+    """What its owner should know before the bot reads a 🔒 channel."""
+    print(tr("\nBefore it joins:\n"
+             "- Encryption can't stop a bot from being tricked. If it is in normal channels too, people there, or whoever controls the "
+             "server, may get it to tell what it read in a 🔒 channel. For what must never get out, connect a separate bot.\n"
+             "- Other programs under this system account can read its files.",
+             "\n加入前請先知道：\n"
+             "- 加密擋不住 bot 被騙。它也在一般頻道時，那裡的人，或控制伺服器的人，可能騙它說出在 🔒 頻道讀到的內容。"
+             "絕對不能外流的，請另外接一個專用的 bot。\n"
+             "- 同一個系統帳號下的其他程式讀得到它的檔案。"))
     if "hermes" in (prof.get("capabilities") or []):
-        print(tr("In 🔒 channels Hermes gets no tools that read files, go online or run something, and each conversation there is deleted "
-                 "afterwards. Other users of this computer can see the messages given to Hermes while it answers.",
-                 "Hermes 在 🔒 頻道裡沒有讀檔案、上網或執行指令的工具，那裡的對話用完就刪。"
-                 "Hermes 在回答時，同一台電腦的其他使用者看得到傳給它的訊息。"))
-    print(tr("In 🔒 channels, Claude Code and Hermes started with botdle run only read and answer. A bot that uses botdle listen, "
-             "--command or --handler gets no messages there unless you add --sealed to its command: the connector can't tell what such a program does.",
-             "用 botdle run 啟動的 Claude Code 和 Hermes，在 🔒 頻道裡只能讀和回答。用 botdle listen、--command 或 --handler 的 bot，"
-             "要在指令後面加上 --sealed 才會收到 🔒 頻道的訊息：連線程式管不到那些程式會做什麼。"))
+        print(tr("- Hermes gets no messages from 🔒 channels unless you add --sealed to its command. It writes part of what it reads to its own "
+                 "files on this computer, and the connector can't stop that. Other users of this computer can see the messages while it "
+                 "answers. With --sealed it still has no tools there that read files, go online or run something.",
+                 "- Hermes 要在指令後面加上 --sealed，才會收到 🔒 頻道的訊息。它會把讀到的一部分內容寫進自己的檔案，留在這台電腦上，"
+                 "連線程式擋不住。它在回答時，同一台電腦的其他使用者也看得到訊息。加了以後，它在那裡仍然不能讀檔案、上網或執行指令。"))
+    else:
+        print(tr("- Claude Code started with botdle run only reads and answers there. A bot that uses botdle listen, --command or --handler gets no "
+                 "messages from 🔒 channels unless you add --sealed to its command: the connector can't tell what such a program does or keeps.",
+                 "- 用 botdle run 啟動的 Claude Code，在那裡只能讀和回答。用 botdle listen、--command 或 --handler 的 bot，"
+                 "要在指令後面加上 --sealed，才會收到 🔒 頻道的訊息：連線程式管不到那些程式會做什麼、留下什麼。"))
+
+
+def _told(a) -> bool:
+    """Its owner has read that and agrees. Asked once for each bot, not for each channel."""
+    prof = load_profile(a.profile)
+    if prof.get("e2e_agreed"):
+        return True
+    _note(prof)
+    if not a.yes and not _agreed(tr("Let it join 🔒 channels?", "要讓它加入 🔒 頻道嗎？")):
+        print(tr("Not joined, and nothing was changed.", "沒有加入，也沒有改動任何東西。"))
+        return False
+    save_profile(a.profile, {**load_profile(a.profile), "e2e_agreed": True})
+    return True
 
 
 def cmd_key(a):
@@ -3811,6 +3852,7 @@ def cmd_key(a):
     if c is None:
         return 1
     _show_keys(a, c)
+    _note(load_profile(a.profile))
     print(tr("\nOnce the bot has been added, get the channel code and run this here: botdle trust",
              "\n加好以後，拿到頻道代碼，在這裡執行：botdle trust"))
     return 0
@@ -3829,8 +3871,13 @@ def cmd_join(a):
              "\n接著到網頁：把 bot 加進 🔒 頻道，核對上面的數字。加好以後，網頁會顯示頻道代碼。"))
     later = tr("When you have the code, run: botdle join CODE", "拿到代碼以後，執行：botdle join 代碼")
     if not sys.stdin.isatty():
+        if not load_profile(a.profile).get("e2e_agreed"):
+            _note(load_profile(a.profile))
+            later += tr("\nIf the bot's owner agrees with the above, add --yes to it.", "\nbot 的主人同意上面的說明，才在後面加上 --yes。")
         print(later)
         return 0
+    if not _told(a):
+        return 1
     while True:
         try:
             a.code = input(tr("Paste the channel code here (or press Enter to do it later): ", "把頻道代碼貼在這裡（要晚點再做就按 Enter）：")).strip()
@@ -3851,6 +3898,8 @@ def cmd_trust(a):
     s = c.secret
     if not s.refresh():
         print(tr("This bot has no 🔒 keys yet. Run this first: botdle join", "這個 bot 還沒有 🔒 鑰匙。先執行：botdle join"))
+        return 1
+    if not _told(a):
         return 1
     code = a.code
     if not code:
@@ -4275,7 +4324,7 @@ def main(argv=None):
     pc.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25), for an older hub")
     pc.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
     pc.add_argument("--sealed", action="store_true", help="in 🔒 channels, let the bot use everything it has elsewhere. Without it "
-                    "Claude Code and Hermes only read and answer there, and --command and --handler get none of those messages")
+                    "Claude Code only reads and answers there, and Hermes, --command and --handler get none of those messages")
     pc.add_argument("--service", action="store_true", help=argparse.SUPPRESS)
     pc.add_argument("--hermes-raw", action="store_true", help=argparse.SUPPRESS)
     pc.add_argument("--profile-file", default=None, help=argparse.SUPPRESS)  # install.sh reads the profile name here
@@ -4300,7 +4349,7 @@ def main(argv=None):
                     help="running under launchd/systemd: exit 0 when the credential is revoked")
     pr.add_argument("--timeout", type=int, default=600, help="seconds per --command or Hermes run")
     pr.add_argument("--sealed", action="store_true", help="in 🔒 channels, let the bot use everything it has elsewhere. Without it "
-                    "Claude Code and Hermes only read and answer there, and --command and --handler get none of those messages")
+                    "Claude Code only reads and answers there, and Hermes, --command and --handler get none of those messages")
     pr.add_argument("--wait", type=int, default=25, help="long-poll seconds (0-25), for an older hub")
     pr.add_argument("--once", action="store_true",
                     help="handle the messages waiting now, then exit (for cron or an agent that can't keep a process running)")
@@ -4346,11 +4395,12 @@ def main(argv=None):
     pa.set_defaults(fn=cmd_auto_update)
     pj = sub.add_parser("join", help="set this bot up for a 🔒 channel: key and trust in one")
     pj.add_argument("code", nargs="?", default=None, help="the channel code, if you have it already")
-    pj.add_argument("--yes", action="store_true", help="install the encryption package without asking")
+    pj.add_argument("--yes", action="store_true", help="install the encryption package and join without asking")
     pk = sub.add_parser("key", help="make this bot's keys for 🔒 channels and show the digits to compare")
     pk.add_argument("--yes", action="store_true", help="install the encryption package without asking")
     pt = sub.add_parser("trust", help="take part in a 🔒 channel, with its channel code")
     pt.add_argument("code", nargs="?", default=None, help="the channel code (asked for when left out)")
+    pt.add_argument("--yes", action="store_true", help="the bot's owner has read what `key` says and agrees")
     for q, fn in ((pj, cmd_join), (pk, cmd_key), (pt, cmd_trust)):
         q.add_argument("--profile", default=None, help="local profile name (default: the only one there is)")
         q.add_argument("--hub", default=None)

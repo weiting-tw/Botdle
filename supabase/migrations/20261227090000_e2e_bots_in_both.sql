@@ -1,4 +1,4 @@
--- A bot may be in 🔒 channels and in ordinary ones at the same time (Weiting, 2026-12-27).
+-- A bot may be in 🔒 channels and in ordinary ones at the same time.
 --
 -- Until now the database kept a bot in 🔒 channels out of every other channel, so that nobody could ask
 -- it there for what it had read. Now the connector keeps the two apart, as far as it can: what it can't

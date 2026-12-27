@@ -74,7 +74,7 @@ def walk(url):
     upload = ann("create", channel=channel, roster=roster, pins={f"{bot['id']}/{bot['device']}": fp})
     sql("select public.e2e_create_channel(%s, %s, 'vault', %s)", ws, channel, upload, user=ann_id)
     ann("accept", delivery=ann("for_member", upload=upload, ref=ann_id))
-    says("the bot joins with the channel code", "1 人和 1 個 bot", botdle("trust", stdin=ann("code") + "\n"))
+    says("the bot joins with the channel code", "1 人和 1 個 bot", botdle("trust", "--yes", stdin=ann("code") + "\n"))
 
     def ask(words, *run, exit=0):
         envelope = ann("seal", fields=fields([bot["id"]]), content=text(words))
@@ -113,7 +113,7 @@ def walk(url):
 
     upload = ann("prepare", roster=roster[:1])
     sql("select public.e2e_grant(%s, %s)", channel, upload, user=ann_id)
-    says("taken out of the channel: a new code gets it nowhere", "還不在", botdle("trust", stdin=ann("code") + "\n", code=1))
+    says("taken out of the channel: a new code gets it nowhere", "還不在", botdle("trust", "--yes", stdin=ann("code") + "\n", code=1))
     print("all checks passed")
 
 

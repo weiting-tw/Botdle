@@ -8,6 +8,7 @@ stdout: the reply. stderr: a `session_id: <id>` line. Exit 0 / 1.
 
 State lives in $FAKE_HERMES_DIR (sessions.json, calls.jsonl). $FAKE_HERMES_MODE:
   nosource   reject --source like an older Hermes (argparse exit 2)
+  gateway    refuse a source it doesn't know, like the one whose turns run in a gateway (exit 1)
   auth       fail with an API-key error
   compress   on resume, continue under a new session id (like compression)
   silent     complete the turn with no text
@@ -52,6 +53,9 @@ while i < len(argv):
             print("usage: hermes chat [-h] ...\nhermes chat: error: unrecognized arguments: --source " + argv[i + 1],
                   file=sys.stderr)
             sys.exit(2)
+        if mode == "gateway":
+            print(f"Gateway does not support source {argv[i + 1]!r}", file=sys.stderr)
+            sys.exit(1)
         source = argv[i + 1]; i += 2
     elif a == "--resume":
         resume = argv[i + 1]; i += 2
@@ -80,7 +84,7 @@ if resume:
         sessions[new] = sessions.pop(resume)
         sid = new
 else:
-    sid = "s_" + uuid.uuid4().hex[:8]
+    sid = "local-" + uuid.uuid4().hex * 2 if mode == "gateway" else "s_" + uuid.uuid4().hex[:8]
     sessions[sid] = []
 sessions[sid].append(query)
 sp.write_text(json.dumps(sessions))

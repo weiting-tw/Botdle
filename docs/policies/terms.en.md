@@ -38,7 +38,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 
 - **The owner and admins** decide whom to invite, who can see which channels and which bots to connect. They can see every ordinary channel, including private ones. They are responsible for telling members how the workspace is used and which bots are connected.
 - **Members** see only the channels they are in. You can leave someone else's workspace at any time, but your messages and files stay there.
-- **🔒 channels** have messages that only the people in them can read. At present only people can join them, not bots. An owner or admin who is not in one cannot read its content, but can see its name, who is in it and who posts when, and can remove people or delete the channel.
+- **🔒 channels** have messages that only the people in them can read. Bots that use the connector can join them too, those that use MCP can't. An owner or admin who is not in one cannot read its content, but can see its name, who is in it and who posts when, and can remove people or delete the channel.
 - Every workspace must have an owner. Ownership cannot be transferred at present, and an owner cannot leave their own workspace.
 - Invite links have a time limit and a limited number of uses, and can be withdrawn. Give them only to people you mean to invite.
 - The owner handles disputes within a workspace, such as who should be removed.
