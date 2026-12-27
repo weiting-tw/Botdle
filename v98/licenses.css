@@ -1,0 +1,31 @@
+/* The page of third-party licenses: a header and a foot as on the page about Botdle (../web/about/about.css), and a list that opens. */
+html:not([lang]) .lang { display: none; } /* nothing to pick without scripts */
+.tp main { max-width: 760px; padding: 56px 0 88px; overflow-wrap: break-word; }
+.tp h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.25; font-weight: 750; text-wrap: balance; }
+.tp main p { margin: 16px 0 0; }
+.tp main > ul { margin: 32px 0 40px; border-top: 1px solid var(--edge); }
+.tp ul { margin: 0; padding: 0; list-style: none; }
+.tp main > ul > li { border-bottom: 1px solid var(--edge); }
+.tp li > p { margin: 0; font-size: 15px; color: var(--muted); } /* what is built into the one above */
+.tp li ul { margin: 4px 0 20px; padding-left: 16px; border-left: 2px solid var(--line); }
+.tp li li + li { border-top: 1px solid var(--line); }
+.tp summary { display: flex; align-items: center; gap: 4px 16px; min-height: 56px; padding: 8px 0; list-style: none; }
+.tp summary::-webkit-details-marker { display: none; }
+.tp summary::before { content: none; } /* tall enough for a finger, and right above the next one */
+.tp summary::after { --i: var(--next); content: ""; flex: none; width: 20px; height: 20px; background: var(--accent-text); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
+.tp details[open] > summary::after { transform: rotate(-90deg); }
+.tp summary > span { min-width: 0; overflow-wrap: anywhere; }
+.tp summary > span:first-child { flex: 1; }
+.tp .kind { max-width: 45%; font-size: 15px; color: var(--muted); text-align: right; }
+.tp details > p { margin: 0 0 12px; font-size: 15px; color: var(--muted); }
+.tp pre { margin: 0 0 20px; font-size: 14px; }
+.tp main .btn { min-height: 44px; }
+.tp .ab-end { padding-top: 28px; }
+.tp .ab-end .policies { margin-top: 0; }
+.tp .ab-end:not(:has(a)) { display: none; } /* until the policy pages are online there is nothing in it */
+@media (max-width: 700px) {
+  .tp main { padding: 36px 0 64px; }
+  .tp summary { display: grid; grid-template-columns: minmax(0, 1fr) 20px; gap: 0 16px; } /* the license below the name */
+  .tp summary::after { grid-area: 1 / 2 / span 2; }
+  .tp .kind { max-width: none; text-align: left; }
+}
