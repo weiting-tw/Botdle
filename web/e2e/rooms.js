@@ -7,6 +7,9 @@ import * as device from "./store.js";
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const code = (e) => (e instanceof E2EError ? e.code : null);
 const headerOf = (h) => JSON.parse(atob(h.replaceAll("-", "+").replaceAll("_", "/"))); // not checked: that is for e2e.js
+// Whom a message says it is from, for a person whose account is deleted: its row has nobody any more. Only what Channel.open()
+// has checked with it counts, the signature of that very person. Broken: null, and it is refused as before.
+const signerOf = (h) => { try { return headerOf(h).sender ?? null; } catch { return null; } };
 // The server's own refusals start with a word: "e2e_epoch: ...".
 const refusal = (e) => /^(e2e_\w+)/.exec(e?.message ?? "")?.[1] ?? (["42501", "22023", "23505", "23514"].includes(e?.code) ? "refused" : null);
 
@@ -38,7 +41,7 @@ export class Rooms {
   #rooms = new Map(); // channel id -> { channel, revision }
   #anchors = new Map(); // channel id -> { channel, epoch, grant }, newest known, from the sealed states
   #pins = new Map(); // ref -> fingerprint this person compared, from any channel
-  #opened = new Map(); // message id -> { s, what }: opened once is enough
+  #opened = new Map(); // message id -> { of, what }: opened once is enough, as long as the server says that it is from the same one
   #version = 0;
 
   #waiting = new Set(); // channels whose older keys were not given to this person yet
@@ -192,12 +195,17 @@ export class Rooms {
   }
   async sync(id) {
     if (!this.#rooms.has(id)) return;
-    await this.#sendPending(id);
+    const refused = await this.#sendPending(id);
     const { channel } = this.#rooms.get(id);
     if (channel.forked || channel.removed) return;
     const [now] = must(await this.#sb.from("e2e_channels").select("epoch,grant_hash").eq("channel_id", id));
     if (!now) { if (channel.latest) this.#hold(id, { code: "no_roster", key: "roster:none", who: null }); return; }
-    if (now.epoch === channel.latest && now.grant_hash === channel.hash(channel.latest)) { this.#release(id, ofRoster); return; }
+    if (now.epoch === channel.latest && now.grant_hash === channel.hash(channel.latest)) {
+      // Ours was refused, and nobody else was first: the same one would be refused every time, and no other could be made.
+      if (refused && channel.pending) await this.#change(id, (c) => c.dropPending());
+      this.#release(id, ofRoster);
+      return;
+    }
     // Older than ours, or another one for the same epoch: accept() says what that means.
     const from = channel.latest ? Math.min(channel.latest + 1, now.epoch) : now.epoch;
     let done = false;
@@ -302,17 +310,39 @@ export class Rooms {
   // null: never compared by this person; false: compared, and it was another one.
   async compared(contact) { const had = this.#pins.get(refOf(contact)); return had === undefined ? null : had === await fingerprint(contact); }
 
-  // `contact` was compared by this person: the 30 digits they saw were these.
-  async add(id, contact, manage, digits) {
-    const print = await fingerprint(contact), ref = refOf(contact);
-    if (safetyNumber(print) !== digits) throw new E2EError("fingerprint_mismatch"); // changed since it was shown
-    this.#pins.set(ref, print);
-    for (const { channel } of this.#rooms.values()) if (channel.pins[ref] !== undefined) channel.pin(ref, print);
-    await this.#change(id, async (c) => { c.pin(ref, print); });
-    const others = this.roster(id).filter((m) => refOf(m) !== ref);
-    await this.#next(id, [...others, { ...contact, manage }]);
+  add(id, contact, manage, digits) { return this.alter(id, { put: [{ contact, manage, digits }] }); }
+  remove(id, refs) { return this.alter(id, { out: refs }); }
+  // One change of the list. out: refs. put: [{ contact, manage, digits }], new or in place of the one with the same
+  // ref; this person has compared each contact, and the 30 digits they saw were these.
+  async alter(id, { out = [], put = [] }) {
+    const prints = new Map();
+    for (const { contact, digits } of put) {
+      const print = await fingerprint(contact);
+      if (safetyNumber(print) !== digits) throw new E2EError("fingerprint_mismatch"); // changed since it was shown
+      prints.set(refOf(contact), print);
+    }
+    for (const [ref, print] of prints) {
+      this.#pins.set(ref, print);
+      for (const { channel } of this.#rooms.values()) if (channel.pins[ref] !== undefined) channel.pin(ref, print);
+    }
+    if (prints.size) await this.#change(id, async (c) => { for (const [ref, print] of prints) c.pin(ref, print); });
+    const stay = this.roster(id).filter((m) => !out.includes(refOf(m)) && !prints.has(refOf(m)));
+    await this.#next(id, [...stay, ...put.map(({ contact, manage }) => ({ ...contact, manage }))]);
   }
-  async remove(id, refs) { await this.#next(id, this.roster(id).filter((m) => !refs.includes(refOf(m)))); }
+  // Who can't be in the next list as they are in this one: the server takes none of it then. left: they went, or have
+  // no keys any more. anew: [{ contact, manage }], the keys they have now, to be compared again.
+  async stale(id) {
+    const rows = await this.outdated(id), old = this.roster(id).filter((m) => refOf(m) !== this.#me.ref && rows.some((r) => r.ref === refOf(m)));
+    const other = old.filter((m) => rows.some((r) => r.ref === refOf(m) && r.reason !== "left")), ids = (kind) => other.filter((m) => m.kind === kind).map((m) => m.id);
+    const keys = (table, what, by, who) => who.length ? this.#sb.from(table).select(`${by},enc,sig${what}`).is("retired_at", null).in(by, who).then(must) : [];
+    const [people, bots] = await Promise.all([keys("e2e_identities", "", "user_id", ids("person")), keys("e2e_bot_keys", ",device", "agent_id", ids("bot"))]);
+    const now = other.map(({ id: who, kind, device, manage, enc, sig }) => {
+      const has = kind === "bot" ? bots.find((k) => k.agent_id === who && k.device === device) : people.find((k) => k.user_id === who);
+      if (kind === "bot" && has?.enc === enc && has.sig === sig) return null; // the same keys, and still refused: that computer is cut off
+      return has && { contact: { id: who, kind, device, enc: has.enc, sig: has.sig }, manage };
+    }).filter(Boolean);
+    return { left: old.filter((m) => !now.some((x) => refOf(x.contact) === refOf(m))), anew: now };
+  }
 
   async #next(id, roster) {
     const upload = await this.#change(id, (c) => c.prepareGrant(roster));
@@ -331,7 +361,10 @@ export class Rooms {
     this.#keyChanged(id, known);
     // People who come later may read what was said before; bots may not. Written down
     // first, so that a lost connection only puts it off.
-    const came = this.roster(id).filter((m) => m.kind === "person" && !before.some((b) => refOf(b) === refOf(m) && b.enc === m.enc));
+    // The older keys that a manager gave others count only while that manager is in the list with the same keys. After
+    // that everyone gets them again: which ones came from whom isn't known here.
+    const all = this.roster(id), gave = before.some((b) => b.manage && !all.some((m) => m.manage && refOf(m) === refOf(b) && m.sig === b.sig));
+    const came = all.filter((m) => m.kind === "person" && (gave || !before.some((b) => refOf(b) === refOf(m) && b.enc === m.enc)));
     if (came.length) {
       const marks = await Promise.all(came.map(markOf)), { owes = [], given = {} } = this.#page(id);
       this.#write(id, { owes: [...new Set([...owes, ...came.map(refOf)])], given: Object.fromEntries(Object.entries(given).filter(([mark]) => !marks.includes(mark))) });
@@ -340,13 +373,13 @@ export class Rooms {
     await this.#saveState();
     await this.#payHistory(id).catch((e) => console.warn("🔒 history", code(e) ?? e?.code ?? e?.name)); // look() tries again
   }
-  // One whose answer never came.
+  // One whose answer never came. True when the server has said no to it now.
   async #sendPending(id) {
     const { channel } = this.#rooms.get(id), upload = channel.pending;
     if (!upload || !channel.latest) return;
     try { must(await this.#sb.rpc("e2e_grant", { p_channel_id: id, p_upload: upload })); } catch (e) {
       if (!refusal(e)) throw e;
-      return; // sync() goes on to see which one the server has
+      return true; // sync() goes on to see which one the server has
     }
     await this.#taken(id, upload);
   }
@@ -394,8 +427,8 @@ export class Rooms {
     for (const m of messages) {
       if (m.sender_kind === "system" || m.out) continue;
       if (!m.e2e) { Object.assign(m, { body: "", closed: "plain" }); continue; } // nobody in the channel wrote this
-      const had = this.#opened.get(m.id);
-      if (had?.s === m.e2e.s) { Object.assign(m, had.what); continue; }
+      const had = this.#opened.get(m.id), of = [m.e2e.s, m.sender_kind, m.sender_user_id, m.sender_agent_id].join();
+      if (had?.of === of) { Object.assign(m, had.what); continue; }
       let what;
       try { what = await this.#open(id, m); } catch (e) {
         if (code(e) === "unknown_epoch" && !synced) { // the roster came with it
@@ -409,7 +442,7 @@ export class Rooms {
           continue; // not kept: it may open once the keys are here
         }
       }
-      this.#opened.set(m.id, { s: m.e2e.s, what });
+      this.#opened.set(m.id, { of, what });
       Object.assign(m, what);
     }
     this.#remember(id, messages);
@@ -417,12 +450,14 @@ export class Rooms {
   async #open(id, m) {
     const { channel } = this.#rooms.get(id) ?? {};
     if (!channel) throw new E2EError("unknown_epoch");
-    const row = { channel: m.channel_id, id: m.id, sender: m.sender_user_id ?? m.sender_agent_id, sender_kind: m.sender_kind === "agent" ? "bot" : "person",
+    const bot = m.sender_kind === "agent", nobody = !bot && !m.sender_user_id && !m.sender_agent_id;
+    const row = { channel: m.channel_id, id: m.id, sender: nobody ? signerOf(m.e2e.h) : m.sender_user_id ?? m.sender_agent_id, sender_kind: bot ? "bot" : "person",
       type: m.type, reply_to: m.reply_to_id, mentions: m.mentioned_agent_ids ?? [], due_at: null, reassigns: null };
     try {
       const { header, content, stale, verified } = await channel.open(row, m.e2e);
       const marks = [stale && this.#late(id, header.epoch, m) && "late", verified === false && "keys"].filter(Boolean);
-      return { body: content.text, closed: null, marks };
+      // Who signed it goes with it. If they are still here after all, the page names them: the server can't hide who wrote something.
+      return { body: content.text, closed: null, marks, ...(nobody && { sender_user_id: header.sender }) };
     } catch (e) {
       // A member goes by another roster for the newest epoch: someone may have been given another half.
       if (code(e) === "grant_mismatch" && headerOf(m.e2e.h).epoch === channel.latest) {

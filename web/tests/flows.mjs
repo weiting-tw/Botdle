@@ -1668,9 +1668,31 @@ async function pro(b) {
     b.log.splice(0, b.log.length, ...b.log.filter((x) => !/status of 500/.test(x))); // that refusal: the API answers a 55000 so
     plan(true); await lists();
     check("pro: until then the only manager is told so", await $("#e2e-sole").count() === 1);
-    await press(mei.locator("button")); await until(() => yes.isEnabled()); await press($("#e2e-body input[type=checkbox]")); await press(yes);
+    await press(mei.locator("button")); await until(() => yes.isEnabled()); await press(yes);
     check("pro: on Pro again: they are in", await until(() => inIt() === "1"), await $("#e2e-body").innerText());
+    // Made a manager as they are, with their plan over by now: nobody goes out for it.
+    const manages = () => sql(`select count(*) from public.e2e_roster r join public.e2e_channels c using (channel_id, epoch) where r.channel_id = '${room}' and r.user_id = '${who}' and r.manage`), epoch = () => +sql(`select epoch from public.e2e_channels where channel_id = '${room}'`);
+    await press($("#e2e-sheet .sheet-close")); plan(false);
+    const row = $("#channel-people details", { hasText: "Mei Flow" }); await press(row.locator("summary")); await press(row.locator(".make-manager")); await until(() => yes.isEnabled());
+    check("pro: a member is made a manager: the numbers first, nothing changed yet", (await yes.innerText()).includes("一樣，讓他管理") && manages() === "0", await $("#e2e-body").innerText());
+    await press(yes); check("pro: ... then they manage it, without a plan", await until(() => manages() === "1") && inIt() === "1", await $("#e2e-body").innerText());
     check("pro: ... as a second manager, so nothing is said about being the only one", await until(async () => await $("#e2e-sole").count() === 0));
+    await press($("#channel-people .e2e-more button").last()); const code = await $("#e2e-body code").first().textContent();
+    // Who made the channel leaves, and the one who manages it now changes the key.
+    await guest.page.evaluate(([who, ws]) => { for (const kept of [sessionStorage, localStorage]) kept.setItem(`botdle.workspace.${who}`, ws); history.replaceState(null, "", location.pathname); }, [who, ws]);
+    await loadAgain(guest); await until(async () => await guest.$("#me-e2e").count()); await guest.press(guest.$("#channels button", { hasText: "secret" }).first());
+    const note = guest.$("#e2e-note"), said = () => guest.$("#messages").innerText();
+    await until(async () => (await note.innerText()).includes("輸入頻道代碼")); await guest.press(note.locator("button")); await guest.$("#e2e-body form input").fill(code); await guest.press(guest.$("#e2e-body form button").last());
+    check("pro: they read what was written before they came", await until(async () => (await said()).includes("還在這裡說話")) && await until(() => note.isHidden()), [await said(), await note.innerText()]);
+    await page.goto("about:blank"); const before = epoch();
+    // An owner can't leave, and nothing hands a workspace over: it is made Mei's here first. Later: hub_delete_account and the row in auth.users, for the same person.
+    sql(`begin; set local session_replication_role = replica; update public.workspace_members set role = 'admin' where workspace_id = '${ws}' and user_id = '${uid}'; update public.workspace_members set role = 'owner' where workspace_id = '${ws}' and user_id = '${who}'; set local session_replication_role = origin; select public.hub_remove_member('${uid}', '${ws}', '${uid}'); commit;`);
+    check("pro: who made the channel left with the key: said over the box, and one can write", await until(async () => (await note.innerText()).includes("有人離開了，但還留著這個頻道的鑰匙。")) && await guest.$("#body").isEditable() && epoch() === before, await note.innerText());
+    await guest.press(note.locator("button")); await guest.$("#ask").waitFor(); const question = await guest.$("#ask").innerText(); await guest.press(guest.$("#ask-yes"));
+    check("pro: ... a new key without them, and the line is gone", question.includes("已離開的 1 位成員") && await until(() => epoch() === before + 1) && sql(`select count(*) from public.e2e_roster r join public.e2e_channels c using (channel_id, epoch) where r.channel_id = '${room}'`) === "1" && await until(() => note.isHidden()), question);
+    await guest.$("#body").fill("換好鑰匙了"); await guest.press(guest.$("#send-btn"));
+    await until(() => sql(`select count(*) from public.messages where channel_id = '${room}' and sender_user_id = '${who}' and e2e is not null`) === "1"); await loadAgain(guest);
+    check("pro: ... loaded again: the messages before and after can be read", await until(async () => { const all = await said(); return all.includes("還在這裡說話") && all.includes("換好鑰匙了"); }) && (await said()).includes("成員") && await note.isHidden(), await said());
     check("pro: the other browser: nothing refused, no other host", !guest.log.length && !guest.strays.length, [...guest.log, ...guest.strays]);
   } finally { await guest.context.close(); }
 }
