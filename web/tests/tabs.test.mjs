@@ -367,6 +367,105 @@ for (const locked of [false, true]) {
   check("going to another workspace waits for one that a page before had begun", one.in() === "Ann's lab" && /still being sent/.test(one.says()), one.info());
   h.go(); check("and then goes", await one.at("in talk") && arrived(W, "before going").length === 1, one.info());
 }
+const settles = async (ok) => { const end = Date.now() + 10000; while (!ok() && Date.now() < end) await wait(30); return ok(); }; // the page may take a few seconds to say that one failed
+// Sent after the switch was pressed, while the hub is still being told that this workspace was looked at.
+{
+  const [W, one] = await two(), SEEN = "https://x.supabase.co/rest/v1/rpc/workspace_seen", log = [], gates = [held(), held()], up = held();
+  let said = 0; new one.w.MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (/still being sent/.test(n.textContent)) said++; }).observe(one.$("toast"), { childList: true });
+  one.hub[SEEN] = async () => { const gate = gates[log.filter((x) => x === "seen").length]; log.push("seen"); await gate?.until; return {}; };
+  one.hub["/owner/attachments"] = async (b) => { await up.until; log.push("up"); return { path: "p", token: "t", attachment: { name: b.name, path: `up/${b.name}` } }; };
+  one.link(TALK); await until(() => log.length);
+  one.file("late.txt"); await one.send("sent late"); gates[0].go(); await until(() => said); await wait(100);
+  check("sent with a file after the switch was pressed: the page waits for it, and says so", one.pages === 1 && !sent(W, "sent late").length && /still being sent/.test(one.says()), one.info());
+  up.go(); await until(() => log.length === 3); const again = log.join();
+  const last = held(); W.next = [{ before: last.until }]; await one.send("later still"); gates[1].go(); await wait(300); const stays = one.pages === 1; last.go();
+  check("then it goes, asking nothing, and both arrived, the file as well", stays && await one.at("in talk") && !one.$("ask").open && arrived(W, "later still").length === 1 && arrived(W, "sent late")[0]?.attachments?.[0]?.name === "late.txt", `${stays} ${one.info()}`);
+  check("the hub is told again after the wait, until nothing was on its way", again === "seen,up,seen" && log.filter((x) => x === "seen").length === 3, `${again} | ${log}`);
+  check("that it waits is said once", said === 1, said);
+  one.link(GENERAL); check("back again: both are there, and the box is empty", await one.at("sent late") && one.rows("later still").length === 1 && one.box() === "", one.info());
+}
+{
+  const [W, one] = await two(), up = held(); let asked = 0; one.hub["/owner/attachments"] = async () => { asked++; await up.until; throw new Error("no room"); };
+  one.link(TALK); one.file("big.txt"); await one.send("too big"); await until(() => asked); up.go(); await settles(() => one.$("ask").open);
+  check("one that fails while the page waits, before its file is up: it asks about the file", one.$("ask").open && /files you have not sent/.test(one.$("ask-text").textContent) && one.pages === 1 && !sent(W, "too big").length, one.info());
+}
+{
+  const [W, one] = await two(), h = held(); W.B.workspace_members.push({ workspace_id: "wb", user_id: "u-ann", role: "member", display_name: null }); W.next = [{ before: h.until }];
+  await one.send("one at a time"); one.link(TALK); await until(() => /still being sent/.test(one.says())); one.link(HOME); await wait(); h.go();
+  check("another one is chosen while it waits: only that one opens", await one.at("at bens") && one.pages === 2, `${one.pages} ${one.info()}`);
+}
+// No answer came, so it may be there already. It goes from one workspace to the next as it is, with its key, and is no draft.
+{
+  const lost = { store: false, answer: { message: "Failed to fetch" } }, keys = (W, text) => new Set(sent(W, text).map((m) => m.idempotency_key)).size;
+  const failed = (T, text) => T.rows(text)[0]?.classList.contains("failed");
+  const begin = async (next, file) => {
+    const [W, one] = await two(); W.B.workspace_members.push({ workspace_id: "wb", user_id: "u-ann", role: "member", display_name: null }); W.next = [next];
+    if (file) one.file(file);
+    one.down = !!next.store; await one.send("the lost one"); await settles(() => failed(one, "the lost one")); one.down = false; // nor can it ask whether it arrived
+    return [W, one];
+  };
+  const kept = (T) => JSON.parse(T.own[DRAFTS] ?? "{}");
+  {
+    const [W, one] = await begin({ ...lost, store: true }); const was = failed(one, "the lost one") && arrived(W, "the lost one").length === 1;
+    one.link(TALK); await one.at("in talk");
+    check("it had arrived; in the other workspace nothing shows of it", was && !one.rows("the lost one").length && one.box() === "" && !one.$("ask").open, one.info());
+    one.link(GENERAL); await one.at("the lost one"); await wait(200);
+    check("... back again it is there once, not as one that was not sent, and the box is empty", one.rows("the lost one").length === 1 && !failed(one, "the lost one") && one.box() === "" && sent(W, "the lost one").length === 1, one.info());
+  }
+  {
+    const [W, one] = await begin(lost); const key = sent(W, "the lost one")[0].idempotency_key, left = []; const own = one.own;
+    const go = async (link, text) => { one.w.addEventListener("pagehide", () => left.push(kept({ own }))); one.link(link); await one.at(text); };
+    const nowhere = [];
+    for (const [link, text] of [[CLUB, "in the club"], [PLANS, "in plans"], [HOME, "at bens"], [TALK, "in talk"]]) {
+      await go(link, text); one.reload(); await one.at(text); await wait(100);
+      nowhere.push(!one.rows("the lost one").length && one.box() === "" && !one.says());
+    }
+    check("through three workspaces, each loaded again: it shows nowhere but in its channel, and is not sent by itself", nowhere.every(Boolean) && sent(W, "the lost one").length === 1, `${nowhere} ${one.info()}`);
+    check("... each time it is left once, with its key, and not as a draft", left.length === 4 && left.every((x) => x.out?.length === 1 && x.out[0].key === key && x.out[0].state === "failed" && !x.texts.length), JSON.stringify(left));
+    await one.send("written there"); await until(() => arrived(W, "written there").length);
+    check("... and is not in the way of what is written there", await until(() => one.rows("written there").length === 1 && !one.rows("written there")[0].classList.contains("sending")) && arrived(W, "written there")[0].channel_id === TALK, one.info());
+    one.link(GENERAL); await one.at("the lost one");
+    check("... back in its channel it says that it was not sent", one.rows("the lost one").length === 1 && failed(one, "the lost one") && one.box() === "", one.info());
+    one.press("Send again"); await until(() => arrived(W, "the lost one").length); await until(() => !failed(one, "the lost one"));
+    check("... sent again, with the same key: it is there once, in its channel", arrived(W, "the lost one").length === 1 && keys(W, "the lost one") === 1 && arrived(W, "the lost one")[0].channel_id === GENERAL && one.rows("the lost one").length === 1, JSON.stringify(sent(W, "the lost one")));
+  }
+  {
+    const [W, one] = await begin(lost); one.link(TALK); await one.at("in talk"); one.link(GENERAL); await one.at("the lost one");
+    W.B.messages.push({ id: "late", type: "text", hop: 0, reply_to_id: null, attachments: [], created_at: new Date().toISOString(), ...sent(W, "the lost one")[0] });
+    one.press("Back to the box"); await until(() => /did arrive/.test(one.says()));
+    check("back to the box after that, and it had arrived: it says so, and the box stays empty", /did arrive/.test(one.says()) && one.box() === "", one.info());
+    check("... and it shows once", await until(() => one.rows("the lost one").length === 1 && !one.rows("the lost one")[0].matches(".failed, .sending")), one.info());
+  }
+  {
+    const [W, one] = await begin(lost); one.link(TALK); await one.at("in talk"); one.link(GENERAL); await one.at("the lost one");
+    one.press("Back to the box"); check("... it had not: its text is in the box, and nowhere else", await until(() => one.box() === "the lost one") && !one.rows("the lost one").length && sent(W, "the lost one").length === 1, one.info());
+  }
+  {
+    const [W, one] = await begin(lost, "up.txt"); one.link(TALK);
+    check("its file is up already: nothing is lost, so nothing is asked", await one.at("in talk") && one.pages === 2 && !one.$("ask").open, one.info());
+    one.link(GENERAL); await one.at("the lost one"); const shows = one.rows("the lost one")[0].textContent.includes("up.txt"); one.press("Send again");
+    check("... and it is sent with it", await until(() => arrived(W, "the lost one").length === 1) && shows && arrived(W, "the lost one")[0].attachments?.[0]?.name === "up.txt" && keys(W, "the lost one") === 1, JSON.stringify(sent(W, "the lost one")));
+  }
+  {
+    const [, one] = await begin(lost, "up.txt"); one.file("new.txt"); one.link(TALK); await until(() => one.$("ask").open);
+    check("another file is still in the box: it asks", one.$("ask").open && one.pages === 1, one.info());
+  }
+  {
+    const [W, one] = await begin({ store: false, answer: { code: "42501", message: "row-level security" } }); one.link(TALK); await one.at("in talk"); one.link(GENERAL); await one.at("in general");
+    check("refused by the server: it surely isn't there, so it is a draft again", one.box() === "the lost one" && !one.rows("the lost one").length && sent(W, "the lost one").length === 1, one.info());
+  }
+  {
+    const [, one] = await begin({ store: false, answer: { code: "42501", message: "row-level security" } }, "no.txt"); one.link(TALK); await until(() => one.$("ask").open);
+    check("... with a file, which will be gone: it asks", one.$("ask").open && one.pages === 1, one.info());
+  }
+  { // the channel was locked after that
+    const [W, one] = await begin(lost), own = one.own; W.B.channels.find((c) => c.id === GENERAL).e2e = true;
+    const row = () => one.d.querySelector(`#channels [data-id="${GENERAL}"]`)?.innerHTML, open = row(); one.w.dispatchEvent(new one.w.Event("online")); const locked = await until(() => row() !== open);
+    let left = null; one.w.addEventListener("pagehide", () => { left = JSON.stringify([own, W.local]); });
+    one.link(TALK); await until(() => one.$("ask").open); const words = one.$("ask-title").textContent; one.$("ask-yes").click(); await one.at("in talk");
+    check("its channel is a 🔒 one by now: that it will be gone is said first, and it is written nowhere", locked && /#general: text not sent/.test(words) && left !== null && !left.includes("the lost one") && !JSON.stringify([one.own, W.local]).includes("the lost one"), `${words} ${left}`);
+  }
+}
 {
   const [W, one] = await two(); W.next = [{ store: false, before: never }];
   one.type("a draft"); one.pick(PLANS); await one.at("in plans"); await one.send("tried"); one.down = true; one.reload();

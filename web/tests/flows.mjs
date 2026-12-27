@@ -595,6 +595,43 @@ async function tabs(b) {
   await until(async () => await $("#ws-name").innerText().catch(() => "") === name, 15000); await at($, "club");
   await page.goBack();
   check("tabs: Back goes to the workspace before", await until(async () => await $("#ws-name").innerText().catch(() => "") === first, 15000) && await at($, "general"), page.url());
+
+  // The database has it, and the answer got lost: the page says that it was not sent. To the other workspace and back.
+  {
+    const text = word("answerless "), keys = [], noise = b.log.length, row = $("#messages .msg").filter({ hasText: text });
+    let hidden = true; // until it is sent again no read tells that it is there
+    await context.route(`${stack}/rest/v1/messages*`, async (route) => {
+      const asked = route.request();
+      if (asked.method() === "POST") {
+        keys.push(asked.postDataJSON().idempotency_key);
+        if (keys.length > 1) { hidden = false; return route.continue(); }
+        await route.fetch(); return route.abort();
+      }
+      if (!hidden || asked.method() !== "GET") return route.continue();
+      if (new URL(asked.url()).searchParams.get("select") === "idempotency_key") return route.abort(); // whether it arrived
+      try {
+        const response = await route.fetch(), rows = await response.json();
+        await route.fulfill({ response, json: Array.isArray(rows) ? rows.filter((m) => !keys.includes(m.idempotency_key)) : rows });
+      } catch { await route.abort().catch(() => { /* its page is gone */ }); }
+    });
+    const failed = () => until(async () => await row.count() === 1 && await row.locator(".out-failed").isVisible(), 15000);
+    await $("#channels button", { hasText: "lab" }).first().click(); await at($, "lab");
+    await $("#body").fill(text); await $("#send-btn").click();
+    check("tabs: no answer came: it says that it was not sent, and the database has it", await failed() && (await all(text)).length === 1, await $("#messages").innerText());
+    await page.evaluate((id) => { location.hash = `c=${id}`; }, club.id);
+    await until(async () => await $("#ws-name").innerText().catch(() => "") === name, 15000);
+    check("tabs: ... in the other workspace nothing shows of it", await at($, "club") && !await row.count() && await box($, ""), await $("#messages").innerText());
+    await page.evaluate((id) => { location.hash = `c=${id}`; }, f.lab);
+    await until(async () => await $("#ws-name").innerText().catch(() => "") === first, 15000);
+    check("tabs: ... back again it still says so, and is no draft", await at($, "lab") && await failed() && await box($, "") && keys.length === 1, [keys, await $("#messages").innerText()]);
+    await row.getByRole("button", { name: "重送" }).click();
+    check("tabs: ... sent again: with the same key, and it shows once", await until(async () => keys.length === 2 && await row.count() === 1 && !await row.locator(".out-failed, .out-now").count() && !/傳送中/.test(await row.innerText()), 15000) && keys[0] === keys[1], [keys, await $("#messages").innerText()]);
+    const there = await all(text);
+    check("tabs: ... and is in the database once", there.length === 1 && there[0].channel_id === f.lab, there);
+    await context.unroute(`${stack}/rest/v1/messages*`);
+    b.log.push(...b.log.splice(noise).filter((line) => !/Failed to load resource|access control checks/.test(line))); // the two that were cut off here
+    await $("#channels button", { hasText: "general" }).first().click(); await at($, "general");
+  }
   b.leaving = false;
   await bare(other); await again(other);
   check("tabs: the other tab is where it was all the time", await at(o, "club") && await o("#ws-name").innerText() === name && await box(o, theirs), [other.url(), await o("#body").inputValue()]);
