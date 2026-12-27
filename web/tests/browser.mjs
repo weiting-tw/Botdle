@@ -2247,7 +2247,7 @@ const someMessages = (p, req) => {
 };
 const photo = (id) => ({ body: "照片", attachments: [{ path: `ws1/${id}/photo.png`, name: "photo.png", mime: "image/png", size: FILES["photo.png"].body.length }] });
 const DAY_OUT = { body: "| 時間 | 地點 | 說明 |\n|---|---|---|\n| 10:00 | 科博館 | 看恐龍 |\n| 14:00 | 美術館 | 散步 |" };
-for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`back in a channel, ${size}`, { ...options, answers: someMessages }, async (b) => {
+await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part(`back in a channel, ${size}`, { ...options, answers: someMessages }, async (b) => {
   const { page, $, p } = b, say = (what, ok, detail) => check(`back in a channel, ${size}: ${what}`, ok, detail), list = $("#messages"), row = (id) => $(`#messages [data-id="${id}"]`);
   const ROOM = "22222222-2222-4222-8222-222222222222"; // an address leads only to what looks like the id of a channel
   talkative(p); p.tables.channels.push({ ...p.tables.channels[0], id: ROOM, name: "linked" });
@@ -2393,7 +2393,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`back
     await work(); await rest(); ids = more(30); await row(ids.at(-1)).waitFor({ state: "attached" }); await rest(); await back();
     say(`back from the list of work, ${how}, with new messages: at the line`, ...await atLine(ids[0]));
   }
-});
+})));
 
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
@@ -2746,7 +2746,7 @@ await part("🔒 a channel on a new device", LOCK, async (b) => {
   }, (T) => { T.e2e_states = []; });
 });
 // Back in a 🔒 channel with new messages, with the real encryption on both sides: another person made it, and gave out its code.
-for (const [size, options] of [["wide", {}], ["phone", LOCK]]) await part(`back in a channel, 🔒, ${size}`, { ...options, answers: someMessages }, async (b) => {
+await Promise.all([["wide", {}], ["phone", LOCK]].map(([size, options]) => part(`back in a channel, 🔒, ${size}`, { ...options, answers: someMessages }, async (b) => {
   const { page, $, p } = b, say = (what, ok, detail) => check(`back in a channel, 🔒, ${size}: ${what}`, ok, detail), T = p.tables, rest = async () => { await page.waitForLoadState("networkidle"); await atRest(page); };
   const ANN = "33333333-3333-4333-8333-333333333333", ROOM = "44444444-4444-4444-8444-444444444444", manage = true;
   lockable(p); await enter(b); await drawn(b); await openSettings(b); await $("#me-e2e button").click(); await makeKeys(b); await until(() => T.e2e_identities.length);
@@ -2780,7 +2780,7 @@ for (const [size, options] of [["wide", {}], ["phone", LOCK]]) await part(`back 
   await $("#to-latest").click(); await atRest(page); await goInto(b, "general"); await rest(); const known = ids.at(-1); ids = await says(30); reads.hold();
   await goInto(b, "with-ann"); await row(known).waitFor(); await atRest(page); const went = await scrollUp(b, 60); reads.go(); await row(ids[0]).waitFor({ state: "attached" }); await rest(); l = await lineNow(page);
   say("scrolled a little up while the new messages are being read: it goes to the line when they are here", went && fine(l, ids[0]), l);
-});
+})));
 // The bots that can't come into a 🔒 channel, and why.
 const lockedChannel = async (b) => { // a person with keys, in the settings of their 🔒 channel, where members are added
   const { $ } = b;
