@@ -3661,7 +3661,7 @@ function renderMessages() {
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
-        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m), shareButton(m), replyButton(m), moreOnMessage(m)) : null),
+        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, shareButton(m), reactButton(m), replyButton(m), moreOnMessage(m)) : null),
       quote, point,
       CARDS.includes(m.type) ? cardView(m) : m.share && S.secret ? S.secret.shareView(m) : talk ? textView(m) : null,
       m.closed ? el("div", { class: "closed" }, icon("lock"), closedText(m)) : null,
@@ -3669,7 +3669,7 @@ function renderMessages() {
       m.type === "text" && notUsed(m) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map(attachmentView)) : null,
       m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out) :
-      me ? el("div", { class: "acts" }, reactionChips(m, eyes)) : el("div", { class: "acts" }, reactionChips(m, eyes), replyButton(m), shareButton(m), reactButton(m), moreOnMessage(m)),
+      me ? el("div", { class: "acts" }, reactionChips(m, eyes)) : el("div", { class: "acts" }, reactionChips(m, eyes), replyButton(m), reactButton(m), shareButton(m), moreOnMessage(m)),
       eyes?.all, chain);
     above = m;
     rows.push(li);
