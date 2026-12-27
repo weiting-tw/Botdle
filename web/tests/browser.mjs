@@ -19,6 +19,10 @@ import zhHant from "../locales/zh-Hant.js";
 import en from "../locales/en.js";
 
 const engine = process.argv[2] ?? "chromium";
+const ONLY = process.env.ONLY; // part of a name: only the parts that have it
+// 1/2: the first of every two parts, 2/2: the second. With ONLY, of those that it leaves. The run on GitHub needs two computers.
+const PART = process.env.PART || "1/1", [mine, of] = /^[1-9]\d*\/[1-9]\d*$/.test(PART) ? PART.split("/").map(Number) : [];
+if (!(mine <= of)) { console.error(`PART is not one share of all, such as 1/2: ${PART}`); process.exit(1); }
 const built = mkdtempSync(join(tmpdir(), "botdle-web-"));
 execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", built, "81"], { stdio: "inherit" });
 site.root = built;
@@ -260,11 +264,17 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
       await context.close();
     } };
 }
-const ONLY = process.env.ONLY; // part of a name: only the parts that have it
-let walked = 0;
-const part = async (name, options, walk) => {
-  if (ONLY && !name.includes(ONLY)) return;
+// Asked once for each part, in the order they are written, before anything is waited for: each part is in exactly one share.
+// So a part must not count on another one having been walked.
+let named = 0, walked = 0;
+const walks = (name) => {
+  if (ONLY && !name.includes(ONLY)) return false;
+  if (named++ % of !== mine - 1) return false;
   walked++;
+  return true;
+};
+const part = async (name, options, walk) => {
+  if (!walks(name)) return;
   const b = await open(options);
   try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
   await b.close(name);
@@ -3600,8 +3610,10 @@ const byCode = async ({ $ }) => { await $("#email").fill("demo@example.com"); aw
     check("passkey tip: not now: gone, and the account keeps that", await $("#passkey-tip").isHidden() && await until(() => tip.account.passkey_tip === "off") && await until(() => page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith("botdle.passkey-tip")))), tip.account);
     p.calls.length = 0; await page.reload(); await $("#app").waitFor(); await page.waitForTimeout(500);
     check("passkey tip: not again, and nothing is asked for it", await $("#passkey-tip").isHidden() && !call("GET", "/auth/v1/passkeys").length);
+    const other = await open({ signedIn: false, answers: tip.answers });
+    check("passkey tip: answered on one device, not asked on another", !await seen(other));
+    await other.close("passkey tip, on another device");
   });
-  await part("passkey tip, on another device", { signedIn: false, answers: tip.answers }, async (b) => { check("passkey tip: answered on one device, not asked on another", !await seen(b)); });
   for (const [name, of, set, more = {}] of [
     ["signed in with a passkey", {}, { method: "webauthn" }], ["signed in with a password", {}, { method: "password" }], ["signed in by mail an hour ago", {}, { ago: 3600 }],
     ["has a passkey", { passkeys: PASSKEYS }, {}], ["the server has none", { passkeys: null }, {}], ["a code would be asked for first", { must: true }, {}],
@@ -5283,6 +5295,7 @@ for (const [name, old] of [["by hand", flat], ["by the publisher", earlier]]) {
     for (let i = site.missing.length; i--;) if (site.missing[i].includes("/v80/pdf-view.html")) site.missing.splice(i, 1);
   });
 }
+site.root = built;
 // ---- the side bar of a phone fills the screen, whatever happened before ----
 // Only its lists scroll. Something in them that hangs out of them, even unseen, would let the whole bar be pushed up.
 await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 }, colorScheme: "dark" }, async (b) => {
@@ -5345,8 +5358,7 @@ await part("side bar, whole", { ...PHONE, viewport: { width: 360, height: 740 },
 
 // ---- a laptop with a mouse and a screen that is touched ----
 // Playwright has only the one or the other, so this is a browser told what there is: 4 is a mouse, 2 a finger.
-if (engine === "chromium" && (!ONLY || "side bar, rows of channels".includes(ONLY))) {
-  walked++;
+if (engine === "chromium" && walks("side bar, rows of channels")) {
   const least = async (kinds) => {
     const own = await playwright.chromium.launch({ args: [`--blink-settings=availablePointerTypes=${kinds},primaryPointerType=4`] }), page = await own.newPage({ viewport: { width: 1280, height: 800 } });
     await page.setContent(`<base href="${home}"><style>${readFileSync(new URL("../style.css", import.meta.url), "utf8")}</style><div id="side-scroll"><ul id="channels"><li><button>general</button></li></ul></div>`);
@@ -5356,7 +5368,7 @@ if (engine === "chromium" && (!ONLY || "side bar, rows of channels".includes(ONL
   check("side bar, rows of channels: 36px with a mouse, 44px where a finger may press them too", got[0] === 36 && got[1] === 44, got);
 }
 await browser.close(); server.close(); proxy.close();
-if (ONLY) check(`a part has "${ONLY}" in its name`, walked > 0);
+check(`there are parts to walk${ONLY ? ` with "${ONLY}" in their name` : ""}${of > 1 ? `, in share ${PART}` : ""}`, walked > 0);
 const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
