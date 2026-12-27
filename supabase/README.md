@@ -81,7 +81,7 @@ project's migration history.
 | `20261227043000_connector_lock_order` | A bot's answer that asks other bots locks the connectors in the order of the bots' ids, its own in its place, as every other message does (`private.messages_dispatch`). Changes no data. Needs `20261227040000_tasks` |
 | `20261227050000_e2e_passkeys` | A passkey can open 🔒 channels on a new device, beside the recovery code: `e2e_passkey_backups` keeps the person's own keys, locked on their device with something only the passkey gives, at most 5 for each passkey and key pair; `e2e_add_passkey_backup` is the only way in. For who may have keys (`e2e_enabled()`): until `20261227070000_e2e_pro` that is an account in `private.e2e_people`, since then also one on a plan with 🔒 channels, and everyone who ever had keys. Copies go with the passkey, with the account and when the person makes new keys. Changes no data and leaves the recovery backups alone. Apply it before publishing the web page that uses it; no function needs a deploy. What to look at before and after, and how to take it back: "Opening 🔒 with a passkey" |
 | `20261227070000_e2e_pro` | 🔒 channels come with a plan: `private.plans.e2e_channels` (Pro), and every account that is there when it is applied goes on `private.e2e_people` for good. Nobody else can open a 🔒 channel, be let into one or register keys. `private.e2e_may_open`, `private.e2e_may_join` and `private.e2e_may_have_keys` are the rules, `private.plan_settings.e2e_guests` (false) opens joining to every plan, `e2e_access()` and `e2e_joinable()` tell the page. When a plan ends nothing changes in the channels the person is in. Does not look at `enforce`. Edits `hub_plan_status`. Apply it before publishing the web page that calls `e2e_access()`; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and plans" |
-| `20261227075000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Needs `20261227040000_tasks`. Stops after 0.8 seconds without its locks, as that one does: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
+| `20261227075000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Needs `20261227040000_tasks` and `20261227070000_e2e_pro`. Stops after 0.8 seconds without its locks, as that one does: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
 
 ## Signing out at once
 
@@ -726,7 +726,8 @@ select (select count(*) from auth.users u where u.created_at < '<at>' and u.dele
          or has_function_privilege('authenticated', 'private.e2e_may_join(uuid, uuid)', 'execute') as others_ask;
 ```
 
-To take it back, publish a page that doesn't call `e2e_access()` and `e2e_joinable()` **first**: the new
+To take it back, take back `20261227075000_task_limit` first (the end of its file says how): it writes
+`hub_plan_status` anew. Publish a page that doesn't call `e2e_access()` and `e2e_joinable()` **first**: the new
 page asks the database who may open or join one. Then run this. The old rules only know the list, for everything: who has
 keys but is not on it, such as someone new on Pro, could still read and post, but not make
 new keys, and nobody could change the key of a channel with them in it. So everyone with keys, and the
@@ -887,7 +888,7 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   search and the lock it may have been given anew.
 - The order of locks: the bot's token, workspace, channel, delivery events, the
   owner's place on the list (`private.tasks_full`, only with a plan limit; it counts under its
-  lock), task, its assignment, bots, connectors, other assignments. Several connectors go in the
+  lock; who comes to it later than here only tries, see "Plans and invite codes"), task, its assignment, bots, connectors, other assignments. Several connectors go in the
   order of their bots' ids (`private.messages_dispatch`). Keep to it, also in a function that has
   nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
   fixed order; for the owner's place it is `task_limit_race.py`. One exception: a bot that takes
@@ -1019,13 +1020,25 @@ changed by hand, so an end you set can't be taken back by the person.
 workspaces they own: tasks that are not done, also those in archived channels, or archiving
 one would make room and restoring it go over the limit. What is on the list is never
 stopped or taken off, also after a change of plan; only one more can't be added. Then
-`hub_task_add` raises `task_limit: at most <n> unfinished tasks at a time, on the plan <name>`:
-`api` and the page read the number and the name from these words. A `task_request` is never
+`hub_task_add` raises `task_limit: at most <n> unfinished tasks at a time, on the plan <name>` for
+the owner: `api` and the page read the number and the name from these words. Others than the owner
+only see whether it is full: `task_limit: the task list is full`, and `{full}` from `task_quota`. So
+does the owner who adds a `task_request` that has bots; the page asks `task_quota` then. A `task_request` is never
 refused for it: it wakes its bots and is answered, has its rows in `task_assignments` and no
 task, and `messages.task_listed` is `false` until someone adds it (then `true`). Several messages in one statement
 get their tasks when all of them are written, so `private.tasks_limit` counts again for each and
 marks those that find no room: what `returning` gave does not show that yet. There is one
 lock per owner (`private.tasks_full`); its place in the order of locks is under "Tasks".
+
+Two things that may happen, both rare:
+
+- At the moment a plan changes or `enforce` goes on, a `task_request` already on its way may go on
+  the list without being counted, one more than there is room for. It had no limit when it began and
+  holds later locks by the time it finds one, so it does not wait for the owner's
+  (`pg_try_advisory_xact_lock`), or messages would fail.
+- One person who sends a text and a `task_request` in one REST request, and another `task_request` at
+  the same time, may have one of the two refused by a deadlock: send it again. The page sends one
+  message at a time and never does this.
 
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
 a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.

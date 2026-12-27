@@ -5,8 +5,10 @@
      in one statement
   3. the same message twice; someone who takes the place and then doesn't
   4. a task ends while another is added
-  5. who waits for the place holds nothing that the one before still needs
-  6. everything at once, over two workspaces of one owner: no deadlock, never more than the limit
+  5. who waits for the place holds nothing that the one before still needs, also when a plan
+     changes or the limits are switched on while a task_request is on its way
+  6. everything at once, over two workspaces of one owner: no deadlock, never more than the limit;
+     and once more while plans change and the limits go on and off: no deadlock
   7. a workspace, a channel or an account is deleted, a bot revoked, as someone adds a task
 
 Two sessions need committed rows, so this makes throwaway workspaces and deletes them at the
@@ -27,11 +29,11 @@ import time
 from member_removal_race import Session, check, results
 
 MAIL = f"task-limit-race-{os.getpid()}-{int(time.time())}"
-FULL = "ERROR 55000 task_limit: at most 2 "
+FULL = "ERROR 55000 task_limit: "
 
 
 def main():
-    admin, first, second = (Session() for _ in range(3))
+    admin, first, second, third = (Session() for _ in range(4))
     for s in (first, second):
         s.run("set role service_role")
 
@@ -213,6 +215,38 @@ def main():
         admin.run(f"update private.plans set bot_messages_per_month = {month} where id = 'free'")
         admin.run("select private.plan_sweep()")
 
+        # A plan with a limit, or the switch, comes while a task_request is on its way: it began without
+        # a limit, and has locks by now that go after the owner's place.
+        def under_way(hold, before, change, request, wants):
+            left(2)
+            old = admin.run(say())
+            admin.run(before)
+            third.run("begin")
+            third.run(hold)
+            first.send(request)
+            on_its_way = waiting(first)
+            admin.run(change)
+            second.run("begin")
+            second.run("reset role")
+            r1 = second.run(full)  # has the owner's place
+            second.send(wants(old))
+            waited = waiting(second)
+            third.run("commit")
+            m, r2 = first.answer(), second.answer()
+            second.run("commit")
+            second.run("set role service_role")
+            return on_its_way and waited and r1 == "t" and not r2.startswith("ERROR") and not m.startswith("ERROR") and listed(m)[-7:], (on_its_way, waited, r1, m, r2)
+        rate = f"select pg_advisory_xact_lock(hashtext('botdle.human_rate.{owner}'))"
+        got = under_way(rate, f"insert into private.account_plans (user_id, plan_id) values ('{owner}', 'pro')", f"delete from private.account_plans where user_id = '{owner}'",
+                        say(text="@one do it", kind="task_request"), lambda old: say(text="hello"))
+        check("back on a plan with a limit while a task_request is on its way: it is sent and on the list, and nobody gets an error", got[0] == " true 1", got)
+        # It has the first bot, and waits for the second.
+        by_id = sorted(bots, key=lambda b: b[1])
+        got = under_way(f"select 1 from public.connectors where agent_id = '{by_id[1][1]}' for update", "update private.plan_settings set enforce = false",
+                        "update private.plan_settings set enforce = true", say(text="@one and @two do it", kind="task_request"),
+                        lambda old: f"select 1 from public.connectors where agent_id = '{by_id[0][1]}' for update")
+        check("the limits are switched on while a task_request is on its way: the same", got[0] == " true 2", got)
+
         # 6.
         left(0)
         bad, most, lock, stop = [], [0], threading.Lock(), threading.Event()
@@ -264,6 +298,28 @@ def main():
         odd = admin.run(f"select count(*) from public.messages m where m.workspace_id in ('{ws}', '{ws2}') and m.type = 'task_request' and m.task_listed is not null "
                         "and m.task_listed <> exists (select 1 from public.tasks t where t.source_message_id = m.id)")
         check("... and every mark is true", odd == "0", odd)
+        left(0)
+        stop.clear()
+
+        def switch():
+            s, n = Session(), 0
+            while not stop.is_set():
+                n += 1
+                s.run((f"insert into private.account_plans (user_id, plan_id) values ('{owner}', 'pro')", "update private.plan_settings set enforce = false",
+                       f"delete from private.account_plans where user_id = '{owner}'", "update private.plan_settings set enforce = true")[n % 4])
+                time.sleep(0.003)
+            turns.append(n)
+        turns, threads, eye = [], [threading.Thread(target=work, args=(k,)) for k in range(6)], threading.Thread(target=switch)
+        eye.start()
+        for x in threads:
+            x.start()
+        for x in threads:
+            x.join()
+        stop.set()
+        eye.join()
+        admin.run(f"delete from private.account_plans where user_id = '{owner}'")
+        admin.run("update private.plan_settings set enforce = true")
+        check("once more, while the plan changes and the limits go on and off: nobody gets an error", not bad and turns[0] > 20, (turns, len(bad), bad[:3]))
 
         # 7.
         for what in ("channel", "bot", "account"):
@@ -299,6 +355,7 @@ def main():
     finally:
         second.run("rollback")
         first.run("rollback")
+        third.run("rollback")
         admin.run("rollback")
         admin.run(f"update private.plans set bot_messages_per_month = {month} where id = 'free'")
         admin.run(f"update private.plan_settings set enforce = {settings[0]}, human_messages_per_minute = {settings[1]}, bot_messages_per_hour = {settings[2]}")

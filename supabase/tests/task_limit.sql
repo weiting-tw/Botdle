@@ -63,7 +63,7 @@ declare
   x uuid := gen_random_uuid();  -- owns wsx
   y uuid := gen_random_uuid();  -- gets ws2
   ws uuid; ws2 uuid; wsx uuid; gen uuid; side uuid; far uuid; other uuid;
-  one uuid; two uuid; k1 text; k2 text; had uuid[]; full_error text; code text;
+  one uuid; two uuid; k1 text; k2 text; had uuid[]; full_error text; full_only constant text := 'ERROR 55000 task_limit: the task list is full'; code text;
   m uuid; m2 uuid; t uuid; t2 uuid; r text; j jsonb; n int; ev bigint;
 begin
   insert into auth.users (id, email, aud, role)
@@ -113,7 +113,7 @@ begin
   -- 3. Back on the free plan with seven --------------------------------------------------
   delete from private.account_plans where user_id = u;
   perform pg_temp.ok('all of them stay', pg_temp.used(u) = 7 and pg_temp.j(pg_temp.quota(u, ws)) = '{"used": 7, "limit": 2, "plan": "Free"}', pg_temp.quota(u, ws));
-  perform pg_temp.ok('a member is not told how far over it is', pg_temp.j(pg_temp.quota(p, ws)) = '{"used": 2, "limit": 2, "plan": "Free"}', pg_temp.quota(p, ws));
+  perform pg_temp.ok('others than the owner only see whether it is full', pg_temp.j(pg_temp.quota(p, ws)) = '{"full": true}', pg_temp.quota(p, ws));
   perform pg_temp.ok('who is not in the workspace is told nothing', pg_temp.quota(x, ws) is null and pg_temp.quota(p, ws2) is null
     and pg_temp.quota(u, gen_random_uuid()) is null);
   perform pg_temp.ok('... nor is an OAuth client, or who is not signed in',
@@ -132,7 +132,8 @@ begin
   perform pg_temp.ok('nor added and given at once: the bot gets nothing', r = full_error and (select count(*) from public.messages where channel_id = gen) = n, r);
   update private.plans set name = 'Small', tasks_at_once = 3 where id = 'free';
   r := pg_temp.add(u, m);
-  perform pg_temp.ok('the number and the name are settings', r like '%at most 3 %on the plan Small' and pg_temp.j(pg_temp.quota(p, ws)) = '{"used": 3, "limit": 3, "plan": "Small"}', r);
+  perform pg_temp.ok('the number and the name are settings', r like '%at most 3 %on the plan Small' and pg_temp.j(pg_temp.quota(u, ws)) @> '{"limit": 3, "plan": "Small"}'
+    and pg_temp.j(pg_temp.quota(p, ws)) = '{"full": true}', r);
   update private.plans set name = 'Free', tasks_at_once = 2 where id = 'free';
   perform pg_temp.ok('one that is there already is found, not refused', pg_temp.j(pg_temp.add(u, (select source_message_id from public.tasks where id = had[1])))
     @> jsonb_build_object('task_id', had[1], 'duplicate', true));
@@ -180,13 +181,23 @@ begin
   -- 5. Every state but done takes a place, in every channel and workspace of the owner -------------
   perform pg_temp.end_all(u);
   perform pg_temp.ok('none left', pg_temp.used(u) = 0 and pg_temp.j(pg_temp.quota(u, ws))->>'used' = '0');
-  t := pg_temp.new(gen, u);
+  update private.plans set tasks_at_once = 3 where id = 'free';
+  r := pg_temp.quota(p, ws);
   t2 := pg_temp.new(far, u);
+  code := pg_temp.quota(p, ws);
+  t := pg_temp.new(far, u);
+  code := code || pg_temp.quota(p, ws);
+  perform pg_temp.hub('select public.hub_task_decide(%L, %L, ''done'')', u::text, t::text);
+  code := code || pg_temp.quota(p, ws);
+  perform pg_temp.ok('for others than the owner the answer is the same until it is full', r::jsonb = '{"full": false}' and code = repeat(r, 3), code);
+  update private.plans set tasks_at_once = 2 where id = 'free';
+  t := pg_temp.new(gen, u);
   perform pg_temp.ok('two workspaces, one number', t is not null and t2 is not null and pg_temp.j(pg_temp.quota(u, ws))->>'used' = '2'
     and pg_temp.j(pg_temp.quota(u, ws2))->>'used' = '2');
   perform pg_temp.ok('full in every channel of both', pg_temp.add(u, pg_temp.say(gen, u, 'x')) = full_error
     and pg_temp.add(u, pg_temp.say(side, u, 'x')) = full_error and pg_temp.add(u, pg_temp.say(far, u, 'x')) = full_error);
-  perform pg_temp.ok('... for a member as for the owner', pg_temp.add(p, pg_temp.say(gen, p, 'x')) = full_error);
+  perform pg_temp.ok('... for a member as for the owner: they are only told that it is full', pg_temp.add(p, pg_temp.say(gen, p, 'x')) = full_only
+    and pg_temp.add(p, pg_temp.say(gen, u, 'x')) = full_only and pg_temp.add(p, pg_temp.say(gen, p, 'x'), one) = full_only);
   perform pg_temp.ok('someone else''s workspace has its own', pg_temp.new(other, x) is not null and pg_temp.j(pg_temp.quota(x, wsx))->>'used' = '1');
   foreach r in array array['taken', 'blocked', 'handed in'] loop
     if r = 'taken' then
@@ -252,7 +263,7 @@ begin
   perform pg_temp.ok('a message that is no task says nothing of it', j ? 'message_id' and not j ? 'task_listed', j::text);
 
   -- 7. Added when there is room ----------------------------------------------------------------------
-  perform pg_temp.ok('not while it is full', pg_temp.add(u, m) = full_error and pg_temp.listed(m) is false);
+  perform pg_temp.ok('not while it is full', pg_temp.add(u, m) = full_only and pg_temp.add(p, m) = full_only and pg_temp.listed(m) is false);
   perform pg_temp.hub('select public.hub_task_decide(%L, %L, ''done'')', u::text, t::text);
   select count(*) into n from public.delivery_events where workspace_id = ws;
   j := pg_temp.j(pg_temp.add(u, m));
@@ -263,7 +274,7 @@ begin
   perform pg_temp.ok('... nobody is told any more that it is not there', j ? 'id' and not j ? 'task_listed', j::text);
   r := pg_temp.hub('select public.hub_send_message(%L, null, ''helped'', null, %L, ''task_result'')', k2, (pg_temp.ev(m, two)).id::text);
   perform pg_temp.ok('... its answer hands it in', (pg_temp.of(m)).state = 'review', r);
-  perform pg_temp.ok('full again', pg_temp.add(u, m2) = full_error);
+  perform pg_temp.ok('full again', pg_temp.add(u, m2) = full_only);
   update private.plan_settings set enforce = false;
   perform pg_temp.ok('switched off, what was left out can be added too', pg_temp.j(pg_temp.add(u, m2)) ? 'task_id' and pg_temp.listed(m2));
   update private.plan_settings set enforce = true;
@@ -307,7 +318,7 @@ begin
     from public.messages q, public.messages f where q.id = any (had) and f.id = had[1]));
   update public.tasks set state = 'done', claimed_until = null where source_message_id = had[1];
   perform pg_temp.ok('... one that was left out can be added when there is room', pg_temp.j(pg_temp.add(u, had[4])) ? 'task_id' and pg_temp.listed(had[4])
-    and pg_temp.add(u, had[5]) = full_error, pg_temp.listed(had[4])::text);
+    and pg_temp.add(u, had[5]) = full_only, pg_temp.listed(had[4])::text);
   delete from public.tasks where workspace_id = ws;
   had := array[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
   insert into public.workspaces (name, owner_id) values ('Three', u) returning id into ws2;

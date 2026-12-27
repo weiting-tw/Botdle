@@ -50,7 +50,7 @@
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/tasks              {message_id, title, goal_id?, agent_id?, due_at?}  make a message a task;
-//                                        409 task_limit with limit and plan: the list is full
+//                                        409 task_limit: the list is full; for the owner with limit and plan
 //     POST /api/owner/tasks/:id/edit     {title?, goal_id?}     goal_id null: in no goal
 //     POST /api/owner/tasks/:id/give     {agent_id, note?, due_at?}  to a bot, or from one bot to another
 //     POST /api/owner/tasks/:id/decide   {decision: done|return, note?}  only a person ends a task
@@ -205,7 +205,7 @@ function sqlError(fn: string, error: { code?: string; message: string }): HttpEr
   if (mapped) {
     // Two bots went for one task: the later one is told who has it.
     const taken = error.message.match(/^task_taken: .*?@([\w-]+)/);
-    // The task list is full: how many the plan of the workspace's owner has room for.
+    // The task list is full: how many the plan has room for, which only the workspace's owner is told.
     const full = error.message.match(/^task_limit: at most (\d+) .*?, on the plan (.+)$/);
     return new HttpError(mapped[0], mapped[1], error.message,
       taken ? { handle: taken[1] } : full ? { limit: Number(full[1]), plan: full[2] } : {});
