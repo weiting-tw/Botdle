@@ -44,7 +44,7 @@ function from(t) {
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }),
+  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
   removeChannel: () => {},

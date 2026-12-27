@@ -55,7 +55,7 @@ function builder(t) {
   const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
   for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete"]) q[m] = () => q;
   q.insert = (row) => { inserts.push([t, row]); return q; };
-  q.update = (row) => { updates.push([t, row]); q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
+  q.update = (row) => { updates.push([t, row]); if (t === "channels") Object.assign(tables.channels[0], row); /* the page reads it again by itself */ q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
   return q;
 }
 let authCb, client;
