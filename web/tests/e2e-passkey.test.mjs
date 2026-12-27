@@ -187,7 +187,7 @@ check("a new device: one press signs in and opens them", asks === askedBefore + 
 check("... the private keys can be used and not read out", kept.keys.size === 1 && !kept.keys.get(ME).encPrivate.extractable && !kept.keys.get(ME).sigPrivate.extractable && await crypto.subtle.exportKey("jwk", kept.keys.get(ME).encPrivate).then(() => false, () => true));
 check("... nothing was written to the server for it", !added().length && !wire.some(([n]) => n === "e2e_set_identity"));
 check("... what the passkey gave is let go of", S.secret.held === null && waits() === null && takeHeld() === null);
-check("... and the channel still has to be checked before writing", S.secret.status(ROOM).state === "confirm" && S.secret.banner(ROOM)[0].textContent.includes("先核對再發言"), S.secret.status(ROOM).state);
+check("... and the channel still has to be checked before writing", S.secret.status(ROOM).state === "confirm" && S.secret.banner(ROOM)[0].textContent.includes("先確認成員名單，才能在這裡發言"), S.secret.status(ROOM).state);
 
 // The same checks as after the recovery code, whatever the server makes up: both ways next to each other.
 const stoppedLeft = { channels: [{ channel: ROOM, stopped: true }], state: null };
@@ -296,7 +296,7 @@ const five = async () => { back(laptop); while (T.e2e_passkey_backups.length < 5
 await five(); await elsewhere(); device = { passkey: "a", prf: "a on a sixth device" }; await byPasskey(); await press("打開", $("me-e2e"));
 const boxIn = body().querySelector("form input[type=checkbox]"), heard = boxIn.getAttribute("aria-describedby").split(" ").map((x) => $(x)?.textContent ?? "").join("|");
 check("... and a screen reader says with the box who can read then, and what goes", heard.includes("也讀得到你的 🔒 頻道") && heard.includes("最舊的那份"), heard);
-check("five copies already: it says that the oldest one goes, and since when it is there", /已經存了 5 份.*最舊的那份（2026年12月\d+日存的）/.test(body().textContent), body().textContent);
+check("five copies already: it says that the oldest one goes, and since when it is there", /備份滿了，設定時會換掉最舊的那份（2026年12月\d+日存的）/.test(body().textContent), body().textContent);
 await enter(CODE);
 check("... the oldest one of this passkey is named, and only that one goes", added().length === 1 && added()[0].p_replaces === copy.id && T.e2e_passkey_backups.length === 6 && !T.e2e_passkey_backups.some((c) => c.id === copy.id) && T.e2e_passkey_backups.some((c) => c.id === "of-b"), added());
 
@@ -400,7 +400,7 @@ check("deleted there: it is not counted any more here", S.secret.opens().size ==
 
 // --- new keys: the copies of the old ones are over
 back(whole); device = { passkey: "a", prf: "a on the phone" }; await S.secret.lookCopies(); await press("查看鑰匙", $("me-e2e")); await press("換一組新的鑰匙");
-check("new keys: it says that the passkeys have to be set up again", body().textContent.includes("passkey 還帶著舊的鑰匙"), body().textContent); close();
+check("new keys: it says that the passkeys have to be set up again", body().textContent.includes("passkey 要刪掉，再加新的"), body().textContent); close();
 $("signout").click(); await wait();
 check("signing out: it says that such a passkey opens them again, and that the code is needed otherwise", $("ask-text").textContent.includes("用設定過的 passkey 登入") && $("ask-text").textContent.includes("救援碼"), $("ask-text").textContent);
 $("ask-yes").click(); await until(() => $("app").hidden);

@@ -110,9 +110,11 @@ check("signing out a device: nothing about keys for who has made none", await as
 press("開始設定", $("me-e2e"));
 const first = $("e2e-body").textContent;
 check("first it says what 🔒 protects and what it doesn't", $("e2e-sheet").open && ["保護什麼", "保護不了什麼", "頻道名稱", "換掉這個網頁", "AI 公司", "只放測試內容"].every((x) => first.includes(x)), first);
+const away = $("e2e-body").querySelector("details");
+check("... the lists are put away; that a bot passes on what it reads, and that no expert has looked, is in sight, once", !away.open && away.querySelectorAll("li").length === 6 && ["AI 公司", "外部專家"].every((x) => first.split(x).length === 2 && !away.textContent.includes(x)), first);
 press("產生我的救援碼"); await until(() => $("e2e-body").querySelector(".e2e-code"));
 const code = $("e2e-body").querySelector(".e2e-code code").textContent;
-check("the code is shown in groups of four, with what happens when it is lost", /^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$/.test(code) && $("e2e-body").textContent.includes("沒有人能幫你找回來") && $("e2e-body").textContent.includes("不會用通知"), code);
+check("the code is shown in groups of four, with what happens when it is lost", /^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$/.test(code) && $("e2e-body").textContent.includes("沒有人能幫你找回來") && $("e2e-body").textContent.includes("不會傳訊息或寄信"), code);
 check("nothing is sent or stored before it was typed again", !db.sent.length && !kept.keys.size);
 await enter("ABCD");
 check("a code that is too short says so", said().includes("32 個"), said());
@@ -134,7 +136,7 @@ check("the page of the keys: first that nothing is left to do", $("e2e-body").fi
 check("the number is put away, with when it is needed", folds.length === 2 && !aNumber.open && !!aNumber.querySelector(".e2e-number") && aNumber.querySelector("summary").textContent.includes("平常不用管") && !aNumber.querySelector("summary .e2e-number"));
 check("what 🔒 protects is put away too, all of it", !facts.open && facts.querySelectorAll("li").length === 7 && !$("e2e-body").querySelector(".e2e-facts"));
 const [checkIt, renewIt] = ["確認救援碼對不對", "換一組新的鑰匙"].map((x) => [...$("e2e-body").querySelectorAll("button")].find((b) => b.textContent === x));
-check("new keys: last, apart from the check of the code, and no button like it", checkIt.className === "small-btn" && renewIt.className === "link-btn" && checkIt.parentElement !== renewIt.parentElement && $("e2e-body").lastElementChild.contains(renewIt) && $("e2e-body").lastElementChild.textContent.includes("重新核對"));
+check("new keys: last, apart from the check of the code, and no button like it", checkIt.className === "small-btn" && renewIt.className === "link-btn" && checkIt.parentElement !== renewIt.parentElement && $("e2e-body").lastElementChild.contains(renewIt) && $("e2e-body").lastElementChild.textContent.includes("救援碼不見或裝置遺失時才需要"));
 
 // --- is what I saved the right one?
 press("確認救援碼對不對"); await enter("B".repeat(32));
@@ -299,7 +301,7 @@ check("... and the next new channel starts with the normal kind", !$("new-kind-l
 await someone(); press("開始設定", $("me-e2e")); const c9 = await makeCode(); await enter(c9);
 await someone(true); press("輸入救援碼", $("me-e2e")); db.down = true; await enter(c9);
 const half = $("toast").textContent;
-check("opened, and the channels can't be read: it says that, not that nothing was saved", !$("e2e-sheet").open && kept.keys.size === 1 && half.includes("已經存在這台裝置了") && !half.includes("沒存成功") && !said(), `${half} / ${said()}`);
+check("opened, and the channels can't be read: it says that, not that nothing was saved", !$("e2e-sheet").open && kept.keys.size === 1 && half.includes("已經存在這台裝置") && !half.includes("沒存成功") && !said(), `${half} / ${said()}`);
 check("... and nothing says that all is well", $("me-e2e").textContent.includes("讀不到") && $("me-e2e").textContent.includes("再試一次") && !$("me-e2e").textContent.includes("可以讀"), $("me-e2e").textContent);
 db.down = false; press("再試一次", $("me-e2e")); await until(() => $("me-e2e").textContent.includes("可以讀"));
 check("... tried again, it is there, without the code", $("me-e2e").textContent.includes("這台裝置可以讀"), $("me-e2e").textContent);
@@ -321,14 +323,15 @@ await enter(c);
 check("... and there is no page about old passkeys either", !$("e2e-sheet").open && $("toast").textContent === "鑰匙做好了", heading());
 
 opened("k1", "k3", "k1"); await reloaded(); $("set-open").click(); press("查看鑰匙", $("me-e2e")); press("換一組新的鑰匙");
-check("before new keys: it says that the passkeys that open 🔒 are to be deleted and added anew", body().includes("還帶著舊的鑰匙，要刪掉再加新的"), body());
+check("before new keys: it says that the passkeys that open 🔒 are to be deleted and added anew", body().includes("passkey 要刪掉，再加新的"), body());
+check("... in sight before that: it can't be undone, what can't be read any more, and who can add them back", !$("e2e-body").querySelector("details").open && ["不能復原", "新舊訊息你都讀不到", "沒有別人能把你加回去", "舊訊息會永遠讀不到"].every((x) => $("e2e-body").querySelector(":scope > .warn-box").textContent.includes(x)), body());
 press("我知道"); c = await until(shown); await wait(200);
 check("on the page of the code no passkey is offered: that one is to be replaced", !offers(), body());
 $("toast").textContent = ""; await enter(c);
 const which = () => [...$("e2e-body").querySelectorAll("ul li")].map((n) => n.textContent).join();
-check("done: the window stays, and says that the old passkeys still carry the old keys", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 還帶著舊的鑰匙") && d.activeElement === $("e2e-title"), `${heading()} ${body()}`);
+check("done: the window stays, and says that the old passkeys open nothing any more", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 打不開 🔒 頻道了") && d.activeElement === $("e2e-title"), `${heading()} ${body()}`);
 check("... it names those that opened them, and no other", which() === "Weiting 的 iPhone,Passkey", which());
-check("... and what to do, step by step, with one main button", $("e2e-body").querySelectorAll("ol li").length === 4 && $("e2e-body").querySelectorAll(".primary").length === 1 && body().includes("新的救援碼打開"));
+check("... and what to do, step by step, with one main button", $("e2e-body").querySelectorAll("ol li").length === 3 && $("e2e-body").querySelectorAll(".primary").length === 1 && body().includes("新的救援碼打開"));
 check("... the code is nowhere any more", !traces(c), traces(c));
 press("晚點再說"); check("... pressed at once, as by a second press of the button before it, it stays", $("e2e-sheet").open && heading() === "鑰匙換好了", heading());
 await ready(); press("晚點再說");
@@ -337,7 +340,7 @@ $("settings-sheet").close(); press("查看鑰匙", $("me-e2e")); await wait();
 check("... and the window is that of the keys again", heading() === "🔒 頻道的鑰匙" && body().includes("這台裝置可以讀"), heading()); shut();
 
 opened("k2"); await reloaded(); db.passkeys = null; await enter(await toCode());
-check("the passkeys can't be read: the same page, without names", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 還帶著舊的鑰匙") && !which() && $("e2e-body").querySelector(".e2e-old").hidden, body());
+check("the passkeys can't be read: the same page, without names", $("e2e-sheet").open && heading() === "鑰匙換好了" && body().includes("舊的 passkey 打不開 🔒 頻道了") && !which() && $("e2e-body").querySelector(".e2e-old").hidden, body());
 db.passkeys = PK; let into = 0; w.HTMLElement.prototype.scrollIntoView = function () { if (this.id === "passkeys") into++; };
 await ready(); press("去換 passkey"); await until(() => into);
 check("the button leads to the list of passkeys in the settings", !$("e2e-sheet").open && $("settings-sheet").open && !$("set-me").hidden && into === 1 && d.activeElement === $("passkeys") && $("passkeys").querySelectorAll("li").length === 3, `${into} ${d.activeElement?.id}`);
@@ -353,9 +356,9 @@ for (const [how, leave, settings] of [["closed", shut, false], ["Esc", () => $("
 opened("k1"); await reloaded(); c = await toCode();
 let on; db.saving = new Promise((ok) => { on = ok; }); const form = $("e2e-body").querySelector("form"); form.querySelector("input").value = c; form.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
 await wait(); shut(); $("toast").textContent = ""; db.saving = null; on(); await until(() => $("toast").textContent);
-check("closed while the keys were being saved: nothing opens, and it is said below", !$("e2e-sheet").open && $("toast").textContent.includes("舊的 passkey 還帶著舊的鑰匙"), $("toast").textContent);
+check("closed while the keys were being saved: nothing opens, and it is said below", !$("e2e-sheet").open && $("toast").textContent.includes("舊的 passkey 打不開 🔒 頻道了"), $("toast").textContent);
 opened("k1"); await reloaded(); c = await toCode(); db.down = true; await enter(c); db.down = false;
-check("made, and then they can't be read: it says that, as always", !$("e2e-sheet").open && $("toast").textContent.includes("已經存在這台裝置了"), $("toast").textContent);
+check("made, and then they can't be read: it says that, as always", !$("e2e-sheet").open && $("toast").textContent.includes("已經存在這台裝置"), $("toast").textContent);
 
 // --- the words, in both languages: a code to enter, not keys and a code to keep
 for (const [lang, never] of [["zh-Hant", "鑰匙"], ["en", "key"]]) {

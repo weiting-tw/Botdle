@@ -2496,14 +2496,14 @@ await part("🔒 a channel on a new device", LOCK, async (b) => {
   await there(async (other) => { // from the settings that channel waits
     const { $ } = other;
     await goTo(other, "only-me"); await openSettings(other); await $("#me-e2e button").click(); await typeCode(other, code);
-    check(`${what}: from the settings it is the settings again, and the channel still asks`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#e2e-note").evaluate((n) => !n.hidden && n.innerText.includes("先核對")), 5000));
+    check(`${what}: from the settings it is the settings again, and the channel still asks`, await until(async () => await $("#e2e-sheet").isHidden() && await $("#settings-sheet").isVisible() && await $("#e2e-note").evaluate((n) => !n.hidden && n.innerText.includes("先確認成員名單")), 5000));
   });
   await there(async (other) => { // closed while the code is being tried: what comes next waits for them
     const { $, page } = other; let go, asked = 0; const held = new Promise((ok) => { go = ok; });
     await page.route(/rest\/v1\/e2e_backups/, async (route) => { asked++; await held; await route.fallback(); });
     await goTo(other, "only-me"); await $("#e2e-note button").click(); await typeCode(other, code);
     await until(() => asked > 0); await $("#e2e-sheet .sheet-close").click(); go();
-    const done = await until(async () => (await $("#e2e-note").innerText()).includes("先核對"), 5000); await page.waitForTimeout(300);
+    const done = await until(async () => (await $("#e2e-note").innerText()).includes("先確認成員名單"), 5000); await page.waitForTimeout(300);
     check(`${what}: closed meanwhile, nothing comes up over what they are doing`, done && await $("#e2e-sheet").isHidden());
   });
   // Nothing to check: another channel's keys, here one that this person was let into and has no code for.
@@ -2535,7 +2535,7 @@ await part("🔒 adding bots", LOCK, async (b) => {
   await page.reload(); await $("#channel-gear").click();
   text = await whoCan(b);
   const rows = await $(".e2e-pick .member").allInnerTexts();
-  check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("沒有用連線程式"), rows);
+  check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("會讓 Botdle 讀到內容"), rows);
 });
 // The sign-in page is one column: the form and what is written under it.
 const column = async ({ page }, what, step, field, texts) => {
@@ -3367,8 +3367,8 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   const { page, $, p, call } = b, sweep = sweeper(b, size, ["light", "dark"]);
   const account = async () => { await enter(b); if (!await $("#me").isVisible() || await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); await $("#set-open").click(); if (await $("#set-main").isHidden()) await $("#me-open").click(); await $("#devices-others").waitFor(); };
   const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `device-${name}-${size}-${colorScheme}`); } };
-  const phone = $("#devices li", { hasText: "iPhone" }).locator("button"), link = $("#ask .link-btn"), lines = async () => (await $("#ask-text p").allTextContents()).join("|");
-  const when = () => $("#devices li", { hasText: "iPhone" }).locator("small").textContent(), TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。";
+  const phone = $("#devices li", { hasText: "iPhone" }).locator("button"), link = $("#ask .link-btn"), lines = async () => (await $("#ask-text > p").allTextContents()).join("|");
+  const when = () => $("#devices li", { hasText: "iPhone" }).locator("small").textContent(), TEXT = "它要重新登入才能再用，沒送出的草稿會清掉。";
   await account(); await phone.click(); await $("#ask").waitFor(); await pictures("plain");
   check(`signing out a device, ${size}: which one and what happens, nothing about keys for who has none`, await lines() === `${await when()}|${TEXT}`, await lines());
   p.rpc.e2e_enabled = true; p.tables.e2e_identities = [];
@@ -3379,7 +3379,7 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   check(`signing out a device, ${size}: with keys, one more`, await lines() === `${await when()}|${TEXT}|${LOST}`, await lines());
   check(`signing out a device, ${size}: it is all in sight`, await $("#ask").evaluate((n) => { const r = n.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && [n, ...n.querySelectorAll("*")].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline"); }));
   check(`signing out a device, ${size}: the keyboard starts on "cancel", not on that line`, await page.evaluate(() => document.activeElement.id) === "ask-no");
-  if (options.hasTouch) await fits(b, `signing out a device, ${size}`, "#ask", ".link-btn", "#ask-no", "#ask-yes");
+  if (options.hasTouch) await fits(b, `signing out a device, ${size}`, "#ask", ".link-btn", "summary", "#ask-no", "#ask-yes");
   await page.evaluate(() => document.activeElement.blur()); // a ring shows on what gets the focus, not on what has it
   await sweep("signing out a device", "#ask", [".link-btn", "#ask-yes"], undefined, "button");
   await link.click(); await $("#e2e-body .warn-box").waitFor();
@@ -3390,7 +3390,9 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
   await phone.click(); await $("#ask-no").click();
   check(`signing out a device, ${size}: and after "cancel"`, await until(() => phone.evaluate((n) => document.activeElement === n), 2000));
   await $("#devices-others").click(); await $("#ask").waitFor(); await pictures("others");
-  check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。已經打開過的檔案連結，最多還能用 1 小時。|${LOST}`, await lines());
+  check(`signing out a device, ${size}: all others, as short`, await lines() === `另外 2 個登入會結束，沒送出的草稿會清掉。|${LOST}`, await lines());
+  await $("#ask .learn-more summary").click();
+  check(`signing out a device, ${size}: how long links to files still work is one press away`, (await $("#ask .learn-more p").innerText()) === "已經打開過的檔案連結，最多還能用 1 小時。");
 });
 
 const knowsPasskeys = ([yes]) => { Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: yes ? { isConditionalMediationAvailable: async () => false } : undefined }); };
@@ -3669,7 +3671,7 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     // New keys on the first device: the last page names the passkeys to replace, and leads to them.
     first.p.tables.e2e_passkey_backups.push({ ...first.p.tables.e2e_passkey_backups[0], id: "second", passkey_id: "k2" });
     await first.page.reload(); await $("#me-e2e").waitFor({ state: "attached" }); await one.settings(); await $("#me-e2e button").click(); await one.go("e2e.renew.go"); await $("#e2e-body .warn-box").waitFor();
-    check(`${what}: before new keys: the passkeys that open them are to be deleted and added anew`, (await $("#e2e-body").innerText()).includes(text["e2e.renew.passkeys"]));
+    check(`${what}: before new keys: the passkeys that open them are to be deleted and added anew`, (await $("#e2e-body .learn-more").textContent()).includes(text["e2e.renew.passkeys"]) && (await $("#e2e-body").innerText()).includes(text["more.about"]));
     await one.go("e2e.renew.yes"); const newer = await $("#e2e-body .e2e-code code").textContent();
     check(`${what}: with the new code no passkey is offered`, !await $("#e2e-body .e2e-also").count());
     await typeCode(first, newer); await $("#e2e-body .e2e-old li").first().waitFor();
@@ -3677,7 +3679,7 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     const last = await $("#e2e-body .wide:not(.primary)").boundingBox(); await first.page.mouse.click(last.x + last.width / 2, last.y + last.height / 2); await first.page.waitForTimeout(200);
     check(`${what}: new keys: a second press at once doesn't close the last page`, await $("#e2e-body .e2e-old").isVisible());
     await until(async () => !await $("#e2e-body .wide:disabled").count());
-    check(`${what}: new keys: it names the old passkeys, and says why they have to go`, (await $("#e2e-body .e2e-old li").allInnerTexts()).join() === PASSKEYS.slice(0, 2).map((x) => x.friendly_name).join() && (await $("#e2e-sheet").innerText()).includes(text["e2e.renewed.lead"]) && await $("#e2e-title").innerText() === text["e2e.renewed"], await $("#e2e-sheet").innerText());
+    check(`${what}: new keys: it names the old passkeys, and says why they have to go`, (await $("#e2e-body .e2e-old li").allInnerTexts()).join() === PASSKEYS.slice(0, 2).map((x) => x.friendly_name).join() && (await $("#e2e-sheet").innerText()).includes(text["e2e.renewed.lead"].split("**")[0]) && await $("#e2e-title").innerText() === text["e2e.renewed"], await $("#e2e-sheet").innerText());
     await one.see("renewed", "#e2e-body", ".primary", "button.wide:not(.primary)");
     await one.go("e2e.renewed.go"); await until(() => first.page.evaluate(() => document.activeElement?.id === "passkeys"));
     const box_ = await $("#passkeys").evaluate((n) => { const r = n.querySelector("li").getBoundingClientRect(), s = document.getElementById("set-body").getBoundingClientRect(); return [document.activeElement === n, r.top >= s.top && r.top < s.bottom]; });

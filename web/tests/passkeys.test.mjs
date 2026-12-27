@@ -257,7 +257,7 @@ setLang("en"); check("in English too", /Also opens 🔒 channels/.test(row("b").
 await go(() => row("a").querySelector(".danger").click());
 check("one that doesn't is deleted as before", !asked[0][1].includes("🔒") && !changed && !row("a"), asked);
 yes = false; await go(() => row("b").querySelector(".danger").click());
-check("before deleting one that does: what goes with it, and that the recovery code stays", /打開 🔒 頻道用的備份也會一起刪掉。救援碼照常可以用/.test(asked[0][1]) && !changed, asked);
+check("before deleting one that does: what goes with it, and that the recovery code stays", /也不能再打開 🔒 頻道。救援碼照常可以用/.test(asked[0][1]) && !changed, asked);
 yes = true; updates = fail(undefined, { message: "Failed to fetch", status: 0 }); await go(() => row("b").querySelector(".danger").click());
 check("it could not be deleted: nothing has changed", !changed && row("b")); updates = null;
 await go(() => row("b").querySelector(".danger").click());

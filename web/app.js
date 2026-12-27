@@ -167,9 +167,9 @@ function closeSheet(id) {
 }
 // Asks before something that can't be undone, or that stops a bot. False
 // when closed any other way than with the button that says what happens.
-// text: one paragraph, or a list of them.
+// text: one paragraph, or a list of them, also with a learnMore().
 function ask(title, text, yes, danger = true) {
-  $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => el("p", {}, x)));
+  $("ask-title").textContent = title; $("ask-text").replaceChildren(...[text].flat().map((x) => x.tagName === "DETAILS" ? x : el("p", {}, x)));
   $("ask-yes").textContent = yes; $("ask-yes").classList.toggle("danger", danger);
   ask.answer?.(false); // one question at a time
   openSheet("ask");
@@ -1820,7 +1820,7 @@ async function offerPasskeyTip(guided) {
 let devices = null;
 async function readDevices() {
   try {
-    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
+    devices ??= (await import("./devices.js")).openDevices({ sb, el, ask, learnMore, ago, howLong, friendly, toast, revoke, stillIn: stillSignedIn,
       lifetime: () => S.session?.expires_in ?? 3600, passkeys: () => !!passkeys?.any(), renewKeys: () => S.secret?.hasKeys ? () => S.secret.renew() : null });
   } catch (err) { $("devices").replaceChildren(el("p", { class: "error" }, t("devices.failed", { why: friendly(err) }))); return; }
   await devices.load();
@@ -3299,8 +3299,9 @@ function dayLabel(iso) {
 }
 function emptyView() {
   if (isArchived()) return el("li", { class: "empty" }, el("p", {}, t("archived.empty")));
-  if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t("e2e.empty.help")),
-    S.secret?.rooms?.manages(S.channelId) ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
+  const manages = isLocked(S.channelId) && S.secret?.rooms?.manages(S.channelId);
+  if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t(manages ? "e2e.empty.help" : "e2e.empty.help.member")),
+    manages ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const first = S.agents.find((a) => inIds.has(a.id));
   const button = (label, onclick) => el("button", { type: "button", class: "primary", onclick }, label);
@@ -6781,7 +6782,7 @@ function memberActs(p, name) {
     acts.unshift(box);
   } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
   acts.push(el("button", { type: "button", class: "danger", onclick: async () => {
-    if (await ask(t("people.remove.ask", { name }), t("people.remove.text"), t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
+    if (await ask(t("people.remove.ask", { name }), [t("people.remove.text"), learnMore(el("p", {}, t("ask.files")))], t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
   } }, t("people.remove")));
   return acts;
 }
@@ -7126,7 +7127,7 @@ async function loadSecret(session) {
     if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js"), held = await withPasskey;
-    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
