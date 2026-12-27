@@ -12,3 +12,5 @@
 預覽的深色和英文（手機）：
 
 ![](2-preview-phone-dark.png) ![](2-preview-phone-en.png)
+
+- `4-changed-*`：按下分享時，目標頻道已經和預覽不同，會重新顯示預覽，請人再按一次
