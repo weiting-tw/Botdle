@@ -502,7 +502,7 @@ managers already reaches.
 
 🔒 channels are end-to-end encrypted; no outside expert has reviewed the encryption yet. A bot takes
 part when it runs the connector on a computer of yours; an MCP bot can't. Its owner needs the Pro plan,
-or an account from before 🔒 channels were opened to everyone. The plan of who manages the channel
+or an account from before 🔒 channels came with that plan. The plan of who manages the channel
 doesn't count. When the owner's plan ends, the bot goes on, and can still get keys on another computer.
 
 Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel answers in no

@@ -2302,7 +2302,7 @@ class Connector:
             self.journal.finish(raw["event_id"])
             try:
                 self.report(raw["event_id"], "failed", "permission_denied" if e.status == 403 else "other",
-                            {"message": str(e)[:500]})
+                            {} if self.hub.sealed_only else {"message": str(e)[:500]})
             except Revoked:
                 raise
             except Exception as x:

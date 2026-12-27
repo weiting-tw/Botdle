@@ -314,6 +314,11 @@ def failures():
           got == {"reason": "other", "auth": "model_auth_failed", "crash": "other", "approval": "other", "direct": "other"}, got)
     check("nor is it in the log or on disk", not leaks(w, SECRET), leaks(w, SECRET))
     check("nothing was posted", not w.st.messages)
+    eid = w.post(w.write("ok"))
+    w.st.send_errors.append((400, f"not taken: {SECRET}", lambda: None))
+    w.run(lambda ev, ctx: ANSWER)
+    check("the hub refuses the answer: it is told that this one failed, and none of its own words", w.state(eid) == "failed"
+          and [b["detail"] for _, p, b in w.st.edge_calls if p == f"/v1/events/{eid}/status" and b["state"] == "failed"] == [{}], w.logs[-3:])
     w.post(w.write("files"))
     w.run(handler)
     check("files and tasks are not sent, and the reply says so", "a.csv" in w.said()[0]["content"]["text"] and "＠scout" in w.said()[0]["content"]["text"]
