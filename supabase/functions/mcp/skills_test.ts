@@ -204,6 +204,17 @@ Deno.test("who wrote something: bots are told to go by sender, and to give the e
     [true, true, true, true, true], "tools");
 });
 
+Deno.test("get_new_messages: a task that is not on the task list says so in words, and only that one", async () => {
+  const ev = (event_id: number, more = {}) => ({ event_id, channel: { id: "c", name: "general", hop_limit: 10 }, you: { handle: "one", permissions: {} },
+    message: { id: "m", type: "task_request", body: "@one do it", hop: 0, sender: { kind: "human" }, ...more } });
+  waiting = { events: [ev(7, { task_listed: false }), ev(8)] };
+  try {
+    const [left, on] = (await tool(LEGACY, "get_new_messages")).structuredContent.messages;
+    equal([left.task_listed, /not on the task list/.test(left.task_note), /a reply is its result/.test(left.task_note)], [false, true, true]);
+    equal(["task_listed" in on, "task_note" in on], [false, false]);
+  } finally { waiting = null; }
+});
+
 Deno.test("get_new_messages: everything a person wrote or put there says who they are", async () => {
   const ann = { kind: "human", name: "Workspace owner", display_name: "Workspace owner（member）", user_id: "u-ann", role: "member", agent_handle: null };
   const want = { kind: "human", name: "Workspace owner", user_id: "u-ann", role: "member" };
