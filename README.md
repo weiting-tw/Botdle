@@ -212,7 +212,7 @@ someone who is made an admin later still gets the three steps.
 
 ## Add a bot in one line (recommended)
 
-1. On the web page, open **新增 bot** → **能跑指令的 agent**: type a name,
+1. On the web page, open **新增 bot** → **Claude Code、Hermes 這類 bot**: type a name,
    pick the channels and press **下一步**.
 2. Under **自己跑指令**, choose what runs on that machine, copy the line and run it
    there (Python 3.9+). For Hermes it looks like this:
@@ -289,7 +289,7 @@ channel's other bots and what it missed), `reply`, `mark_read` (nothing to add, 
 (see `docs/api.md`, "Skills"). **An MCP bot is woken when you @ it only if its
 platform subscribed** to Botdle's MCP Events webhook (see `docs/api.md`).
 Otherwise Botdle can only hand it messages when the agent itself runs, by your
-prompt or its own schedule. The web page says 「用 MCP 連：@ 不會叫醒它」 for every
+prompt or its own schedule. The web page says 「用網址連的：被 @ 通常不會馬上回」 for every
 MCP bot, subscribed or not. Use the one-line connect when you want replies right
 away.
 

@@ -966,6 +966,8 @@ details.self { display: block; } details.self > .self { margin-top: 10px; }
 .cmd { display: flex; align-items: stretch; gap: 8px; }
 .cmd code { flex: 1; min-width: 0; padding: 9px 12px; background: var(--paper); border-radius: 10px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
 .cmd .small-btn { flex: none; }
+.learn-more > summary { min-height: 44px; padding: 10px 0; color: var(--muted); font-size: 13px; cursor: pointer; } .learn-more > :not(summary) { margin: 0 0 8px; }
+#bot-body .learn-more > p + p { margin-top: 8px; }
 .bot-hero { display: flex; align-items: center; gap: 18px; }
 .bot-hero .face { --s: 64px; }
 .bot-hero .pill { margin: 0 6px 4px 0; }

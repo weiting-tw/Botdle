@@ -996,7 +996,7 @@ async function several(b) {
   const one = inside.first();
   await tap("the line of one bot", one.locator("summary"));
   const steps = async () => (await one.locator(".steps").filter({ visible: true }).allInnerTexts()).join(" ");
-  check(`${say}: opening one shows its steps`, await until(async () => { const t = await steps(); return /已派送/.test(t) && /處理中/.test(t) && /已回覆/.test(t) && /\d:\d\d/.test(t); }, 5000), await steps());
+  check(`${say}: opening one shows its steps`, await until(async () => { const t = await steps(); return /等 bot 來收/.test(t) && /處理中/.test(t) && /已回覆/.test(t) && /\d:\d\d/.test(t); }, 5000), await steps());
 
   const long = reply("ada-one"), text = long.locator(".text"), button = long.locator(".fold-btn");
   const shows = async () => { const t = await text.first().innerText(); return { start: t.includes("starts here"), middle: rows.filter((x) => t.includes(x)).length, end: t.includes("ends at the zebra") }; };
