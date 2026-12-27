@@ -2904,7 +2904,7 @@ function renderReplyTo() {
     el("button", { type: "button", class: "icon-btn", "aria-label": t("reply.cancel"), title: t("reply.cancel"), onclick: endReply }, icon("x"))] : []));
 }
 // Out of a 🔒 channel, to a bot that can't be in it: secret-share.js.
-const shareButton = (m) => isLocked(S.channelId) && !isArchived() && maySay(S.channelId) && m.body && !m.closed && !m.share
+const shareButton = (m) => isLocked(S.channelId) && !isArchived() && maySay(S.channelId) && S.secret.canShare(m)
   ? el("button", { type: "button", class: "reply-btn", "aria-label": t("share.label", { who: senderName(m) }), title: t("share"), onclick: () => S.secret.startShare(m) }, icon("share"), el("span", { class: "word" }, t("share"))) : null;
 const replyButton = (m) => !isArchived() && el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), title: t("reply"), onclick: () => startReply(m) }, icon("reply"), el("span", { class: "word" }, t("reply")));
 // ---- emoji on messages ----

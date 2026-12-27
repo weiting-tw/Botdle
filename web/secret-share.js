@@ -27,6 +27,11 @@ export function shareText({ handle, question, messages, who = null }) {
 // Not one whose writer has other keys than those that were compared: who wrote it is not sure.
 export const mayShare = (m) => !m.marks?.includes("keys") && !!m.body && !m.closed && !m.out && !m.share && m.sender_kind !== "system";
 
+// Who reads what goes to a channel, as the preview says it.
+const whoReads = ({ channel, bot }, all) => JSON.stringify([channel.name, channel.visibility, channel.human_wake_policy, bot.handle, all.filter((x) => x.channel.id === channel.id).map((x) => x.bot.id).sort()]);
+class Gone extends Error {} // the channel or the bot can't be shared with any more
+const LATE = "no answer in time"; // of within() in app.js: it may still arrive
+
 export const sharePages = {
   startShare(m) {
     const { channel, messages } = this.around();
@@ -34,21 +39,30 @@ export const sharePages = {
     const all = messages.filter(mayShare), at = all.findIndex((x) => x.id === m.id);
     // The ones around it: as it is on the screen, also when it is an old one.
     const from = Math.max(0, Math.min(at - LISTED / 2, all.length - LISTED));
-    this.sharing = { list: all.slice(from, from + LISTED), picked: new Set([m.id]), question: "", to: null, named: false, record: crypto.randomUUID(), key: crypto.randomUUID(), kept: false };
+    this.sharing = { list: all.slice(from, from + LISTED), picked: new Set([m.id]), question: "", to: null, named: false, kept: false, tried: false }; // kept: the record is stored. tried: the text was sent, and whether it arrived isn't known
+    this.busy = false; // one that was closed is over
     this.openSheet("e2e-sheet"); this.show("room_share");
     this.body.querySelector("input:checked")?.closest("label").scrollIntoView({ block: "center" });
   },
-  // Every bot in every ordinary channel, as { channel, bot }.
+  canShare: mayShare,
+  // The next page of this window, said by a screen reader too: its title, and what stands first on it.
+  step(page, ...more) {
+    this.show(page, ...more);
+    this.heading.setAttribute("aria-describedby", "share-note share-first"); this.heading.focus();
+  },
+  // Every bot in every ordinary channel where this person may write, as { channel, bot }. Read from the
+  // server each time: what the page has may be older. Who may write: as private.can_post_channel.
   async targets() {
-    const { workspace, channels, agents } = this.around();
-    const { data, error } = await this.sb.from("channel_members").select("channel_id,agent_id").eq("workspace_id", workspace).eq("kind", "agent");
-    if (error) throw error;
-    return channels.filter((c) => !c.paused_at && !this.isLocked(c.id)).flatMap((channel) =>
-      agents.filter((bot) => data.some((x) => x.channel_id === channel.id && x.agent_id === bot.id)).map((bot) => ({ channel, bot })));
+    const { workspace, agents } = this.around(), of = (table, what) => this.sb.from(table).select(what).eq("workspace_id", workspace);
+    const [channels, bots, mine, me] = (await this.within(15000, Promise.all([of("channels", "*").order("name"), of("channel_members", "channel_id,agent_id").eq("kind", "agent"),
+      of("channel_members", "channel_id,permission").eq("kind", "human").eq("user_id", this.user), of("workspace_members", "role").eq("user_id", this.user)]))).map(({ data, error }) => { if (error) throw error; return data; });
+    const all = me.some((m) => ["owner", "admin"].includes(m.role)), may = (c) => all || mine.some((m) => m.channel_id === c.id && ["post", "task", "admin"].includes(m.permission));
+    return channels.filter((c) => !c.archived_at && !c.paused_at && !c.e2e && !this.isLocked(c.id) && may(c)).flatMap((channel) =>
+      agents.filter((bot) => bots.some((x) => x.channel_id === channel.id && x.agent_id === bot.id)).map((bot) => ({ channel, bot })));
   },
   page_room_share() {
     const { el } = this, s = this.sharing;
-    const count = el("p", { class: "help", role: "status" }), go = el("button", { type: "button", class: "primary wide", onclick: () => this.show("room_share_preview") }, t("share.preview"));
+    const count = el("p", { class: "help", role: "status" }), go = el("button", { type: "button", class: "primary wide", onclick: () => this.step("room_share_preview") }, t("share.preview"));
     const fresh = () => {
       count.textContent = t("share.count", { n: s.picked.size, max: MOST });
       go.disabled = !s.picked.size || s.picked.size > MOST || !s.to || !s.question.trim();
@@ -71,29 +85,38 @@ export const sharePages = {
     const question = el("textarea", { rows: 3, maxlength: 4000, placeholder: t("share.ask.hint"), oninput: () => { s.question = question.value; fresh(); } });
     question.value = s.question;
     fresh();
-    return [el("p", {}, parts("share.lead")), el("h3", {}, t("share.pick")), list, count,
+    return [el("p", { id: "share-first" }, parts("share.lead")), el("h3", {}, t("share.pick")), list, count,
       el("label", { class: "field" }, t("share.to"), where), none, el("label", { class: "field" }, t("share.ask"), question),
       el("label", { class: "check" }, el("input", { type: "checkbox", checked: s.named, onchange: (e) => { s.named = e.target.checked; } }), ` ${t("share.names")}`),
       el("p", { class: "help" }, t("share.names.help")), go];
   },
-  // The very text that is sent, and who will be able to read it.
-  page_room_share_preview() {
+  // The very text that is sent, and who will be able to read it. note: why it is shown again.
+  page_room_share_preview(note = "") {
     const { el } = this, s = this.sharing, { bot, channel } = s.to;
     const messages = s.list.filter((m) => s.picked.has(m.id));
-    const text = s.kept ? s.text : shareText({ handle: bot.handle, question: s.question, messages, who: s.named ? (m) => this.writer(m, true) : null });
-    s.text = text;
-    const long = [...text].length > LONGEST, msg = el("p", { class: "error", role: "alert" }, long ? t("share.long") : "");
+    // A new record for each preview: one that was stored has the text of its own.
+    if (!s.kept) Object.assign(s, { text: shareText({ handle: bot.handle, question: s.question, messages, who: s.named ? (m) => this.writer(m, true) : null }), record: crypto.randomUUID(), key: crypto.randomUUID() });
+    s.seen = whoReads(s.to, s.targets);
+    const { text } = s, long = [...text].length > LONGEST, msg = el("p", { class: "error", role: "alert" }, long ? t("share.long") : "");
     const bots = s.targets.filter((x) => x.channel.id === channel.id).map((x) => `@${x.bot.handle}`).join(t("list.comma"));
     const go = el("button", { type: "button", class: "primary", disabled: long, onclick: async () => {
       go.disabled = this.busy = true; msg.textContent = ""; back?.remove();
-      try { await this.sendShare(s, messages.map((m) => m.id)); this.busy = false; if (this.sharing === s && this.sheet.open) this.show("room_share_done"); this.changed(); }
-      catch (e) { msg.textContent = t(s.kept ? "share.failed.kept" : "share.failed", { why: this.friendly(e) }); go.disabled = this.busy = false; go.textContent = t("share.again"); }
+      const here = () => !this.over && !this.gone?.() && this.sharing === s && this.sheet.open;
+      let page = "room_share_done", more = [], why = null;
+      try { if (!await this.sendShare(s, messages.map((m) => m.id), here)) { page = "room_share_preview"; more = [t("share.changed")]; } } catch (e) { why = e; }
+      if (!this.sharing || this.sharing === s) this.busy = false; // not of another one that they began meanwhile
+      if (this.over) return;
+      if (why && here()) {
+        msg.textContent = t(s.tried ? "share.unsure" : s.kept ? "share.failed.kept" : "share.failed", { why: why instanceof Gone ? t("share.gone", { bot: bot.handle, channel: channel.name }) : this.friendly(why) });
+        go.disabled = false; go.textContent = t("share.again"); if (back && !s.kept) go.before(back); if (document.activeElement === document.body) go.focus();
+      } else if (!why && here()) this.step(page, ...more);
+      if (s.kept) this.changed();
     } }, t("share.go", { channel: channel.name }));
-    const back = s.kept ? null : this.back("room_share");
+    const back = s.kept ? null : this.backBtn(() => this.step("room_share"));
     // The line that is there for the bot is paler. The text stays the one that is sent.
     const lead = t("share.text.lead", { n: messages.length }), at = text.indexOf(`\n\n${lead}\n\n`) + 2;
     const exact = at > 1 ? [text.slice(0, at), el("span", { class: "muted" }, lead), text.slice(at + lead.length)] : text;
-    return [el("p", { class: "warn-box" }, parts("share.warn")),
+    return [note && el("p", { class: "error", role: "alert", id: "share-note" }, note), el("p", { class: "warn-box", id: "share-first" }, parts("share.warn")),
       el("p", {}, parts(channel.visibility === "private" ? "share.who.private" : "share.who.public", { channel: channel.name, bots })),
       channel.human_wake_policy === "all_agents" ? el("p", {}, parts("share.wakes.all")) : null,
       /\u27E8U\+[0-9A-F]+\u27E9/.test(text) ? el("p", {}, parts("share.unseen")) : null,
@@ -101,28 +124,52 @@ export const sharePages = {
   },
   page_room_share_done() {
     const { el } = this, { bot, channel } = this.sharing.to;
-    return [el("p", {}, t(this.byMcp(bot) ? "share.done.mcp" : "share.done", { bot: bot.handle, channel: channel.name })),
+    return [el("p", { id: "share-first" }, t(this.byMcp(bot) ? "share.done.mcp" : "share.done", { bot: bot.handle, channel: channel.name })),
       el("button", { type: "button", class: "primary wide", onclick: () => { this.closeSheet("e2e-sheet"); this.goChannel(channel.id); } }, t("share.done.go", { channel: channel.name }))];
   },
-  // The record first: without it nothing is sent. Both keep their id when they are sent again.
-  async sendShare(s, ids) {
-    const { channel } = s.to, { workspace } = this.around(), id = this.room;
+  // The record first: without it nothing is sent. Both keep their id when they are sent again. True: it is there.
+  // False: who will read it is not what the preview said, so the preview has to be looked at again.
+  // here: whether they are still at it. Closing the window or signing out before the text leaves stops it.
+  async sendShare(s, ids, here) {
+    const { workspace } = this.around(), id = this.room, { channel } = s.to;
+    const on = () => { if (!here()) throw new Error("e2e_stopped"); };
     const put = async (row) => {
+      on();
       const { error } = await this.within(30000, this.sb.from("messages").insert({ workspace_id: workspace, sender_kind: "human", sender_user_id: this.user, ...row }));
       if (error && error.code !== "23505") throw error; // 23505: it had arrived the time before
     };
-    if (this.isLocked(channel.id)) throw new Error("e2e_stopped");
+    const arrived = async () => {
+      const { data, error } = await this.within(10000, this.sb.from("messages").select("id").eq("sender_user_id", this.user).eq("idempotency_key", s.key).eq("channel_id", channel.id).limit(1));
+      if (error) throw error;
+      return data.length > 0;
+    };
+    const same = async () => {
+      const all = await this.targets(), now = all.find((x) => x.bot.id === s.to.bot.id && x.channel.id === channel.id);
+      if (!now) throw new Gone();
+      if (whoReads(now, all) === s.seen) return true;
+      Object.assign(s, { targets: all, to: now });
+      return false;
+    };
+    if (s.tried && await arrived()) { s.tried = false; this.sent.delete(s.key); return true; }
+    s.tried = false;
+    if (!await same()) return false;
     if (!s.kept) {
       const share = { channel: channel.id, name: channel.name.slice(0, 100), messages: ids, key: s.key };
-      const seal = async () => ({ channel_id: id, id: s.record, idempotency_key: s.record, body: "", e2e: await this.rooms.seal(id, { key: s.record, text: s.text, mentions: [], replyTo: null, share }) });
+      const seal = async () => { on(); return { channel_id: id, id: s.record, idempotency_key: s.record, body: "", e2e: await this.rooms.seal(id, { key: s.record, text: s.text, mentions: [], replyTo: null, share }) }; };
       try { await put(await seal()); } catch (e) {
         if (!/^e2e_stale_epoch/.test(e?.message)) throw e;
         await put(await seal());
       }
       s.kept = true;
+      if (!await same()) return false; // storing it took a while
     }
-    await put({ channel_id: channel.id, body: s.text, idempotency_key: s.key });
-    this.sent.set(s.key, null);
+    on(); s.tried = true;
+    try { await put({ channel_id: channel.id, body: s.text, idempotency_key: s.key }); } catch (e) {
+      const there = await arrived().catch(() => null); // null: could not find out
+      if (!there) { if (there === false && e.message !== LATE) s.tried = false; throw e; }
+    }
+    s.tried = false; this.sent.delete(s.key);
+    return true;
   },
 
   // ---- the record, in the 🔒 channel ----

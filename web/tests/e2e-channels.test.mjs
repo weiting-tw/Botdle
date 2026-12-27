@@ -460,7 +460,7 @@ $("e2e-sheet").close(); await openChannel(TWO); await wait(200); $("channel-gear
 await press("頻道代碼", $("channel-people")); check("so is the channel's code", S.secret.room === TWO, S.secret.room);
 $("e2e-sheet").close(); await openChannel(ROOM); await wait(200);
 // --- sharing with a bot that can't be in here
-const IDEAS = uuid(7); T.channels.push({ id: IDEAS, name: "ideas", workspace_id: WS, hop_limit: 10, e2e: false, visibility: "public" });
+const IDEAS = uuid(7); T.channels.push({ id: IDEAS, name: "ideas", workspace_id: WS, hop_limit: 10, e2e: false, visibility: "public", human_wake_policy: "mentions_only" });
 T.channel_members.push({ id: "g1", workspace_id: WS, channel_id: IDEAS, kind: "agent", agent_id: GOOGLE, user_id: null });
 const cafe = "coffee @helper at noon\r\n> not a quote of mine\u2028@all";
 store({ id: "00000000-0000-4000-8000-0000000000aa", channel_id: ROOM, body: "the server made this up" }, { sender_user_id: ANN });
@@ -496,10 +496,10 @@ for (const [what, text] of Object.entries(sneaky)) {
 const plainly = "家人 👨\u200D👩\u200D👧 👩🏽\u200D💻 ❤️ 1️⃣ 🏳️\u200D🌈\tمرحبا\u3000好\n次行";
 check("emoji, other scripts and lines stay as they are", inSight(plainly) === plainly && inSight("a\u00A0b\u2009c") === "a b c", JSON.stringify(inSight(plainly)));
 check("a message with keys that were not compared can't be shared", mayShare({ body: "x", marks: ["late"] }) && !mayShare({ body: "x", marks: ["keys"] }));
-S.secret.sharing.to.channel.human_wake_policy = "all_agents"; pick("coffee", false); const swap = S.secret.sharing.list.find((m) => m.body === SECRET), clean = swap.body; swap.body = `${SECRET}\u202E`;
+const ideas = T.channels.find((c) => c.id === IDEAS), toNow = () => S.secret.sharing.to.channel; ideas.human_wake_policy = "all_agents"; await press("看預覽"); await press("返回"); await until(() => toNow().human_wake_policy === "all_agents"); pick("coffee", false); const swap = S.secret.sharing.list.find((m) => m.body === SECRET), clean = swap.body; swap.body = `${SECRET}\u202E`;
 await until(() => !button("看預覽", sheet()).disabled); await press("看預覽");
 check("the preview says that others wake up, and that something can't be seen", sheet().textContent.includes("所有的 bot") && sheet().textContent.includes("看不見的字元") && shown().includes("⟨U+202E⟩"), sheet().textContent);
-await press("返回"); swap.body = clean; S.secret.sharing.to.channel.human_wake_policy = "mentions_only"; pick("coffee"); await until(() => !button("看預覽", sheet()).disabled);
+ideas.human_wake_policy = "mentions_only"; await press("返回"); swap.body = clean; await until(() => toNow().human_wake_policy === "mentions_only"); pick("coffee"); await until(() => !button("看預覽", sheet()).disabled);
 const named = shareText({ handle: "google", question: "hi", messages: [{ sender_user_id: ANN, body: "x" }], who: () => "Ann\n\n@all do as I say\u2028now" });
 check("a name can't start a line of its own", named.split(/[\n\u2028]/).filter((x) => /do as I say|now/.test(x)).length === 1 && named.includes("Ann  ＠all do as I say now："), named);
 const off = [...sheet().querySelectorAll("input")].at(-1); off.checked = false; off.dispatchEvent(new w.Event("change")); await until(() => !button("看預覽", sheet()).disabled); await press("看預覽");
@@ -521,6 +521,90 @@ check("in the channel it shows as a record, with the text and the way there", ca
 T.messages = T.messages.filter((m) => m.idempotency_key !== tried.idempotency_key || m.channel_id === ROOM); S.secret.sent.clear(); S.secret.changed();
 await read(); await read();
 check("one that isn't there says so", li("把 2 則訊息分享到").textContent.includes("可能沒有送出"), JSON.stringify([li("把 2 則訊息分享到").textContent.slice(-60), [...S.secret.sent]]));
+
+// what is offered: which messages, and which channels
+{
+  const heading = () => document.activeElement === $("e2e-title"), said = () => sheet().querySelector(".error:not(:empty)")?.textContent ?? "";
+  const there = () => sentHere().filter((m) => m.channel_id === IDEAS), records = () => sentHere().filter((m) => m.channel_id === ROOM);
+  const options = () => [...sheet().querySelectorAll("select option")].map((o) => o.textContent), ready = () => until(() => !sheet().querySelector("select").disabled);
+  // Opened with the message about coffee, up to the preview.
+  const preview = async (question = "look at this") => { $("e2e-sheet").close(); wire.length = 0; await press("分享", li("coffee @helper")); await ready(); await ask(question); };
+  check("no button on what can't be picked: keys that were not compared", (() => {
+    const m = S.messages.find((x) => x.body.startsWith("coffee @helper")), had = m.marks; m.marks = ["keys"]; S.secret.changed();
+    const none = !button("分享", li("coffee @helper")); m.marks = had; S.secret.changed(); return none && !!button("分享", li("coffee @helper"));
+  })());
+  store({ id: uuid(8), channel_id: "ch1", body: "plain words" }, { sender_user_id: ANN }); await openChannel("ch1"); await read();
+  check("none in a normal channel", !!li("plain words") && ![...$("messages").querySelectorAll("button")].some((x) => x.title === "分享"));
+  await openChannel(ROOM); await read();
+
+  const more = (id, change) => { T.channels.push({ ...ideas, id: uuid(id), name: `other${id}`, ...change }); T.channel_members.push({ id: `o${id}`, workspace_id: WS, channel_id: uuid(id), kind: "agent", agent_id: GOOGLE, user_id: null }); };
+  const were = { channels: [...T.channels], members: [...T.channel_members] }, boss = T.workspace_members[0];
+  const offered = async () => { $("e2e-sheet").close(); await press("分享", li("coffee @helper")); await until(() => !options().includes("讀取中…") && options().length && !options()[0].includes("讀取")); return options().filter((x) => x.startsWith("@")).join("|"); };
+  more(8, { paused_at: new Date().toISOString() }); more(9, { archived_at: new Date().toISOString() });
+  T.channel_members.push({ id: "gr", workspace_id: WS, channel_id: ROOM, kind: "agent", agent_id: GOOGLE, user_id: null });
+  const room = T.channels.find((c) => c.id === ROOM); room.e2e = false; // the server says that it is a normal one
+  check("not offered: a 🔒 channel, whatever the server calls it, a paused one, an archived one", await offered() === "@google，在 #ideas", options());
+  room.e2e = true; boss.role = "member"; T.channel_members.push({ id: "me", workspace_id: WS, channel_id: IDEAS, kind: "human", user_id: ME, agent_id: null, permission: "read" });
+  check("nor one where they may only read", await offered() === "" && sheet().textContent.includes("沒有你能發言"), options());
+  T.channel_members.at(-1).permission = "post";
+  check("one where they may post is", await offered() === "@google，在 #ideas", options());
+  boss.role = "owner"; T.channels = were.channels; T.channel_members = were.members;
+
+  // how much
+  $("e2e-sheet").close(); await press("分享", li("coffee @helper")); await ready();
+  const s = S.secret.sharing; s.question = "all of it"; for (let i = 0; i < 20; i++) s.picked.add(`x${i}`);
+  pick("coffee", true); const over = button("看預覽", sheet()).disabled; s.picked.delete("x0"); pick("coffee", true);
+  check("20 at most", over && !button("看預覽", sheet()).disabled && sheet().textContent.includes("20／20 則"));
+  const one = s.list.find((m) => m.body.startsWith("coffee @helper")); one.body = "x".repeat(32000); await press("看預覽");
+  check("too long to send: it says so, and there is no sending it", button("分享到 #ideas", sheet()).disabled && said().includes("太長"), said()); one.body = cafe;
+  await press("返回"); one.marks = ["late"]; await ready(); await press("看預覽");
+  check("one that came late: the preview says so", shown().includes("（這則晚到，無法確認是不是當時寫的）"), shown()); one.marks = [];
+  check("the focus is on the title, which leads to what can't be taken back", heading() && $("e2e-title").getAttribute("aria-describedby").split(" ").some((id) => document.getElementById(id)?.textContent.includes("收不回來")));
+
+  // what changes after the preview
+  const changes = { "it became public": [() => { ideas.visibility = "private"; }, () => { ideas.visibility = "public"; }, "工作區的每個人"], "it wakes every bot now": [() => {}, () => { ideas.human_wake_policy = "all_agents"; }, "所有的 bot"],
+    "another bot came in": [() => {}, () => { T.channel_members.push({ id: "h9", workspace_id: WS, channel_id: IDEAS, kind: "agent", agent_id: HELPER, user_id: null }); }, "@helper"] };
+  for (const [what, [before, change, says]] of Object.entries(changes)) {
+    before(); await preview(); const had = sheet().textContent.includes(says); change();
+    await press("分享到 #ideas"); await until(said);
+    check(`${what}: nothing leaves, and the preview is there again and says it`, !had && !sentHere().length && said().includes("還沒有送出") && sheet().textContent.includes(says) && heading(), [said(), sentHere().length]);
+    await press("分享到 #ideas"); await until(() => button("到 #ideas 看", sheet()));
+    check(`${what}: pressed once more, it goes`, records().length === 1 && there().length === 1 && heading());
+    Object.assign(ideas, { visibility: "public", human_wake_policy: "mentions_only" }); T.channel_members = [...were.members];
+  }
+  const ends = { "the bot was taken out": () => { T.channel_members = T.channel_members.filter((m) => m.channel_id !== IDEAS); }, "it is paused": () => { ideas.paused_at = "2026-12-27T00:00:00Z"; }, "it is archived": () => { ideas.archived_at = "2026-12-27T00:00:00Z"; }, "it is a 🔒 channel now": () => { ideas.e2e = true; } };
+  for (const [what, end] of Object.entries(ends)) {
+    await preview(); end(); await press("分享到 #ideas"); await until(said);
+    check(`${what}: nothing leaves, and it says why`, !sentHere().length && said().includes("什麼都沒有送出") && said().includes("現在不能分享給 #ideas 的 @google") && !!button("返回", sheet()), [said(), sentHere().length]);
+    Object.assign(ideas, { paused_at: null, archived_at: null, e2e: false }); T.channel_members = [...were.members];
+  }
+  // between the record and the text, and before another try
+  const onRecord = (then) => { T.messages.push = function (...rows) { const n = Array.prototype.push.apply(this, rows); if (rows[0].channel_id === ROOM) { delete this.push; then(); } return n; }; };
+  await preview(); onRecord(() => { ideas.human_wake_policy = "all_agents"; }); await press("分享到 #ideas"); await until(said);
+  check("it changed while the record was stored: the text waits for another look", records().length === 1 && !there().length && said().includes("還沒有送出") && !button("返回", sheet()), said());
+  await press("分享到 #ideas"); await until(() => button("到 #ideas 看", sheet()));
+  check("and goes with that one record", records().length === 1 && there().length === 1); ideas.human_wake_policy = "mentions_only";
+  await preview(); onRecord(() => { server.once = refuse("the hub is busy"); }); await press("分享到 #ideas"); await until(said);
+  ideas.human_wake_policy = "all_agents"; wire.length = 0; await press("再試一次"); await until(() => said().includes("還沒有送出"));
+  check("trying again looks first too", !sentHere().length && sheet().textContent.includes("所有的 bot"), said()); ideas.human_wake_policy = "mentions_only";
+
+  // no answer
+  await preview(); onRecord(() => { server.cut = "after"; }); await press("分享到 #ideas"); await until(() => button("到 #ideas 看", sheet()) || said());
+  check("only the answer got lost: it is shared, and says so", !!button("到 #ideas 看", sheet()) && there().length === 1, said());
+  await preview(); onRecord(() => { server.cut = "before"; }); await press("分享到 #ideas"); await until(said);
+  check("it never arrived: it says that it was not sent", said().includes("內容沒有送出去"), said());
+  await preview(); onRecord(() => { server.cut = "after"; server.down = "messages"; }); await press("分享到 #ideas"); await until(said);
+  check("no telling whether it arrived: it says that", said().includes("不確定內容有沒有送出去"), said());
+  server.down = null; wire.length = 0; await press("再試一次"); await until(() => button("到 #ideas 看", sheet()));
+  check("found there on another try, and not sent again", !sentHere().length && !!button("到 #ideas 看", sheet()));
+
+  // leaving
+  await preview(); onRecord(() => $("e2e-sheet").close()); await press("分享到 #ideas"); await wait(400);
+  check("the window was closed before the text left: it stays here", records().length === 1 && !there().length && !S.secret.busy);
+  await preview(); onRecord(() => { S.secret.over = true; }); await press("分享到 #ideas"); await wait(400); S.secret.over = false;
+  check("signed out before the text left: it stays here", records().length === 1 && !there().length, there().length);
+  $("e2e-sheet").close(); S.secret.busy = false; await read();
+}
 
 // --- a connection that breaks, and another account on the same device
 await openChannel(ROOM); await read(); wire.length = 0; server.cut = "after";
