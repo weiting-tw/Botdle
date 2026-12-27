@@ -12,7 +12,8 @@
 -- A bot left behind holds no connection and gives back its place in the plan, as one that is
 -- offline does; coming back asks for a place again.
 --
--- Changes no data. Apply it before deploying mcp and api, and before publishing the web page,
+-- Changes one thing in the data: a choice that says another workspace than the one the bot in
+-- use is in (section 5). Apply it before deploying mcp and api, and before publishing the web page,
 -- which reads connectors.away_since.
 
 -- Less than deadlock_timeout (1 s): when a table is busy this gives up, not somebody's request. Then apply it again.
@@ -415,13 +416,17 @@ begin
     raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it'
       using errcode = '28000';
   end if;
-  since := case when prev.workspace_id = ws then m.signed_in_after else coalesce(mine.chosen_at, prev.revoked_at) end;
+  -- Also after a revoke: a sign-in from before it was for the workspace that bot was in.
+  since := case when prev.workspace_id = ws then m.signed_in_after else greatest(mine.chosen_at, prev.revoked_at) end;
   r := private.mcp_bot_in(p_user_id, p_client_id, ws);
   if prev.workspace_id <> ws then
     perform private.mcp_put_away(m);
   end if;
   -- Everything before these is over for this assistant.
   delete from private.mcp_workspace_choices x where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at < mine.chosen_at;
+  -- It goes elsewhere when what was chosen is no good and they have no other: the next call has to find it there.
+  update private.mcp_workspace_choices x set workspace_id = ws
+   where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at = mine.chosen_at and x.workspace_id is distinct from ws;
 
   -- It has been there before: the same bot, with its name, its channels and what waits for it.
   tok := private.mcp_usable_token(r);
@@ -500,3 +505,14 @@ begin
 end;
 $function$;
 
+-- ---------------------------------------------------------------------------
+-- 5. Choices from before that say something else than where the bot is
+-- ---------------------------------------------------------------------------
+-- When the chosen workspace was no good any more and the person had no other, the bot went into
+-- one of their own, and the choice was left as it was. From now on it has to say where the bot
+-- is, or an assistant that works would be told to choose. A choice whose bot is still to be
+-- made (none yet, or a revoked one) stays: the next sign-in goes by it.
+update private.mcp_workspace_choices x set workspace_id = c.workspace_id
+  from private.mcp_connectors m join public.connectors c on c.id = m.connector_id
+ where x.user_id = m.user_id and x.client_id = m.client_id and x.workspace_id is distinct from c.workspace_id
+   and private.mcp_usable_token(m) is not null;

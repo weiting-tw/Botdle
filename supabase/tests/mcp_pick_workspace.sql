@@ -90,6 +90,7 @@ declare
   k uuid := pg_temp.client('Helper');
   k2 uuid := pg_temp.client('Second');
   home uuid; work uuid; club uuid; s1 uuid; s2 uuid; s3 uuid; s4 uuid; tok text; got text; a jsonb; f text; r text;
+  v uuid; gone uuid; own uuid;
   h public.connectors; w public.connectors; c public.connectors; n integer; before jsonb; ids uuid[];
 begin
   insert into auth.users (id, email, aud, role)
@@ -267,7 +268,68 @@ begin
   perform pg_temp.ok('goes on where it is, and changes as any other', got = '@second in Home, @second in Home, @second in Work' and pg_temp.call(u, k2, s1) like '28000 mcp_moved%', got);
   perform pg_temp.ok('one assistant has nothing to do with another', pg_temp.ask(u, k)->'connected'->>'handle' = 'helper');
 
-  -- 10. The rows go ------------------------------------------------------------------------------------------------------------
+  -- 10. What was chosen is no good any more: the first call and the ones after it answer the same ------------------------------
+  -- Each `v` is admin where `o` owns, and in no other workspace unless it says so.
+  foreach r in array array['removed, in use', 'removed, before the first call', 'deleted, in use', 'deleted, before the first call'] loop
+    insert into auth.users (id, email, aud, role) values (gen_random_uuid(), 'pick-' || gen_random_uuid() || '@example.test', 'authenticated', 'authenticated') returning id into v;
+    c := null;
+    gone := pg_temp.workspace(o, 'Gone', '6 days');
+    insert into public.workspace_members (workspace_id, user_id, role) values (gone, v, 'admin');
+    perform pg_temp.choose(v, k, gone); s1 := pg_temp.sign_in(v);
+    if r like '%in use' then
+      got := pg_temp.call(v, k, s1);
+      perform pg_temp.ok(r || ': it was there', got = '@helper in Gone', got);
+      c := pg_temp.bot(v, k, gone);
+    end if;
+    if r like 'removed%' then
+      perform public.hub_remove_member(o, gone, v);
+      update public.connectors set revoked_at = clock_timestamp() where id = c.id;
+    else
+      delete from public.workspaces where id = gone;
+    end if;
+    s2 := pg_temp.sign_in(v);
+    got := pg_temp.call(v, k, s2);
+    own := (select id from public.workspaces where owner_id = v);
+    perform pg_temp.ok(r || ', and in no other: a bot in a workspace of their own', got like '@helper in %' and (pg_temp.bot(v, k, own)).id is not null, got);
+    f := pg_temp.call(v, k, s2) || pg_temp.call(v, k, s2);
+    perform pg_temp.ok(r || ': the second call and the third answer the same', f = got || got, f);
+    f := pg_temp.call(v, k, pg_temp.sign_in(v));
+    perform pg_temp.ok(r || ': and so does the next sign-in', f = got and (select count(*) from public.agents where workspace_id = own and handle like 'helper%') = 1, f);
+    perform pg_temp.ok(r || ': the page says where it is', pg_temp.ask(v, k)->>'chosen' = own::text and pg_temp.ask(v, k)->'connected'->>'workspace_id' = own::text, pg_temp.ask(v, k)::text);
+    if r = 'removed, in use' then
+      f := pg_temp.call(v, k, s1) || pg_temp.call(v, k, s1);
+      perform pg_temp.ok('a sign-in from before they were removed is not put into the other one', f like '28000 mcp_moved%28000 mcp_moved%', f);
+    end if;
+  end loop;
+
+  -- `v` has a workspace of their own now, and the assistant is there.
+  gone := pg_temp.workspace(o, 'Gone', '6 days');
+  insert into public.workspace_members (workspace_id, user_id, role) values (gone, v, 'admin');
+  perform pg_temp.choose(v, k, gone); s1 := pg_temp.sign_in(v); got := pg_temp.call(v, k, s1);
+  update public.workspace_members set role = 'member' where workspace_id = gone and user_id = v;
+  s2 := pg_temp.sign_in(v);
+  got := got || ', ' || pg_temp.call(v, k, s1) || ', ' || pg_temp.call(v, k, s2) || ', ' || pg_temp.call(v, k, s2);
+  perform pg_temp.ok('made a member where it is: it stays, at every call and for a new sign-in', got = '@helper in Gone, @helper in Gone, @helper in Gone, @helper in Gone', got);
+  perform public.hub_revoke_connector(o, (pg_temp.bot(v, k, gone)).id, 'test');
+  update public.connectors set revoked_at = clock_timestamp() where id = (pg_temp.bot(v, k, gone)).id;
+  got := pg_temp.call(v, k, s2); f := pg_temp.call(v, k, s2);
+  perform pg_temp.ok('then revoked: a sign-in from before is refused at every call', got like '28000 this bot was revoked%' and f = got, f);
+  s3 := pg_temp.sign_in(v);
+  got := pg_temp.call(v, k, s3); f := pg_temp.call(v, k, s3);
+  perform pg_temp.ok('one from after can''t add one there, and is told to choose at every call', got like '42501 workspace_choose%' and f = got, f);
+  update public.workspace_members set role = 'admin' where workspace_id = gone and user_id = v;
+  got := pg_temp.call(v, k, s3); f := pg_temp.call(v, k, s3);
+  perform pg_temp.ok('admin again: that sign-in connects it, at every call', got = '@helper in Gone' and f = got, got || f);
+  delete from public.workspaces where id = gone;
+  got := pg_temp.call(v, k, s3); f := pg_temp.call(v, k, s3);
+  perform pg_temp.ok('the workspace it is in is deleted and they have another: told to choose at every call', got like '42501 workspace_choose%' and f = got, f);
+  perform pg_temp.choose(v, k, own); s4 := pg_temp.sign_in(v);
+  got := pg_temp.call(v, k, s4); f := pg_temp.call(v, k, s4);
+  perform pg_temp.ok('and once they have, it has its bot there back', got like '@helper in %' and f = got and (select count(*) from public.agents where workspace_id = own and handle like 'helper%') = 1, f);
+  got := pg_temp.call(v, k, s3);
+  perform pg_temp.ok('not so for the sign-in from before', got like '28000 mcp_moved%', got);
+
+  -- 11. The rows go ------------------------------------------------------------------------------------------------------------
   select array_agg(secret_id) into strict ids from private.mcp_connectors where user_id = u;
   delete from private.mcp_connectors where user_id = u;
   perform pg_temp.ok('and every token leaves the Vault with them', cardinality(ids) > 3 and not exists (select 1 from vault.secrets where id = any (ids)), cardinality(ids)::text);

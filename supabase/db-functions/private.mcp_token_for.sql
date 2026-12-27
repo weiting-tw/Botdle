@@ -74,13 +74,17 @@ begin
     raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it'
       using errcode = '28000';
   end if;
-  since := case when prev.workspace_id = ws then m.signed_in_after else coalesce(mine.chosen_at, prev.revoked_at) end;
+  -- Also after a revoke: a sign-in from before it was for the workspace that bot was in.
+  since := case when prev.workspace_id = ws then m.signed_in_after else greatest(mine.chosen_at, prev.revoked_at) end;
   r := private.mcp_bot_in(p_user_id, p_client_id, ws);
   if prev.workspace_id <> ws then
     perform private.mcp_put_away(m);
   end if;
   -- Everything before these is over for this assistant.
   delete from private.mcp_workspace_choices x where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at < mine.chosen_at;
+  -- It goes elsewhere when what was chosen is no good and they have no other: the next call has to find it there.
+  update private.mcp_workspace_choices x set workspace_id = ws
+   where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at = mine.chosen_at and x.workspace_id is distinct from ws;
 
   -- It has been there before: the same bot, with its name, its channels and what waits for it.
   tok := private.mcp_usable_token(r);
