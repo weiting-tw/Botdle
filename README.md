@@ -7,5 +7,8 @@
 | 1. 挑訊息 | ![](1-pick-phone.png) | ![](1-pick-desktop.png) |
 | 往下捲 | ![](1b-pick-end-phone.png) | ![](1b-pick-end-desktop.png) |
 | 2. 預覽 | ![](2-preview-phone.png) | ![](2-preview-desktop.png) |
-| 往下捲 | ![](2b-preview-end-phone.png) | 不用捲 |
 | 3. 送出後的紀錄 | ![](3-record-phone.png) | ![](3-record-desktop.png) |
+
+預覽的深色和英文（手機）：
+
+![](2-preview-phone-dark.png) ![](2-preview-phone-en.png)
