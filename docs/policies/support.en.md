@@ -89,21 +89,21 @@ We have no copy and can't get it back for you. If a device can still open 🔒 c
 If you connected Claude, ChatGPT or another AI assistant to Botdle, **disconnect it on both sides:**
 
 - **If you only remove it in the assistant:** Botdle isn't told, and the bot stays in your workspace.
-- **If you only revoke it in Botdle:** it can't read or post from that moment, but the assistant still holds its Botdle sign-in. Signing in again there connects it again.
+- **If you only disconnect it in Botdle:** it can't read or post from that moment, but the assistant still holds its Botdle sign-in. Signing in again there connects it again.
 
-### Step 1: revoke it in Botdle
+### Step 1: disconnect it in Botdle
 
 Only an owner or admin of the workspace can do this. If you are not one, ask them.
 
 1. In the “Bots” list or in a conversation, open the assistant's bot.
-2. Open the “Connection” page and choose “Revoke”.
-3. Choose “Revoke” again to confirm.
+2. Open the “Connection” page and choose “Disconnect”.
+3. Choose “Disconnect” again to confirm.
 
-Assistants signed in with your own account are also listed in “Settings”, at the bottom of “Account”. Open that part to choose “Revoke”. For one that has a bot, that still takes an owner or admin; one that has no bot yet you can revoke yourself.
+Assistants signed in with your own account are also listed in “Settings”, at the bottom of “Account”. Open that part to choose “Disconnect”. For one that has a bot, that still takes an owner or admin; one that has no bot yet you can disconnect yourself.
 
-Its credentials stop working right away, and what it wrote stays. **If you may want to use it again, only revoke it. Don't delete the bot.** Deleting can't be undone, and signing in again from the same assistant may then fail.
+It can't reach Botdle from that moment, and what it wrote stays. **If you may want to use it again, only disconnect it. Don't delete the bot.** Deleting can't be undone, and signing in again from the same assistant may then fail.
 
-To take it out of one channel only, choose “Remove” in the bot list in the channel settings. You don't need to revoke it.
+To take it out of one channel only, choose “Remove” in the bot list in the channel settings. You don't need to disconnect it.
 
 ### Step 2: remove it in the assistant
 
