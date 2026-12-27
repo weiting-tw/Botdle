@@ -2175,7 +2175,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   T.message_reactions = [{ message_id: "all", channel_id: CH, emoji: "👀", agent_id: "b4", user_id: null, created_at: iso(20) }, { message_id: "all", channel_id: CH, emoji: "👀", agent_id: null, user_id: "u2", created_at: iso(20) }];
   await enter(b); await settled($);
   const row = $('[data-id="all"]'), box = row.locator(":scope > .chain > details.box"), line = box.locator(":scope > summary"), rows = box.locator(".target"), add = row.locator(".adds button");
-  const flat = async (n) => (await n.innerText()).replace(/\s+/g, " ").trim(), says = zh ? "24 個 bot：1 個等你核准 · 2 個卡住 · 1 個失敗 · 20 個不用處理" : "24 bots: 1 waiting for your approval · 2 stuck · 1 failed · 20 need nothing";
+  const flat = async (n) => (await n.innerText()).replace(/\s+/g, " ").trim(), says = zh ? "24 個 bot：1 個等你核准 · 2 個卡住 · 1 個失敗 · 20 個不用處理" : "24 bots: 1 to approve · 2 stuck · 1 failed · 20 fine";
   say("one line says how many there are, and how many of them need someone", await flat(line) === says, await flat(line));
   const lines = () => line.evaluate((n) => { const text = n.querySelector("span:not(.icon)"), c = getComputedStyle(text); return Math.round(text.getBoundingClientRect().height / parseFloat(c.lineHeight)); });
   say("... two lines of it at most, though there are 24", await lines() <= (phone ? 2 : 1), await lines());
@@ -2188,7 +2188,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
 
   await line.focus(); await page.keyboard.press("Enter"); await rows.first().waitFor();
   if (engine === "chromium") say("opened with the keyboard: a screen reader hears that, and the same numbers", await told() === `${says}|true`, await told());
-  const heads = async () => (await box.locator(".group-head").allInnerTexts()).join(" | "), wanted = zh ? "等你核准（1） | 卡住（2） | 失敗（1） | 處理中（3） | 正常等待，不用處理（11） | 看過或結束（6）" : "Waiting for your approval (1) | Stuck (2) | Failed (1) | Working on it (3) | Waiting as usual, nothing to do (11) | Read or done (6)";
+  const heads = async () => (await box.locator(".group-head").allInnerTexts()).join(" | "), wanted = zh ? "等你核准（1） | 卡住（2） | 失敗（1） | 處理中（3） | 正常等待，不用處理（11） | 看過或結束（6）" : "To approve (1) | Stuck (2) | Failed (1) | Working on it (3) | Waiting as usual, nothing to do (11) | Read or done (6)";
   say("the groups come in order with their numbers, and every bot is in one of them", await heads() === wanted && await rows.count() === 24, await heads());
   say("the button is in the bot's row now, once", await add.isHidden() && await box.locator(".add-it button").filter({ visible: true }).count() === 1);
   const tints = await box.locator(".group").evaluateAll((all) => all.map((n) => [n.className.match(/asks|stuck|fail|work|wait|done/)[0], getComputedStyle(n).backgroundColor])), plain = tints.at(-1)[1];
