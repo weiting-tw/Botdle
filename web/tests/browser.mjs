@@ -1452,7 +1452,7 @@ for (const [name, options, to, words, late] of [
   ["while they type", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效", "typing"],
   ["the button much later", {}, "#error=access_denied&error_code=otp_expired", "這個登入連結已經失效", "slow"],
 ]) await part(`a link that did not work, 390 by 664, ${name}`, { signedIn: false, ...PHONE, viewport: { width: 390, height: 664 }, ...options }, async (b) => {
-  const { page, $, p, context } = b, what = `a link that did not work, 390 by 664, ${name}`, msg = $("#login-msg"), top = () => page.evaluate(() => scrollY);
+  const { page, $, p, context } = b, what = `a link that did not work, 390 by 664, ${name}`, msg = $("#login-msg"), top = () => $("#login").evaluate((n) => n.scrollTop); // it scrolls, not the page
   const inView = () => msg.evaluate((n) => { const r = n.getBoundingClientRect(); return n.textContent !== "" && r.top >= 0 && r.bottom <= innerHeight + .5; });
   let go; const wait = new Promise((ok) => { go = ok; });
   p.passkeys = []; await context.addInitScript(knowsPasskeys, [true]);
@@ -1467,6 +1467,8 @@ for (const [name, options, to, words, late] of [
   if (!late) check(`${what}: it can be read, below the button`, await until(async () => (await msg.innerText()).includes(words) && await inView(), 5000), [await msg.innerText(), await msg.boundingBox(), await top()]);
   await page.waitForTimeout(1200); // longer than the page waits for the button
   check(`${what}: the page ${late ? "stays where it was when the button comes" : "went there once"}`, await times() === (late === "typing" ? 0 : 1) && (!late || await top() === before), [await times(), before, await top()]);
+  if (!late) check(`${what}: which is a way down`, await top() > 0, await top());
+  check(`${what}: and the keyboard is where it was`, await page.evaluate(() => document.activeElement.id) === (late === "typing" ? "email" : ""), await page.evaluate(() => document.activeElement.id));
   await shot(b, `link-failed-${name.replace(/\W+/g, "-")}`);
 });
 await part("loading, the server takes the button of the mail and never answers", { signedIn: false, ...PHONE, fine: /ERR_ABORTED|aborted|timed out/i }, async (b) => {
