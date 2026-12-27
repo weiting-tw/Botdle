@@ -25,7 +25,8 @@ const ofRoster = (h) => h.key.startsWith("roster:"); // over as soon as the serv
 //   holds  why nothing may be written there, until a person has compared: [{ code, key, who }]
 //   sure   keys of the holds that were compared
 //   seen   { from, ids }: the newest messages that were read here
-//   owes   people who came in and don't have the older keys yet, for whoever let them in
+//   owes   people who came in and don't have all of the older keys yet, for whoever let them in
+//   given  { a person's key: the oldest epoch they were given so far }, for those in owes
 //   late   { before, from, ids }: at the last change of the key, see #late
 const BOOK = "botdle.e2e"; // { channel id: { person's id: what is above } }
 const readBook = () => { try { return JSON.parse(localStorage.getItem(BOOK)) ?? {}; } catch { return {}; } };
@@ -38,6 +39,7 @@ export class Rooms {
   #opened = new Map(); // message id -> { s, what }: opened once is enough
   #version = 0;
 
+  #waiting = new Set(); // channels whose older keys were not given to this person yet
   #tell; // what is known about a channel may have changed: whoever shows it looks again
   constructor(sb, identity, tell = () => {}) { this.#sb = sb; this.#me = identity; this.#user = identity.contact.id; this.#tell = tell; }
 
@@ -97,12 +99,19 @@ export class Rooms {
     }
   }
   // One change to a channel here, written down before anything else goes on. Another tab may
-  // have changed it: then it is read again and the change is made anew.
+  // have changed it: then it is read again and the change is made anew. A refusal is written down
+  // when it stopped the channel. Any other changed nothing, and saving would only make other tabs read it again.
   async #change(id, change) {
     for (let again = false; ; again = true) {
-      const room = this.#rooms.get(id);
+      const room = this.#rooms.get(id), over = ({ forked, removed }) => forked || removed, was = over(room.channel);
       let failed = null, result;
-      try { result = await change(room.channel); } catch (e) { if (!(e instanceof E2EError)) throw e; failed = e; } // also written down: it may have stopped
+      try { result = await change(room.channel); } catch (e) { if (!(e instanceof E2EError)) throw e; failed = e; }
+      if (failed && over(room.channel) === was) {
+        if (await device.isCurrent(this.#user, id, room.revision)) throw failed;
+        if (again) throw new device.StaleError();
+        await this.#reread(id);
+        continue;
+      }
       try { room.revision = await device.saveChannel(this.#user, id, room.channel.save(), room.revision); } catch (e) {
         if (!(e instanceof device.StaleError) || again) throw e;
         await this.#reread(id);
@@ -215,13 +224,20 @@ export class Rooms {
       this.#sb.from("e2e_history").select("epoch,history").eq("channel_id", id).then(must)]);
     for (const { epoch, delivery } of grants.reverse()) {
       const history = given.find((g) => g.epoch === epoch)?.history ?? null;
-      if (!delivery.w && !history) return; // not given yet: the manager's page does it while it is open
+      if (!delivery.w && !history) { this.#waiting.add(id); return; } // not given yet: the manager's page does it while it is open
       const fits = this.#fits(delivery);
       try { await this.#change(id, (c) => c.acceptHistory(delivery, fits ? null : history)); } catch (e) {
-        if (!fits && code(e) === "unwrap_failed") return; // made for the keys from before: the same as not given yet
+        if (!fits && code(e) === "unwrap_failed") { this.#waiting.add(id); return; } // made for the keys from before: the same as not given yet
+        if (code(e)) this.#waiting.delete(id); // refused: nobody's page brings it
         throw e;
       }
     }
+    this.#waiting.delete(id);
+  }
+  // Is the key of this epoch one that somebody else who manages the channel has yet to pass on?
+  #comes(id, epoch) {
+    const { channel } = this.#rooms.get(id) ?? {};
+    return this.#waiting.has(id) && !channel.forked && !channel.removed && epoch < channel.oldest && channel.roster.some((m) => m.manage && refOf(m) !== this.#me.ref);
   }
 
   // ---- getting in ----
@@ -303,7 +319,10 @@ export class Rooms {
     // People who come later may read what was said before; bots may not. Written down
     // first, so that a lost connection only puts it off.
     const came = this.roster(id).filter((m) => m.kind === "person" && !before.some((b) => refOf(b) === refOf(m) && b.enc === m.enc));
-    if (came.length) this.#write(id, { owes: [...new Set([...this.#page(id).owes ?? [], ...came.map(refOf)])] });
+    if (came.length) {
+      const { owes = [], given = {} } = this.#page(id);
+      this.#write(id, { owes: [...new Set([...owes, ...came.map(refOf)])], given: Object.fromEntries(Object.entries(given).filter(([enc]) => !came.some((m) => m.enc === enc))) });
+    }
     this.#release(id, ofRoster);
     await this.#saveState();
     await this.#payHistory(id).catch((e) => console.warn("🔒 history", code(e) ?? e?.code ?? e?.name)); // look() tries again
@@ -318,16 +337,27 @@ export class Rooms {
     }
     await this.#taken(id, upload);
   }
+  // As far as this device has the older keys itself. While it still waits for some, they stay owed, and what
+  // the server has taken is not sent again.
   async #payHistory(id) {
     const { owes } = this.#page(id), { channel } = this.#rooms.get(id) ?? {};
-    if (!owes?.length || channel.forked || channel.removed) return;
-    for (const ref of owes) if (channel.roster.some((m) => refOf(m) === ref)) await this.#giveHistory(id, channel, ref);
-    this.#write(id, { owes: [] });
+    if (!owes?.length || !channel?.latest || channel.forked || channel.removed) return;
+    const left = channel.roster.filter((m) => owes.includes(refOf(m))), all = channel.oldest === 1; // before giving: more may come meanwhile
+    for (const m of left) await this.#giveHistory(id, channel, m);
+    // The roster may have changed on the way: who left is owed nothing, and new keys still are.
+    const roster = this.roster(id), now = this.#page(id);
+    const still = now.owes.filter((ref) => { const m = roster.find((x) => refOf(x) === ref); return m && !(all && left.some((x) => x.enc === m.enc)); });
+    if (still.length < now.owes.length) this.#write(id, { owes: still, given: still.length ? now.given : {} });
   }
-  async #giveHistory(id, channel, ref) {
-    for (let epoch = channel.latest - 1; epoch >= channel.oldest; epoch--) {
-      must(await this.#sb.rpc("e2e_add_history", { p_channel_id: id, p_epoch: epoch, p_history: await channel.makeHistory(epoch, ref) }));
-    }
+  async #giveHistory(id, channel, { enc, ...m }) {
+    const from = this.#page(id).given?.[enc] ?? channel.latest;
+    let to = from;
+    try {
+      for (let epoch = from - 1; epoch >= channel.oldest; epoch--) {
+        must(await this.#sb.rpc("e2e_add_history", { p_channel_id: id, p_epoch: epoch, p_history: await channel.makeHistory(epoch, refOf(m)) }));
+        to = epoch;
+      }
+    } finally { if (to < from) this.#write(id, { given: { ...this.#page(id).given, [enc]: to } }); }
   }
   // Who holds the key and shouldn't any more, as the server tells it. A person decides.
   async outdated(id) { return must(await this.#sb.rpc("e2e_outdated", { p_channel_id: id })); }
@@ -362,7 +392,7 @@ export class Rooms {
         }
         if (!what) {
           if (!code(e)) throw e;
-          Object.assign(m, { body: "", closed: code(e) });
+          Object.assign(m, { body: "", closed: code(e) === "unknown_epoch" && this.#comes(id, headerOf(m.e2e.h).epoch) ? "waiting" : code(e) });
           continue; // not kept: it may open once the keys are here
         }
       }

@@ -1101,7 +1101,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .device-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .set-fold { border-top: 1px solid var(--line); } .set-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; font-size: 15px; list-style: none; } .set-fold > summary::-webkit-details-marker { display: none; }
 .set-fold > summary::after { --i: var(--next); content: ""; width: 18px; height: 18px; flex: none; margin-left: auto; background: var(--muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); } .set-fold[open] > summary::after { transform: rotate(-90deg); }
-#passkeys { display: grid; gap: 8px; justify-items: start; } #passkeys[hidden] { display: none; } #passkeys > :is(h3, p, .set-list) { justify-self: stretch; margin-bottom: 0; } #passkeys-msg:empty { display: none; } #passkeys-add { margin: 4px 0; }
+#passkeys { display: grid; gap: 8px; justify-items: start; } #passkeys[hidden] { display: none; } #passkeys > :is(h3, p, .set-list) { justify-self: stretch; margin-bottom: 0; } #passkeys-msg:empty { display: none; } #passkeys-add { margin: 4px 0; } #passkeys-note { padding: 12px 16px; border-radius: 14px; background: var(--mist); font-size: 14px; line-height: 1.6; } #passkeys small.old { color: var(--warn); }
 .passkey-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; } #passkeys li.set-row { flex-wrap: wrap; } #passkeys li.set-row > :first-child { flex: 1 1 200px; } .passkey-do { flex: none; display: flex; gap: 8px; margin-left: auto; } .passkey-do button { min-height: 44px; } .passkey-name > input { flex: 1 1 220px; min-width: 0; width: auto; }
 .set-value { min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--muted); }
 #set-look > .help { margin: 16px 0 0; }
@@ -1125,12 +1125,12 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #set-push ul { margin: 0; padding: 0 0 0 1.2em; } #set-push li { margin: 6px 0; line-height: 1.5; } #push-know { margin-bottom: 16px; }
 #set-push details { border-top: 1px solid var(--line); } #set-push summary { min-height: 44px; padding: 10px 0; line-height: 24px; font-weight: 600; cursor: pointer; }
 #channel-push .limit { flex-wrap: nowrap; justify-content: space-between; cursor: pointer; } #channel-push .toggle { flex: none; }
-#push-note, #passkey-tip { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--mist); font-size: 14px; }
-#push-note p, #passkey-tip p { flex: 1 1 20em; min-width: 0; margin: 0; line-height: 1.5; }
-@media (max-width: 760px) { #push-note, #passkey-tip { padding: 8px 16px; } #push-note p, #passkey-tip p { flex-basis: 100%; } }
+#push-note, #passkey-tip, #locked-tip { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--mist); font-size: 14px; }
+#push-note p, #passkey-tip p, #locked-tip p { flex: 1 1 20em; min-width: 0; margin: 0; line-height: 1.5; }
+@media (max-width: 760px) { #push-note, #passkey-tip, #locked-tip { padding: 8px 16px; } #push-note p, #passkey-tip p, #locked-tip p { flex-basis: 100%; } }
 #passkey-tip #passkey-tip-msg { flex-basis: 100%; } #passkey-tip-msg:empty { display: none; }
-#guide:not([hidden]) ~ #passkey-tip { display: none; } /* one thing at a time */
-@media (max-height: 480px) { #push-note, #passkey-tip { display: none; } } /* a phone with its keyboard up: the text box and the messages come first */
+#guide:not([hidden]) ~ #passkey-tip, :is(#e2e-note, #push-note, #guide, #passkey-tip):not([hidden]) ~ #locked-tip { display: none; } /* one thing at a time */
+@media (max-height: 480px) { #push-note, #passkey-tip, #locked-tip { display: none; } } /* a phone with its keyboard up: the text box and the messages come first */
 
 /* ---- one file: over everything, or beside the conversation ---- */
 #viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--paper); }
@@ -1353,4 +1353,5 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .e2e-way { display: grid; gap: 12px; } .e2e-or { text-align: center; font-size: 14px; color: var(--muted); }
 .e2e-also { display: grid; gap: 4px; margin: 12px 0; } #e2e-body .e2e-also .help { padding-left: 28px; }
 .e2e-way .error:empty { display: none; }
+.e2e-none { display: grid; gap: 8px; justify-items: start; padding: 12px 16px; border-radius: 14px; background: var(--mist); font-size: 14px; line-height: 1.6; } .e2e-none:empty { display: none; } .e2e-none button { min-height: 44px; }
 .e2e-old { display: grid; gap: 6px; } .e2e-old[hidden] { display: none; } .e2e-old li { overflow-wrap: anywhere; }

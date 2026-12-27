@@ -145,6 +145,8 @@
 | AI 助理登入的請求編號 | localStorage | 登入後讀回就刪 | `web/oauth/consent/consent.js:38`；`web/app.js:5512-5513` |
 | 還沒送出的草稿、連線碼、配對碼、使用者編號 | sessionStorage | 讀回、登出或關閉分頁時刪除 | `web/app.js:5130-5151`、`:4631-4665`、`:5456-5479`、`:5575-5597`、`:5606` |
 | 這台裝置有沒有開通知：開啟的人的帳號編號；有沒有回答過開啟通知的提示 | localStorage（`botdle.push`、`botdle.push.asked`） | 編號到關掉通知或登出；提示的到使用者清除 | `web/push.js:16-22`、`:265-266` |
+| 換過 🔒 鑰匙後，哪幾支 passkey 是舊的：passkey 編號、帳號編號 | localStorage（`botdle.old-passkeys.`） | 到那支 passkey 刪除，下次看清單時清掉；登出後仍留著 | `web/secret.js` 的 `keepOld` |
+| 已經在哪一次登入提醒過「這台裝置還沒打開 🔒 頻道」：帳號編號、登入時間 | localStorage（`botdle.locked-tip`） | 登出後仍留著；下次提醒時換成新的 | `web/app.js` 的 `tellLocked` |
 | bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
 | 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5537-5547` |
 | 🔒 哪些頻道是端對端、是否停用 | localStorage 和 IndexedDB。只有編號和狀態，沒有名稱、鑰匙或訊息 | **登出後仍留著**，避免下次被騙送出明文；到使用者清除瀏覽器資料 | `web/e2e/rooms.js:18-29`、`:47`；`docs/e2e-encryption.md:183-191` |

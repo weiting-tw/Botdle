@@ -191,23 +191,30 @@ async function needed(sb) {
 }
 
 // ---- the list in the account settings ----
-// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), me(), stillIn, added(), opens(), changed() }
+// what: { sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email(), me(), stillIn, added(), opens(), changed(), hasKeys(), old(), left(ids) }
 // opens: the ids of those that open 🔒 channels too, null for an account that has none. changed: one of these was deleted.
+// hasKeys: whether the account has keys for 🔒 channels. old: the ids of those that still carry keys that are over; left: all the ids there are now.
 export function openPasskeys(what) {
   const { sb, el, ask, ago, friendly, toast, stillIn } = what, box = $("passkeys");
-  let got = null, bad = null, run = 0, renaming = null, busy = false;
+  let got = null, bad = null, run = 0, renaming = null, busy = false, loading = null;
+  let last = null; // the one that was added last on this page, while it may not open 🔒 channels: { id, opens: false or null }
   const by = (a, b) => new Date(b.created_at) - new Date(a.created_at);
   const opens = (x) => !!what.opens?.()?.has(x.id);
   const nameOf = (x) => x.friendly_name || "Passkey";
 
-  async function load() {
+  const isOld = (x) => !!what.old?.()?.has(x.id);
+  // What to say of the one that was just added. Only to who has keys, and until it does open them.
+  const note = () => !last || !what.hasKeys?.() ? null : last.opens === false ? "passkeys.added.no" : "passkeys.added.unsure";
+
+  const load = () => (loading = read());
+  async function read() {
     const mine = ++run;
     box.hidden = false;
     if (!got) box.replaceChildren(el("h3", {}, t("passkeys.title")), el("p", { class: "muted" }, t("loading")));
     const { data, error } = await sb.auth.passkey.list().catch((e) => ({ error: e }));
     if (mine !== run) return;
     if (error?.code === "session_not_found") stillIn();
-    if (error || !Array.isArray(data)) { got = null; bad = error ?? new Error("no answer"); } else { got = [...data].sort(by); bad = null; }
+    if (error || !Array.isArray(data)) { got = null; bad = error ?? new Error("no answer"); } else { got = [...data].sort(by); bad = null; what.left?.(got.map((x) => x.id)); }
     draw();
   }
   // With the time of day while it is new: enough to know whether it was them.
@@ -227,7 +234,8 @@ export function openPasskeys(what) {
     }
     return el("li", { class: "set-row", "data-id": x.id },
       el("span", {}, el("span", { class: "passkey-title" }, name, fresh(x) && el("span", { class: "pill ok" }, t("passkeys.new"))),
-        el("small", {}, t("passkeys.times", { day: added(x), used: x.last_used_at ? t("passkeys.used", { ago: ago(x.last_used_at) }) : t("passkeys.unused") })), opens(x) && el("small", { class: "opens" }, t("passkeys.opens"))),
+        el("small", {}, t("passkeys.times", { day: added(x), used: x.last_used_at ? t("passkeys.used", { ago: ago(x.last_used_at) }) : t("passkeys.unused") })), opens(x) && el("small", { class: "opens" }, t("passkeys.opens")),
+        isOld(x) && el("small", { class: "old" }, t("passkeys.old"))),
       el("span", { class: "passkey-do" }, button(t("passkeys.rename"), name, () => { renaming = { id: x.id, value: name }; draw(); const i = box.querySelector("form input"); i.focus(); i.select(); }, { class: "rename" }),
         button(t("passkeys.delete"), name, (e) => remove(x, e.currentTarget), { class: "danger" })));
   }
@@ -238,9 +246,10 @@ export function openPasskeys(what) {
       box.replaceChildren(head, el("p", { class: "error", role: "alert" }, t("passkeys.failed", { why: friendly(bad) })), el("button", { type: "button", onclick: load }, t("retry")));
       return;
     }
+    const about = note() && got.some((x) => x.id === last.id && !opens(x)) && el("p", { id: "passkeys-note" }, t(note()));
     const typing = box.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
     box.replaceChildren(head,
-      ...(got.length ? [el("ul", { class: "set-list" }, got.map(row)), el("p", { class: "help" }, t("passkeys.help"))] : [el("p", { class: "help" }, t("passkeys.none"))]),
+      ...(got.length ? [el("ul", { class: "set-list" }, got.map(row)), el("p", { class: "help" }, t("passkeys.help"))] : [el("p", { class: "help" }, t("passkeys.none"))]), ...(about ? [about] : []),
       el("button", { type: "button", id: "passkeys-add", onclick: () => add(), disabled: busy }, t(busy ? "passkeys.adding" : "passkeys.add")),
       el("p", { id: "passkeys-msg", class: "error", role: "alert" }));
     if (typing) box.querySelector("form input")?.focus();
@@ -253,14 +262,15 @@ export function openPasskeys(what) {
   // at: where it says why it did not work.
   async function add(at = "passkeys-msg") {
     if (busy) return;
-    busy = true; draw();
-    let error = null, made = null, closed = false;
+    busy = true; last = null; draw();
+    let error = null, made = null, closed = false, can = null;
     try {
       const first = async () => { closed = !await confirmMe({ ...what, email: what.email() }); return !closed; };
       // What it gives for 🔒 is not kept: some programs only set that up when it is asked for here.
       const register = async () => {
         try {
-          const { challengeId, payload } = await make(sb);
+          const { challengeId, payload, opens: says } = await make(sb);
+          can = says;
           ({ data: made, error } = await sb.auth.passkey.verifyRegistration({ challengeId, credential: payload }));
         } catch (e) { made = null; error = e; }
       };
@@ -278,13 +288,17 @@ export function openPasskeys(what) {
       // Auth names it after the app that keeps it, when it knows that one.
       const own = deviceName(navigator.userAgent);
       if (nameOf(made) === "Passkey" && own !== t("devices.unknown")) await sb.auth.passkey.update({ passkeyId: made.id, friendlyName: own }).catch(() => { /* it is called Passkey then */ });
-      what.added(); toast(t("passkeys.added"));
+      if (can !== true) last = { id: made.id, opens: can };
+      what.added();
+      if (note()) toast(`${t("passkeys.added")}\n${t(note())}`, 12000); else toast(t("passkeys.added")); // it stays under the list too
       await load();
     } else {
       draw();
       if (error) {
         if (error.code === "session_not_found") stillIn();
-        say($(at), () => why(error, "add", friendly) || "");
+        if (at === "passkeys-msg") await loading; // the list may still be on its way, and is drawn over it
+        const place = $(at), words = () => why(error, "add", friendly) || "";
+        if (place) say(place, words); else if (words()) toast(words(), 8000); // no list: it couldn't be read
       }
     }
     if (visible()) $("passkeys-add")?.focus();
@@ -326,5 +340,5 @@ export function openPasskeys(what) {
     if (got?.length !== 0 || await needed(sb) !== false || !may()) return;
     say($("passkey-tip-msg"), () => ""); $("passkey-tip").hidden = false;
   }
-  return { load, draw, offer, any: () => !!got?.length };
+  return { load, draw, offer, add: () => add(), any: () => !!got?.length };
 }

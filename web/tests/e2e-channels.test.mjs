@@ -330,6 +330,13 @@ store(await botSays("written long ago, really"), { sender_agent_id: HELPER }); a
 check("a message with the old key that comes late is marked", screen().includes("written long ago") && screen().includes("晚到"));
 check("those from before aren't", screen().split("晚到").length === 2, screen().split("晚到").length);
 
+// --- one whose key is still to come. When it is one of those is in the part about older keys, below.
+{ const { LOCALES } = await import(path.join(tmp, "i18n.js")), { rooms } = S.secret, says = (name) => Object.values(LOCALES).map((l) => l.text[name]);
+  rooms.open = async (id, all) => { for (const m of all) Object.assign(m, { body: "", closed: "waiting" }); }; await read();
+  check("a message whose key is still to come: the page says what it waits for", screen().includes(says("e2e.closed.waiting")[0]) && !screen().includes(says("e2e.closed.nokey")[0]), screen().slice(-200));
+  check("... in both languages, and only there", /頻道管理者打開 Botdle/.test(says("e2e.closed.waiting")[0]) && /manages this channel opens Botdle/.test(says("e2e.closed.waiting")[1]) && !says("e2e.closed.nokey").some((x) => x.includes("Botdle")));
+  delete rooms.open; await read(); }
+
 // --- new device: the state brings the channel back, a person confirms it
 await S.secret.rooms.look(ROOM);
 kept.rooms.clear(); w.localStorage.removeItem("botdle.e2e");
@@ -354,6 +361,7 @@ const stops = async (name) => {
 const mine4 = await annChannel.prepareGrant(annChannel.roster.filter((m) => m.kind === "person"));
 await S.secret.rooms.remove(ROOM, [helper.ref]); await put(ROOM, mine4);
 await stops("another roster for the same epoch (other_roster)");
+check("that it stopped is stored on this device", kept.rooms.get(`${ME}/${ROOM}`).saved.fork?.epoch === 4, JSON.stringify(kept.rooms.get(`${ME}/${ROOM}`).saved.fork));
 await $("e2e-note").querySelector("button").click(); await wait(100);
 check("it says who signed the other one, and shows the code to compare", $("e2e-body").textContent.includes("Ann") && $("e2e-body").querySelector(".e2e-code"), $("e2e-body").textContent.slice(0, 200));
 kept.keys.set(ME, me); await S.secret.reload(); await read();
@@ -461,13 +469,13 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
     } });
   const load = (identity) => { kept.keys.set(identity.contact.id, identity); return new Rooms(sbOf(identity.contact.id), identity).load(); };
   const fresh = (identity) => { for (const k of [...kept.rooms.keys()]) if (k.startsWith(identity.contact.id)) kept.rooms.delete(k); return load(identity); }; // another device
-  const boss = await load(await make(BOSS, "person")), [zoe1, zoe2, zoe3, pat] = [await make(ZOE, "person"), await make(ZOE, "person"), await make(ZOE, "person"), await make(PAT, "person")];
+  const boss_ = await make(BOSS, "person"), boss = await load(boss_), [zoe1, zoe2, zoe3, pat] = [await make(ZOE, "person"), await make(ZOE, "person"), await make(ZOE, "person"), await make(PAT, "person")];
   const OLD = await boss.create(WS, "older"), lines = [];
   const says = async (text) => { const id = crypto.randomUUID(); lines.push(store({ id, channel_id: OLD, body: "", e2e: await boss.seal(OLD, { key: id, text, mentions: [], replyTo: null }) }, { sender_user_id: BOSS })); };
   const add = async ({ contact }) => boss.add(OLD, contact, false, e2e.safetyNumber(await e2e.fingerprint(contact)));
   const joined = async (identity) => { const rooms = await fresh(identity); await rooms.join(OLD, await boss.code(OLD)); return rooms; };
   const reads = async (rooms) => { const all = structuredClone(lines); await rooms.open(OLD, all); return all.map((m) => m.closed ? "-" : m.body).join(" "); };
-  const looks = (rooms, how = "look") => rooms[how](OLD).then(() => "fine", (e) => e.code ?? String(e));
+  const looks = (rooms, how = "look", id = OLD) => rooms[how](id).then(() => "fine", (e) => e.code ?? String(e));
   const row = (table, epoch, more) => T[table].find((x) => x.channel_id === OLD && x.epoch === epoch && Object.entries(more).every(([k, v]) => x[k] === v));
   const bend = (text) => text.slice(0, 100) + (text[100] === "A" ? "B" : "A") + text.slice(101);
   const but = async (change, then) => { const was = structuredClone(T); change(); try { return await then(); } finally { Object.assign(T, was); } };
@@ -480,6 +488,10 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
   zoe = await joined(zoe2);
   let look = await looks(zoe); got = await reads(zoe);
   check("new keys, nothing given again yet: that is waited for, and new messages are read", look === "fine" && got === "- - - four", `${look}: ${got}`);
+  // Two tabs. There is a lock for the keys from before, so every look tries it.
+  const revisionOf = () => kept.rooms.get(`${ZOE}/${OLD}`).revision, before = revisionOf(), tab = await load(zoe2);
+  await looks(zoe); await looks(zoe, "backfill");
+  check("... looking changed nothing, so nothing is stored anew, and another tab isn't behind", revisionOf() === before && !!await tab.seal(OLD, { key: crypto.randomUUID(), text: "x", mentions: [], replyTo: null }).catch(() => null));
   await boss.look(OLD); look = await looks(zoe); got = await reads(zoe);
   check("given again: the next look reads everything, though the locks for the old keys are still there", look === "fine" && got === "one two three four" && !!row("e2e_roster", 3, { ref: ZOE }).w, `${look}: ${got}`);
   const stuck = await but(() => { T.e2e_history = []; }, async () => { const rooms = await joined(zoe2); await looks(rooms); return reads(rooms); });
@@ -506,6 +518,50 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
   await refused("a changed lock of someone whose keys are the same", pat, () => { const own = row("e2e_roster", 4, { ref: PAT }); own.w = bend(own.w); }, "unwrap_failed", "- - - - five");
   await refused("another list in the place of an older one, also while waiting", zoe3, () => {
     T.e2e_history = []; Object.assign(row("e2e_grants", 4, {}), { h: row("e2e_grants", 3, {}).h }); }, "epoch_gap", "- - - - five");
+
+  // --- someone who is new and lets others in while they wait for the older keys themselves
+  const [bo, dan, eva] = await Promise.all(["d", "e", "f"].map((n) => make(uuid(n), "person")));
+  const letIn = async (rooms, id, { contact }, manage = false) => rooms.add(id, contact, manage, e2e.safetyNumber(await e2e.fingerprint(contact)));
+  const come = async (identity, id, by) => { const rooms = await load(identity); await rooms.join(id, await by.code(id)); return rooms; };
+  const tells = async (rooms, id, sender, text) => { const key = crypto.randomUUID(); return store({ id: key, channel_id: id, body: "", e2e: await rooms.seal(id, { key, text, mentions: [], replyTo: null }) }, { sender_user_id: sender.contact.id }); };
+  const open = async (rooms, id, all) => { const copy = structuredClone(all); await rooms.open(id, copy); return copy.map((m) => m.closed ?? m.body).join(" "); };
+  const passed = async (f) => { wire.length = 0; const said = await f().then(() => "", (e) => e.code ?? e.message); return wire.filter(([n]) => n === "e2e_add_history").map(([, a]) => `${a.p_history.to === e2e.refOf(bo.contact) ? "bo" : a.p_history.to === e2e.refOf(dan.contact) ? "dan" : "eva"}${a.p_epoch}`).join(" ") + said; };
+  const page = (id, who) => JSON.parse(w.localStorage.getItem("botdle.e2e"))[id][who.contact.id];
+
+  const HERE = await boss.create(WS, "passing on"), all = [await tells(boss, HERE, boss_, "one")];
+  await letIn(boss, HERE, pat); all.push(await tells(boss, HERE, boss_, "two"));
+  pays = 0; await letIn(boss, HERE, bo, true); pays = Infinity; all.push(await tells(boss, HERE, boss_, "three"));
+  const bos = await come(bo, HERE, boss);
+  const went = [await looks(bos, "look", HERE), await looks(bos, "look", HERE), await looks(bos, "backfill", HERE)].join(); got = await open(bos, HERE, all);
+  check("someone new, no older keys given yet: that is waited for, without an error or a stop", went === "fine,fine,fine" && bos.status(HERE).state === "ready" && !page(HERE, bo).holds?.length, `${went} ${JSON.stringify(bos.status(HERE))}`);
+  check("... and what can't be read yet is told apart: it is still to come", got === "waiting waiting three", got);
+  let gave = await passed(() => letIn(bos, HERE, dan)); all.push(await tells(bos, HERE, bo, "four"));
+  const dans = await come(dan, HERE, bos);
+  check("they let another one in: what they have is passed on, and the rest stays owed", gave === "dan3" && page(HERE, bo).owes.join() === e2e.refOf(dan.contact) && await open(dans, HERE, all) === "waiting waiting three four", `${gave}: ${await open(dans, HERE, all)}`);
+  gave = [await passed(() => bos.look(HERE)), await passed(() => bos.look(HERE))].join("|");
+  check("... every look after that sends nothing again", gave === "|", gave);
+  await boss.look(HERE); pays = 1; gave = await passed(() => bos.look(HERE)); pays = Infinity;
+  check("the older keys come, and passing them on breaks off half way: still owed", gave === "dan2Failed to fetch" || gave === "dan2 dan1Failed to fetch", gave);
+  gave = [await passed(() => bos.look(HERE)), await passed(() => bos.look(HERE))].join("|");
+  check("... the next look sends only what is left, and then nothing is owed", gave === "dan1|" && !page(HERE, bo).owes.length && !Object.keys(page(HERE, bo).given).length, `${gave} ${JSON.stringify(page(HERE, bo))}`);
+  got = [await looks(bos, "look", HERE), await open(bos, HERE, all), await looks(dans, "look", HERE), await open(dans, HERE, all)].join("|");
+  check("... and both read everything", got === "fine|one two three four|fine|one two three four", got);
+
+  const GONE = await boss.create(WS, "gone meanwhile"), said = [await tells(boss, GONE, boss_, "one")];
+  pays = 0; await letIn(boss, GONE, bo, true); pays = Infinity;
+  await bos.join(GONE, await boss.code(GONE)); await letIn(bos, GONE, dan); await letIn(bos, GONE, eva); await bos.remove(GONE, [e2e.refOf(dan.contact)]);
+  check("someone who has left meanwhile is owed nothing, the other one still is", page(GONE, bo).owes.join() === e2e.refOf(eva.contact), page(GONE, bo).owes);
+  gave = await passed(() => letIn(bos, GONE, dan));
+  check("... and back again, they are given what there is from the start", gave === "dan5 dan4 dan3 dan2" || gave === "dan4 dan3 dan2", gave);
+  await boss.look(GONE); gave = (await passed(() => bos.look(GONE))).split(" ").sort().join(" ");
+  check("... then each gets the rest, once", gave === "dan1 eva1" && !page(GONE, bo).owes.length, gave);
+
+  // Where nobody will bring the key, the page must not say that somebody does.
+  const evas = await come(eva, GONE, bos); await looks(evas, "look", GONE);
+  check("(she reads all of it)", await open(evas, GONE, said) === "one", await open(evas, GONE, said));
+  const without = async (change) => but(change, async () => { for (const k of [...kept.rooms.keys()]) if (k.startsWith(eva.contact.id)) kept.rooms.delete(k); const rooms = await come(eva, GONE, bos); await looks(rooms, "look", GONE); return open(rooms, GONE, said); });
+  got = [await without(() => { T.e2e_history = []; }), await without(() => { for (const h of T.e2e_history) if (h.to === eva.contact.id) h.history.w = bend(h.history.w); })].join();
+  check("a key that came and was refused isn't one that is still to come", got === "waiting,unknown_epoch", got);
 }
 
 console.log(`${results.filter(Boolean).length}/${results.length}`);

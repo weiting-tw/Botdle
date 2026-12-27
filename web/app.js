@@ -714,6 +714,7 @@ let created = null; // { id, at, shown: scrolled to, greeted: when its empty vie
 // keeps the list). So nothing goes there in plain text, also when the keys can't be loaded.
 const lockedHere = () => { try { return JSON.parse(localStorage.getItem("botdle.e2e")) ?? {}; } catch { return {}; } };
 const isLocked = (id) => !!id && (!!channelById(id)?.e2e || Object.hasOwn(lockedHere(), id) || !!S.secret?.rooms?.has(id));
+const keysLocked = () => !!S.secret && !S.secret.failed && S.secret.vault.state === "locked"; // set up on another device, not open here
 const maySay = (id) => !isLocked(id) || S.secret?.status(id).state === "ready";
 const channelMark = (id) => isLocked(id) ? el("span", { class: "i i-lock", role: "img", "aria-label": t("e2e.channel") }) : el("span", {}, "#");
 const hashName = (c) => [channelMark(c.id), ` ${c.name}`];
@@ -734,7 +735,7 @@ async function syncLocked(ch) {
   await S.secretReady;
   try { await S.secret?.rooms?.look(ch); } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // sending looks again, and stops
 }
-const CLOSED = { plain: "e2e.closed.plain", nokeys: "e2e.closed.nokeys", unknown_epoch: "e2e.closed.nokey" };
+const CLOSED = { plain: "e2e.closed.plain", nokeys: "e2e.closed.nokeys", unknown_epoch: "e2e.closed.nokey", waiting: "e2e.closed.waiting" };
 const closedText = (m) => t(CLOSED[m.closed] ?? "e2e.closed.bad");
 // Whom a message calls: the server can't read it, so the page says it.
 function calledIn(text, ch) {
@@ -1764,7 +1765,8 @@ async function openKeys() {
   const m = await passkeysPart();
   if (!m || !S.session) return null;
   return passkeys ??= m.openPasskeys({ sb, el, ask, ago, friendly, toast, openSheet, closeSheet, linkToken, email: () => S.session?.user.email, me: () => S.session?.user.id, stillIn: stillSignedIn, added: endPasskeyTip,
-    opens: () => S.secret?.opens() ?? null, changed: () => S.secret?.lookCopies() });
+    opens: () => S.secret?.opens() ?? null, changed: () => S.secret?.lookCopies(),
+    hasKeys: () => !!S.secret?.hasKeys, old: () => S.secret?.old() ?? null, left: (ids) => S.secret?.oldLeft(ids) });
 }
 const readPasskeys = async () => { await (await openKeys())?.load(); };
 // The devices stand above them, so both have to be there first.
@@ -1772,6 +1774,13 @@ async function toPasskeys() {
   await openSet("me");
   if (!setOpen("me") || $("passkeys").hidden) return;
   $("passkeys").scrollIntoView(); $("passkeys").focus({ preventScroll: true });
+}
+// Adding one from elsewhere. It starts at once: browsers open their window only shortly after a press.
+async function addPasskey() {
+  const read = openSet("me");
+  (await openKeys())?.add();
+  await read;
+  if (setOpen("me") && !$("passkeys").hidden) $("passkeys").scrollIntoView({ block: "end" });
 }
 // Right after signing in by mail, an account without a passkey is asked whether to add one: once. The answer goes with
 // the account, like that of the guide, as a passkey does: who said no on the phone is not asked again on the computer.
@@ -1782,13 +1791,31 @@ function endPasskeyTip() {
   if (!tipOver(S.session.user)) markAccount(PASSKEY_TIP + S.session.user.id, "passkey_tip", "off");
 }
 $("passkey-tip-no").addEventListener("click", () => { endPasskeyTip(); $("body").focus({ preventScroll: true }); });
-// How this sign-in was made is in its token, also after the page was loaded again. The database has the last word on the time.
-function justByMail() {
+// How and when this sign-in was made is in its token, also after the page was loaded again. The database has the last word
+// on the time. Those of the last ten minutes: [{ method, timestamp }].
+function justSignedIn() {
   try {
     const { amr } = JSON.parse(atob(S.session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return amr.some((x) => ["otp", "magiclink", "invite", "email/signup"].includes(x.method) && Date.now() - x.timestamp * 1000 < 600000);
-  } catch { return false; }
+    return amr.filter((x) => Date.now() - x.timestamp * 1000 < 600000);
+  } catch { return []; }
 }
+const justByMail = () => justSignedIn().some((x) => ["otp", "magiclink", "invite", "email/signup"].includes(x.method));
+// Signed in where the keys of 🔒 channels, made on another device, are not open yet: said once for each sign-in. Where
+// something else is asked or said at the same place, that comes first (style.css).
+const LOCKED_TIP = "botdle.locked-tip"; // the last sign-in it was said for
+function tellLocked() {
+  const [last] = justSignedIn();
+  if (!last || !keysLocked()) return;
+  const which = `${S.session.user.id} ${last.timestamp}`;
+  try { if (localStorage.getItem(LOCKED_TIP) === which) return; localStorage.setItem(LOCKED_TIP, which); } catch { /* storage may be blocked */ }
+  $("locked-tip").hidden = false;
+}
+$("locked-tip-go").addEventListener("click", () => {
+  S.secret?.open();
+  // Opened: the button that had the focus is gone with the line.
+  $("e2e-sheet")?.addEventListener("close", () => { if ($("locked-tip").hidden) $("body").focus({ preventScroll: true }); }, { once: true });
+});
+$("locked-tip-no").addEventListener("click", () => { $("locked-tip").hidden = true; $("body").focus({ preventScroll: true }); });
 async function offerPasskeyTip(guided) {
   const { user } = S.session;
   if (tipOver(user) || !justByMail()) return;
@@ -3275,6 +3302,8 @@ function dayLabel(iso) {
 }
 function emptyView() {
   if (isArchived()) return el("li", { class: "empty" }, el("p", {}, t("archived.empty")));
+  if (isLocked(S.channelId) && keysLocked()) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty.locked")),
+    el("button", { type: "button", class: "primary", onclick: () => S.secret.open() }, t("e2e.locked.go")));
   if (isLocked(S.channelId)) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty")), el("p", {}, t("e2e.empty.help")),
     S.secret?.rooms?.manages(S.channelId) ? el("button", { type: "button", class: "primary", onclick: () => openSheet("channel-sheet") }, t("e2e.empty.go")) : null);
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
@@ -7100,13 +7129,13 @@ async function loadSecret(session) {
     if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js"), held = await withPasskey;
-    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
-      changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
+    const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, addPasskey, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
+      changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
       around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
-    if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); }
+    if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); tellLocked(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
   finally { if (!gone()) withPasskey = null; } // used, or not for this account. Another run that has begun still needs it
 }
@@ -7124,7 +7153,7 @@ async function loadPush(session) {
     const { openPush } = await import("./push.js");
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
-      around: () => ({ channel: work.open ? null : S.channelId, token: S.session?.access_token, guide: !$("guide").hidden || !$("passkey-tip").hidden }),
+      around: () => ({ channel: work.open ? null : S.channelId, token: S.session?.access_token, guide: ["guide", "passkey-tip", "locked-tip"].some((id) => !$(id).hidden) }),
       go: goToChannel, changed: () => renderChannelPanel(channelById()) });
     if (gone()) return made.stop();
     S.push = made; renderSetNav(); renderChannelPanel(channelById());
@@ -7165,7 +7194,7 @@ function signedOut() {
   showLoading(null);
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu();
-  $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = true;
+  $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
   kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
