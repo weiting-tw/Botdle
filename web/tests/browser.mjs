@@ -4110,6 +4110,340 @@ await part("work, not there yet", { fine: /404/ }, async (b) => {
   check("work, not there yet: no way to it and no menu at the messages, which are there", hidden && !await $(".more-btn").count() && await $(".reply-btn").count() > 0 && call("POST", "/rest/v1/rpc/task_list").length === 1);
 });
 
+// ---- swipe to reply: a finger moves a message to the right to answer it, to the left to make it a task ----
+// In Chromium the fingers come in over the debugging protocol, so what the browser does with them itself is real too:
+// scrolling, and the click after a tap. The others have no such way: there the page is told of touches, and nothing scrolls.
+const ASIDE = { ...PHONE, viewport: { width: 390, height: 844 }, reducedMotion: "no-preference" };
+function chatting(p) {
+  const { messages, workspace_members } = p.tables, [first] = messages, person = (sender_user_id) => ({ sender_kind: "human", sender_agent_id: null, sender_user_id, hop: 0 }), mine = person(U), other = person("u2"), coder = { sender_agent_id: "a2" };
+  workspace_members.push({ user_id: "u2", workspace_id: WS, role: "member", display_name: "阿明" });
+  const files = (...names) => ({ attachments: names.map((name) => ({ path: `ws1/c/${name}`, name, mime: FILES[name].mime, size: FILES[name].body.length })) });
+  const all = [
+    ...Array.from({ length: 12 }, (_, i) => [`f${i}`, ["週末想去台中走走。", "可以，我先查車票。", "上午的車比較空。", "那就早一點出門。"][i % 4], [other, {}, coder, mine][i % 4]]),
+    ["table", "| 方案 | 房型 | 早餐 | 停車場 | 取消期限 | 評分 | 離車站多遠 | 每晚價格 | 備註 |\n|---|---|---|---|---|---|---|---|---|\n| 河邊旅店 | 雙人房 | 有供應 | 免費停車 | 三天以前 | 很不錯 | 走路十分鐘 | 兩千四百元 | 靠近公園 |"],
+    ["code", `用這一行重排：\n\`\`\`\nmake plan ${"--stop museum ".repeat(9)}\n\`\`\``, coder],
+    ["small", "| 地點 | 門票 |\n|---|---|\n| 植物園 | 免費 |"],
+    ["link", "行程放在這裡：\n\nhttps://agent.example/cb?plan=weekend", other],
+    ["photo", "這是上次拍的", { ...coder, ...files("photo.png") }],
+    ["tone", "錄了一段", { ...other, ...files("tone.wav") }],
+    ["system", "Coder 加入了", { sender_kind: "system", sender_agent_id: null, meta: { event: "bot_joined", agent_id: "a2", handle: "coder", display_name: "Coder" } }],
+    ["tasked", "找一家離車站近的旅館", other],
+    ["bot", "車票查好了：週六早上九點那班還有位子，十一點以前會到。要我先幫大家留四個位子嗎？"],
+    ["mine", "先留四個，晚上再確認人數。", mine],
+    ["other", "我可以開車去車站接大家。", other],
+    ["coder", "好，我把集合時間加進行程表。", coder],
+    ["last", "晚點見！", mine],
+  ];
+  p.tables.messages = all.map(([id, body, more], i) => ({ ...first, attachments: [], id, body, created_at: iso(4000 - i * 100), ...more }));
+  p.rpc.task_list = [{ task_id: "t1", channel_id: CH, source_message_id: "tasked", message_id: null, title: "找一家離車站近的旅館", goal_id: null, goal_name: null, state: "open", agent_id: null, agent_handle: null, claimed_until: null, handed_in: null, reason: null, reason_code: null,
+    waiting_user_id: null, waiting_agent_id: null, confirm_user_id: U, added_by_user_id: U, added_by_agent_id: null, created_at: iso(3000), state_at: iso(3000), also: [] }];
+}
+// Keeps what was ever seen beside a message, or a message out of its place, after every step of a finger.
+const watchSwipes = (page) => page.evaluate(() => {
+  window.swiped = []; const list = document.getElementById("messages");
+  new MutationObserver(() => { for (const li of list.querySelectorAll(".msg")) { const act = li.querySelector(".swipe-act"), by = parseFloat(li.style.getPropertyValue("--swipe")) || 0; if (act || by) window.swiped.push(`${li.dataset.id} ${act?.dataset.act} ${by}`); } }).observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style"] });
+});
+const chatOpen = async (b) => { chatting(b.p); await enter(b); await b.$('#messages [data-id="last"] .reply-btn').waitFor(); await settled(b.$); await watchSwipes(b.page); };
+const fingers = async ({ page }) => {
+  const cdp = engine === "chromium" && await page.context().newCDPSession(page);
+  let down = [];
+  const tell = (type, was = down) => cdp ? cdp.send("Input.dispatchTouchEvent", { type, touchPoints: down }) : page.evaluate(([type, down, was]) => {
+    type = type.toLowerCase();
+    if (type === "touchstart" && down.length === 1) window.pressed = document.elementFromPoint(down[0].x, down[0].y); // all that follows goes there, wherever the finger is
+    const target = window.pressed, point = ({ x, y, id }) => { const at = { identifier: id, target, clientX: x, clientY: y, pageX: x, pageY: y, screenX: x, screenY: y }; try { return new Touch(at); } catch { return at; } };
+    const touches = down.map(point), all = { touches, targetTouches: touches, changedTouches: (down.length ? down.slice(-1) : was).map(point) }, how = { bubbles: true, cancelable: true, composed: true };
+    let e; try { e = new TouchEvent(type, { ...how, ...all }); } catch { e = new Event(type, how); for (const [k, value] of Object.entries(all)) Object.defineProperty(e, k, { value }); } // WebKit on a desktop may have no such events
+    target.dispatchEvent(e);
+  }, [type, down, was]);
+  const lift = async (type) => { const was = down; down = []; await tell(type, was); await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))); };
+  const to = async (x, y) => { // a little at a time, as a finger does
+    const from = down[0], n = Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / 8));
+    for (let i = 1; i <= n; i++) { down = [{ id: 0, x: from.x + (x - from.x) * i / n, y: from.y + (y - from.y) * i / n }, ...down.slice(1)]; await tell("touchMove"); }
+  };
+  const put = async (x, y) => { down = [...down, { id: down.length, x, y }]; await tell("touchStart"); };
+  return { put, to, up: () => lift("touchEnd"), cancel: () => lift("touchCancel"), by: (dx, dy = 0) => to(down[0].x + dx, down[0].y + dy) };
+};
+// The middle of a message, or of something in it, once that is in the middle of the list.
+const middleOf = ({ $ }, id, what = ".text") => $(`#messages [data-id="${id}"]`).evaluate(async (li, what) => {
+  const n = li.querySelector(what) ?? li, top = () => n.getBoundingClientRect().top;
+  for (let was = null; was !== top();) { // a finger lands on what is drawn, and the list may still be on its way to its end
+    n.scrollIntoView({ block: "center", behavior: "instant" }); was = top();
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+  }
+  const r = n.getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+}, what);
+const swipe = async (b, hand, id, dx, { what, lift = true } = {}) => { // from where there is room for it, or from the thing in the message
+  const at = await middleOf(b, id, what), wide = b.page.viewportSize().width; await hand.put(what ? at.x : wide * (dx > 0 ? .25 : .75), at.y); await hand.by(dx); if (lift) await hand.up();
+};
+const answering = ({ page }) => page.evaluate(() => [document.getElementById("reply-to").innerHTML, document.getElementById("body").value, document.activeElement.id]);
+const making = ({ page }) => page.evaluate(() => { // the window that makes a task, and where the keyboard is
+  const get = (id) => document.getElementById(id), title = get("task-add-title");
+  return [get("task-add-sheet").matches(":modal"), title.value, title.selectionStart, title.selectionEnd, get("task-add-goal").innerHTML, get("task-add-goal").value, get("task-add-bot").innerHTML, get("task-add-bot").value, get("task-add-new").hidden, get("task-add-help").hidden, get("task-add-go").disabled, get("task-add-msg").textContent, document.activeElement.id];
+});
+const quotes = ({ $ }, words) => until(async () => await $("#reply-to").isVisible() && (await $("#reply-to").innerText()).includes(words) && await $("#task-add-sheet").isHidden(), 2000);
+const asksFor = ({ $ }, words) => until(async () => await $("#task-add-sheet").isVisible() && (await $("#task-add-title").inputValue()).includes(words) && await $("#task-add-bot option").count() > 2 && await $("#reply-to").isHidden(), 2000);
+const made = (b) => b.call("POST", "/functions/v1/api/owner/tasks").length;
+const putAway = async ({ page, $ }) => {
+  if (await $("#task-add-sheet").isVisible()) { await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" }); }
+  if (await $("#reply-to").isVisible()) await $("#reply-to button").evaluate((n) => n.click());
+};
+const remains = ({ $ }) => $("#messages").evaluate((n) => [...n.querySelectorAll(".swiping, .ready, .swipe-act"), ...[...n.querySelectorAll(".msg")].filter((li) => li.style.getPropertyValue("--swipe"))].map((x) => `${x.dataset.id ?? x.className} ${x.getAttribute("style")}`));
+const clean = (b) => until(async () => !(await remains(b)).length, 2000);
+const swiped = ({ page }) => page.evaluate(() => window.swiped.splice(0));
+// A gesture that isn't for the page: nothing moved or came beside a message, and nothing opened.
+const untouched = async (b) => { const got = { swiped: await swiped(b), answers: await b.$("#reply-to").isVisible(), makes: await b.$("#task-add-sheet").isVisible(), left: await remains(b) }; return [!got.swiped.length && !got.answers && !got.makes && !got.left.length, got]; };
+// First in every part, or "nothing happens" would prove nothing.
+const answers = async (b, hand, say, id = "other", words = "我可以開車") => { await swipe(b, hand, id, 90); say(`to the right, ${id} is answered`, await quotes(b, words) && (await swiped(b)).some((x) => x.startsWith(`${id} reply`)), await answering(b)); await putAway(b); await clean(b); await swiped(b); };
+const makes = async (b, hand, say, id = "other", words = "我可以開車") => { await swipe(b, hand, id, -90); say(`to the left, ${id} is made a task`, await asksFor(b, words) && (await swiped(b)).some((x) => x.startsWith(`${id} task`)), await making(b)); await putAway(b); await clean(b); await swiped(b); };
+const both = async (...of) => { await answers(...of); await makes(...of); };
+const aside = (what, options, walk) => part(`swipe to reply, ${what}`, { ...ASIDE, ...options }, async (b) => { const hand = await fingers(b); await walk(b, hand, (text, ...is) => check(`swipe to reply, ${what}: ${text}`, ...is)); });
+const WAYS = [["right", 1, "reply"], ["left", -1, "task"]];
+
+await Promise.all([
+  ...[["390 wide, light", { deviceScaleFactor: 2, colorScheme: "light" }, zhHant], ["360 wide, dark, English", { viewport: { width: 360, height: 740 }, colorScheme: "dark", locale: "en-US" }, en], ["320 wide, English", { viewport: { width: 320, height: 640 }, locale: "en-US" }, en]].map(([what, options, words]) => aside(what, options, async (b, hand, say) => {
+    const { $, page } = b, wide = page.viewportSize().width;
+    await chatOpen(b);
+    const look = (id) => $(`#messages [data-id="${id}"]`).evaluate((li) => {
+      const list = document.getElementById("messages"), box = (n) => { const r = n?.getBoundingClientRect(); return r && { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }, tag = li.querySelector(".swipe-act"), in_ = tag ? [tag, ...tag.querySelectorAll("*")] : [];
+      const alpha = (c) => c === "transparent" || /[,/] ?0\)$/.test(c);
+      return { swiping: li.classList.contains("swiping"), ready: li.classList.contains("ready"), by: parseFloat(li.style.getPropertyValue("--swipe")) || 0, text: box(li.querySelector(".text")), row: box(li), tag: box(tag), act: tag?.dataset.act, says: tag?.textContent.trim(),
+        fits: in_.every((n) => n.scrollWidth <= n.clientWidth + 1 || getComputedStyle(n).display === "inline"), hidden: !!tag?.closest("[aria-hidden=true]"), seen: !!tag?.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+        colours: tag && [getComputedStyle(tag).color, getComputedStyle(tag).backgroundColor, ...in_.slice(1).map((n) => getComputedStyle(n).backgroundColor)].join(),
+        shape: JSON.stringify(in_.flatMap((n) => [null, "::before", "::after"].map((p) => { const s = getComputedStyle(n, p); return [s.transform, s.scale, s.fontWeight, s.borderTopWidth, s.boxShadow, s.maskImage, s.outlineStyle, alpha(s.backgroundColor)]; }))),
+        list: [list.scrollTop, list.scrollHeight, list.scrollLeft].join(), sideways: Math.max(getComputedStyle(list).overflowX === "hidden" ? 0 : list.scrollWidth - list.clientWidth, document.documentElement.scrollWidth - innerWidth) };
+    });
+    const colours = {};
+    for (const [id, quoted] of [["bot", "車票查好了"], ["mine", "先留四個"]]) for (const [way, sign, act] of WAYS) {
+      const name = `${id}, to the ${way}`, shoot = wide === 390 && id === "bot";
+      await middleOf(b, id); const before = await look(id);
+      await swipe(b, hand, id, 44 * sign, { lift: false }); const half = await look(id);
+      await hand.by(26 * sign); await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})))); const over = await look(id);
+      await hand.by((wide * .7 - 70) * sign); const far = await look(id);
+      if (shoot) await shot(b, `swipe-${way}-ready`);
+      const went = (x) => (x.text.left - before.text.left) * sign, all = [half, over, far];
+      say(`${name}: the message follows the finger, not yet ready`, half.swiping && !half.ready && half.by * sign > 10 && went(half) > 10, [before.text, half]);
+      say(`${name}: then it is ready, a little further on, and it stops before the half of the screen`, [over, far].every((x) => x.swiping && x.ready) && over.by * sign > half.by * sign && far.by * sign >= over.by * sign && went(far) <= wide / 2, [over, far]);
+      say(`${name}: ready is another shape too, not only another colour`, over.tag && over.shape !== half.shape, [half.shape, over.shape]);
+      say(`${name}: the side it left says what it does, for the eyes only`, all.every((x) => x.act === act && x.says === words.text[act === "reply" ? "reply" : "work.add"] && x.hidden && x.seen), all);
+      say(`${name}: the words of it have their room, clear of the message`, far.tag && far.fits && far.tag.left >= 0 && far.tag.right <= wide && (sign < 0 ? far.tag.left >= far.text.right - 1 : far.tag.right <= far.text.left + 1), far);
+      say(`${name}: the list neither scrolls nor grows, to no side`, all.every((x) => x.list === before.list && x.sideways <= 0 && Math.abs((x.row.bottom - x.row.top) - (before.row.bottom - before.row.top)) < .5), [before, ...all]);
+      if (far.tag) {
+        colours[act] = far.colours;
+        const tag = $(`#messages [data-id="${id}"] .swipe-act`); await tag.evaluate((n) => n.removeAttribute("aria-hidden")); // what is only decoration isn't measured, and this has to be read
+        const { count, bad } = await contrasts(page, "#messages .swipe-act");
+        say(`${name}: and can be read`, count && !bad.length, [count, ...bad]);
+      }
+      await hand.up();
+      say(`${name}: let go, it is there to be ${act === "reply" ? "answered" : "made a task"}, and none is made yet`, await (act === "reply" ? quotes : asksFor)(b, quoted) && !made(b), [await answering(b), await making(b)]);
+      say(`${name}: and the message is back in its place`, await clean(b) && await until(async () => { const now = await look(id); return ["left", "right"].every((k) => Math.abs(now.text[k] - before.text[k]) < .5); }, 2000), [await remains(b), before.text, (await look(id)).text]);
+      if (shoot) await shot(b, `swipe-${way}-after`);
+      await putAway(b);
+    }
+    say("the two sides have colours of their own", colours.reply && colours.task && colours.reply !== colours.task, colours);
+  })),
+  aside("the same as the buttons", {}, async (b, hand, say) => {
+    const { $, page } = b, press = async (id, what = ".reply-btn") => { await middleOf(b, id, what); await $(`#messages [data-id="${id}"] ${what}`).tap(); };
+    await chatOpen(b);
+    // First all with the buttons, then all with the finger: a tap that comes right after a swipe isn't one.
+    const reply = async (how) => { // with nothing written, with a draft, and with another one being answered already
+      const got = {};
+      for (const id of ["bot", "mine", "other", "photo"]) for (const [draft, answered] of [["", null], ["打到一半", null], ["打到一半", "coder"]]) {
+        await putAway(b); await $("#body").fill(draft); if (answered) { await how(answered); await quotes(b, "好，我把集合時間"); }
+        await $("#body").evaluate((n) => n.blur());
+        await how(id); await clean(b); got[[id, draft, answered]] = await answering(b);
+      }
+      return got;
+    };
+    const task = async (how) => {
+      const got = {};
+      for (const id of ["bot", "mine", "photo", "link"]) {
+        await how(id); await clean(b); await until(() => $("#task-add-bot option").count().then((n) => n > 2), 2000);
+        const open = await making(b); await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" });
+        got[id] = [...open, ...await page.evaluate(() => [document.activeElement.className, document.activeElement.closest(".msg")?.dataset.id])];
+        await page.evaluate(() => document.activeElement.blur());
+      }
+      return got;
+    };
+    const differ = (a, b, fine) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]) || !fine(b[k], k)).map((k) => [k, a[k], b[k]]);
+    const pressed = await reply(press), chosen = await task(async (id) => { await press(id, ".more-btn"); await $("#msg-menu button").tap(); });
+    const drawn = await reply((id) => swipe(b, hand, id, 90)), box = await answering(b), asked = await task((id) => swipe(b, hand, id, -90)), now = await answering(b);
+    let no = differ(pressed, drawn, ([quote, words, on], k) => quote && words.endsWith(k.split(",")[1]) && on === "body");
+    say("to the right, its reply button: quote, draft and focus, also in place of another one", !no.length, no);
+    no = differ(chosen, asked, (got, id) => got[0] && got[1] && got.at(-1) === id);
+    say("to the left, its menu: the same window, the title chosen, and the focus after it", !no.length, no);
+    say("what was being written is left alone behind the window", box[0] && now[0] === box[0] && now[1] === box[1], [box, now]);
+    say("no task was made by any of it", !made(b), made(b));
+  }),
+  aside("not far enough", {}, async (b, hand, say) => {
+    const { $ } = b;
+    await chatOpen(b); await both(b, hand, say); await $("#body").fill("打到一半");
+    const place = () => $('#messages [data-id="bot"] .text').evaluate((n) => { const r = n.getBoundingClientRect(); return [r.left, r.right].map(Math.round).join(); });
+    await middleOf(b, "bot"); const before = await place();
+    const back = async (what) => {
+      const went = (await swiped(b)).some((x) => x.startsWith("bot")), home = await clean(b) && await until(async () => await place() === before, 2000);
+      say(`${what}: it goes back, and nothing opens`, went && home && await $("#reply-to").isHidden() && await $("#task-add-sheet").isHidden() && await $("#body").inputValue() === "打到一半", [went, home, await remains(b), await answering(b)]);
+    };
+    for (const [way, sign] of WAYS) {
+      await swipe(b, hand, "bot", 45 * sign); await back(`${way}, 45px`);
+      await swipe(b, hand, "bot", 100 * sign, { lift: false }); await hand.by(-80 * sign); await hand.up(); await back(`${way}, far, and back again`);
+      await swipe(b, hand, "bot", 90 * sign, { lift: false }); await hand.cancel(); await back(`${way}, taken away by the system`);
+      await swipe(b, hand, "bot", 90 * sign, { lift: false }); await hand.put(100, 300); await hand.by(-10); await hand.up(); await back(`${way}, a second finger`);
+    }
+    await $("#body").fill(""); await both(b, hand, say);
+  }),
+  aside("up and down", {}, async (b, hand, say) => {
+    const { $ } = b, top = () => $("#messages").evaluate((n) => n.scrollTop), x = b.page.viewportSize().width / 2;
+    await chatOpen(b); await both(b, hand, say);
+    const ways = await $('#messages [data-id="bot"]').evaluate((n) => getComputedStyle(n).touchAction.split(" ").sort().join(" "));
+    say("the browser is told that aside is not its own", ways === "pan-y pinch-zoom", ways); // Chromium has nothing to scroll there and does without, others may go back a page
+    for (const [what, ...path] of [["straight down", [0, 200]], ["slanted to the right, more down than aside", [90, 120]], ["slanted to the left", [-90, 120]], ["down, and right after", [0, 60], [120, 0]], ["down, and left after", [0, 60], [-120, 0]]]) {
+      const { y } = await middleOf(b, "small"), before = await top();
+      await hand.put(x, y); for (const by of path) await hand.by(...by); await hand.up();
+      if (engine === "chromium") say(`${what}: the list scrolls`, before - await top() > 30, [before, await top()]);
+      say(`${what}: and nothing else`, ...await untouched(b));
+      await atRest(b.page);
+    }
+  }),
+  aside("from the edge", {}, async (b, hand, say) => {
+    await chatOpen(b); await both(b, hand, say);
+    const wide = b.page.viewportSize().width;
+    for (const id of ["bot", "mine"]) for (const [what, x, dx] of [["left", 3, 120], ["left", 20, 120], ["right", wide - 3, -120], ["right", wide - 20, -120]]) {
+      const { y } = await middleOf(b, id); await hand.put(x, y); await hand.by(dx); await hand.up();
+      say(`${id}, from ${x}px, the ${what} edge: left to the system`, ...await untouched(b));
+    }
+    for (const [x, dx, opens] of [[30, 90, quotes], [wide - 30, -90, asksFor]]) {
+      const { y } = await middleOf(b, "bot"); await hand.put(x, y); await hand.by(dx); await hand.up();
+      say(`from ${x}px on it is a swipe`, await opens(b, "車票查好了"), await answering(b)); await putAway(b); await clean(b); await swiped(b);
+    }
+  }),
+  aside("what scrolls sideways itself", {}, async (b, hand, say) => {
+    const { $ } = b;
+    await chatOpen(b); await both(b, hand, say);
+    { const id = "table", what = ".table";
+      const box = $(`#messages [data-id="${id}"] ${what}`), at = () => box.evaluate((n) => n.scrollLeft);
+      say(`${id}: it is wider than its room`, await box.evaluate((n) => n.scrollWidth - n.clientWidth > 100));
+      await swipe(b, hand, id, -120, { what });
+      if (engine === "chromium") say(`${id}: it scrolls`, await until(async () => await at() > 50, 2000), await at());
+      say(`${id}: and nothing opens`, ...await untouched(b));
+      await box.evaluate((n) => { n.scrollLeft = 0; }); await swipe(b, hand, id, 120, { what });
+      say(`${id}: at its end neither`, ...await untouched(b));
+      if (engine === "chromium") {
+        const list = () => $("#messages").evaluate((n) => n.scrollTop), { x, y } = await middleOf(b, id, what), before = await list();
+        await hand.put(x, y); await hand.by(0, 150); await hand.up();
+        say(`${id}: up and down, the list scrolls from there`, before - await list() > 30, [before, await list()]); await atRest(b.page); await swiped(b);
+      }
+    }
+    // Lines of code break to fit, and so does a small table: like any words.
+    for (const [id, what, words] of [["small", ".table", "植物園"], ["code", "pre", "用這一行重排"]]) {
+      await swipe(b, hand, id, 90, { what }); say(`${id}, which has its room: it is answered`, await quotes(b, words), await answering(b));
+      await putAway(b); await clean(b); await swiped(b);
+    }
+    for (const dx of [-90, 90]) { await swipe(b, hand, "tone", dx, { what: "audio" }); say(`a recording keeps its own bar, ${dx}px`, ...await untouched(b)); }
+  }),
+  aside("links and pictures", {}, async (b, hand, say) => {
+    const { $, context } = b, link = $('#messages [data-id="link"] .text a'), opened = [];
+    await chatOpen(b); context.on("page", (page) => opened.push(page));
+    await middleOf(b, "link", ".text a"); await link.tap();
+    say("a tap opens the link as before", await until(() => opened.length) && opened.length === 1, opened.length);
+    await opened.pop()?.close(); await b.page.bringToFront(); await middleOf(b, "photo", ".photo"); await $('#messages [data-id="photo"] .photo').tap();
+    say("and the picture", await until(() => $("#viewer").isVisible()) && !opened.length, opened.length);
+    await $("#viewer-close").click(); await $("#viewer").waitFor({ state: "hidden" }); await both(b, hand, say);
+    await b.page.evaluate(() => document.addEventListener("touchend", (e) => setTimeout(() => e.target.click()))); // also where a click comes after a swipe
+    for (const [id, what, words] of [["link", ".text a", "行程放在這裡"], ["photo", ".photo", "這是上次拍的"]]) for (const [way, sign, act] of WAYS) {
+      await swipe(b, hand, id, 45 * sign, { what });
+      say(`${id}, a little to the ${way}: nothing opens`, await clean(b) && await $("#viewer").isHidden() && (await untouched(b))[1].answers === false && await $("#task-add-sheet").isHidden() && !opened.length, [await answering(b), opened.length]);
+      await swipe(b, hand, id, 90 * sign, { what });
+      say(`${id}, to the ${way}: only what the swipe is for`, await (act === "reply" ? quotes : asksFor)(b, words) && await $("#viewer").isHidden() && !opened.length, [await answering(b), opened.length]);
+      await putAway(b); await clean(b);
+    }
+  }),
+  aside("each side by its own rules", {}, async (b, hand, say) => {
+    const { $, p, page } = b, move = (id) => $(`#messages [data-id="${id}"]`).evaluate((li) => [parseFloat(li.style.getPropertyValue("--swipe")) || 0, li.querySelector(".swipe-act")?.dataset.act ?? null, li.classList.contains("ready")]);
+    await chatOpen(b); await middleOf(b, "tasked", ".more-btn"); await $('#messages [data-id="tasked"] .more-btn').tap();
+    say("a task already: its menu says so", await until(async () => await $("#msg-menu").textContent() === zhHant.text["work.show"], 2000), await $("#msg-menu").textContent()); await page.keyboard.press("Escape");
+    await both(b, hand, say);
+    // Over to the other side in one go: what it does goes by where the finger is.
+    for (const [sign, opens, act] of [[1, asksFor, "task"], [-1, quotes, "reply"]]) {
+      await swipe(b, hand, "bot", 80 * sign, { lift: false }); const first = await move("bot"); await hand.by(-160 * sign); const then = await move("bot"); await hand.up();
+      say(`from one side to the other: ${act}`, first[0] * sign > 0 && first[1] !== act && first[2] && then[0] * sign < 0 && then[1] === act && then[2] && await opens(b, "車票查好了"), [first, then]); await putAway(b); await clean(b); await swiped(b);
+    }
+    await swiped(b); await swipe(b, hand, "tasked", -90); say("a task already: not to the left", ...await untouched(b));
+    await swipe(b, hand, "tasked", 80, { lift: false }); const first = await move("tasked"); await hand.by(-160); const then = await move("tasked"); await hand.up();
+    say("a task already: over to the left it stops at its place, and nothing opens", first[1] === "reply" && then[0] === 0 && then[1] === null && await clean(b) && await $("#reply-to").isHidden() && await $("#task-add-sheet").isHidden() && await $("#task-sheet").isHidden(), [first, then]); await swiped(b);
+    await answers(b, hand, say, "tasked", "找一家離車站近的旅館");
+    for (const dx of [-90, 90]) { await swipe(b, hand, "system", dx); const [ok, got] = await untouched(b); say(`a notice, ${dx}px`, ok && !await $('#messages [data-id="system"] .reply-btn').count(), got); }
+    // Words of it are chosen, by a finger held on it: a finger on them moves the choice.
+    await $('#messages [data-id="bot"] .text').evaluate((n) => { const range = document.createRange(); range.selectNodeContents(n); getSelection().removeAllRanges(); getSelection().addRange(range); });
+    await swipe(b, hand, "bot", 90); say("words of it are chosen", ...await untouched(b));
+    await page.evaluate(() => getSelection().removeAllRanges()); await both(b, hand, say, "bot", "車票查好了");
+    Object.assign(p.tables.channels[0], { archived_at: iso(), archived_by: U }); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    say("the channel is archived: no buttons", await until(async () => !await $("#messages :is(.reply-btn, .more-btn)").count() && await $("#messages .msg").count()));
+    await swiped(b);
+    for (const [id, dx] of [["bot", -90], ["bot", 90], ["mine", -90], ["mine", 90]]) { await swipe(b, hand, id, dx); say(`the channel is archived: ${id}, ${dx}px`, ...await untouched(b)); }
+  }),
+  aside("no list of work yet", { fine: /404/ }, async (b, hand, say) => {
+    const { $, p } = b, not = () => [404, { code: "PGRST202", message: "Could not find the function", details: null, hint: null }];
+    chatting(p); Object.assign(p.rpc, { task_list: not, waiting_on_me: not });
+    await enter(b); await until(async () => await $("#work-open").isHidden() && !await $(".more-btn").count()); await settled($); await watchSwipes(b.page);
+    await answers(b, hand, say); await swipe(b, hand, "other", -90); say("not to the left", ...await untouched(b));
+  }),
+  aside("a 🔒 channel", { ...LOCK, reducedMotion: "no-preference" }, async (b, hand, say) => {
+    const { $, p, page } = b;
+    lockable(p); await lockedChannel(b); await $("#channel-sheet .sheet-close").click();
+    await $("#body").fill("鑰匙放在老地方"); await $("#send-btn").click();
+    await until(() => p.tables.messages.some((m) => m.e2e)); await page.waitForLoadState("networkidle");
+    const row = $("#messages .msg", { hasText: "鑰匙放在老地方" }); await row.locator(".more-btn").waitFor(); await settled($); await watchSwipes(page);
+    const id = await row.getAttribute("data-id");
+    await answers(b, hand, say, id, "鑰匙放在老地方"); await swipe(b, hand, id, -90); say("not to the left", ...await untouched(b));
+  }),
+  aside("reduced motion", { reducedMotion: "reduce" }, async (b, hand, say) => {
+    const { $ } = b;
+    await chatOpen(b);
+    for (const id of ["bot", "mine"]) for (const [way, sign, act] of WAYS) {
+      const look = () => $(`#messages [data-id="${id}"]`).evaluate((li) => {
+        const box = (n) => { const { x, y, width, height } = n.getBoundingClientRect(); return { x, y, width, height }; }, text = li.querySelector(".text"), tag = li.querySelector(".swipe-act"), t = box(text), g = tag && box(tag);
+        const covers = g ? Math.max(0, Math.min(t.x + t.width, g.x + g.width) - Math.max(t.x, g.x)) * Math.max(0, Math.min(t.y + t.height, g.y + g.height) - Math.max(t.y, g.y)) / (t.width * t.height) : 0;
+        return { at: JSON.stringify([box(li), t]), swiping: li.classList.contains("swiping"), ready: li.classList.contains("ready"), act: tag?.dataset.act, says: tag?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && g.x >= 0 && g.x + g.width <= innerWidth && tag.textContent.trim(), covers, moving: li.getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().duration > 1).length };
+      });
+      await middleOf(b, id); const before = await look();
+      await swipe(b, hand, id, 45 * sign, { lift: false }); const half = await look(); await hand.by(60 * sign); const over = await look();
+      const words = zhHant.text[act === "reply" ? "reply" : "work.add"];
+      say(`${id}, to the ${way}: the message stays where it is, and what it does is said`, half.swiping && !half.ready && over.ready && [half, over].every((x) => x.at === before.at && x.act === act && x.says === words && !x.moving), [before, half, over]);
+      say(`${id}, to the ${way}: most of the message is still to be read`, over.act && over.covers < .3, over.covers);
+      await hand.up(); say(`${id}, to the ${way}: it does the same`, await (act === "reply" ? quotes : asksFor)(b, id === "bot" ? "車票查好了" : "先留四個") && await clean(b) && (await look()).at === before.at, await answering(b)); await putAway(b);
+    }
+  }),
+  aside("drawn anew meanwhile", {}, async (b, hand, say) => {
+    const { $, p, page } = b, row = $('#messages [data-id="bot"]'), go = (id) => page.evaluate((id) => document.querySelector(`#channels [data-id="${id}"] button`).click(), id);
+    p.tables.channels.push({ ...p.tables.channels[0], id: "c-plans", name: "plans" });
+    await chatOpen(b); await both(b, hand, say); await until(() => p.sockets.some((s) => s.joined.length));
+    for (const [i, [way, sign]] of WAYS.entries()) {
+      await swipe(b, hand, "bot", 90 * sign, { lift: false });
+      p.tables.message_reactions.push({ message_id: "bot", channel_id: CH, emoji: ["👌", "👍"][i], user_id: null, agent_id: "a2", created_at: iso() }); tell(p, "UPDATE", "bot");
+      await row.locator(".reaction").nth(i).waitFor(); await hand.by(10 * sign); await hand.up();
+      say(`${way}, an emoji comes while it is held: nothing is left behind`, await clean(b), await remains(b));
+      await putAway(b); await both(b, hand, say, "bot", "車票查好了");
+      await swipe(b, hand, "bot", 90 * sign, { lift: false });
+      await go("c-plans"); await until(async () => !await row.count()); await hand.by(10 * sign); await hand.up();
+      const none = async () => await $("#reply-to").isHidden() && await $("#task-add-sheet").isHidden() && await clean(b);
+      say(`${way}, another channel is opened while it is held: nothing opens there`, await none(), [await answering(b), await remains(b)]);
+      await go(CH); await row.waitFor(); await settled($);
+      say(`${way}, nor back here`, await none(), [await answering(b), await remains(b)]);
+    }
+    await both(b, hand, say);
+  }),
+  aside("a mouse", { hasTouch: engine === "chromium" }, async (b, hand, say) => {
+    const { $, page } = b, x = page.viewportSize().width / 2; await chatOpen(b);
+    for (const [id, dx] of [["bot", -120], ["bot", 120], ["mine", -120], ["mine", 120]]) {
+      const { y } = await middleOf(b, id); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y, { steps: 12 }); await page.mouse.up();
+      say(`${id}, pulled ${dx}px: nothing happens`, ...await untouched(b));
+      await page.evaluate(() => getSelection().removeAllRanges());
+    }
+    await $('#messages [data-id="bot"] .reply-btn').click(); say("its button is there as before", await quotes(b, "車票查好了"), await answering(b)); await putAway(b);
+    if (engine === "chromium") await both(b, hand, say);
+  }),
+]);
+
 // The side bar: two small +, and the channels and the bots each scrolling by themselves under headings that stay.
 const HEADS = ["channels-fold", "new-open", "bots-fold", "add-open"];
 // What is where in the side bar; null for what is not there.
