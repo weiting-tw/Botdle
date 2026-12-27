@@ -122,7 +122,7 @@ check("pending count shown", bots.includes("有 1 則等它來收"), bots);
 const msgs = [...d.querySelectorAll("#messages .msg")];
 check("5 messages rendered", msgs.length === 5, msgs.length);
 const t = msgs.map((m) => m.textContent);
-check("full chain shown for replied message", t[0].includes("等 bot 來收") && t[0].includes("bot 收到了") && t[0].includes("交給 bot 了") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
+check("full chain shown for replied message", t[0].includes("已送出") && t[0].includes("bot 收到了") && t[0].includes("交給 bot 了") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
 check("waiting message says it waits for the bot", t[2].includes("@echo 等它來收（約每 25 秒檢查一次）"), t[2]);
 check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("點這個 bot，看怎麼重新接上"), t[3]);
 check("the reason is said in words, without the code of it", !/· [a-z_]+/.test(t[3]), t[3]);

@@ -811,7 +811,7 @@ export default {
     "add.waiting": "等 @{handle} 用這組碼連上…",
     "add.waiting.help": "貼給 bot 的話，它會先說明要做什麼，你同意後才接上。連上時這裡會自動更新，先關掉也可以，按「新增 bot」就會回來。",
     "add.idle": "@{handle} 接上了，還沒啟動",
-    "add.idle.help": "現在 @ 它還不會回。在它的電腦執行這行來啟動：",
+    "add.idle.help": "現在 @ 它還不會回。在它的電腦啟動它：",
     "add.idle.more": "想讓它開機就自己啟動：到「新增 bot」用同一個 @名字 拿新的連線碼，選「自己跑指令」裡寫著「開機自動跑」的那一項。",
     "add.ok": "✓ @{handle} 已連上，在線",
     "add.ok.help": "可以在頻道裡 @ 它了。",
@@ -1073,7 +1073,7 @@ export default {
     "yesterday": "昨天",
 
     // ---- where a message is ----
-    "step.dispatched": "等 bot 來收",
+    "step.dispatched": "已送出",
     "step.delivered": "bot 收到了",
     "step.accepted": "交給 bot 了",
     "step.processing": "處理中",
@@ -1170,7 +1170,7 @@ export default {
     "why.model_auth_failed.fix": "到它的電腦重新登入那個 AI，或換新的 API key，再重新啟動 bot",
     "why.session_busy_timeout": "bot 忙太久，這次沒有回覆",
     "why.session_busy_timeout.fix": "等一下再 @ 它一次",
-    "why.session_reset": "bot 的 session 重置，可能忘了上文",
+    "why.session_reset": "bot 重新開始了對話，可能忘了前面說的",
     "why.permission_denied": "權限不足",
     "why.permission_denied.fix": "檢查 bot 在頻道的權限",
     "why.lease_expired": "上次取走後沒確認，重新送一次",

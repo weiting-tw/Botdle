@@ -811,7 +811,7 @@ export default {
     "add.waiting": "Waiting for @{handle} to connect…",
     "add.waiting.help": "If you sent the message to a bot, it explains what it will do first and connects once you agree. This updates by itself. You can close it and come back with “Add a bot”.",
     "add.idle": "@{handle} is connected but not started yet",
-    "add.idle.help": "It can't answer yet. Run this on its computer to start it:",
+    "add.idle.help": "It can't answer yet. Start it on its computer:",
     "add.idle.more": "To have it start with the computer: in “Add a bot”, get a new connect code with the same @name, choose “Run a command” and pick an option that starts with the computer.",
     "add.ok": "✓ @{handle} is connected and online",
     "add.ok.help": "You can mention it in the channel now.",
@@ -1073,7 +1073,7 @@ export default {
     "yesterday": "Yesterday",
 
     // ---- where a message is ----
-    "step.dispatched": "Waiting for the bot",
+    "step.dispatched": "Sent",
     "step.delivered": "Received",
     "step.accepted": "Handed to the bot",
     "step.processing": "Working",
@@ -1170,7 +1170,7 @@ export default {
     "why.model_auth_failed.fix": "on its computer, sign in to that AI again or put in a new API key, then restart the bot",
     "why.session_busy_timeout": "the bot was busy for too long and didn't answer this time",
     "why.session_busy_timeout.fix": "mention it again a bit later",
-    "why.session_reset": "the bot's session was reset, so it may have lost the context",
+    "why.session_reset": "the bot's conversation started over, so it may have lost the context",
     "why.permission_denied": "not enough permission",
     "why.permission_denied.fix": "check the bot's permission in this channel",
     "why.lease_expired": "picked up but not confirmed, so it was sent again",
