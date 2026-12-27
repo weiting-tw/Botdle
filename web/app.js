@@ -7128,6 +7128,7 @@ async function signedIn(session) {
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
   }
+  if (S.session?.user.id !== session.user.id) return; // or while the channel was read
   loadPush(session);
   const oauth = localStorage.getItem("botdle.oauth");
   if (oauth) { localStorage.removeItem("botdle.oauth"); location.href = `oauth/consent/?authorization_id=${encodeURIComponent(oauth)}`; return; }

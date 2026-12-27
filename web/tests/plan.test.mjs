@@ -27,10 +27,10 @@ const tables = {
   message_state_log: [{ id: 1, message_id: "m1", state: "published", at }, { id: 2, message_id: "m1", state: "failed", reason_code: "plan_paused", at, detail: { agent_id: "a1", plan: "rate" } }],
   task_assignments: [{ id: 1, message_id: "m1", agent_id: "a1", state: "plan_paused" }],
 };
-let authCb, insertError = null;
+let authCb, insertError = null, slow = null; // slow: what the messages wait for
 globalThis.__mock = { createClient: () => ({
   from: (t) => {
-    const q = { then: (res, rej) => Promise.resolve({ data: structuredClone(tables[t] ?? []), error: null }).then(res, rej) };
+    const q = { then: (res, rej) => Promise.resolve(t === "messages" ? slow : null).then(() => ({ data: structuredClone(tables[t] ?? []), error: null })).then(res, rej) };
     for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete", "update"]) q[m] = () => q;
     q.insert = () => { q.then = (res, rej) => Promise.resolve({ data: null, error: insertError }).then(res, rej); return q; };
     return q;
@@ -237,5 +237,12 @@ await signIn(on({}));
 authCb("SIGNED_OUT", null);
 check("signed out, nothing of it is left", line() === "");
 
+{ // signed out while the channel is still being read
+  const lost = []; process.on("unhandledRejection", (e) => lost.push(String(e)));
+  let go; slow = new Promise((ok) => { go = ok; });
+  await signIn(on({})); const read = !d.getElementById("app").hidden;
+  authCb("SIGNED_OUT", null); go(); slow = null; await wait(200);
+  check("signed out while the channel opened: the rest of signing in is not done, and nothing breaks", read && !lost.length && d.getElementById("app").hidden, lost.join());
+}
 console.log(`\n${ok}/${n} passed`);
 process.exit(ok === n ? 0 : 1);
