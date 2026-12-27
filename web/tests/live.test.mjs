@@ -171,7 +171,7 @@ check("an MCP bot between visits is on standby, with no program to restart", bot
 
 // --- a new connection of a known bot; leaving; names that look like HTML
 c2.status = "revoked"; push("connectors", "UPDATE", structuredClone(c2));
-check("revoked shows at once", bot("jobs").textContent.includes("已撤銷"), bot("jobs").textContent);
+check("revoked shows at once", bot("jobs").textContent.includes("已中斷連線"), bot("jobs").textContent);
 const c4 = conn("c4", "a2", { paired_at: iso() });
 const EVIL = `<img src=x onerror="globalThis.__xss=1">`;
 T.connectors.push(c4);

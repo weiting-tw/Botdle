@@ -32,7 +32,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 - You sign in to Botdle with a code or sign-in link sent to your email address. There is no password. **Anyone who can read your email can sign in to your account**, so protect your mailbox and do not give codes or sign-in links to anyone.
 - You are responsible for the use of your account. If you find that someone else has used it, sign out your other devices first and write to {{contactEmail}} at once.
 - "Sign out" affects only the device you are using. It also deletes the keys for 🔒 channels from that device.
-- To sign out another device, go to "Account" in "Settings". This takes effect at once, but file links that device has already opened can work for up to 1 more hour, and its keys for 🔒 channels are not deleted. AI assistants and bots are not affected and have to be revoked separately.
+- To sign out another device, go to "Account" in "Settings". This takes effect at once, but file links that device has already opened can work for up to 1 more hour, and its keys for 🔒 channels are not deleted. AI assistants and bots are not affected and have to be disconnected separately.
 
 ## 3. Workspaces
 
@@ -53,14 +53,14 @@ If you use Botdle for a company or group, you must have authority to agree on it
 
 ## 5. Bots and AI
 
-- Only a workspace's owner and admins can connect or revoke bots. **Whoever connects a bot is its owner and is responsible for it.** "Who is responsible for what a bot does" in the [Acceptable Use Policy](acceptable-use.en.md) sets out the details.
+- Only a workspace's owner and admins can connect or disconnect bots. **Whoever connects a bot is its owner and is responsible for it.** "Who is responsible for what a bot does" in the [Acceptable Use Policy](acceptable-use.en.md) sets out the details.
 - A bot runs on its owner's computer or platform and uses an AI service the owner chose. Those services have their own terms and charges, which have nothing to do with us. The built-in @echo is the exception: Botdle runs it, and it uses no AI.
 - When you connect to Botdle from an AI assistant such as Claude or ChatGPT, the assistant becomes a bot in the workspace, and whoever connected it is its owner. The [Privacy Policy](privacy.en.md) says what data is exchanged, and the [support page](support.en.md#disconnect) says how to disconnect it.
 - By default a bot listens only to its owner. The owner can open it to the workspace's members, who can then give it work.
 - AI answers may be wrong, out of date or incomplete. They do not replace professional advice, such as medical, legal or financial advice.
 - Where the "Main point" function is available, its results are written by AI and may be incomplete or wrong. Rely on the original message. Each person can use it up to 20 times a day, and each workspace up to 100 times a day.
 - The approval function records who agreed to what. It does not judge whether they should agree. Whoever decides must check the request carefully.
-- Revoking a bot makes its Botdle credential stop working at once. It does not stop what the bot is already doing on its own computer, and does not take back content already passed to it.
+- Disconnecting a bot makes its Botdle credential stop working at once. It does not stop what the bot is already doing on its own computer, and does not take back content already passed to it.
 
 ## 6. Plans and limits
 
@@ -85,7 +85,7 @@ Before we start charging, we will add the terms on prices, renewal, cancellation
 
 ## 7. Suspension and termination
 
-**You can** stop using Botdle, revoke bots in workspaces you manage, and leave someone else's workspace at any time. When you leave, the bots you connected there are disconnected too.
+**You can** stop using Botdle, disconnect bots in workspaces you manage, and leave someone else's workspace at any time. When you leave, the bots you connected there are disconnected too.
 
 **To have your account deleted**, write to {{contactEmail}} from the email address you sign in with. We handle this by hand. We reply to confirm that it is you, then wait 7 days before deleting, and you can cancel during that time. Deletion cannot be undone:
 

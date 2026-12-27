@@ -174,7 +174,7 @@ await press(li("b1").querySelector(".avatar button")); const fromChat = first().
 shut(); [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes("@scout")).click(); await wait();
 check("from the list of bots it is the same window, the same first page", card().open && !first().hidden && first().textContent === fromChat && !$("bot-card"), first().textContent);
 $("bot-tab-link").click();
-check("its connection is one press further", !$("bot-page-link").hidden && $("bot-page-link").textContent.includes("撤銷"));
+check("its connection is one press further", !$("bot-page-link").hidden && $("bot-page-link").textContent.includes("中斷連線"));
 
 // --- it opens at the top (a browser keeps the scroll of a closed one; jsdom only the number)
 $("bot-body").scrollTop = 99; await settle();

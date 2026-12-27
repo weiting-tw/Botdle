@@ -116,7 +116,7 @@ const answer = async (yes = true) => { d.getElementById(yes ? "ask-yes" : "ask-n
 check("a bot's line says how it is, without opening it", row("echo").textContent.includes("在線") && row("echo").textContent.includes("1 則等它來收") && row("echo").querySelector(".face .dot.ok"), row("echo").textContent);
 const bots = row("echo").textContent + sheet("echo").textContent;
 check("tapping a bot opens its sheet", d.getElementById("bot-sheet").open && d.getElementById("bot-title").textContent === "Echo Bot");
-check("bot listed online, revoked history folded into 管理", bots.includes("Echo Bot") && bots.includes("在線") && bots.includes("以前撤銷過 1 個連線"), bots);
+check("bot listed online, revoked history folded into 管理", bots.includes("Echo Bot") && bots.includes("在線") && bots.includes("以前中斷過 1 個連線"), bots);
 check("poll interval disclosed", bots.includes("約每 25 秒檢查一次"), bots);
 check("pending count shown", bots.includes("有 1 則等它來收"), bots);
 const msgs = [...d.querySelectorAll("#messages .msg")];
@@ -124,7 +124,7 @@ check("5 messages rendered", msgs.length === 5, msgs.length);
 const t = msgs.map((m) => m.textContent);
 check("full chain shown for replied message", t[0].includes("已送出") && t[0].includes("bot 收到了") && t[0].includes("交給 bot 了") && t[0].includes("處理中") && t[0].includes("已回覆"), t[0]);
 check("waiting message says it waits for the bot", t[2].includes("@echo 等它來收（約每 25 秒檢查一次）"), t[2]);
-check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已被撤銷") && t[3].includes("點這個 bot，看怎麼重新接上"), t[3]);
+check("revoked message explains cause and fix in Chinese", t[3].includes("失敗：這個 bot 的連線已經中斷") && t[3].includes("點這個 bot，看怎麼重新接上"), t[3]);
 check("the reason is said in words, without the code of it", !/· [a-z_]+/.test(t[3]), t[3]);
 check("replied message is one short line, steps folded", /✓@echo 已回覆（\d+ 秒）/.test(t[0]) && msgs[0].querySelector(".chain details.more:not([open])"), t[0]);
 check("message time is hours:minutes only", !/\d+:\d+:\d+/.test(msgs[1].querySelector(".when").textContent), msgs[1].querySelector(".when").textContent);
@@ -172,7 +172,7 @@ const delBtn = (h) => [...sheet(h).querySelectorAll("button.danger")].find((b) =
 check("only the never-connected bot offers delete", handles.filter(delBtn).join() === "never-on", handles.filter(delBtn).join());
 { const c = [...sheet("orca").querySelectorAll("code")].find((x) => x.textContent === "~/.local/bin/botdle run --profile orca --claude");
   check("a command and its copy button share one row", c?.parentNode.className === "cmd" && c.parentNode.querySelector("button")?.textContent === "複製", c?.parentNode.className); }
-check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，也要先撤銷連線"));
+check("connected bots say to revoke before deleting", sheet("echo").textContent.includes("要刪除這個 bot，也要先中斷連線"));
 delBtn("never-on").click();
 const asked = d.getElementById("ask-title").textContent + d.getElementById("ask-text").textContent;
 await answer(false);
@@ -186,7 +186,7 @@ check("an outdated connector shows 有新版 with the one-line command and no ne
   && hint("echo").querySelector("code").textContent === "curl -fsSL https://weiting-tw.github.io/Botdle/install.sh | sh" && hint("echo").textContent.includes("不用新的連線碼")
   && row("echo").textContent.includes("有新版"), sheet("echo").textContent);
 check("no update hint for a current, MCP, built-in or never-connected bot", ["orca", "muse", "echo2", "never-on"].every((h) => !hint(h) && !row(h).textContent.includes("有新版")));
-const noNeed = (h) => sheet(h).textContent.includes("只是要更新的話，不用撤銷連線，也不用刪除");
+const noNeed = (h) => sheet(h).textContent.includes("只是要更新的話，不用中斷連線，也不用刪除");
 check("the sheet says updating needs no revoke, only where there is a connector to update", noNeed("echo") && noNeed("orca") && !noNeed("muse") && !noNeed("echo2"));
 const humanOnly = (h) => sheet(h).querySelector("input.human-only");
 check("the owner sees the current setting on each bot", humanOnly("muse")?.checked === true && humanOnly("orca")?.checked === false && humanOnly("never-on")?.checked === false);

@@ -98,7 +98,7 @@ q(".rename").click();
 check("renaming: the form comes first and the group is hidden", page("set").firstElementChild.matches("form") && /#bot-page-set:has\(form\) > :not\(form\) \{ display: none; \}/.test(css));
 q("form .row button").click();
 
-check("revoking is at the very bottom of the connection, in a box of its own", q(".danger-zone") === page("link").lastElementChild && q(".danger-zone .revoke")?.textContent === "撤銷" && !q(".manage button"), page("link").innerHTML);
+check("revoking is at the very bottom of the connection, in a box of its own", q(".danger-zone") === page("link").lastElementChild && q(".danger-zone .revoke")?.textContent === "中斷連線" && !q(".manage button"), page("link").innerHTML);
 
 // --- its four pages
 const shown = () => ["state", "set", "rights", "link"].filter((x) => !page(x).hidden).join(), key = (k) => { const e = new w.Event("keydown", { bubbles: true, cancelable: true }); e.key = k; d.activeElement.dispatchEvent(e); return e.defaultPrevented; };

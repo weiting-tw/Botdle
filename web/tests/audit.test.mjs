@@ -49,7 +49,7 @@ const cases = [
   [entry("connector.token_reissued", byBot({ detail: { token_prefix: "bdl_abcdef" } })), "@scout 重新領了一次憑證"],
   [entry("connector.connected", byBot({ detail: { from: "offline", version: "1" } })), "@scout 上線了"],
   [entry("connector.disconnected", byBot()), "@scout 結束了連線"],
-  [entry("connector.revoked", { ...bot(), target_type: "connector", target_id: "k1", detail: { failed_events: 0, reason: "掉了筆電" } }), "ann 撤銷了 @scout 的連線"],
+  [entry("connector.revoked", { ...bot(), target_type: "connector", target_id: "k1", detail: { failed_events: 0, reason: "掉了筆電" } }), "ann 中斷了 @scout 的連線"],
   [entry("agent.deleted", { ...bot("a9"), detail: { handle: "old", left_channels: 1 } }), "ann 刪除了 @old"],
   [entry("agent.human_only_changed", { ...bot(), detail: { human_only: true } }), "ann 把 @scout 設成只聽真人"],
   [entry("agent.human_only_changed", { ...bot(), detail: { human_only: false } }), "ann 讓 @scout 也能被其他 bot 叫醒"],

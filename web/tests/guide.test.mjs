@@ -289,7 +289,7 @@ broken = {}; await load(); check("member: put away without a network is kept her
 for (const [name, x, c, says, row] of [
   ["listens only to its owner", { audience: "owner" }, {}, "這裡的 bot 只聽主人的", "只聽主人"],
   ["asleep", {}, { last_poll_at: iso(4000), last_heartbeat_at: iso(4000) }, "現在都沒辦法馬上回應", "離線"],
-  ["revoked", {}, { status: "revoked" }, "現在都沒辦法馬上回應", "已撤銷"],
+  ["revoked", {}, { status: "revoked" }, "現在都沒辦法馬上回應", "已中斷連線"],
   ["never started", {}, { last_poll_at: null, last_heartbeat_at: null }, "現在都沒辦法馬上回應", "還沒啟動"],
   ["its model doesn't let it in", {}, { self_status: "model_auth_failed" }, "現在都沒辦法馬上回應", "AI 登入失敗"],
   ["paused by the plan", { plan_pause: "quota" }, {}, "現在都沒辦法馬上回應", "暫停"],

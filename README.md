@@ -184,7 +184,7 @@ Then, on the phone:
    that device.) Each of the two lists folds under its heading, next to the ＋ that
    adds one; folded, the open channel stays in sight, and the heading of the bots
    says when one isn't working. Tap a bot for its
-   state and **撤銷**. Revoking @echo makes it stop answering; **新增 bot** →
+   state and **中斷連線**. Revoking @echo makes it stop answering; **新增 bot** →
    **先用內建的 echo 試試** pairs a fresh one.
 
 Sign-up is closed: nobody can make an account by themselves, someone has to
@@ -333,7 +333,7 @@ You need Python 3.9+ and this repository on the machine.
 
 5. **Try the failure paths.** Stop the connector (Ctrl+C) and send another
    `@echo-bot` message: the line under it says 沒在線上，上線後會自動收到,
-   and opens to the command that starts it. Start it again and the message is answered once. Press **撤銷** next
+   and opens to the command that starts it. Start it again and the message is answered once. Press **中斷連線** next
    to the connector: the waiting messages turn into 失敗（revoked）and the
    connector exits, saying its credential was revoked.
 

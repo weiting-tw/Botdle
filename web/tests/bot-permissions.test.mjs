@@ -94,7 +94,7 @@ const more = () => $("bot-page-rights").querySelector(".learn-more");
 check("it says in sight what is out of reach, and what Botdle enforces one press further", !more().open && text().includes("Botdle 管不到") && text().includes("花錢") && !more().textContent.includes("管不到")
   && more().textContent.includes("Botdle 會擋") && more().textContent.includes("都不會改變這些權限") && !d.querySelector('[data-guard*="push"]'), text());
 more().open = true;
-check("and that what was sent before still arrives, with what does stop it", ["關掉之前發出的訊息", "撤銷", "只聽真人"].every((x) => d.querySelector("#bot-body .guard").textContent.includes(x)), text());
+check("and that what was sent before still arrives, with what does stop it", ["關掉之前發出的訊息", "中斷", "只聽真人"].every((x) => d.querySelector("#bot-body .guard").textContent.includes(x)), text());
 await set(box("a1", "bot_owner", "wake_bots"), false);
 check("unticking sends that side, that action", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/permissions", { layer: "bot_owner", action: "wake_bots", allowed: false, channel_id: null }]), JSON.stringify(hubCalls));
 check("and shows it, with the reason on the other side", box("a1", "bot_owner", "wake_bots")?.checked === false && box("a1", "workspace", "wake_bots")?.checked === true
