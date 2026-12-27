@@ -28,7 +28,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "devices.js", "passkeys.js", "config.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "secret-share.js", "devices.js", "passkeys.js", "config.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 fs.writeFileSync(path.join(tmp, "supabase.js"), "export const createClient = () => ({ auth: {} });");
 const kept = globalThis.__kept = { keys: new Map(), rooms: new Map(), left: new Map(), n: 0, saves: 0 };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept, of = (u) => [...k.rooms].filter(([key]) => key.startsWith(u + "/"));
