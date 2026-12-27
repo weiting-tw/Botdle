@@ -17,7 +17,7 @@ import { site, server, origin, home, png, check, results, until } from "./site.m
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
 import zhHant from "../locales/zh-Hant.js";
 import en from "../locales/en.js";
-import { createIdentity } from "../e2e/e2e.js";
+import { createIdentity, Channel } from "../e2e/e2e.js";
 
 const engine = process.argv[2] ?? "chromium";
 const built = mkdtempSync(join(tmpdir(), "botdle-web-"));
@@ -3546,6 +3546,43 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   check(`${what}: that fits`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 compared again", "#e2e-sheet", [".warn-box", ".primary"]); await pictures("several-compare");
   await go.click();
   check(`${what}: one change: two are out, one is in with the new keys`, await until(() => listOf(p).length === 2) && listOf(p).some((m) => m.id === BO && m.enc === anew.contact.enc) && p.tables.e2e_channels.at(-1).epoch === 5, listOf(p).map((m) => m.id));
+});
+// A second manager without taking anybody out; then someone's account is deleted, and who manages the channel changes its key.
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 left with the key, ${size}`, options, async (b) => {
+  const { page, $, p } = b, what = `🔒 left with the key, ${size}`, t = saying(words), sweep = sweeper(b, size, ["light", "dark"]), [MEI, BO] = [1, 2].map((n) => `${String(n + 1).repeat(8)}-2222-4222-8222-222222222222`), note = $("#e2e-note"), T = p.tables;
+  const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `${name}-${size.replaceAll(/[ ,]+/g, "-")}-${colorScheme}`); } };
+  lockable(p); T.workspace_members.push(...[[MEI, "Mei"], [BO, "Bo"]].map(([user_id, display_name]) => ({ user_id, workspace_id: WS, role: "member", display_name })));
+  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
+  await hasKeys(p, MEI); const bo = await hasKeys(p, BO);
+  await $("#channel-gear").click(); for (const name of ["Mei", "Bo"]) await letsIn(b, name);
+  const mei = $("#channel-people details", { hasText: "Mei" }); await mei.locator("summary").click(); await mei.locator(".make-manager").scrollIntoViewIfNeeded();
+  check(`${what}: each person has the button, and the note names it`, await mei.locator(".make-manager").innerText() === t("e2e.manage.make") && (await $("#e2e-sole").innerText()).includes(t("e2e.sole.others")), await $("#e2e-sole").innerText());
+  check(`${what}: that fits`, !(await tooWide(b, "#channel-sheet")).length, await tooWide(b, "#channel-sheet")); await sweep("🔒 let them manage", "#channel-sheet", [".make-manager"]); await pictures("manage-button");
+  await mei.locator(".make-manager").click(); const go = $("#e2e-body .primary"); await until(() => go.isEnabled());
+  check(`${what}: the numbers are compared first`, (await $("#e2e-body").innerText()).includes(t("e2e.manage.help")) && await go.innerText() === t("e2e.manage.yes") && /^(\d{5}\s*){6}$/.test(await $("#e2e-body .e2e-number").innerText()) && !listOf(p).find((m) => m.id === MEI).manage, await $("#e2e-body").innerText());
+  check(`${what}: that fits too`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 comparing who will manage", "#e2e-sheet", [".primary", ".e2e-number"]); await pictures("manage-compare");
+  await go.click(); await $("#e2e-sheet").waitFor({ state: "hidden" });
+  check(`${what}: then Mei manages it, and nobody went`, listOf(p).length === 3 && listOf(p).find((m) => m.id === MEI).manage && await until(async () => !await $("#e2e-sole").count()), listOf(p));
+  await $("#e2e-chcode, #channel-people .e2e-more button").last().click(); const code = await $("#e2e-body code").first().textContent(); await $("#e2e-sheet .sheet-close").click(); await $("#channel-sheet .sheet-close:visible").click();
+  // Bo writes something; then his account is deleted.
+  const room = T.e2e_channels.at(-1).channel_id, grant = T.e2e_grants.at(-1), id = crypto.randomUUID(), channel = await Channel.join(bo, { code });
+  await channel.accept({ h: grant.h, s: grant.s, w: T.e2e_roster.findLast((m) => m.channel_id === room && m.ref === BO).w });
+  T.messages.push({ ...T.messages[0], id, channel_id: room, body: "", sender_kind: "human", sender_user_id: null, sender_agent_id: null, reply_to_id: null, mentioned_agent_ids: [], attachments: [], created_at: iso(60), e2e: await channel.seal({ id, type: "text", mentions: [], reply_to: null }, { text: "The boat leaves at nine" }) });
+  leavesWorkspace(p, BO); T.e2e_identities = T.e2e_identities.filter((i) => i.user_id !== BO);
+  await inSecret(b); await note.waitFor(); const row = $("#messages .msg", { hasText: "The boat leaves at nine" });
+  check(`${what}: what they wrote is still read, from a member without a name`, await row.locator(".who").first().innerText() === t("member"), await $("#messages").innerText());
+  check(`${what}: over the box it says that someone left with the key, and one can write`, (await note.innerText()).replace(/\s+/g, " ").trim() === `${t("e2e.bar.rekey")} ${t("e2e.bar.rekey.go")}` && await $("#body").isEditable() && await $("#send-btn").isVisible(), await note.innerText());
+  const [ground, mist] = await note.evaluate((n) => { const x = document.createElement("i"); x.style.background = "var(--mist)"; document.body.append(x); const all = [getComputedStyle(n).backgroundColor, getComputedStyle(x).backgroundColor]; x.remove(); return all; });
+  check(`${what}: ... quietly, not in the colour of a stop`, ground === mist, [ground, mist]);
+  check(`${what}: the line fits`, !(await tooWide(b, "#e2e-note")).length, await tooWide(b, "#e2e-note")); await sweep("🔒 someone left with the key", "#e2e-note", ["button"], undefined, "button"); await pictures("rekey-line");
+  if (options.hasTouch) await fits(b, `${what}: the line`, "body", "#e2e-note button");
+  await $("#body").fill("still here"); await $("#send-btn").click();
+  check(`${what}: a message goes out all the same`, await until(() => b.call("POST", "/rest/v1/messages").length === 1));
+  await note.locator("button").click(); await $("#ask").waitFor(); const asked = (await $("#ask").innerText()).replace(/\s+/g, " ");
+  check(`${what}: the question says who is taken out`, asked.includes(t("e2e.rekey.ask", { who: t("e2e.who.left", { n: 1 }) })) && asked.includes(t("e2e.rekey.text")), asked);
+  check(`${what}: it fits`, !(await tooWide(b, "#ask")).length, await tooWide(b, "#ask")); await sweep("🔒 a new key", "#ask", ["#ask-yes"]); await pictures("rekey-ask");
+  await $("#ask-yes").click(); await note.waitFor({ state: "hidden" });
+  check(`${what}: a new key without them, the line is gone, and their message is still read`, listOf(p).length === 2 && !listOf(p).some((m) => m.id === BO) && await row.isVisible(), listOf(p).map((m) => m.id));
 });
 // The question before a device is signed out, for an account without 🔒 keys and for one that has them.
 const LOST = "裝置弄丟了？也換一組 🔒 鑰匙";

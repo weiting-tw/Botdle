@@ -7,6 +7,9 @@ import * as device from "./store.js";
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const code = (e) => (e instanceof E2EError ? e.code : null);
 const headerOf = (h) => JSON.parse(atob(h.replaceAll("-", "+").replaceAll("_", "/"))); // not checked: that is for e2e.js
+// Whom a message says it is from, for a person whose account is deleted: its row has nobody any more. Only what Channel.open()
+// has checked with it counts, the signature of that very person. Broken: null, and it is refused as before.
+const signerOf = (h) => { try { return headerOf(h).sender ?? null; } catch { return null; } };
 // The server's own refusals start with a word: "e2e_epoch: ...".
 const refusal = (e) => /^(e2e_\w+)/.exec(e?.message ?? "")?.[1] ?? (["42501", "22023", "23505", "23514"].includes(e?.code) ? "refused" : null);
 
@@ -35,7 +38,7 @@ export class Rooms {
   #rooms = new Map(); // channel id -> { channel, revision }
   #anchors = new Map(); // channel id -> { channel, epoch, grant }, newest known, from the sealed states
   #pins = new Map(); // ref -> fingerprint this person compared, from any channel
-  #opened = new Map(); // message id -> { s, what }: opened once is enough
+  #opened = new Map(); // message id -> { of, what }: opened once is enough, as long as the server says that it is from the same one
   #version = 0;
 
   #tell; // what is known about a channel may have changed: whoever shows it looks again
@@ -381,8 +384,8 @@ export class Rooms {
     for (const m of messages) {
       if (m.sender_kind === "system" || m.out) continue;
       if (!m.e2e) { Object.assign(m, { body: "", closed: "plain" }); continue; } // nobody in the channel wrote this
-      const had = this.#opened.get(m.id);
-      if (had?.s === m.e2e.s) { Object.assign(m, had.what); continue; }
+      const had = this.#opened.get(m.id), of = [m.e2e.s, m.sender_kind, m.sender_user_id, m.sender_agent_id].join();
+      if (had?.of === of) { Object.assign(m, had.what); continue; }
       let what;
       try { what = await this.#open(id, m); } catch (e) {
         if (code(e) === "unknown_epoch" && !synced) { // the roster came with it
@@ -396,7 +399,7 @@ export class Rooms {
           continue; // not kept: it may open once the keys are here
         }
       }
-      this.#opened.set(m.id, { s: m.e2e.s, what });
+      this.#opened.set(m.id, { of, what });
       Object.assign(m, what);
     }
     this.#remember(id, messages);
@@ -404,12 +407,14 @@ export class Rooms {
   async #open(id, m) {
     const { channel } = this.#rooms.get(id) ?? {};
     if (!channel) throw new E2EError("unknown_epoch");
-    const row = { channel: m.channel_id, id: m.id, sender: m.sender_user_id ?? m.sender_agent_id, sender_kind: m.sender_kind === "agent" ? "bot" : "person",
+    const bot = m.sender_kind === "agent", nobody = !bot && !m.sender_user_id && !m.sender_agent_id;
+    const row = { channel: m.channel_id, id: m.id, sender: nobody ? signerOf(m.e2e.h) : m.sender_user_id ?? m.sender_agent_id, sender_kind: bot ? "bot" : "person",
       type: m.type, reply_to: m.reply_to_id, mentions: m.mentioned_agent_ids ?? [], due_at: null, reassigns: null };
     try {
       const { header, content, stale, verified } = await channel.open(row, m.e2e);
       const marks = [stale && this.#late(id, header.epoch, m) && "late", verified === false && "keys"].filter(Boolean);
-      return { body: content.text, closed: null, marks };
+      // Who signed it goes with it. If they are still here after all, the page names them: the server can't hide who wrote something.
+      return { body: content.text, closed: null, marks, ...(nobody && { sender_user_id: header.sender }) };
     } catch (e) {
       // A member goes by another roster for the newest epoch: someone may have been given another half.
       if (code(e) === "grant_mismatch" && headerOf(m.e2e.h).epoch === channel.latest) {

@@ -757,8 +757,9 @@ const noKeysBar = () => [el("span", {}, noKeysSay()), S.lock?.keys === false ? n
 function renderLocked() {
   const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note"), had = note.contains(document.activeElement);
   $("channel").classList.toggle("locked", locked);
-  const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : noKeysBar();
-  note.hidden = !bar;
+  const calm = locked && maySay(ch); // one can write: whatever it says stops nothing
+  const bar = !locked || S.shown !== ch || (calm && isArchived(ch)) ? null : S.secret ? S.secret.banner(ch) : noKeysBar();
+  note.hidden = !bar; note.classList.toggle("quiet", calm);
   note.replaceChildren(...bar ?? []);
   // Its button is drawn anew, or there is nothing left to press: then on to writing. A phone would open its keyboard for that.
   if (had) (note.querySelector("button") ?? $(touch || $("composer").hidden ? "channel-gear" : "body")).focus({ preventScroll: true });
@@ -7160,6 +7161,7 @@ async function loadSecret(session) {
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
       noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
+      inside: () => JSON.stringify([S.members.map((m) => m.user_id ?? m.agent_id).sort(), S.connectors.filter((c) => c.status === "revoked").map((c) => c.id).sort()]), // another one: someone may have left
       around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, plan: S.lock?.plan ?? null, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
