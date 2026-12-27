@@ -1771,10 +1771,12 @@ function takeHeld() {
   const before = withPasskey; // still there when loading is tried again
   if (passkeyLogin) withPasskey = passkeysPart().then((m) => m?.takeHeld() ?? before);
 }
+// What a press on the sign-in page came to: on a small phone it can be below what is in view.
+const seeMsg = () => $("login-msg").scrollIntoView?.({ block: "nearest" });
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
-  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
+  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); seeMsg(); } });
   passkeyLogin.show();
 }
 async function openKeys() {
@@ -7387,6 +7389,7 @@ async function sendMail(email) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
     say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
+    seeMsg();
     return;
   }
   home?.then((h) => h?.sent());
@@ -7476,7 +7479,7 @@ $("login-link").addEventListener("submit", async (e) => {
   const over = /expired/i.test(`${error.code} ${error.message}`);
   if (!over) mailLink = token_hash; // it was not used: it can be tried again
   $("login-msg").className = "error"; say($("login-msg"), () => verifyWhy(error, "login.expired"));
-  showLogin();
+  showLogin(); seeMsg();
 });
 $("login-link-no").addEventListener("click", () => {
   mailLink = "";
