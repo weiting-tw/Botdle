@@ -372,6 +372,12 @@ check("with it she reads what was said before", hist && (await annChannel.open(r
   T.e2e_identities = keysOf.map((i) => i.user_id === ANN ? { ...i, enc: helper.contact.enc, sig: helper.contact.sig } : i);
   const { can } = await S.secret.candidates(ROOM); T.e2e_identities = keysOf; S.secret.outdated = was;
   check("in it, with new keys since: she can be compared and added again", can.some((m) => m.id === ANN && m.enc === helper.contact.enc), JSON.stringify(can));
+  // The first page of the settings says that someone in the list needs a look, before their page is opened.
+  $("channel-sheet").close(); S.secret.outdated = null; server.outdated = [{ ref: ann.ref, reason: "keys" }]; $("channel-gear").click();
+  const needs = () => $("channel-nav").textContent;
+  await until(() => needs().includes("有 1 位成員要處理")); check("she has other keys: the first page of the settings says that one member needs a look", needs().includes("有 1 位成員要處理"), needs());
+  $("channel-sheet").close(); S.secret.outdated = null; server.outdated = []; $("channel-gear").click(); await wait(300);
+  check("... and nothing when all is well", !needs().includes("要處理"), needs()); $("channel-sheet").close(); S.secret.outdated = was;
 }
 
 // --- late: an old key, and a message that wasn't there when it changed
