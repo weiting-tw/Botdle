@@ -26,6 +26,12 @@ if (!D) {
   } };
 }
 const T = D.T, save = () => localStorage.setItem(KEY, JSON.stringify(D));
+// helper has a new connector and no keys; they are there after the page has looked for a while.
+if (q0.has("setup")) {
+  const keys = T.e2e_bot_keys.filter((k) => k.agent_id === HELPER); let n = 0;
+  T.connectors.forEach((c, i) => { c.version = ["botdle-py/0.19.0", "botdle-mcp/1", "botdle-py/0.18.0"][i]; if (i === 1) c.capabilities = ["mcp"]; });
+  Object.defineProperty(T, "e2e_bot_keys", { get: () => (++n > +(q0.get("setup")) ? keys : []), set() {}, enumerable: true });
+}
 if (q0.has("old")) { T.e2e_bot_keys = []; T.connectors.forEach((c, i) => { c.version = i === 1 ? "botdle-mcp/1" : "botdle-py/0.18.0"; if (i === 1) c.capabilities = ["mcp"]; }); }
 for (const c of T.connectors) c.last_poll_at = new Date().toISOString();
 save();
@@ -75,6 +81,8 @@ async function put(id, up) {
 }
 async function rpc(name, a) {
   const no = (message, code) => ({ data: null, error: { message, code } });
+  if (name === "e2e_access") return { data: { open: true, join: true, plan: "Pro" }, error: null };
+  if (name === "e2e_joinable") return { data: [ME, ANN], error: null };
   if (name === "e2e_enabled") return { data: true, error: null };
   if (name === "e2e_set_identity") { for (const i of T.e2e_identities) if (i.user_id === ME) i.retired_at ??= new Date().toISOString(); const id = crypto.randomUUID(), created_at = new Date().toISOString(); T.e2e_identities.push({ id, user_id: ME, enc: a.p_enc, sig: a.p_sig, created_at, retired_at: null }); T.e2e_backups.push({ identity_id: id, backup: a.p_backup, created_at }); save(); return { data: id, error: null }; }
   if (name === "e2e_create_channel") { if (T.channels.some((c) => c.name === a.p_name)) return no("duplicate key value violates unique constraint", "23505"); T.channels.push({ id: a.p_channel_id, name: a.p_name, workspace_id: WS, hop_limit: 10, e2e: true }); return put(a.p_channel_id, a.p_upload); }

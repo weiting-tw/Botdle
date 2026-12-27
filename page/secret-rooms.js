@@ -12,7 +12,8 @@ export const WHY = {
   no_wrap: "e2e.why.notin", not_in_roster: "e2e.why.notin", removed: "e2e.why.notin", too_large: "e2e.why.long",
 };
 // Why bots can't be added, when it is the same for all of them.
-const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.botnokeys": "e2e.add.botnokeys.all", "e2e.add.mcp": "e2e.add.mcp.all" };
+const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.mcp": "e2e.add.mcp.all" };
+const JOIN = "~/.local/bin/botdle join", LOOK = 3000; // and how often to look for the keys that it makes
 const line = (el, k, values) => el("p", {}, parts(k, values));
 
 export const roomPages = {
@@ -49,10 +50,19 @@ export const roomPages = {
         return m && el("p", { class: "warn-box" }, parts(`e2e.outdated.${reason === "left" ? "left" : "keys"}`, { who: this.nameOf(m) }));
       }),
       el("div", { class: "rows", "data-row": "rows" }, here.map((m) => this.member(id, m, manages && ready))),
-      manages ? null : el("p", { class: "help" }, t("e2e.in.managers")),
+      manages ? ready && this.soleNote(here, outdated) : el("p", { class: "help" }, t("e2e.in.managers")),
       el("div", { class: "e2e-more" }, manages && ready ? el("button", { type: "button", class: "small-btn", id: "e2e-add", onclick: () => this.openRoom(id, "add") }, t("e2e.add")) : null,
         el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show"))),
     ].filter(Boolean);
+  },
+  // Said while nobody else manages it, as long as that can still be changed. Who left the workspace doesn't count, and
+  // a bot can't manage. Someone who is in can't be made a manager; it doesn't suggest removing them, as that can't always be undone.
+  soleNote(here, outdated) {
+    const left = (m) => outdated.some((o) => o.reason === "left" && o.ref === refOf(m));
+    const others = here.filter((m) => m.kind === "person" && m.id !== this.user && !left(m));
+    if (others.some((m) => m.manage)) return null;
+    const how = others.length ? "e2e.sole.others" : here.some((m) => m.kind === "bot") ? "e2e.sole.bots" : "e2e.sole.alone";
+    return this.el("div", { id: "e2e-sole", class: "fix quiet" }, this.el("div", {}, parts("e2e.sole")), this.el("div", {}, t(how, { manage: t("e2e.compare.manage") })));
   },
   member(id, m, may) {
     const { el } = this, mine = m.id === this.user, name = this.nameOf(m);
@@ -86,39 +96,46 @@ export const roomPages = {
     const { el } = this, id = this.room, list = el("div", { class: "e2e-pick" }, el("p", { class: "muted" }, t("loading")));
     this.candidates(id).then(({ can, cannot }) => {
       if (this.page !== "room_add" || this.room !== id) return;
-      const row = (m, more) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), more && el("span", {}, more)),
-        m.enc ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
+      const row = (m, more, may = false) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), more && el("span", {}, more)),
+        may ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
       const bots = cannot.filter(([m]) => m.kind === "bot");
       // While no bot has a connector that could take part, one sentence says so. A list of all of them would look like something to fix.
-      const none = bots.length > 0 && !can.some((m) => m.kind === "bot") && bots.every(([, k]) => k === "e2e.add.oldconnector" || k === "e2e.add.mcp") && bots.some(([, k]) => k === "e2e.add.oldconnector");
+      const none = bots.some(([, k]) => k !== "e2e.add.mcp") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => this.byConnector(a) && this.canLock(a));
       // Bots that all wait for the same thing: it is said once, above them.
       const why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
-      list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind === "bot" ? "e2e.member.bot" : "e2e.member.person"))) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
-        ...(cannot.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.filter(([m]) => m.kind !== "bot").map(([m, k]) => row(m, t(k))),
+      list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind !== "bot" ? "e2e.member.person" : m.enc ? "e2e.member.bot" : "e2e.add.first"), true)) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
+        ...(cannot.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.filter(([m]) => m.kind !== "bot").map(([m, k]) => row(m, t(k, { name: this.around().plan }))),
           ...(none ? [el("p", { class: "muted" }, t("e2e.add.nobots"))] : [why && el("p", { class: "muted small" }, t(ALL[why] ?? why)), ...bots.map(([m, k]) => row(m, why ? null : t(k)))])].filter(Boolean) : []));
-    }, (e) => list.replaceChildren(el("p", { class: "error" }, this.friendly(e))));
+    }, (e) => list.replaceChildren(el("p", { class: "error", role: "alert" }, t("e2e.add.failed", { why: this.friendly(e) }))));
     return [line(el, "e2e.add.lead"), list];
   },
   // Paused or resumed while the list is open.
   pauseSeen() { if (this.page === "room_add" && this.sheet.open && this.pausedThen !== this.around().paused(this.room)) this.show("room_add"); },
+  // A bot whose connector can do it but has no keys yet comes without `enc`: they are made in the next step.
+  // Whoever the server would refuse for their plan has no button, so nobody compares numbers for nothing.
   async candidates(id) {
-    const { sb } = this, { workspace, agents, people, paused } = this.around(), stop = paused(id);
-    const [persons, bots] = await Promise.all([
+    const { sb } = this, { workspace, agents, people, paused, plan } = this.around(), stop = paused(id);
+    const [persons, bots, joinable] = await Promise.all([
       sb.from("e2e_identities").select("user_id,enc,sig").is("retired_at", null),
-      sb.from("e2e_bot_keys").select("agent_id,device,enc,sig").eq("workspace_id", workspace).is("retired_at", null)]);
-    if (persons.error || bots.error) throw persons.error ?? bots.error;
+      sb.from("e2e_bot_keys").select("agent_id,device,enc,sig").eq("workspace_id", workspace).is("retired_at", null),
+      sb.rpc("e2e_joinable", { p_channel_id: id })]);
+    const error = persons.error ?? bots.error ?? joinable.error;
+    if (error) throw error;
+    const may = (who) => joinable.data.includes(who);
     const here = this.rooms.roster(id), inside = (m) => here.some((x) => refOf(x) === refOf(m) && x.enc === m.enc && x.sig === m.sig);
     const can = [
-      ...persons.data.filter((p) => people.some((x) => x.user_id === p.user_id)).map((p) => ({ id: p.user_id, kind: "person", device: null, enc: p.enc, sig: p.sig })),
+      ...persons.data.filter((p) => people.some((x) => x.user_id === p.user_id) && may(p.user_id)).map((p) => ({ id: p.user_id, kind: "person", device: null, enc: p.enc, sig: p.sig })),
       ...bots.data.filter((b) => agents.some((a) => a.id === b.agent_id)).map((b) => ({ id: b.agent_id, kind: "bot", device: b.device, enc: b.enc, sig: b.sig }))].filter((m) => !inside(m));
-    const waits = stop ? can.filter((m) => m.kind === "bot" && !here.some((x) => x.id === m.id)) : []; // no new bot in a paused channel; another computer of one that is in may come
     const known = (who) => can.some((m) => m.id === who) || here.some((m) => m.id === who);
-    const cannot = [...people.filter((p) => !known(p.user_id)).map((p) => [{ id: p.user_id, kind: "person" }, "e2e.add.nokeys"]),
-      ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, !this.byConnector(a) ? "e2e.add.mcp" : this.noLockYet(a) ? "e2e.add.oldconnector" : "e2e.add.botnokeys"])];
+    can.push(...agents.filter((a) => !known(a.id) && this.byConnector(a) && this.canLock(a)).map((a) => ({ id: a.id, kind: "bot" })));
+    const waits = stop ? can.filter((m) => m.kind === "bot" && !here.some((x) => x.id === m.id)) : []; // no new bot in a paused channel; another computer of one that is in may come
+    const cannot = [...people.filter((p) => !known(p.user_id)).map((p) => [{ id: p.user_id, kind: "person" }, may(p.user_id) ? "e2e.add.nokeys" : plan ? "e2e.add.plan" : "e2e.add.noplan"]),
+      ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, this.byConnector(a) ? "e2e.add.oldconnector" : "e2e.add.mcp"])];
     return { can: can.filter((m) => !waits.includes(m)), cannot: [...waits.map((m) => [{ id: m.id, kind: "bot" }, "err.channel.paused"]), ...cannot] };
   },
   // The 30 digits, compared outside Botdle: the server could have handed out another key.
   page_room_compare(m) {
+    if (!m.enc) return this.beforeCompare(m);
     const { el } = this, id = this.room, who = this.nameOf(m), bot = m.kind === "bot";
     const number = el("code", { class: "e2e-number", translate: "no" }), msg = el("p", { class: "error", role: "alert" });
     const manage = bot ? null : el("input", { type: "checkbox" });
@@ -135,10 +152,26 @@ export const roomPages = {
       } catch (e) { msg.textContent = t("members.add.failed", { why: this.friendly(e) }); go.disabled = this.busy = false; }
     });
     return [this.back("room_add"), line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
-      bot ? this.cmdRow("~/.local/bin/botdle key") : null, number, line(el, "e2e.compare.why"),
+      bot ? this.cmdRow(JOIN) : null, number, line(el, "e2e.compare.why"),
       manage && el("label", { class: "check" }, manage, ` ${t("e2e.compare.manage")}`),
-      bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
+      bot ? line(el, "e2e.compare.both") : null, bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
       msg, go];
+  },
+
+  // The bot has no keys yet: the command makes them, and the page goes on by itself when they are here.
+  beforeCompare(m) {
+    const { el, sb } = this, id = this.room, who = this.nameOf(m), msg = el("p", { class: "error", role: "alert" });
+    const waits = () => !this.over && this.sheet.open && this.page === "room_compare" && this.room === id && msg.isConnected;
+    const look = async () => {
+      if (!waits()) return;
+      const { data, error } = await sb.from("e2e_bot_keys").select("agent_id,device,enc,sig").eq("workspace_id", this.around().workspace).eq("agent_id", m.id).is("retired_at", null);
+      if (!waits()) return;
+      if (data?.length) { const [b] = data; this.show("room_compare", { ...m, device: b.device, enc: b.enc, sig: b.sig }); return; }
+      msg.textContent = error ? this.friendly(error) : "";
+      setTimeout(look, LOOK);
+    };
+    setTimeout(look, LOOK);
+    return [this.back("room_add"), line(el, "e2e.compare.run", { who }), this.cmdRow(JOIN), el("p", { class: "muted", role: "status" }, t("e2e.compare.wait")), msg];
   },
 
   // ---- the channel's code ----

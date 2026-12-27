@@ -60,7 +60,10 @@ const S = {
   // since when it is down (0: it is up). refreshedAt: the last full read.
   realtime: null, subscribedAt: 0, downSince: 0, refreshedAt: 0, planAt: 0,
   openSteps: new Set(),
-  mayLock: false, // the server lets this account use 🔒 channels
+  mayLock: false, // the server lets this account have keys for 🔒 channels
+  // What it may do with 🔒 channels: { open: make new ones, keys: have keys, plan: the name of a plan that lets one
+  // make them }. Only the server decides; this is for what the page offers. null: it couldn't be told.
+  lock: null,
   unfolded: new Set(), // the long messages that were opened
   quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
   points: null, // the main points of long messages, see NO_POINTS
@@ -184,11 +187,11 @@ const ERRORS = [
   [/^signed_out/, "err.signedout"],
   [/^confirm_first/, "err.confirmfirst"],
   [/^e2e_stopped/, "err.e2e.stopped"],
-  [/^e2e_dedicated/, "err.e2e.dedicated"],
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
   [/^e2e_member/, "err.e2e.member"],
   [/^e2e_(not_yet|required)/, "err.e2e.notyet"],
   [/^e2e_off/, "err.e2e.off"],
+  [/^e2e_plan/, "err.e2e.plan"],
   [/^e2e_limit/, "err.e2e.limit"],
   [/^e2e_identity_changed/, "err.e2e.keys"],
   [/^e2e_too_large/, "e2e.why.long"],
@@ -295,6 +298,7 @@ function friendly(err) {
   if (taken) return t("err.task.taken", { who: taken[1] });
   const cant = raw.match(/^(\w+): this bot can't be given the task/); // why it can't, as under a message
   if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
+  if (/^e2e_member: .* on their plan$/.test(raw)) return S.lock?.plan ? t("err.e2e.guest", { name: S.lock.plan }) : t("err.e2e.guest.noplan");
   const known = ERRORS.find(([re]) => re.test(raw));
   if (known) return t(known[1]);
   if (err?.name === "AuthRetryableFetchError" && err.status >= 500) return t("err.server"); // of Auth, in whatever words
@@ -386,7 +390,7 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 // Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
-const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", listen_off: "e2e_listen" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
@@ -742,12 +746,21 @@ function calledIn(text, ch) {
   const all = names(text, "all");
   return S.agents.filter((a) => inside.has(a.id) && ((all && !a.human_only) || names(text, literal(a.handle)))).map((a) => a.id);
 }
+// Without the code for the keys: this account may not have any, or it couldn't be loaded.
+const noKeysSay = () => t(S.lock?.keys === false ? "e2e.bar.none" : "e2e.bar.unloaded");
+const noKeysBar = () => [el("span", {}, noKeysSay()), S.lock?.keys === false ? null
+  : el("button", { type: "button", class: "link-btn", onclick: async () => {
+    await askLock(); renderLocked();
+    if (S.session && !S.secret && S.lock?.keys !== false) toast(t("e2e.still")); // the bar says the same as before
+  } }, t("retry"))].filter(Boolean);
 function renderLocked() {
-  const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note");
+  const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note"), had = note.contains(document.activeElement);
   $("channel").classList.toggle("locked", locked);
-  const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : [el("span", {}, t("e2e.bar.none"))];
+  const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : noKeysBar();
   note.hidden = !bar;
   note.replaceChildren(...bar ?? []);
+  // Its button is drawn anew, or there is nothing left to press: then on to writing. A phone would open its keyboard for that.
+  if (had) (note.querySelector("button") ?? $(touch || $("composer").hidden ? "channel-gear" : "body")).focus({ preventScroll: true });
 }
 
 function renderChannels() {
@@ -1256,7 +1269,8 @@ function renderPlanSheet() {
   }
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
-    x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null)),
+    x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null,
+    x.e2e_channels ? el("div", { class: "muted small" }, t("plan.gives.e2e")) : null)),
   el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })));
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
@@ -1724,7 +1738,7 @@ function showSet(id, into = true) {
 }
 const SET_TITLE = { me: "set.me", look: "look.title", push: "push.title", ws: "set.ws", people: "people.title", archived: "archived.title", plan: "plan.title", audit: "audit.title", help: "set.help" };
 const SET_READ = {
-  me: () => Promise.all([readDevices(), readPasskeys()]),
+  me: () => { askLock(); return Promise.all([readDevices(), readPasskeys()]); }, // waited for by toPasskeys
   ws: () => openWs(), people: () => openWs(), archived: () => renderArchived(),
   plan: () => { renderPlanSheet(); loadPlan(); }, audit: () => openAudit(),
   push: () => S.push?.open(),
@@ -1748,16 +1762,20 @@ let keysPart = null;
 const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
   : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
 let passkeyLogin = null, passkeys = null;
-// What a passkey they signed in with brought along to open 🔒 channels. It waits here for loadSecret(), and nowhere else.
+// What a passkey they signed in with brought along to open 🔒 channels: in memory only, as a key that can't be read out.
+// It waits here for loadSecret(), and nowhere else, until that has used it, the server says that this account has no keys,
+// or they sign out. While there is no answer it stays, or they would have to be asked for the passkey again.
 let withPasskey = null;
 function takeHeld() {
   const before = withPasskey; // still there when loading is tried again
   if (passkeyLogin) withPasskey = passkeysPart().then((m) => m?.takeHeld() ?? before);
 }
+// What a press on the sign-in page came to: on a small phone it can be below what is in view.
+const seeMsg = () => $("login-msg").scrollIntoView?.({ block: "nearest" });
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
-  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); } });
+  passkeyLogin ??= m.openLogin({ sb, friendly, tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); seeMsg(); } });
   passkeyLogin.show();
 }
 async function openKeys() {
@@ -1965,7 +1983,7 @@ async function loadLatestVersion() {
 }
 // Only read when a connector can update from it.
 async function loadPublishedVersion() {
-  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.command || u.failed; })) return;
+  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.command || u.failed || usesRelease(u); })) return;
   publishedAskedAt = Date.now();
   publishedVersion = await readVersion(RELEASE_URL);
   if (publishedVersion && S.workspace) renderBots();
@@ -1991,9 +2009,10 @@ function updateCaps(c) {
   }
   return u;
 }
-// A connector with update_command updates from the release, by itself or with
-// `botdle update`, except where that can't check or replace the file.
-const usesRelease = (u) => u.command && !["tool", "clone", "platform"].includes(u.manual);
+// A connector that says anything of these updates from the release, by itself or
+// with `botdle update`, except where that can't check or replace the file. One that
+// runs `botdle listen` has no update_command: a "/update" goes to its agent.
+const usesRelease = (u) => !!(u.command || u.auto === "self" || u.failed || u.manual) && !["tool", "clone", "platform"].includes(u.manual);
 // Where a connector stands, or null when there is nothing to update. todo: a
 // person has to do something, as the connector won't by itself.
 function updateState(c) {
@@ -2055,8 +2074,10 @@ function channelToAsk(a) {
   return (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId) && open.find((c) => c.id === S.channelId))
     || open.find((c) => S.seats.channels.has(c.id));
 }
-// The line that updates a connector installed by install.sh.
-const oneLine = (u) => usesRelease(u) ? "~/.local/bin/botdle update" : updateCmd();
+// The line that updates a connector installed by install.sh. A version that failed
+// is tried again before it is put in place, which `botdle update` doesn't do.
+const RETRY = "~/.local/bin/botdle auto-update retry";
+const oneLine = (u) => ["start", "crash"].includes(u.code) ? RETRY : usesRelease(u) ? "~/.local/bin/botdle update" : updateCmd();
 // A connector that knows /update does it itself; an older one hands the request
 // to its agent, which may say no.
 const takesSlash = (u) => u.command && !NO_SLASH.includes(u.code);
@@ -2090,7 +2111,7 @@ function byHand(a, c, u) {
   const out = [help(c.paired_at ? "upd.machine" : "upd.machine.nodate",
     { date: c.paired_at && date(c.paired_at, { year: "numeric", month: "numeric", day: "numeric" }), handle: a.handle, what: t(`upd.os.${os}`) })];
   if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
-    out.push(help("upd.retry"), cmdRow("~/.local/bin/botdle auto-update retry"));
+    out.push(help("upd.retry"), cmdRow(RETRY));
     const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
     if (log) out.push(help("upd.log"), cmdRow(log));
   } else if (u.code === "download") { // nothing to install: it tries again by itself
@@ -2315,7 +2336,7 @@ function renderChannelPanel(ch) {
   panelFor(ch);
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
-  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, t("e2e.bar.none"))] : []);
+  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, noKeysSay())] : []);
   fill($("channel-push"), ch && !ch.archived_at && S.push ? S.push.muteRow(ch) : []); // nothing new comes in an archived one
   if (ch) $("channel-sheet-title").replaceChildren(...hashName(ch));
   if (!ch || ch.archived_at) return fill($("channel-settings"), []);
@@ -5889,12 +5910,22 @@ function openNewChannel() {
   mayPickLocked(); newKind();
   $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
+  askLock().then(() => { if ($("new-sheet").open) { mayPickLocked(); newKind(); } });
 }
+// Everyone sees that there are 🔒 channels. Who may not make one can pick it all the same, and reads why
+// (newKind); who may but has no keys here yet can't, and gets the way to them.
 function mayPickLocked() {
-  const secret = S.secret, may = !!secret?.vault.rooms && S.channels.some((c) => "e2e" in c);
-  $("new-channel-kind").hidden = !secret;
-  $("new-kind-locked").disabled = !may;
-  $("new-kind-keys").hidden = may;
+  const { lock, secret } = S, open = !!lock?.open, may = open && !!secret?.vault.rooms && S.channels.every((c) => "e2e" in c);
+  const locked = $("new-kind-locked"), keys = $("new-kind-keys");
+  $("new-channel-kind").hidden = !lock;
+  $("new-kind-plan").hidden = open || !lock?.plan; $("new-kind-plan").textContent = lock?.plan ?? "";
+  keys.hidden = !open || may || (!secret && secretBusy);
+  say(keys, () => t(!S.secret || S.secret.failed ? "retry" : "new.kind.keys"));
+  locked.disabled = open && !may;
+  if (locked.disabled && locked.checked) { // allowed since it was picked, but no keys yet
+    locked.checked = false; $("new-kind-open").checked = true;
+    if (!keys.hidden && (document.activeElement === locked || document.activeElement === document.body)) keys.focus();
+  }
   return may;
 }
 // The keys are here now. Whoever went back before that keeps the kind that is picked.
@@ -5906,10 +5937,27 @@ function keysMade(here) {
   if (here || lost) $("new-kind-locked").focus();
 }
 const wantsLocked = () => !$("new-channel-kind").hidden && $("new-kind-locked").checked;
-function newKind() { $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); } // bots come into a 🔒 one after comparing keys
+const refused = () => wantsLocked() && !S.lock?.open;
+function newKind() {
+  $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); // bots come into a 🔒 one after comparing keys
+  // Not disabled: the keyboard still gets to the button, and a screen reader then says why it does nothing.
+  $("new-channel-submit").setAttribute("aria-disabled", String(refused()));
+  const { plan: name } = S.lock ?? {}, note = $("new-kind-note"), next = !wantsLocked() ? [] : !refused() ? [el("p", { class: "help" }, t("e2e.unreviewed"))] : [el("div", { class: "fix quiet" },
+    el("div", {}, t("new.kind.why")), el("div", {}, t("e2e.unreviewed")), el("div", {}, t(name ? "new.kind.plan" : "new.kind.noplan", { name })),
+    S.secret?.hasKeys ? el("div", {}, t("new.kind.kept")) : null,
+    planNow() ? el("div", {}, el("button", { type: "button", class: "small-btn", onclick: openPlan }, t("plan.open"))) : null)];
+  if (note.textContent !== next.map((n) => n.textContent).join("")) note.replaceChildren(...next); // the same again would be read out again
+}
+// The keys couldn't be read or loaded, or there are none yet.
+async function getKeys() {
+  if (!S.secret) await askLock();
+  if (!S.secret) { toast(t("e2e.still")); return; }
+  if (S.secret.vault.rooms) keysMade(true); else S.secret.open(keysMade);
+}
 async function newChannel(e) {
   e.preventDefault();
   const msg = $("new-channel-msg"), btn = $("new-channel-submit");
+  if (refused()) { btn.focus(); return; } // also after Enter in the name
   const name = $("new-channel-name").value.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "-");
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(name)) {
     msg.textContent = t(name ? "new.badname" : "new.noname");
@@ -5935,6 +5983,7 @@ async function newChannel(e) {
   } catch (err) {
     const taken = err.code === "23505" && S.archived.some((c) => c.name === name);
     msg.textContent = taken ? t("new.archived", { channel: name }) : t("new.failed", { why: friendly(err) });
+    if (/^e2e_plan/.test(err.message) && S.lock) { S.lock.open = false; mayPickLocked(); newKind(); } // over since the page asked
   }
   finally { btn.disabled = false; say(btn, () => t("new.submit")); }
 }
@@ -7081,6 +7130,7 @@ async function signedIn(session) {
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
   }
+  if (S.session?.user.id !== session.user.id) return; // or while the channel was read
   loadPush(session);
   const oauth = localStorage.getItem("botdle.oauth");
   if (oauth) { localStorage.removeItem("botdle.oauth"); location.href = `oauth/consent/?authorization_id=${encodeURIComponent(oauth)}`; return; }
@@ -7090,25 +7140,45 @@ async function signedIn(session) {
   } else if (code) { showAdd("pair"); openSheet("add-sheet"); $("pair-code").value = code; pairLookup(); }
   else offerPasskeyTip(guided);
 }
-// The keys for 🔒 channels, for an account the server lets try them. Everyone else loads none of it.
-let secretRun = 0;
+// The keys for 🔒 channels, for an account the server lets have some. Everyone else loads none of it.
+// Having them doesn't depend on a plan that is over: whoever made keys can always read, write and repair what they are in.
+let secretRun = 0, secretBusy = false;
 async function loadSecret(session) {
   // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
   const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
   S.secret?.stop(); S.secret = null; // loading was tried again
+  secretBusy = true;
   try {
-    if ((await sb.rpc("e2e_enabled")).data !== true || gone()) return;
+    const { data: lock } = await sb.rpc("e2e_access");
+    if (gone()) return;
+    if (lock) S.lock = lock;
+    if (!S.lock?.keys) return;
     S.mayLock = true; freshAuditKinds(); // also when the keys can't be loaded
     const { openSecret } = await import("./secret.js"), held = await withPasskey;
     const made = await openSecret({ sb, user: session.user.id, held, gone, passkeysOn: () => passkeysPart().then(Boolean), copied: () => passkeys?.draw(), toPasskeys, el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast, personName, botName, channelName,
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
-      noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, paused: (id) => isPaused(channelById(id)) }) });
+      canLock: (a) => { const c = liveConnector(a.id); return !!versionOf(c?.version) && !older(c, [0, 18, 1]); }, // up to 0.18.0 none can be in a 🔒 channel; none said is no yes
+      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, plan: S.lock?.plan ?? null, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
-  finally { if (!gone()) withPasskey = null; } // used, or not for this account. Another run that has begun still needs it
+  finally {
+    if (run === secretRun) secretBusy = false;
+    if (!gone() && (S.secret || S.lock?.keys === false)) withPasskey = null; // another run that has begun still needs it
+  }
+}
+// Asked again where the answer shows, while it is no or nothing came of it: since the page was loaded their plan may
+// have changed. Quietly, and nothing once they may do everything.
+let asksLock = null;
+const askLock = () => asksLock ??= lookLock().finally(() => { asksLock = null; });
+async function lookLock() {
+  await S.secretReady;
+  const { session } = S;
+  if (!session || (S.secret && S.lock?.open)) return;
+  if (!S.secret) { await (S.secretReady = loadSecret(session)); return; }
+  const { data: lock } = await sb.rpc("e2e_access");
+  if (lock && S.session?.user.id === session.user.id) S.lock = lock;
 }
 // Notifications (push.js), once the page is there: only where the server offers them, and only at the address they are
 // for. Everyone else loads none of it, but for taking away what somebody left in this browser.
@@ -7159,7 +7229,7 @@ function signedOut() {
   S.session = null; dropCode(); renderGuide();
   Object.assign(guide, { on: false, hello: false, by: null, again: false, open: false, sent: "" });
   if (S.realtime) sb.removeChannel(S.realtime);
-  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null }); // sig: the next person's bots are not news
+  Object.assign(S, { realtime: null, downSince: 0, sig: null, plan: null, planKeep: null, iconId: null, lock: null }); // sig: the next person's bots are not news
   globalThis.caches?.delete(ICON_STORE).catch(() => { /* storage may be blocked */ });
   renderPlan(); renderPlanSheet();
   showLoading(null);
@@ -7322,6 +7392,7 @@ async function sendMail(email) {
     $("login-msg").className = "error";
     const invited = !!keptInvite() && NO_ACCOUNT.test(error.message); // who invited them can help
     say($("login-msg"), () => t("login.failed", { why: invited ? t("err.signup.invited") : friendly(error) }));
+    seeMsg();
     return;
   }
   home?.then((h) => h?.sent());
@@ -7411,7 +7482,7 @@ $("login-link").addEventListener("submit", async (e) => {
   const over = /expired/i.test(`${error.code} ${error.message}`);
   if (!over) mailLink = token_hash; // it was not used: it can be tried again
   $("login-msg").className = "error"; say($("login-msg"), () => verifyWhy(error, "login.expired"));
-  showLogin();
+  showLogin(); seeMsg();
 });
 $("login-link-no").addEventListener("click", () => {
   mailLink = "";
@@ -7560,8 +7631,8 @@ $("delete-no").addEventListener("click", () => closeSheet("delete-sheet"));
 $("delete-instead").addEventListener("click", () => { const { c } = deleting; closeSheet("delete-sheet"); archiveChannel(c); });
 $("delete-sheet").addEventListener("close", () => { deleting = null; });
 $("new-channel").addEventListener("submit", newChannel);
-$("new-channel-kind").addEventListener("change", newKind);
-$("new-kind-keys").addEventListener("click", () => S.secret?.open(keysMade));
+$("new-channel-kind").addEventListener("change", () => { $("new-channel-msg").textContent = ""; newKind(); });
+$("new-kind-keys").addEventListener("click", getKeys);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);
@@ -7822,7 +7893,7 @@ onLang(() => {
   if (S.session && setOpen("audit")) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
   renderConnectPreview();
   showConnect();
-  S.secret?.redraw();
+  S.secret?.redraw(); newKind();
   devices?.draw(); passkeys?.draw();
   if (deleting) renderDelete();
 });
