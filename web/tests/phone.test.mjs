@@ -36,9 +36,11 @@ const drawn = createHash("sha256"); for (const i of m.icons) drawn.update(fs.rea
 const sha256 = drawn.digest("hex");
 check("the pictures have a number, and are the ones it was given for: when they change, add one to ?v= and note both here", m.icons.every((i) => i.src.endsWith(`.png?v=${DRAWN.v}`)) && sha256 === DRAWN.sha256, `${m.icons.map((i) => i.src).join()} ${sha256}`);
 // A browser that knows SVG shows that one in the tab, where three bots are too small to be seen.
-for (const page of ["web/index.html", "web/about/index.html", "web/oauth/consent/index.html", "scripts/moved/index.html", "scripts/policies/page.html", "scripts/licenses/page.html"]) {
-  const svg = [...fs.readFileSync(`${dir}../${page}`, "utf8").matchAll(/<link rel="icon" href="([^"]+)" type="image\/svg\+xml">/g)].map((l) => l[1].replace(/^(\.\.\/|\{\{up\}\})+/, ""));
-  check(`${page}: the tab has the picture of one bot`, svg.join() === "icons/tab.svg", svg.join());
+// Each link is followed from where the page is published, so that one folder too few or too many is found.
+for (const [page, ...places] of [["web/index.html", ""], ["web/about/index.html", "about/"], ["web/oauth/consent/index.html", "oauth/consent/"], ["scripts/moved/index.html", "", "about/", "oauth/consent/"], ["scripts/policies/page.html", "privacy/"], ["scripts/licenses/page.html", "licenses/"]]) for (const place of places) {
+  const text = fs.readFileSync(`${dir}../${page}`, "utf8").replaceAll("{{up}}", "../".repeat(place.split("/").length - 1));
+  const links = [...text.matchAll(/<link rel="(icon|apple-touch-icon)" href="([^"]+)"/g)].map(([, , href]) => new URL(href, HOME + place).href);
+  check(`${page}${places.length > 1 ? ` at /${place}` : ""}: the tab has the picture of one bot, and every picture is where the page says`, links.join() === ["favicon.ico", "icons/tab.svg", "icons/apple-touch-icon.png"].map((f) => HOME + f).join() && links.every((l) => fs.existsSync(dir + l.slice(HOME.length))), links.join());
 }
 for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"]) {
   const href = fs.readFileSync(dir + page, "utf8").match(/<link rel="manifest" href="([^"]+)">/)?.[1];

@@ -1762,7 +1762,7 @@ function renderSetNav() {
 let keysPart = null;
 const passkeysPart = () => keysPart ??= !globalThis.PublicKeyCredential ? Promise.resolve(null)
   : import("./passkeys.js").then(async (m) => await m.offered() ? m : null).catch(() => (keysPart = null)); // no network: again the next time
-let passkeyLogin = null, passkeys = null;
+let passkeyLogin = null, passkeys = null, offering = null;
 // What a passkey they signed in with brought along to open 🔒 channels: in memory only, as a key that can't be read out.
 // It waits here for loadSecret(), and nowhere else, until that has used it, the server says that this account has no keys,
 // or they sign out. While there is no answer it stays, or they would have to be asked for the passkey again.
@@ -1773,6 +1773,9 @@ function takeHeld() {
 }
 // What a press on the sign-in page came to: on a small phone it can be below what is in view.
 const seeMsg = () => $("login-msg").scrollIntoView?.({ block: "nearest" });
+// The page opened with why a link did not work. The passkey button comes a moment later and pushes that down, so this waits
+// for it, a second at most. Once only, and not for someone who is typing by then.
+const seeWhy = () => Promise.race([offering, new Promise((ok) => setTimeout(ok, 1000))]).then(() => { if (!document.activeElement?.closest("#login input")) seeMsg(); });
 async function offerPasskey() {
   const m = await passkeysPart();
   if (!m || S.session || $("login").hidden) return;
@@ -7242,7 +7245,8 @@ function signedOut() {
   showLogin();
   keepLink();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
-  syncLayout(); showHome(true); offerPasskey();
+  syncLayout(); showHome(true); offering = offerPasskey();
+  if ($("login-msg").className === "error" && $("login-msg").textContent) seeWhy();
   offerLeftKeys();
   // Not when only the connection is gone: the browser then still has the login, and the page goes on with it later.
   try { if (!Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) dropPush(); } catch { /* storage may be blocked */ }
@@ -7922,6 +7926,7 @@ sb.auth.onAuthStateChange((event, session) => {
       $("login-msg").className = "error";
       const again = error.name === "AuthRetryableFetchError"; // the link was not looked at: it still works when the page is loaded again
       say($("login-msg"), () => t(again ? "load.failed" : "login.error", { why: friendly(error) }));
+      seeWhy();
     });
   }
 });
