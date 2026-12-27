@@ -1354,8 +1354,8 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #login, #channel, #viewer { padding-right: env(safe-area-inset-right); }
 #login, :is(.side-off, .side-drawer) #channel, #viewer:not(.beside) { padding-left: env(safe-area-inset-left); }
 #viewer:not(.photo) { padding-bottom: env(safe-area-inset-bottom); }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation: none !important; transition: none !important; }
   /* The message stands still: in one line at its foot, over the buttons and not the words. */
   .msg > .swipe-act { translate: 0 -100%; display: flex; align-items: center; gap: 6px; max-width: none; padding: 0 12px; min-height: 36px; border: 1.5px solid var(--act); border-radius: 18px; background: var(--paper); font-size: 14px; }
   .swipe-act[data-act="reply"] { right: auto; left: 0; } .swipe-act[data-act="task"] { left: auto; right: 0; }
