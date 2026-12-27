@@ -187,7 +187,6 @@ const ERRORS = [
   [/^signed_out/, "err.signedout"],
   [/^confirm_first/, "err.confirmfirst"],
   [/^e2e_stopped/, "err.e2e.stopped"],
-  [/^e2e_dedicated/, "err.e2e.dedicated"],
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
   [/^e2e_member/, "err.e2e.member"],
   [/^e2e_(not_yet|required)/, "err.e2e.notyet"],
@@ -391,7 +390,7 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 // Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
-const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", owner_off: "e2e_owner", agent_too_old: "e2e_agent" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
@@ -7160,7 +7159,7 @@ async function loadSecret(session) {
       changed: () => { if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
-      noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
+      canLock: (a) => { const c = liveConnector(a.id); return !!versionOf(c?.version) && !older(c, [0, 18, 1]); }, // up to 0.18.0 none can be in a 🔒 channel; none said is no yes
       around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, plan: S.lock?.plan ?? null, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it

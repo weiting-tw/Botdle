@@ -804,6 +804,78 @@ commit;
 
 `tests/e2e_pro_migration.py` runs these three on a scratch database.
 
+### Bots in both kinds of channel
+
+`20261227090000_e2e_bots_in_both` lets a bot be in 🔒 channels and in normal ones at the same time.
+It only replaces two functions, `private.channel_members_e2e()` and `private.e2e_store_grant`, without the
+check `e2e_dedicated`. It changes no data, and no released connector is touched by it.
+What this costs is in `docs/e2e-encryption.md`, section 7.
+
+It goes after `20261227070000_e2e_pro`. Look **before** applying (reads only), it has to give `t`:
+
+```sql
+-- e2e_bots_in_both: before
+select bool_and(md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) = v.stamp)
+  from (values ('private.channel_members_e2e()', '2724d9d2dd3f7a483186750b81ba8f62'),
+               ('private.e2e_store_grant(uuid,uuid,jsonb)', '3a14e5515581b368a803f9189295a14b')) v (signature, stamp)
+  join pg_proc on oid = to_regprocedure(v.signature);
+```
+
+**After** it, the same query gives `t` with `abf2d576ef18f4e5edda2ae7c0d48f49` and `c19b7ab0796023444f92ba8a16b1f11f`.
+
+To take it back, run this. A bot that is in both kinds by then stays in both, but no new one gets there, and
+a 🔒 channel with such a bot can't change its members until the bot is taken out of one of the two. Do this
+before taking back `e2e_pro`, whose steps expect its own version of the function.
+
+```sql
+-- e2e_bots_in_both: take it back
+begin;
+set local lock_timeout = '800ms';
+do $do$
+declare
+  f record;
+  def text;
+begin
+  for f in select * from (values
+    ('private.e2e_store_grant(uuid,uuid,jsonb)', '3a14e5515581b368a803f9189295a14b', $q$    else
+      if not exists (select 1 from public.e2e_bot_keys k
+$q$, $q$    else
+      -- Waits for this bot being added to a channel, and the other way round. No row lock:
+      -- a message locks the bot and the roster in either order.
+      perform pg_advisory_xact_lock(hashtextextended('botdle.e2e_bot.' || who, 0));
+      if not exists (select 1 from public.e2e_bot_keys k
+$q$, $q$        raise exception 'e2e_member: % has no computer with these keys', r using errcode = '55000';
+$q$, $q$        raise exception 'e2e_member: % has no computer with these keys', r using errcode = '55000';
+      elsif exists (select 1 from public.channel_members cm join public.channels c on c.id = cm.channel_id
+                     where cm.agent_id = who and not c.e2e) then
+        raise exception 'e2e_dedicated: a bot in other channels can''t be in an end-to-end encrypted one' using errcode = '55000';
+$q$),
+    ('private.channel_members_e2e()', '2724d9d2dd3f7a483186750b81ba8f62', $q$  if not coalesce(ch.e2e, false) then
+$q$, $q$  if not coalesce(ch.e2e, false) then
+    if new.kind = 'agent' and tg_op = 'INSERT' then
+      -- Waits for a roster being stored with this bot, and the other way round.
+      perform pg_advisory_xact_lock(hashtextextended('botdle.e2e_bot.' || new.agent_id, 0));
+      if exists (select 1 from public.e2e_roster x where x.agent_id = new.agent_id) then
+        raise exception 'e2e_dedicated: this bot is for end-to-end encrypted channels only, use another one here' using errcode = '55000';
+      end if;
+    end if;
+$q$, null, null)) v (signature, stamp, is_now, was, is_now2, was2) loop
+    def := pg_get_functiondef(f.signature::regprocedure);
+    if length(def) - length(replace(def, f.is_now, '')) <> length(f.is_now)
+       or length(def) - length(replace(def, f.is_now2, '')) <> length(f.is_now2) then
+      raise exception '% has changed since', f.signature;
+    end if;
+    execute replace(replace(def, f.is_now, f.was), coalesce(f.is_now2, f.was), coalesce(f.was2, f.was));
+    if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = f.signature::regprocedure) <> f.stamp then
+      raise exception '% is not as it was before', f.signature;
+    end if;
+  end loop;
+end;
+$do$;
+delete from supabase_migrations.schema_migrations where version = '20261227090000';
+commit;
+```
+
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by

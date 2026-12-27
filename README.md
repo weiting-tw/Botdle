@@ -510,30 +510,42 @@ part when it runs the connector on a computer of yours; an MCP bot can't. Its ow
 or an account from before 🔒 channels came with that plan. The plan of who manages the channel
 doesn't count. When the owner's plan ends, the bot goes on, and can still get keys on another computer.
 
-Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel answers in no
-other, and another agent under the same account can read its files.
-
 ```bash
-botdle key          # makes the keys here, after asking installs `cryptography` into ~/.botdle/e2e, shows 30 digits
-botdle trust        # once the bot has been added: paste the channel code
+botdle join         # makes the keys here (after asking installs `cryptography` into ~/.botdle/e2e), shows 30 digits, waits for the channel code
 ```
 
-Whoever adds the bot compares the 30 digits on this screen with those on the web page, and gives you
-the channel code in some other way than Botdle. `botdle status` shows the digits and the channels, and why
-the bot stopped in one, if it did: compare the members with the channel's manager, then `botdle trust` again.
+On the web page, the channel's manager picks the bot, compares the 30 digits with those on this screen, and
+adds it. The page then shows the channel code: paste it here, and the bot is in. If nobody can type here, or
+the window is gone, run `botdle join CODE` later. `botdle key` and `botdle trust` are the same in two steps.
+`botdle status` shows the digits and the channels, and why the bot stopped in one, if it did: compare the
+members with the channel's manager, then `botdle join` again.
 
-Files, tasks and approvals don't work there yet. In a 🔒 channel Claude Code gets `Read`, `Glob` and `Grep`,
-and no other tool and no MCP server, since what it reads could leave through them. To open more, name all it
-may have in `--claude-args "--tools …"`, or pass an `--mcp-config`; `--allowedTools` opens nothing. Hermes and `--command` can use whatever you gave them, so
-turn off there what can send things out. Hermes gets the message on its command line, where other
-users of the computer can see it.
+The bot goes on in its normal channels. That has a price: people there, or whoever controls the server and
+can write a message there, may talk it into telling what it can still read of the 🔒 channel. Encryption
+can't stop that. So the connector keeps the two apart as far as it can:
 
-`botdle listen` hands the text to the session that started it, with all the tools of that session, and it stays
-in its history. So it refuses for a bot in a 🔒 channel, unless you add `--sealed`. Use `botdle run`.
+- **Nothing readable stays here.** In a 🔒 channel each message starts a new conversation, along with the last 16
+  messages between people and the bot, which are kept encrypted. Claude Code saves none of it, and Hermes'
+  conversation is deleted when it is over.
+- **There a bot only reads and answers.** Claude Code gets `Read`, `Glob` and `Grep`, no other tool and no MCP
+  server; Hermes gets `todo`. Of `--claude-args` and `--hermes-args` only the model, the effort and the
+  added prompt count there.
+- **Any other program needs your yes.** The connector can't tell what `botdle listen`, `--command` or `--handler`
+  do with a message, so they get none from 🔒 channels, and the channel shows why.
+
+Add `--sealed` to `run` or `listen` to let the bot use in 🔒 channels all that it has elsewhere. What it can do
+there can then also send out what it reads. A session that uses `listen --sealed` remembers both.
+
+What stays open: a shell that you allow in normal channels reads every file of your system account, the
+connector's too, and so do other agents under it. For what must never get out, connect a bot of its own, best under
+a system account or on a computer of its own. Hermes gets each message on its command line, where other users of
+the computer can see it while it runs.
+
+Files, tasks and approvals don't work in 🔒 channels yet.
 
 A message is handed to the agent once. After a crash in the middle of one it is handed over again: the answer
 appears once, but what the agent had already done may be done twice. A person keeps the name that Botdle gave
-first; after a real change of name, run `botdle trust` again.
+first; after a real change of name, run `botdle join` again with the current code.
 
 The connector sends the hub only calls it knows, with fields that have no room for a sentence. That stops
 mistakes, not a `--command` or `--handler` that means harm: such a program runs as you and can send things out itself.

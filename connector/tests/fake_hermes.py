@@ -12,6 +12,7 @@ State lives in $FAKE_HERMES_DIR (sessions.json, calls.jsonl). $FAKE_HERMES_MODE:
   compress   on resume, continue under a new session id (like compression)
   silent     complete the turn with no text
   slow       sleep 5 s before answering
+  nodelete   `sessions delete ID` fails
 A prompt with BOTDLE-OUT writes a PDF to the outbox and lists the files it got.
 """
 import json
@@ -33,6 +34,13 @@ if argv[:1] == ["--version"]:
 profile = None
 if argv[:1] == ["-p"]:
     profile, argv = argv[1], argv[2:]
+if argv[:2] == ["sessions", "delete"]:      # asks first, as the real one
+    known = json.loads((d / "sessions.json").read_text())
+    if mode == "nodelete" or sys.stdin.readline().strip() != "y" or argv[2] not in known:
+        sys.exit(1)
+    del known[argv[2]]
+    (d / "sessions.json").write_text(json.dumps(known))
+    sys.exit(0)
 assert argv[:2] == ["chat", "-Q"], argv
 argv = argv[2:]
 source = resume = query = None
