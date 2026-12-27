@@ -1457,7 +1457,7 @@ export default {
     "task.waiting": "To do",
     "task.failed": "Failed",
     "task.timeout": "Timed out",
-    "task.plan_paused": "Paused: limit reached",
+    "task.plan_paused": "Paused at limit",
     "task.stalled": "Interrupted",
     "task.reassigned": "Reassigned",
     "task.again": "Asked again",
