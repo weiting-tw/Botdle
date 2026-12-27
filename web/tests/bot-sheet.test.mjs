@@ -199,5 +199,27 @@ T.agents.push(agent("a6", "never", { created_by: ME })); await settle();
 await open("never");
 check("never connected: what to send it, and deleting at the bottom", q(".fix.quiet").textContent === "Send it the message from “Add a bot” to connect it." && zone() === page("link").lastElementChild && del().length === 1, sheet.textContent);
 
+// Its assistant now uses another workspace: nobody's program stopped, and nothing here says which workspace.
+setLang("zh-Hant");
+T.agents.push(agent("a7", "moved", { created_by: ME }), agent("a8", "theirs"));
+const moved = (id, agent_id) => conn(id, agent_id, { capabilities: ["mcp"], version: null, status: "offline", last_poll_at: iso(900), away_since: iso(600) });
+T.connectors.push(moved("k7", "a7"), moved("k8", "a8"));
+T.channel_members.push({ id: "m7", kind: "agent", agent_id: "a7", channel_id: "ch1" }, { id: "m8", kind: "agent", agent_id: "a8", channel_id: "ch1" });
+T.messages.push({ ...human("h9", ME, 100), body: "@moved @theirs 早" });
+for (const [id, k] of [[1, "7"], [2, "8"]]) T.message_state_log.push({ id, message_id: "h9", channel_id: "ch1", connector_id: `k${k}`, state: "dispatched", detail: { agent_id: `a${k}` }, at: iso(100) });
+T.delivery_events = [{ id: "d7", connector_id: "k7", state: "dispatched" }];
+await settle(); $("bot-sheet").open = false; await settle();
+const side = (handle) => [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`));
+check("away: a short label in the side bar, with no sign that something is wrong", side("moved").querySelector(".bot-sub").textContent.startsWith("在別處使用") && !side("moved").querySelector(".more.wrong, .bot-sub.bad, .bot-sub.warn, .dot.bad, .dot.warn, .dot.off"), side("moved").outerHTML);
+await open("moved");
+check("away, to its owner: how to switch it back, what is kept, and nothing that does not apply", q(".fix.quiet").textContent === "已改到別的工作區使用。要換回來，從那個 AI 助理重新登入，選這個工作區。等著的訊息會留到換回來。"
+  && q(".facts").textContent.includes("有 1 則等它來收") && !/用網址連的|上次|最後回應|不定時/.test(page("state").textContent) && $("bot-state").textContent.startsWith("在別處使用"), page("state").textContent);
+check("away: it can still be disconnected", q(".danger-zone .revoke"));
+await open("theirs");
+check("away, to anyone else: that it takes nothing from here until switched back", q(".fix.quiet").textContent === "已改到別的工作區使用，現在不收這裡的訊息，換回來才會繼續。", page("state").textContent);
+const lines = [...d.querySelectorAll("#messages .chain .target.away")];
+check("under the message: it gets it once switched back, not stuck and not 'now and then'", lines.length === 2 && lines.every((x) => x.querySelector("summary").textContent.includes("已改到別的工作區使用，換回來才會收到") && !x.matches(".stuck, .fail"))
+  && lines.filter((x) => x.textContent.includes("重新登入")).length === 1 && !/不定時|重新啟動|自己來/.test($("messages").textContent), $("messages").innerHTML);
+
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

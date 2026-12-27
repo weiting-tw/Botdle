@@ -850,12 +850,46 @@ await part("consent, chosen before", { answers: allowed }, async (b) => {
   await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w2" }) }); await b.$("#details").waitFor();
   check("consent, chosen before: that one is picked", await b.$("#places input:checked").inputValue() === "w2");
 });
+// Where a bot of this agent is now: in that workspace, as @sample unless said.
+const inPlace = (i, name, handle = "sample") => ({ workspace_id: `w${i}`, workspace_name: name, handle, display_name: "Sample Agent" });
+const own = (...names) => names.map(([name, handle = null], i) => ({ id: `w${i + 1}`, name, mine: true, handle }));
+const written = (to) => JSON.stringify({ client_id: "client1", workspace_id: to });
 await part("consent, connected", { answers: allowed }, async (b) => {
+  const { page, $, call } = b, connected = inPlace(2, "Studio");
+  const workspaces = own(["Home", "sample2"], ["Studio", "sample"], [LONG_PLACE]);
+  await at(b, { "/owner/mcp/workspaces": places([], { workspaces, chosen: "w1", connected }) }); await $("#details").waitFor();
+  check("consent, connected: where it is now is picked and says so, whatever was picked before", await $("#places input:checked").inputValue() === "w2" && (await $("#places .kind").nth(1).locator(".help").allInnerTexts()).join() === "目前在這裡" && await $("#places .help").count() === 1);
+  check("consent, connected: asked as a second sign-in, not as joining", await page.getByRole("group", { name: "要在哪個工作區用它？" }).count() === 1 && !(await $("#info").innerText()).includes("工作區"), await $("#details").innerText());
+  check("consent, connected: picking where it is changes nothing, and says so", await $("#moves").innerText() === "什麼都不會變。" && await $("#starts").isHidden() && await $("#moves[aria-live=polite]").count() === 1);
+  await $("#places input").first().check();
+  const said = await $("#moves").innerText();
+  check("consent, connected: another says before Allow that it takes up its bot there", said.includes("改用「Home」原本的 @sample2") && /「Studio」的 @sample 停止收訊息.*名字和頻道都留著/.test(said) && said.includes("逾時") && said.includes("重新登入") && !said.includes("管理員") && await $("#starts").isHidden(), said);
+  check("consent, connected: how to have both is folded away", await $("#moves .learn-more p").isHidden());
+  await $("#moves .learn-more summary").click();
+  check("consent, connected: and opens", (await $("#moves .learn-more p").innerText()).includes("另一個連線"));
+  await $("#places input").nth(2).check();
+  check("consent, connected: where it has no bot, a new one is said, with the channels it starts in", (await $("#moves").innerText()).includes(`會在「${LONG_PLACE}」新增一個 bot`) && await $("#starts").isVisible(), await $("#moves").innerText());
+  await $("#places input").nth(1).check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, connected: where it is, is written down too", call("POST", CHOOSE).at(-1).postData() === written("w2"));
+  await at(b, { "/owner/mcp/workspaces": places([], { workspaces, connected }) }); await $("#details").waitFor();
+  await $("#places input").first().check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, connected: and so is another", call("POST", CHOOSE).at(-1).postData() === written("w1"));
+});
+await part("consent, connected where only a member", { answers: allowed }, async (b) => {
   const { page, $, call } = b;
-  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await $("#details").waitFor();
-  check("consent, connected: says where it is and how to change that, and offers no choice", await $("#info dd").last().innerText() === "Studio" && /@sample.*中斷它的連線/.test(await $("#place-note").innerText()) && await $("#places input").count() === 0, await $("#details").innerText());
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Other"], { connected: inPlace(9, "Team") }) }); await $("#details").waitFor();
+  check("consent, not an admin there: it is still there to pick, on top", (await $("#places b").allInnerTexts()).join() === "Team,Home,Other" && await $("#places input:checked").inputValue() === "w9" && (await $("#places .kind").first().locator(".help").allInnerTexts()).join() === "目前在這裡,別人邀請你加入的");
+  await $("#places input").nth(1).check();
+  check("consent, not an admin there: leaving says that coming back needs help", (await $("#moves").innerText()).includes("你不是「Team」的管理員"), await $("#moves").innerText());
+  await $("#places input").first().check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, not an admin there: staying is written down", call("POST", CHOOSE).at(-1).postData() === written("w9"));
+});
+await part("consent, connected, one workspace", { answers: allowed }, async (b) => {
+  const { page, $, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { connected: inPlace(1, "Home") }) }); await $("#details").waitFor();
+  check("consent, connected, one: nothing about another workspace", (await $("#info dd").last().innerText()) === "Home" && await $("#place").isHidden() && await $("#place-note").isHidden() && await $("#starts").isHidden(), await $("#details").innerText());
   await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
-  check("consent, connected: nothing is written down", !call("POST", CHOOSE).length);
+  check("consent, connected, one: written down, then allowed", call("POST", CHOOSE).at(-1).postData() === written("w1") && call("POST", YES).length === 1);
 });
 await part("consent, nowhere to go", { answers: allowed }, async (b) => {
   const { $ } = b;
@@ -868,8 +902,16 @@ await part("consent, nowhere to go", { answers: allowed }, async (b) => {
 });
 await part("consent, allowed before", { answers: auto }, async (b) => {
   const { page, $, p, call } = b;
-  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await page.waitForURL(BACK);
-  check("consent, allowed before: a connected bot goes on at once", call("POST", ASK).at(-1).postData() === JSON.stringify({ authorization_id: "auth1" }));
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1", connected: inPlace(1, "Home") }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: a connected bot with one workspace goes on at once", call("POST", ASK).at(-1).postData() === JSON.stringify({ authorization_id: "auth1" }) && !call("POST", CHOOSE).length);
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { connected: inPlace(1, "Home") }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: a move never finished, to a place that is gone, is taken back before going on", call("POST", CHOOSE).map((r) => r.postData()).join() === written("w1"));
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { connected: inPlace(9, "Team") }) }); await $("#details").waitFor();
+  check("consent, allowed before, only a member where it is and one place of their own: that is a choice too", page.url() === consent && (await $("#places b").allInnerTexts()).join() === "Team,Home");
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w1", connected: inPlace(2, "Studio") }) }); await $("#details").waitFor();
+  check("consent, allowed before, connected with two: it stops to ask, where it is picked", page.url() === consent && await $("#places input:checked").inputValue() === "w2" && call("POST", CHOOSE).length === 1, page.url());
+  await $("#places input").first().check(); await $("#approve").click(); await page.waitForURL(BACK);
+  check("consent, allowed before, connected: the other is written down, then on with Auth's answer", call("POST", CHOOSE).at(-1).postData() === written("w1") && !call("POST", YES).length);
   await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1" }) }); await page.waitForURL(BACK);
   check("consent, allowed before: so does one whose only place is the one they chose", true);
   await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await $("#details").waitFor();
@@ -3075,6 +3117,9 @@ part("touch, consent", PHONE, async (b) => {
   await fits(b, "letting an app in", "main", "#approve", "#deny", "#home", "[data-lang]");
   await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await b.$("#places input").first().waitFor();
   await fits(b, "choosing a workspace for it", "main", "#places .kind", "#approve", "#deny");
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE], { connected: { workspace_id: "w9", workspace_name: LONG_PLACE, handle: "an-agent-with-quite-a-long-name", display_name: "Sample Agent" } }) }); await b.$("#places input").first().waitFor();
+  await b.$("#places input").nth(2).check();
+  await fits(b, "moving it to another", "main", "#places .kind", "#moves .learn-more summary", "#approve", "#deny");
 }),
 part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone who never put them away, whose own bot never came
   const { page, $, p, call } = b, messages = p.tables.messages.splice(0);

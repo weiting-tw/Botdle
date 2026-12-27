@@ -5,8 +5,13 @@ CREATE OR REPLACE FUNCTION private.mcp_token_for(p_user_id uuid, p_client_id uui
  SET search_path TO ''
 AS $function$
 declare
-  m private.mcp_connectors;
+  m private.mcp_connectors;       -- the bot this assistant uses now
+  r private.mcp_connectors;       -- the one it has in the workspace it goes to
   prev public.connectors;
+  mine private.mcp_workspace_choices;
+  latest private.mcp_workspace_choices;
+  signed timestamptz;
+  since timestamptz;
   tok text;
   ws uuid;
   gen uuid;
@@ -19,24 +24,41 @@ declare
   tk jsonb;
   sid uuid;
 begin
-  select * into m from private.mcp_connectors where user_id = p_user_id and client_id = p_client_id;
-  if m.connector_id is not null then
-    select * into prev from public.connectors c where c.id = m.connector_id;
-  end if;
-  if prev.id is not null and prev.status <> 'revoked' then
-    select s.decrypted_secret into tok from vault.decrypted_secrets s where s.id = m.secret_id;
-    if tok is not null then
-      return jsonb_build_object('token', tok, 'created', false);
+  select s.created_at into signed from auth.sessions s where s.id = p_session_id and s.user_id = p_user_id;
+  -- Nearly every call ends in the first round. What makes or changes a bot looks again, one at a time.
+  for round in 1..2 loop
+    if round = 2 then
+      perform private.mcp_lock(p_user_id, p_client_id);
     end if;
-  end if;
+    select * into m from private.mcp_connectors x where x.user_id = p_user_id and x.client_id = p_client_id and not x.away;
+    select * into prev from public.connectors c where c.id = m.connector_id;
+    -- A sign-in from before the assistant changed workspace was for the other one. It must
+    -- not read or write here without a word, nor bring the assistant back.
+    if m.signed_in_after is not null and (signed is null or signed < m.signed_in_after) then
+      raise exception 'mcp_moved: this assistant now works in another workspace; sign in again from your MCP client' using errcode = '28000';
+    end if;
+    -- What the person chose for this sign-in: the last choice before it.
+    select * into mine from private.mcp_workspace_choices x
+     where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at <= signed order by x.chosen_at desc limit 1;
+    if prev.status <> 'revoked' and (mine.user_id is null or mine.workspace_id = prev.workspace_id) then
+      tok := private.mcp_usable_token(m);
+      if tok is not null then
+        return jsonb_build_object('token', tok, 'created', false);
+      end if;
+    end if;
+  end loop;
 
   -- The owner revoked this bot. The same OAuth sign-in (refreshed tokens keep
   -- their session) must not bring it back; a sign-in made after the revoke may.
-  if prev.id is not null and prev.status = 'revoked' and not exists (
-       select 1 from auth.sessions s
-        where s.id = p_session_id and s.user_id = p_user_id and s.created_at > prev.revoked_at) then
+  if prev.status = 'revoked' and (signed > prev.revoked_at) is not true then
     raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it'
       using errcode = '28000';
+  end if;
+  -- They have chosen again since, for another sign-in: that one decides.
+  select * into latest from private.mcp_workspace_choices x
+   where x.user_id = p_user_id and x.client_id = p_client_id order by x.chosen_at desc limit 1;
+  if latest.chosen_at is distinct from mine.chosen_at then
+    raise exception 'mcp_moved: another workspace was chosen for this assistant since; sign in again from your MCP client' using errcode = '28000';
   end if;
 
   select c.client_name into cname from auth.oauth_clients c where c.id = p_client_id and c.deleted_at is null;
@@ -45,13 +67,34 @@ begin
   end if;
 
   ws := private.mcp_workspace_for(p_user_id, p_client_id, prev.workspace_id);
+  -- The same for a bot it left there earlier and that was revoked meanwhile.
+  if exists (select 1 from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
+              where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws
+                and c.status = 'revoked' and (signed > c.revoked_at) is not true) then
+    raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it'
+      using errcode = '28000';
+  end if;
+  since := case when prev.workspace_id = ws then m.signed_in_after else coalesce(mine.chosen_at, prev.revoked_at) end;
+  r := private.mcp_bot_in(p_user_id, p_client_id, ws);
+  if prev.workspace_id <> ws then
+    perform private.mcp_put_away(m);
+  end if;
+  -- Everything before these is over for this assistant.
+  delete from private.mcp_workspace_choices x where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at < mine.chosen_at;
+
+  -- It has been there before: the same bot, with its name, its channels and what waits for it.
+  tok := private.mcp_usable_token(r);
+  if tok is not null then
+    update public.connector_credentials k set expires_at = null where k.connector_id = r.connector_id and k.token_hash = private.hub_sha256(tok);
+    update private.mcp_connectors x set away = false, signed_in_after = since where x.connector_id = r.connector_id;
+    perform public.hub_register(tok, 'botdle-mcp/1', '["mcp"]'::jsonb, false, false);
+    return jsonb_build_object('token', tok, 'created', false);
+  end if;
+
   -- No new bot goes into a paused channel: then it starts in none, and people add it.
   select id into gen from public.channels where workspace_id = ws and name = 'general' and paused_at is null;
 
-  if m.connector_id is not null then
-    select a.handle into v_handle from public.connectors c join public.agents a on a.id = c.agent_id
-     where c.id = m.connector_id and c.workspace_id = ws and private.bot_owner(a.id) = p_user_id;
-  end if;
+  select a.handle into v_handle from public.connectors c join public.agents a on a.id = c.agent_id where c.id = r.connector_id;
   if v_handle is null then
     base := left(trim(both '-' from regexp_replace(lower(coalesce(cname, '')), '[^a-z0-9]+', '-', 'g')), 32);
     if base = '' or base !~ '^[a-z0-9]' then base := 'mcp-bot'; end if;
@@ -72,13 +115,11 @@ begin
   tk := public.hub_pair_token(ps->>'device_code');
   sid := vault.create_secret(tk->>'token', 'botdle_mcp_' || (tk->>'connector_id'),
                              'Botdle MCP connector token for OAuth client ' || p_client_id);
-  if m.secret_id is not null then
-    delete from vault.secrets where id = m.secret_id;
-  end if;
-  insert into private.mcp_connectors (user_id, client_id, connector_id, secret_id)
-  values (p_user_id, p_client_id, (tk->>'connector_id')::uuid, sid)
-  on conflict (user_id, client_id) do update
-    set connector_id = excluded.connector_id, secret_id = excluded.secret_id, created_at = now();
+  -- The new connection stands for the bot now. The old one's token leaves the Vault with its row.
+  delete from private.mcp_connectors x using public.connectors c
+   where x.user_id = p_user_id and x.client_id = p_client_id and c.id = x.connector_id and c.workspace_id = ws;
+  insert into private.mcp_connectors (user_id, client_id, connector_id, secret_id, signed_in_after)
+  values (p_user_id, p_client_id, (tk->>'connector_id')::uuid, sid, since);
   perform public.hub_register(tk->>'token', 'botdle-mcp/1', '["mcp"]'::jsonb, false, false);
   return jsonb_build_object('token', tk->>'token', 'created', true, 'handle', v_handle);
 end;
