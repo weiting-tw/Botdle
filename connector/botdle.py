@@ -2296,17 +2296,21 @@ class Connector:
         try:
             self.process(raw)
         except HubError as e:
-            if e.status not in (400, 403, 404) or e.code == "http_error":
-                raise
-            self.log(tr(f"Gave up event {raw['event_id']}: the hub does not take it ({e})", f"放棄事件 {raw['event_id']}：hub 不收（{e}）"))
-            self.journal.finish(raw["event_id"])
-            try:
-                self.report(raw["event_id"], "failed", "permission_denied" if e.status == 403 else "other",
-                            {} if self.hub.sealed_only else {"message": str(e)[:500]})
-            except Revoked:
-                raise
-            except Exception as x:
-                self.log(tr(f"Event {raw['event_id']}: could not report the failure either ({x})", f"事件 {raw['event_id']}：也沒能回報失敗（{x}）"))
+            self.give_up(raw, e)
+
+    def give_up(self, raw: dict, e: HubError):
+        """Drops one message that the hub refuses; raises `e` when it is not about the message."""
+        if e.status not in (400, 403, 404) or e.code == "http_error":
+            raise e
+        self.log(tr(f"Gave up event {raw['event_id']}: the hub does not take it ({e})", f"放棄事件 {raw['event_id']}：hub 不收（{e}）"))
+        self.journal.finish(raw["event_id"])
+        try:
+            self.report(raw["event_id"], "failed", "permission_denied" if e.status == 403 else "other",
+                        {} if self.hub.sealed_only else {"message": str(e)[:500]})
+        except Revoked:
+            raise
+        except Exception as x:
+            self.log(tr(f"Event {raw['event_id']}: could not report the failure either ({x})", f"事件 {raw['event_id']}：也沒能回報失敗（{x}）"))
 
     def resume_pending(self):
         """Events ACKed before a crash but not finished: run them again. The
@@ -3707,6 +3711,10 @@ def cmd_listen(a):
     try:
         c.updates.starting()
         return _hand_over(a, c, me, no)
+    except Revoked as e:
+        print(tr(f"The hub refused this credential (revoked or not valid): {e.message}. No need to listen any more, please tell your user.",
+                 f"Hub 拒絕這個憑證（已撤銷或無效）：{e.message}。不用再收了，請告訴你的使用者。"))
+        return 3
     except KeyboardInterrupt:
         return 130
     except Exception as e:
@@ -3738,12 +3746,7 @@ def _hand_over(a, c: Connector, me: str, no: str) -> int:
     """Wait for messages and print them, with how to answer them."""
     prof = shlex.quote(a.profile)
     again = f"{me} listen --profile {prof}" + (" --sealed" if a.sealed else "")
-    try:
-        events = c.listen(a.minutes * 60)
-    except Revoked as e:
-        print(tr(f"The hub refused this credential (revoked or not valid): {e.message}. No need to listen any more, please tell your user.",
-                 f"Hub 拒絕這個憑證（已撤銷或無效）：{e.message}。不用再收了，請告訴你的使用者。"))
-        return 3
+    events = c.listen(a.minutes * 60)
     if not events:
         print(tr(f"No new message in {a.minutes:g} min. To go on listening, run this in the background again: {again}",
                  f"{a.minutes:g} 分鐘內沒有新訊息。要繼續收，再在背景執行一次：{again}"))
@@ -3758,6 +3761,10 @@ def _hand_over(a, c: Connector, me: str, no: str) -> int:
             c.refuse(raw, e.code)
             print(tr(f"Event {raw['event_id']} can't be decrypted, there is nothing to answer: {e}.",
                      f"事件 {raw['event_id']} 解不開，沒有內容可以回：{e}。"))
+            continue
+        except HubError as e:
+            c.give_up(raw, e)
+            print(tr(f"The hub refused event {raw['event_id']}, there is nothing to answer.", f"hub 不收事件 {raw['event_id']}，沒有內容可以回。"))
             continue
         shutil.rmtree(raw.get("files_dir") or "", ignore_errors=True)
         ctx = Context(c, ev)

@@ -527,6 +527,14 @@ def by_hand():
     code, out = cli("listen", "--profile", "hand", "--minutes", "0.05")
     check("listen leaves a bot in a 🔒 channel alone, and its messages at the hub", code == 2 and "--sealed" in out and SECRET not in out
           and not any("/status" in p or p.endswith("/ack") for _, p, _ in w.st.edge_calls), out)
+    # What the hub refuses about one message ends that one, not listen.
+    held, w.st.grants[w.ch] = w.st.grants[w.ch], None
+    code, out = cli("listen", "--sealed", "--profile", "hand", "--minutes", "0.05")
+    w.st.grants[w.ch] = held
+    check("the hub refuses the roster: listen says so and ends well, without the text", code == 0 and "hub 不收" in out and SECRET not in out, (code, out))
+    check("and the hub is told that it failed, with no words", [b["detail"] for _, p, b in w.st.edge_calls
+          if p.endswith("/status") and b["state"] == "failed"] == [{}], w.st.edge_calls[-3:])
+    w.post(w.write(f"@helper {SECRET}"))
     code, out = cli("listen", "--sealed", "--profile", "hand", "--minutes", "0.05")
     check("it says how to go on in the same way", "listen --profile hand --sealed" in out, out)
     event = re.search(r"事件 (\d+)", out)
