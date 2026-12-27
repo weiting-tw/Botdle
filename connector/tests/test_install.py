@@ -339,6 +339,17 @@ def main():
                         capture_output=True, text=True, timeout=30)
     check("the installed botdle command runs the bot", r2.returncode == 0 and st.events[e]["state"] == "replied",
           r2.stdout + r2.stderr)
+    st.pairings["bdd_i0"] = {"status": "approved"}
+    r = inst("bdd_i0")
+    check("without a way to run, the line to start it says to name one", "指定怎麼跑 bot：botdle run --profile echo --claude" in r.stdout
+          and "run-echo.sh" not in r.stdout, r.stdout)
+    st.pairings["bdd_i4"] = {"status": "approved"}
+    inst("bdd_i4", "--echo")
+    e = st.post_human("@echo from the script")
+    on = subprocess.Popen(["sh", "-c", "exec sh ~/.botdle/run-echo.sh"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    check("the line the web page shows for a bot that stopped starts it as it was installed", wait_for(lambda: st.events[e]["state"] == "replied"), st.events[e])
+    on.terminate()
+    on.wait(30)
     st.pairings["bdd_used"] = {"status": "consumed"}  # the hub answers 409
     r = inst("bdd_used")
     check("a used code stops with a clear message", r.returncode != 0 and "用過" in r.stdout, r.stdout + r.stderr)
