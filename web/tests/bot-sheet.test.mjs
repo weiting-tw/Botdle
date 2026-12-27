@@ -126,7 +126,9 @@ check("a half-written name does not follow to the next bot", !q("form") && $("bo
 // Paired anew while the page slept: it reads the old connection gone and the new one there at once.
 await open("coder"); tab("link").click();
 T.connectors.splice(0, 1, conn("k9", "a2", { last_poll_at: iso(1), version: T.connectors[0].version }), { ...T.connectors[0], status: "revoked" }); await settle();
-hubCalls.length = 0; q(".danger-zone .revoke").click(); await wait(50); $("ask-yes").click(); await wait(100);
+hubCalls.length = 0; q(".danger-zone .revoke").click(); await wait(50);
+check("before revoking, the question says what is lost and that it has to be connected anew", ["立刻連不上", "標成失敗", "得重新接一次"].every((x) => $("ask").textContent.includes(x)), $("ask").textContent);
+$("ask-yes").click(); await wait(100);
 check("a new connection: revoking takes that one, not the one from before", hubCalls.some(([p]) => p === "/owner/connectors/k9/revoke") && !hubCalls.some(([p]) => p.includes("/k2/")), JSON.stringify(hubCalls));
 T.connectors.splice(0, 2, { ...T.connectors[1], status: "online" }); await settle(); hubCalls.length = 0;
 
