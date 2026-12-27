@@ -35,7 +35,8 @@ BIN="${BOTDLE_BIN:-$HOME/.local/bin}"
 
 # Chinese or English: what the locale says. On a Mac without one, the first of its
 # languages that is one of the two (perl ends `defaults` should it hang).
-LOC="${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}"
+# LC_ALL=C.UTF-8 is there for the encoding: the language is what the others say.
+case "${LC_ALL:-}" in C.*) LOC="${LC_MESSAGES:-${LANG:-C}}" ;; *) LOC="${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}" ;; esac
 SPEAKS="$LOC"
 case "${LOC%%.*}" in C|POSIX)
   [ "$(uname -s)" != Darwin ] || SPEAKS="$({ perl -e 'alarm 2; exec @ARGV' defaults read -g AppleLanguages |

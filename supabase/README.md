@@ -818,7 +818,7 @@ It goes after `20261227070000_e2e_pro`. Look **before** applying (reads only), i
 
 ```sql
 -- e2e_bots_in_both: before
-select bool_and(md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) = v.stamp)
+select count(*) = 2 and bool_and(md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) = v.stamp)
   from (values ('private.channel_members_e2e()', '2724d9d2dd3f7a483186750b81ba8f62'),
                ('private.e2e_store_grant(uuid,uuid,jsonb)', '3a14e5515581b368a803f9189295a14b')) v (signature, stamp)
   join pg_proc on oid = to_regprocedure(v.signature);
@@ -826,7 +826,8 @@ select bool_and(md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, 
 
 **After** it, the same query gives `t` with `abf2d576ef18f4e5edda2ae7c0d48f49` and `c19b7ab0796023444f92ba8a16b1f11f`.
 
-To take it back, run this. A bot that is in both kinds by then stays in both, but no new one gets there, and
+To take it back, first publish the web page as it was before, since the newer one offers what this refuses, and
+then run this. A bot that is in both kinds by then stays in both, but no new one gets there, and
 a 🔒 channel with such a bot can't change its members until the bot is taken out of one of the two. Do this
 before taking back `e2e_pro`, whose steps expect its own version of the function.
 

@@ -144,6 +144,10 @@ def main():
     hg(event("再一則", eid=10), FakeCtx())
     check("from then on it is left out", "--source" not in calls()[-1]["argv"] and len(calls()) == before + 3)
 
+    before = len(calls())
+    why = failure(handler("quotes"), event("怎麼了", eid=11))
+    check("a turn that fails after an answer with such a line in it isn't run again", why and len(calls()) == before + 1, (why, len(calls()) - before))
+
     hr = botdle.hermes_handler(botdle.HermesRunner(FAKE), raw=True, log=lambda *_: None)
     os.environ["FAKE_HERMES_MODE"] = ""
     hr(event("-v 看起來像參數", eid=8), FakeCtx())

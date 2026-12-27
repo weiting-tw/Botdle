@@ -88,6 +88,7 @@ import tempfile
 import threading
 import time
 import types
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -126,7 +127,9 @@ def _chinese() -> bool:
     """Whether this computer speaks Chinese: its locale says so. On a Mac without one, as
     in a launchd service, the first of its languages that is Chinese or English does, and
     on Windows, which sets none, the language of its own windows."""
-    said = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "C"
+    # LC_ALL=C.UTF-8 is there for the encoding, as in many containers: the language is what the others say.
+    everything = re.sub(r"^C\..*", "", os.environ.get("LC_ALL") or "")
+    said = everything or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "C"
     if sys.platform == "win32" and said.split(".")[0] in ("C", "POSIX"):
         try:
             import ctypes
@@ -155,8 +158,30 @@ def tr(en: str, zh: str) -> str:
 # ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
+def _shown(text) -> str:
+    """Text from the hub for a terminal: control characters, which could draw over the rest, become spaces. Line breaks stay."""
+    return "".join(c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Zl", "Zp") or c == "\u200d" else " " for c in str(text))
+
+
+def _plain_line(text) -> str:
+    """The same on one line and not long: for what the hub says about an error."""
+    return re.sub(r"\s+", " ", _shown(text)).strip()[:300]
+
+
+def _plain_name(text, fallback: str = "", size: int = 24) -> str:
+    """A name the hub gave, short and on one line, so that it can't pass for a message."""
+    text = re.sub(r"[^\w .\-]+", " ", text if isinstance(text, str) else "")
+    return re.sub(r"\s+", " ", text).strip()[:size].strip() or fallback
+
+
+def _at(agent) -> str:
+    """The @name of a bot, as the hub gave it."""
+    return "@" + _plain_name(agent.get("handle") if isinstance(agent, dict) else None, "?", 64)
+
+
 class HubError(Exception):
     def __init__(self, status: int, code: str, message: str):
+        code, message = _plain_line(code), _plain_line(message)
         super().__init__(f"{status} {code}: {message}")
         self.status, self.code, self.message = status, code, message
 
@@ -220,6 +245,20 @@ class Hub:
         """urlopen, for URLs on this hub only, redirects included."""
         self.check(req.full_url if isinstance(req, urllib.request.Request) else req)
         return self._opener.open(req, timeout=timeout)
+
+    @staticmethod
+    @contextlib.contextmanager
+    def line():
+        """Around what only talks to the network. A broken TLS connection or a lost route can come as a plain
+        OSError, which elsewhere would be about a file here: it leaves as a ConnectionError, which is TRANSIENT."""
+        try:
+            yield
+        except http.client.HTTPException as e:      # may quote what came over the line
+            raise ConnectionError(_plain_line(e) or type(e).__name__) from None
+        except Hub.TRANSIENT:
+            raise
+        except OSError as e:
+            raise ConnectionError(str(e) or type(e).__name__) from e
 
     # Network drops that are worth another try: some proxies cut a response
     # short (RemoteDisconnected, IncompleteRead) or reset the connection.
@@ -339,12 +378,13 @@ class Hub:
         if apikey or self.token:
             req.add_header("X-Botdle-Session", self.session)
         try:
-            with self.open(req, self.timeout) as resp:
+            with self.line(), self.open(req, self.timeout) as resp:
                 raw = resp.read()
-                return json.loads(raw) if raw else None
+            return json.loads(raw) if raw else None
         except urllib.error.HTTPError as e:
             try:
-                err = json.loads(e.read() or b"{}")
+                with self.line():
+                    err = json.loads(e.read() or b"{}")
             except ValueError:
                 err = {}
             err = err if isinstance(err, dict) else {}
@@ -436,6 +476,7 @@ class Journal:
         self.pending: dict = d.get("pending", {})
         self.done: list = d.get("done", [])
         self.sync: Optional[dict] = d.get("sync")    # the RPC's path and public key
+        self.finished: Callable = lambda event_id, event: None      # told of each event that is finished
         self.talked_at: float = float(d.get("talked_at") or 0)  # time.time() of the last message or answer
 
     def _save(self):
@@ -471,12 +512,13 @@ class Journal:
 
     def finish(self, event_id: int):
         with self.lock:
-            self.pending.pop(str(event_id), None)
+            event = self.pending.pop(str(event_id), None)
             if event_id not in self.done:
                 self.done.append(event_id)
                 self.done = self.done[-self.keep:]
             self.talked_at = time.time()
             self._save()
+        self.finished(event_id, event)
 
     def set_cursor(self, cursor: int):
         with self.lock:
@@ -499,6 +541,7 @@ ATTACH_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"
                 ".wav": "audio/wav", ".flac": "audio/flac", ".pdf": "application/pdf"}
 MAX_FILE = 50 * 1024 * 1024     # the largest file the hub takes, of any type
 MAX_TEXT = 32000                # characters in a message
+FAULTS = 7                      # errors of the hub over one call (a minute), before that call counts as the fault
 
 
 def guess_mime(*names: str) -> str:
@@ -546,6 +589,7 @@ class Event:
     def __init__(self, raw: dict):
         self.raw = raw
         self.secret: bool = raw.get("secret") is True   # of a 🔒 channel: set here, never by the hub
+        self.beside_keys: bool = raw.get("beside_keys") is True     # of a normal one, and this computer has keys for 🔒 ones
         self.beside_secret: bool = raw.get("beside_secret") is True     # of a normal one, and the bot is in 🔒 ones too
         self.id: int = raw["event_id"]
         self.attempt: int = raw.get("attempt", 1)
@@ -980,7 +1024,7 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
 # ---------------------------------------------------------------------------
 # Hermes (NousResearch hermes-agent) on this machine
 # ---------------------------------------------------------------------------
-_NO_SOURCE = re.compile(r"^\W*(?:error:\s*)?Gateway does not support source\b", re.MULTILINE | re.IGNORECASE)
+_NO_SOURCE = re.compile(r"\W*(?:error:\s*)?Gateway does not support source\b[^\n]*", re.IGNORECASE)      # and nothing else: an answer may have such a line
 _SESSION_LINE = re.compile(r"^\s*session_id:\s*(\S+)\s*$", re.MULTILINE)
 _SESSION_GONE = re.compile(r"session not found|no session found|no conversation found", re.IGNORECASE)
 _AUTH_FAIL = re.compile(r"api[ _-]?key|unauthori[sz]ed|\b401\b|authentication|invalid.*credential|not logged in"
@@ -1082,7 +1126,7 @@ class HermesRunner:
             raise HandlerFailure("agent_not_running", tr(f"Hermes not found: {self.binary}", f"找不到 Hermes：{self.binary}"))
         said = f"{p.stderr or ''}\n{p.stdout or ''}"
         if self.source and not _SESSION_LINE.search(said) and (p.returncode == 2 and "unrecognized arguments" in said and "--source" in said
-                                                               or p.returncode and _NO_SOURCE.search(said)):
+                                                               or p.returncode and _NO_SOURCE.fullmatch(said.strip())):
             # An older Hermes without --source, or a newer one that takes only the names it knows. Neither
             # has started a turn yet, so nothing is done twice: drop it for good and try again.
             self.source = ""
@@ -1247,7 +1291,7 @@ def session_handler(runner, name: str, raw: bool = False, log=print) -> Handler:
     holds the files and the outbox."""
 
     def handle(event: Event, ctx: Context) -> Optional[str]:
-        turn = getattr(runner, "careful" if event.secret else "beside", lambda: runner)() if event.secret or event.beside_secret else runner
+        turn = getattr(runner, "careful" if event.secret else "beside", lambda: runner)() if event.secret or event.beside_keys else runner
         env = dict(os.environ,
                    BOTDLE_CHANNEL_ID=event.channel["id"], BOTDLE_CHANNEL=event.channel.get("name") or "",
                    BOTDLE_EVENT_ID=str(event.id), BOTDLE_SENDER=event.sender.get("display_name") or "")
@@ -1382,29 +1426,30 @@ class ClaudeRunner:
     def careful(self) -> "ClaudeRunner":
         """For a 🔒 channel: it can read files, and has nothing that sends or runs something. Of the options
         that its owner gave it, only those that open nothing stay, since they were meant for normal channels
-        too; with `run --sealed` it has all of them, and the hooks that its owner set up, which get the text too.
+        too; with `run --sealed` it has all of them, short of the files that `shut` names, and the hooks that its owner set up, which get the text too.
         Nothing of the turn stays on this computer: a debug log could have some of it, so there is none."""
         runner = copy.copy(self)
         runner.env = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", **{k: None for k in os.environ if k in ("DEBUG", "DEBUG_SDK") or k.startswith("CLAUDE_CODE_DEBUG")}}
         # "mcp__*" too: its own server for publishing pages is there even with --strict-mcp-config.
-        runner.extra = ["--no-session-persistence", *(self.extra if self.sealed else [
-            "--tools", ",".join(E2E_TOOLS), "--strict-mcp-config", "--disallowedTools", ",".join(["mcp__*", *self.shut()]),
+        own = [*self.shut(), *self.shut([Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"])]     # and its other conversations
+        runner.extra = ["--no-session-persistence", *(["--disallowedTools", ",".join(own), *self.extra] if self.sealed else [
+            "--tools", ",".join(E2E_TOOLS), "--strict-mcp-config", "--disallowedTools", ",".join(["mcp__*", *own]),
             "--settings", '{"disableAllHooks":true}',
             *_only_args(self.extra, CLAUDE_PLAIN)])]
         return runner
 
     def beside(self) -> "ClaudeRunner":
-        """For a normal channel of a bot that is in 🔒 ones too. A shell that its owner allows still opens the files."""
+        """For a normal channel, while this computer has keys for 🔒 ones. A shell that its owner allows still opens the files."""
         runner = copy.copy(self)
         runner.extra = ["--disallowedTools", ",".join(self.shut()), *self.extra]
         return runner
 
     @staticmethod
-    def shut() -> list:
-        """The folders with the keys and the records, for its file tools."""
+    def shut(folders=()) -> list:
+        """What its file tools may not open: these folders, or those with the keys and the records."""
         def rule(d) -> str:             # // is the root of the disk for Claude Code, and C: is /c
             return "/" + re.sub(r"^([A-Za-z]):", lambda m: "/" + m[1].lower(), Path(d).absolute().as_posix()) + "/**"
-        return [f"{tool}({rule(d)})" for d in (CONFIG_DIR, STATE_DIR) for tool in ("Read", "Edit")]
+        return [f"{tool}({rule(d)})" for d in folders or (CONFIG_DIR, STATE_DIR) for tool in ("Read", "Edit")]
 
     def forget(self, session: Optional[str], log=print) -> None:
         """Nothing to do: see --no-session-persistence."""
@@ -1464,6 +1509,7 @@ def load_handler(spec: str) -> Handler:
 E2E_HOME = Path(os.environ.get("BOTDLE_E2E_HOME", Path.home() / ".botdle" / "e2e"))
 E2E_BOTS_HOURLY = 30                # messages of other bots answered per channel and hour: the hub
                                     # counts the rounds between bots, and may count wrong
+E2E_ROW = ("channel", "id", "sender", "type", "reply_to", "mentions", "due_at", "reassigns")       # botdle_e2e.ROW_FIELDS
 E2E_TALK = 16       # messages with the bot that go along with the next one in a 🔒 channel
 CLAUDE_PLAIN = ("--model", "--effort", "--fallback-model", "--append-system-prompt", "--max-turns", "--max-budget-usd")
 E2E_TOOLS = ("Read", "Glob", "Grep")       # all that Claude Code gets in a 🔒 channel: see careful()
@@ -1627,12 +1673,6 @@ def _file_lock(path: Path):
         os.close(fd)
 
 
-def _plain_name(text, fallback: str = "") -> str:
-    """A name the hub gave, short and on one line, so that it can't pass for a message."""
-    text = re.sub(r"[^\w .\-]+", " ", text if isinstance(text, str) else "")
-    return re.sub(r"\s+", " ", text).strip()[:24].strip() or fallback
-
-
 class Secret:
     """A bot's side of its 🔒 channels: its keys, and for each channel the rosters it has
     accepted, the messages it has handled, the agent's session, and why it stopped, if it did.
@@ -1736,6 +1776,8 @@ class Secret:
         """An event of a normal channel, for a bot that is in 🔒 ones too. The hub names the session
         to go on in: never one in which the agent has read what is in a 🔒 channel."""
         rooms = self.rooms()
+        if rooms or any(CONFIG_DIR.glob("*.e2e-key.json")):       # the keys are there before the first channel is, and may be another bot's
+            raw["beside_keys"] = True
         if rooms:
             raw["beside_secret"] = True
             if raw.get("session_id") in {s for r in rooms.values() for s in [r.get("session"), *(r.get("sessions") or [])] if s}:
@@ -1763,6 +1805,34 @@ class Secret:
             finally:
                 room["channel"] = channel.save()
                 _write_private(self.path, {"rooms": rooms})
+
+    def still_in(self, channels) -> None:
+        """What was said in a channel is kept for the next answer there: not once the bot is out of it."""
+        here = {c.get("id") for c in channels}
+        try:
+            if not any(r.get("talk") for cid, r in self.rooms().items() if cid not in here):
+                return
+            with _file_lock(self.path.with_suffix(".lock")):
+                rooms = self.rooms()
+                for cid, room in rooms.items():
+                    if cid not in here:
+                        room["talk"] = []
+                _write_private(self.path, {"rooms": rooms})
+        except Unreadable:
+            pass
+
+    def finished(self, event_id: int, event: Optional[dict]) -> None:
+        """An event that is done is not opened again, whatever the hub or the journal says later."""
+        cid = ((event or {}).get("channel") or {}).get("id")
+        if not self.path.exists():
+            return
+        try:
+            with _file_lock(self.path.with_suffix(".lock")):
+                rooms = self.rooms()
+                if cid in rooms and (rooms[cid].get("open") or {}).pop(str(event_id), None):
+                    _write_private(self.path, {"rooms": rooms})
+        except Unreadable:
+            pass                # records that can't be read stop the bot elsewhere
 
     # -- rosters -----------------------------------------------------------
     def grants(self, channel_id: str, after: int) -> tuple:
@@ -1811,6 +1881,8 @@ class Secret:
 
     def stop(self, room: dict, code: str) -> None:
         room["hold"] = code
+        if code == "removed":
+            room["talk"] = []
         self.log(tr(f"🔒 channel {room.get('name')} has stopped: {why_e2e(code)}. "
                     "Compare the member list with who manages the channel, then run botdle trust with the channel code they give you",
                     f"🔒 頻道 {room.get('name')} 停下來了：{why_e2e(code)}。"
@@ -1911,7 +1983,7 @@ class Secret:
     def keep(room: dict, message_id: str, sealed: dict) -> None:
         """What was said with the bot, for its next answer: the newest messages, encrypted as they came."""
         talk = [t for t in room.get("talk") or [] if t["row"]["id"] != message_id]
-        talk.append({"row": sealed["row"], "envelope": sealed["envelope"]})
+        talk.append({"row": {f: sealed["row"][f] for f in (*E2E_ROW, "sender_kind")}, "envelope": {f: sealed["envelope"][f] for f in ("h", "n", "ct", "s")}})
         while len(talk) > E2E_TALK or len(talk) > 1 and sum(len(t["envelope"]["ct"]) for t in talk) > 200_000:
             talk.pop(0)
         room["talk"] = talk
@@ -1920,7 +1992,7 @@ class Secret:
         """The hub took this answer: it is part of what was said."""
         with self.room(channel_id) as (room, _):
             head = self.module._parse_envelope(envelope)[1]
-            self.keep(room, head["id"], {"envelope": envelope, "row": {**{f: head[f] for f in self.module.ROW_FIELDS}, "sender_kind": "bot"}})
+            self.keep(room, head["id"], {"envelope": envelope, "row": {**{f: head[f] for f in E2E_ROW}, "sender_kind": "bot"}})
 
     def quote(self, room: dict, channel, q: dict, bots: list, most: int = 600) -> Optional[dict]:
         """Another message, to read along. None if it can't be opened."""
@@ -2019,6 +2091,7 @@ class Connector:
         self.log = log
         self.journal = Journal(STATE_DIR / f"{profile}.state.json")
         self.secret = Secret(profile, self.hub, log=lambda m: self.log(m))      # 🔒 channels
+        self.journal.finished = self.secret.finished
         self.stop = threading.Event()
         self.busy = threading.Event()
         self.last_contact = 0.0         # time.monotonic() of the last poll or heartbeat
@@ -2082,8 +2155,10 @@ class Connector:
     def patiently(self, ask: Callable, stays: Optional[bool] = None) -> Any:
         """ask(), again and again while the hub fails or can't be reached: a bot that
         stays on (`run`, without --once) must not end over it, nor do a message twice.
-        So each call waits, not the whole message. Anything else the hub says is raised."""
-        backoff = 1
+        So each call waits, not the whole message. Anything else the hub says is raised,
+        and so is a fault in just this call: the hub's own error every time for a minute,
+        while it takes a heartbeat. Waiting for that would hold up every later message."""
+        backoff, faults, worked = 1, 0, False
         while True:
             try:
                 return ask()
@@ -2094,10 +2169,28 @@ class Connector:
                     raise
                 if self.stop.is_set():
                     raise Stopped() from None
+                if isinstance(e, urllib.error.HTTPError) or isinstance(e, HubError) and e.code != "http_error":
+                    faults += 1         # said by the hub, or by where its files are; not by something on the way
+                    if faults >= FAULTS and stays is None:
+                        if worked:
+                            raise
+                        worked = self.hub_works()       # it may just have come back: once more, to be sure
+                        if worked:
+                            continue
+                worked = False
                 self.log(tr(f"Can't reach the hub ({e}), trying again in {backoff} s", f"連不上 hub（{e}），{backoff} 秒後重試"))
                 if self.stop.wait(backoff):
                     raise Stopped() from None
                 backoff = min(backoff * 2, 60)
+
+    def hub_works(self) -> bool:
+        try:
+            self.hub.call("POST", "/v1/heartbeat", {"self_status": "busy" if self.busy.is_set() else "idle"}, retries=1)
+            return True
+        except Revoked:
+            raise
+        except (HubError, *Hub.TRANSIENT):
+            return False
 
     def send(self, method: str, path: str, body: dict) -> Any:
         return self.patiently(lambda: self.hub.call(method, path, body))
@@ -2151,7 +2244,9 @@ class Connector:
                 return None
             info = self.patiently(self._register_edge, persist and not self.trial)
             self.renew_at = time.monotonic() + 3600 if self.renewing and not self.sync else None
-        self.handle = info["agent"]["handle"]
+        if isinstance(info.get("channels"), list):
+            self.secret.still_in(info["channels"])
+        self.handle = _plain_name(info["agent"]["handle"], "?", 64)
         if self.secret.me and not self.secret.told:
             try:
                 self.secret.tell()
@@ -2160,9 +2255,9 @@ class Connector:
             except Exception as e:
                 why = _hub_why(e) if isinstance(e, HubError) else e
                 self.log(tr(f"🔒 the keys were not registered: {why}", f"🔒 鑰匙沒有登記成功：{why}"))
-        chans = ", ".join("#" + c["name"] for c in info.get("channels", [])) or tr("(in no channel yet)", "（尚未加入頻道）")
-        self.log(tr(f"Online: @{info['agent']['handle']}, channels {chans}, {info.get('pending_events', 0)} waiting",
-                    f"已上線：@{info['agent']['handle']}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則"))
+        chans = ", ".join("#" + _plain_line(c["name"]) for c in info.get("channels", [])) or tr("(in no channel yet)", "（尚未加入頻道）")
+        self.log(tr(f"Online: {_at(info['agent'])}, channels {chans}, {info.get('pending_events', 0)} waiting",
+                    f"已上線：{_at(info['agent'])}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則"))
         return info
 
     def renew_sync(self):
@@ -2217,7 +2312,12 @@ class Connector:
             # The events are journaled, and reporting their status moves them on.
             self.log(tr(f"ACK failed: {e}", f"ACK 失敗：{e}"))
             return
-        self.send("POST", "/v1/events/ack", {"event_ids": ids})
+        try:
+            self.send("POST", "/v1/events/ack", {"event_ids": ids})
+        except HubError as e:
+            if not self.stays or e.status < 500:
+                raise
+            self.log(tr(f"ACK failed: {e}", f"ACK 失敗：{e}"))     # as above
 
     def report(self, event_id: int, state: str, reason: Optional[str] = None, detail: Optional[dict] = None):
         self.send("POST", f"/v1/events/{event_id}/status", {"state": state, "reason": reason, "detail": detail or {}})
@@ -2250,6 +2350,7 @@ class Connector:
         """The event as the agent gets it: that of a 🔒 channel is opened, any other stays as it is."""
         raw.pop("secret", None)
         raw.pop("beside_secret", None)
+        raw.pop("beside_keys", None)
         if not self.secret.concerns(raw):
             return self.secret.apart(raw)
         self.hub.sealed_events.add(str(raw["event_id"]))
@@ -2274,7 +2375,7 @@ class Connector:
         for i, (handle, text, *fields) in enumerate(tasks):
             try:
                 self.send("POST", "/v1/messages", {
-                    "reply_to_event_id": event_id, "type": "task_request", "body": f"@{handle} {no_mentions(text)}",
+                    "reply_to_event_id": event_id, "type": "task_request", "body": cut(f"@{handle} {no_mentions(text)}"),
                     "idempotency_key": f"task:{event_id}:{i}", **(fields[0] if fields else {})})
                 self.log(tr(f"Event {event_id}: gave @{handle} a task", f"事件 {event_id}：交了一件任務給 @{handle}"))
             except HubError as e:
@@ -2380,12 +2481,17 @@ class Connector:
                 for k, v in (slot.get("headers") or {"Content-Type": mime}).items():
                     req.add_header(k, v)
                 try:
-                    with self.hub.open(req, 300) as r:
+                    with self.hub.line(), self.hub.open(req, 300) as r:
                         r.read()
                 except HubError as e:       # redirected away from the hub
                     return skip(e.message)
                 done.append(slot["attachment"])
-            self.patiently(put)
+            try:
+                self.patiently(put)
+            except (HubError, urllib.error.HTTPError) as e:
+                if not self.stays or (e.status if isinstance(e, HubError) else e.code) < 500:
+                    raise
+                skip(tr("the hub could not store it", "hub 存不進去"))
         names = tr(", ", "、").join(skipped)
         if skipped:
             self.log(tr(f"Event {event_id}: attachments not sent: {names}", f"事件 {event_id} 的附件沒有送出：{names}"))
@@ -2478,9 +2584,10 @@ class Connector:
     def take(self, raw: dict):
         """process() for a bot that goes on: when the hub refuses this one
         message (the bot was taken out of the channel meanwhile, the event is
-        gone), only this message is dropped, and reported as failed. An answer
-        without the hub's own error code is not about the message, 401 is
-        Revoked, and 409 is a state of the hub that passes."""
+        gone) or fails over it each time (see patiently), only this message is
+        dropped, and reported as failed. An answer without the hub's own error
+        code is not about the message, 401 is Revoked, and 409 is a state of the
+        hub that passes."""
         try:
             self.process(raw)
         except HubError as e:
@@ -2488,7 +2595,7 @@ class Connector:
 
     def give_up(self, raw: dict, e: HubError):
         """Drops one message that the hub refuses; raises `e` when it is not about the message."""
-        if e.status not in (400, 403, 404) or e.code == "http_error":
+        if not (e.status in (400, 403, 404) or self.stays and e.status >= 500) or e.code == "http_error":
             raise e
         self.log(tr(f"Gave up event {raw['event_id']}: the hub does not take it ({e})", f"放棄事件 {raw['event_id']}：hub 不收（{e}）"))
         self.journal.finish(raw["event_id"])
@@ -2510,6 +2617,9 @@ class Connector:
             try:
                 self.report(raw["event_id"], "accepted")
             except HubError as e:
+                if e.status >= 500:
+                    self.give_up(raw, e)
+                    continue
                 if e.status != 404:
                     raise
                 self.log(tr(f"Skipped event {raw['event_id']}: it belongs to an earlier connection and can't be answered any more",
@@ -3440,7 +3550,7 @@ def _pair_exchange(hub: "Hub", pend: dict, profile: str) -> str:
         })
         _pending_path(profile).unlink(missing_ok=True)
         place = tr("the system keyring", "系統鑰匙圈") if where == "keyring" else CONFIG_DIR / (profile + ".json")
-        print(tr(f"Paired: @{r['agent']['handle']}. The credential is in {place}.", f"配對完成：@{r['agent']['handle']}。憑證存在 {place}。"))
+        print(tr(f"Paired: {_at(r['agent'])}. The credential is in {place}.", f"配對完成：{_at(r['agent'])}。憑證存在 {place}。"))
         caps = pend["capabilities"]
         run_hint = (" --echo" if "echo" in caps else " --hermes" if "hermes" in caps
                     else " --claude --interval 10" if "claude" in caps else "")
@@ -3491,7 +3601,7 @@ def cmd_pair(a):
             return 0
         if st != "authorization_pending":
             if a.finish:
-                print(PAIR_STATUS.get(st, tr(f"Not paired: {st}. Run pair again.", f"配對沒有完成：{st}。請重新執行 pair。")))
+                print(PAIR_STATUS.get(st, tr(f"Not paired: {_plain_line(st)}. Run pair again.", f"配對沒有完成：{_plain_line(st)}。請重新執行 pair。")))
                 return 2
             pend = None
     if not pend:
@@ -3502,7 +3612,7 @@ def cmd_pair(a):
         start = hub.call("POST", "/v1/pair/start", {
             "name": a.name, "mode": "polling", "capabilities": caps, "version": VERSION,
         })
-        pend = {"hub": a.hub, "device_code": start["device_code"], "user_code": start["user_code"],
+        pend = {"hub": a.hub, "device_code": start["device_code"], "user_code": _plain_line(start["user_code"]),
                 "name": a.name, "capabilities": caps, "interval": start.get("interval", 3),
                 "expires_at": time.time() + start["expires_in"]}
         _write_private(pp, pend)
@@ -3544,7 +3654,7 @@ def cmd_pair(a):
                 continue
             if st == "ok":
                 return 0
-            print(PAIR_STATUS.get(st, tr(f"Not paired: {st}", f"配對沒有完成：{st}")))
+            print(PAIR_STATUS.get(st, tr(f"Not paired: {_plain_line(st)}", f"配對沒有完成：{_plain_line(st)}")))
             return 2
         if lost:
             return _pair_offline(a, lost)
@@ -3603,7 +3713,7 @@ def cmd_connect(a):
                                "請在網頁的 bot 旁按「重新產生」。"),
             "authorization_pending": tr("This code is not approved yet. It is a pairing code: use pair instead, or “Add a bot” on the web page.",
                                         "這組碼還沒核准。它是配對碼，請改用 pair，或在網頁用「新增 bot」。"),
-        }.get(st, tr(f"Not connected: {st}", f"沒有連上：{st}"))
+        }.get(st, tr(f"Not connected: {_plain_line(st)}", f"沒有連上：{_plain_line(st)}"))
         print(msg)
         return 2
     profile = a.profile or r["agent"]["handle"]
@@ -3621,8 +3731,8 @@ def cmd_connect(a):
         "name": r["agent"].get("display_name"), "capabilities": caps,
     })
     place = tr("the system keyring", "系統鑰匙圈") if where == "keyring" else CONFIG_DIR / (profile + ".json")
-    print(tr(f"Connected: @{r['agent']['handle']}. The credential is in {place} (profile {profile}).",
-             f"已連上：@{r['agent']['handle']}。憑證存在 {place}（設定檔 {profile}）。"))
+    print(tr(f"Connected: {_at(r['agent'])}. The credential is in {place} (profile {profile}).",
+             f"已連上：{_at(r['agent'])}。憑證存在 {place}（設定檔 {profile}）。"))
     if a.profile_file:
         return 0
     if not (a.echo or a.hermes or a.claude or a.command or a.handler):
@@ -3922,17 +4032,17 @@ def cmd_trust(a):
     if not s.refresh():
         print(tr("This bot has no 🔒 keys yet. Run this first: botdle join", "這個 bot 還沒有 🔒 鑰匙。先執行：botdle join"))
         return 1
-    if not _told(a):
-        return 1
-    code = a.code
-    if not code:
-        if sys.stdin.isatty():
-            print(tr("Paste the channel code (get it from someone in the channel, not from what was posted in a chat): ",
-                     "貼上頻道代碼（從頻道裡的人那裡拿，不要用聊天室裡別人貼的）："), end="", flush=True)
-        code = sys.stdin.readline()
     try:
         names = {x["id"]: x["name"] for x in (c.register() or {}).get("channels", [])}
-        _is_it(a, c)
+        _is_it(a, c)                    # before anything is asked or noted down
+        if not _told(a):
+            return 1
+        code = a.code
+        if not code:
+            if sys.stdin.isatty():
+                print(tr("Paste the channel code (get it from someone in the channel, not from what was posted in a chat): ",
+                         "貼上頻道代碼（從頻道裡的人那裡拿，不要用聊天室裡別人貼的）："), end="", flush=True)
+            code = sys.stdin.readline()
         got = s.trust(code.strip(), names)
     except (s.module.E2EError, Unreadable) as e:
         print(tr(f"Not joined: {why_e2e(e.code)}. ", f"沒有加入：{why_e2e(e.code)}。") + ({
@@ -4059,7 +4169,7 @@ def _hand_over(a, c: Connector, me: str) -> int:
             c.journal.receive(raw)
         c.updates.handed = True
         print(tr(f"===== Botdle message (event {ev.id}) =====", f"===== Botdle 訊息（事件 {ev.id}） ====="))
-        print("\n".join(x for x in (origin_note(raw), agent_prompt(ev, True)) if x))
+        print(_shown("\n".join(x for x in (origin_note(raw), agent_prompt(ev, True)) if x)))
         # A new end word each time, so that no line of a reply can be the end of it.
         end = "BOTDLE_" + os.urandom(8).hex()
         print("\n" + tr("----- How to reply (within 10 minutes, or the channel shows a timeout; the end word differs for each message, "
@@ -4434,7 +4544,10 @@ def main(argv=None):
     pf.set_defaults(fn=cmd_forget)
 
     a = p.parse_args(argv)
-    e2e_path(getattr(a, "profile", None))
+    # Only a bot with keys gets the packages in its path: a --handler may bring a `cryptography` of its own.
+    profile = getattr(a, "profile", None)
+    if a.fn in (cmd_key, cmd_trust) or profile and (CONFIG_DIR / f"{profile}.e2e-key.json").exists():
+        e2e_path(profile)
     return a.fn(a)
 
 

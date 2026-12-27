@@ -184,6 +184,25 @@ begin
     checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, c.up_));
     if x not like '%e2e\_%' or exists (select 1 from public.channels where id = ch) then failures := failures || format('refused, and nothing left behind: %s: %s', c.what, x); end if;
   end loop;
+  -- A bot of the roster is one of this workspace that still has its computer, with the keys it has now. Each in a row
+  -- like the good one below, with what makes it wrong done before and taken back.
+  select * into b from keys where device = dev;
+  for c in select * from (values
+      ('taken away', format('update public.connectors set status = ''revoked'' where agent_id = %L', a), format('update public.connectors set status = ''online'' where agent_id = %L', a), up),
+      ('a computer that was cut off', format('update public.connector_credentials set revoked_at = now() where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a),
+         format('update public.connector_credentials set revoked_at = null where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a), up),
+      ('archived', format('update public.agents set archived_at = now() where id = %L', a), format('update public.agents set archived_at = null where id = %L', a), up),
+      ('keys it no longer has', format('update public.e2e_bot_keys set retired_at = now() where agent_id = %L', a), format('update public.e2e_bot_keys set retired_at = null where agent_id = %L', a), up),
+      ('keys it never had', format('update keys set enc = pg_temp.pk() where device = %L', dev), format('update keys set enc = %L where device = %L', b.enc, dev), null),
+      ('of another workspace', format('update public.e2e_bot_keys set workspace_id = o.workspace_id, agent_id = o.agent_id, connector_id = o.id from public.connectors o where e2e_bot_keys.agent_id = %L and o.agent_id = (select id from public.agents where handle = ''theirs'' and workspace_id in (select id from public.workspaces where owner_id = %L)); update keys set id = (select agent_id from public.e2e_bot_keys where device = %L) where device = %L', a, out_, dev, dev),
+         format('update public.e2e_bot_keys set workspace_id = o.workspace_id, agent_id = o.agent_id, connector_id = o.id from public.connectors o where e2e_bot_keys.device = %L and o.agent_id = %L; update keys set id = %L where device = %L', dev, a, a, dev), null)) v (what, wrong, back, up_) loop
+    execute c.wrong;
+    checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, coalesce(c.up_, pg_temp.roster(ch, 1, u, array[u], '{}', array[dev]))));
+    if x <> '55000 e2e_member' then failures := failures || format('no such bot in the roster: %s: %s', c.what, x); end if;
+    execute c.back;
+  end loop;
+  checks := checks + 1; e := pg_temp.head(up); e := jsonb_set(e, array['roster', (select (n - 1)::text from jsonb_array_elements(e->'roster') with ordinality r (j, n) where j->>'kind' = 'bot'), 'manage'], 'true');
+  x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up || jsonb_build_object('h', pg_temp.b64(e::text)))); if x <> '22023 e2e_malformed' then failures := failures || format('a bot manages nothing: %s', x); end if;
   -- A bot of a normal channel comes in as well, and stays there.
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''both'', %L)', ws, ch3, pg_temp.roster(ch3, 1, u, array[u], '{}', array[dev2])));
     if x <> 'ok 1' or (select count(*) from public.channel_members where agent_id = a_plain and channel_id in (ch3, gen)) <> 2 then failures := failures || format('a bot in a normal channel may be in a 🔒 one: %s', x); end if;

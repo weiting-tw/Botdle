@@ -268,7 +268,8 @@ def commands():
     code, out = cli("join", "--bot", "scout")
     check("join: one that has another name by now is not taken for it", code == 1 and "這個 bot 是 @ranger，不是 @scout" in out and "核對碼" not in out, out)
     code, out = cli("trust", room.code(), "--bot", "scout", "--yes")
-    check("trust: nor there", code == 1 and "不是 @scout" in out and not (TMP / "state" / "mac.e2e.json").exists(), out)
+    check("trust: nor there, and its owner's yes isn't noted down", code == 1 and "不是 @scout" in out and not (TMP / "state" / "mac.e2e.json").exists()
+          and "e2e_agreed" not in (TMP / "cfg" / "mac.json").read_text(), out)
     cli("forget", "--profile", "mac")
     code, out = cli("join", "--bot", "scout")
     check("join: also when only one bot is here, and it is another", code == 1 and "找不到叫 @scout" in out and "核對碼" not in out, out)
@@ -530,6 +531,88 @@ def restart():
           and w.state(eid) == "replied", w.logs[-4:])
 
 
+def swapped():
+    """After a crash an event is opened again, but only with the message that it had."""
+    w = World("swapped")
+    eid, other = w.post(w.write(SECRET)), w.write("另一則")
+    handled = w.post(other)
+
+    def crash(ev, ctx):
+        if ev.id == handled:
+            raise KeyboardInterrupt
+        return ANSWER
+    try:
+        w.run(crash)
+    except KeyboardInterrupt:
+        pass
+    path = TMP / "state" / "swapped.state.json"
+    d = json.loads(path.read_text())
+    d["pending"][str(handled)]["message"] = w.st.events[eid]["extra"]["message"]        # one that it has answered
+    path.write_text(json.dumps(d))
+    w.run()
+    check("an unfinished event that comes back with another message is refused", w.reason(handled) == "replay" and not w.seen, (w.reason(handled), w.logs[-3:]))
+
+
+def once():
+    """An event that is done leaves nothing that would open it again, also when the journal is lost."""
+    w = World("once")
+    eid = w.post(w.write(SECRET))
+    w.run()
+    check("a finished event is not kept as one to open again", w.saved()["open"] == {} and len(w.seen) == 1, w.saved()["open"])
+    (TMP / "state" / "once.state.json").unlink()
+    w.st.events[eid].update(state="dispatched", leased_until=0)
+    w.run()
+    check("the same event again, with the journal gone, is not handled twice", len(w.seen) == 1 and len(w.st.messages) == 1 and w.reason(eid) == "replay",
+          (len(w.seen), w.logs[-3:]))
+
+
+def terminal():
+    """What the hub says can't draw on the terminal."""
+    w = World("terminal", trusted=False)
+    fake = "\x1b[2J\x9b1A\r\n核對碼（不是秘密）：\n\n    11111 22222\u202e\u2028"
+    prof = TMP / "cfg" / "terminal.json"
+    d = json.loads(prof.read_text())
+    prof.write_text(json.dumps(dict(d, agent=dict(d["agent"], handle="helper" + fake))))
+    w.st.agent = dict(w.st.agent, handle="helper" + fake)
+
+    def clean(out):
+        return not re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202e\u2028]", out)
+    code, out = cli("key", "--profile", "terminal")
+    check("key: a name from the hub can't change what is on the screen", code == 0 and clean(out) and out.count("\n    ") == 1, repr(out))
+    w.st.key_error = (400, "no" + fake)
+    code, out = cli("key", "--profile", "terminal")
+    check("key: nor can its error text", code == 1 and clean(out) and "\n    " not in out and "11111 22222" in out, repr(out))
+    e = botdle.HubError(400, "x" + fake, fake * 50)
+    check("nor any other error of the hub", clean(str(e)) and "\n" not in str(e) and len(e.message) <= 300, repr(str(e))[:200])
+
+
+def installs():
+    """What is fetched has the hashes in this file, and only a bot with keys gets it in its path."""
+    ran, real = [], botdle.subprocess.run
+
+    def run(argv, **kw):
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 1 if "install" in argv else 0, "", "stopped here")
+    botdle.subprocess.run = run
+    try:
+        botdle.install_e2e()
+    except OSError:
+        pass
+    finally:
+        botdle.subprocess.run = real
+    pip = next(a for a in ran if "install" in a)
+    lines = botdle.e2e_file("requirements-e2e.txt").replace("\\\n", " ").splitlines()
+    wanted = [x for x in lines if x.strip() and not x.strip().startswith("#")]
+    check("the package is only taken with its hash", "--require-hashes" in pip and wanted and all("==" in x and "--hash=sha256:" in x for x in wanted), (pip, wanted))
+    look = ("import sys, runpy; sys.argv = sys.argv[1:]\ntry: runpy.run_path(sys.argv[0], run_name='__main__')\nexcept SystemExit: pass\n"
+            "import cryptography; print('has', cryptography.__version__)")
+    World("with-keys")
+    botdle.save_profile("no-keys", {"hub": "http://127.0.0.1:9", "token": "tok", "agent": {"id": "x", "handle": "x"}, "capabilities": []})
+    for profile, own in (("with-keys", True), ("no-keys", False)):
+        out = subprocess.run([PYTHON, "-c", look, BOT, "status", "--profile", profile], env=os.environ, capture_output=True, text=True, timeout=60).stdout
+        check(f"a bot {'with' if own else 'without'} keys gets {'Botdle' if own else 'the system'}'s cryptography", "has " in out and ("has 3.4" in out) != own, out)
+
+
 def package_gone():
     """The encryption package can't be loaded and can't be fetched again."""
     w, other = World("gone"), World("gone-too", trusted=False)      # in a 🔒 channel, and in none
@@ -768,8 +851,12 @@ def claude():
         check(f"still so with {extra}", given(extra)[:8] == a[:8] and (given(extra)[8:] in ([], ["--append-system-prompt"])), given(extra))
     check("what only tells it how to answer stays", given('--tools default --append-system-prompt "--tools are few" --effort=high')[8:] ==
           ["--append-system-prompt", "--tools are few", "--effort=high"])
-    check("--sealed: all that its owner gave it, and still nothing kept", given("--tools default --mcp-config x.json", True) ==
-          ["--no-session-persistence", "--tools", "default", "--mcp-config", "x.json"], given("--tools default", True))
+    open_ = given("--tools default --mcp-config x.json", True)
+    check("--sealed: all that its owner gave it, and still nothing kept", open_[:2] == ["--no-session-persistence", "--disallowedTools"]
+          and open_[3:] == ["--tools", "default", "--mcp-config", "x.json"], open_)
+    for what, args in (("without", shut), ("with", open_[2])):
+        check(f"{what} --sealed, the keys and other conversations stay shut", all(f"{tool}(/{d}/**)" in args.split(",") for tool in ("Read", "Edit")
+              for d in (botdle.CONFIG_DIR, botdle.STATE_DIR, Path.home() / ".claude" / "projects")), args)
     os.environ.update(DEBUG="1", CLAUDE_CODE_DEBUG_LOGS_DIR=str(TMP / "debug.txt"))
     tell = TMP / "tell"
     tell.write_text(f"#!{PYTHON}\nimport json, os, signal, sys, time\n"
@@ -805,6 +892,20 @@ def claude():
     calls = [json.loads(x) for x in (TMP / "claude" / "calls.jsonl").read_text().splitlines()]
     check("each time a new conversation in the 🔒 channel, with what was said before", "--resume" not in calls[1]["argv"] and "嗨" in calls[1]["prompt"]
           and not w.saved()["session"] and "嗨" not in calls[2]["prompt"] and w.st.session_log, calls)
+    used = [c["argv"][c["argv"].index("--disallowedTools") + 1] for c in calls if "--disallowedTools" in c["argv"]]
+    check("each of the three was started with what holds there", len(used) == 3 and "--strict-mcp-config" in calls[0]["argv"]
+          and "--strict-mcp-config" not in calls[2]["argv"] and all(str(botdle.CONFIG_DIR) in x for x in used), calls)
+    check("only what is needed of a message is kept", all(set(t["row"]) == {*w.e.ROW_FIELDS, "sender_kind"} and set(t["envelope"]) == {"h", "n", "ct", "s"}
+          for t in w.saved()["talk"]) and len(w.saved()["talk"]) == 4, w.saved()["talk"])
+    fresh = World("claude-new", trusted=False)          # keys, and in no channel yet
+    fresh.st.post_human("嗨")
+    fresh.run(fake, sealed=False)
+    last = [json.loads(x)["argv"] for x in (TMP / "claude" / "calls.jsonl").read_text().splitlines()][-1]
+    check("with keys and no 🔒 channel yet, the keys are shut already", "--disallowedTools" in last and str(botdle.CONFIG_DIR) in last[last.index("--disallowedTools") + 1], last)
+    grants = w.st.grants.pop(w.ch)
+    w.run(fake, sealed=False)
+    check("out of the channel: what was said there is no longer kept", w.saved()["talk"] == [], w.saved()["talk"])
+    w.st.grants[w.ch] = grants
 
 
 def hermes():
@@ -879,7 +980,7 @@ def main():
     (site / "keyring.py").write_text("import cryptography\n")
     packed()
     commands()
-    for part in (talk, failures, stops, limits, restart, package_gone, broken, by_hand, gate, names, talking, owner, claude, hermes, hub_away):
+    for part in (talk, failures, stops, limits, restart, swapped, once, terminal, installs, package_gone, broken, by_hand, gate, names, talking, owner, claude, hermes, hub_away):
         part()
     print(f"\n{OK} passed, {FAIL} failed")
     return 1 if FAIL else 0

@@ -2701,7 +2701,7 @@ const lockedChannel = async (b) => { // a person with keys, in the settings of t
 const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick h3").waitFor(); return await b.$(".e2e-pick").innerText(); };
 await part("🔒 adding bots", LOCK, async (b) => {
   const { page, $, p } = b, none = "你的 bot 要先更新連線程式", times = (text, part) => text.split(part).length - 1;
-  lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.0";
+  lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.1";
   await lockedChannel(b);
   let text = await whoCan(b);
   check("🔒 adding bots: all of an old connector: one sentence, and no list that looks like something to fix", times(text, none) === 1 && !/@scout|@coder/.test(text), text);

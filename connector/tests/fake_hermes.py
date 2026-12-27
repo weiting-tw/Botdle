@@ -8,6 +8,7 @@ stdout: the reply. stderr: a `session_id: <id>` line. Exit 0 / 1.
 
 State lives in $FAKE_HERMES_DIR (sessions.json, calls.jsonl). $FAKE_HERMES_MODE:
   nosource   reject --source like an older Hermes (argparse exit 2)
+  quotes     fail with an answer that has such a line in it
   gateway    refuse a source it doesn't know, like the one whose turns run in a gateway (exit 1)
   auth       fail with an API-key error
   compress   on resume, continue under a new session id (like compression)
@@ -65,6 +66,9 @@ while i < len(argv):
         i += 1
 assert query is not None
 
+if mode == "quotes":
+    print("The reason was in the log:\nGateway does not support source 'botdle'\nI could not finish.")
+    sys.exit(1)
 if mode == "slow":
     import time
     time.sleep(5)

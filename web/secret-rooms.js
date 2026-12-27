@@ -14,13 +14,14 @@ export const WHY = {
 // Why bots can't be added, when it is the same for all of them.
 const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.mcp": "e2e.add.mcp.all" };
 const LOOK = 3000; // how often to look for the keys that `botdle join` makes
+const HANDLE = /^[a-z0-9][a-z0-9_-]*$/;
 const line = (el, k, values) => el("p", {}, parts(k, values));
 
 export const roomPages = {
   get rooms() { return this.over ? null : this.vault.rooms; },
   status(id) { return this.rooms?.status(id) ?? { state: "nokeys", hold: null }; },
-  // With its name: a computer can have several bots.
-  joinCmd(m) { const a = this.around().agents.find((x) => x.id === m.id); return `~/.local/bin/botdle join${a ? ` --bot ${a.handle}` : ""}`; },
+  // With its name: a computer can have several bots. Only a plain handle goes into a command, as in app.js.
+  joinCmd(m) { const a = this.around().agents.find((x) => x.id === m.id); return `~/.local/bin/botdle join${HANDLE.test(a?.handle ?? "") ? ` --bot ${a.handle}` : ""}`; },
   nameOf(m) { return m.kind === "bot" ? this.botName(m.id) : this.personName(m.id); },
   openRoom(id, page = this.status(id).state) {
     if (page === "nokeys") { this.open(); return; }
@@ -99,10 +100,11 @@ export const roomPages = {
     this.candidates(id).then(({ can, cannot }) => {
       if (this.page !== "room_add" || this.room !== id) return;
       const row = (m, more, may = false) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), more && el("span", {}, more)),
-        may ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => this.show("room_compare", m) }, t("members.add")) : null);
+        may ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => { this.show("room_compare", m); this.heading.focus(); } }, t("members.add")) : null);
       const bots = cannot.filter(([m]) => m.kind === "bot");
       // While no bot has a connector that could take part, one sentence says so. A list of all of them would look like something to fix.
-      const none = bots.some(([, k]) => k !== "e2e.add.mcp") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => this.byConnector(a) && this.canLock(a));
+      // Not with one among them that an update wouldn't help.
+      const none = bots.length && bots.every(([, k]) => k !== "e2e.add.mcp") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => this.byConnector(a) && this.canLock(a));
       // Bots that all wait for the same thing: it is said once, above them.
       const why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
       list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind !== "bot" ? "e2e.member.person" : m.enc ? "e2e.member.bot" : "e2e.add.first"), true)) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
@@ -150,7 +152,7 @@ export const roomPages = {
         const { enc, sig, device, kind } = m;
         await this.rooms.add(id, { id: m.id, kind, device, enc, sig }, !!manage?.checked, digits);
         this.busy = false; this.toast(t("e2e.added", { who })); this.changed();
-        if (this.room === id && this.sheet.open) this.show("room_code_show", m);
+        if (this.room === id && this.sheet.open) { this.show("room_code_show", m); this.heading.focus(); }
       } catch (e) { msg.textContent = t("members.add.failed", { why: this.friendly(e) }); go.disabled = this.busy = false; }
     });
     return [this.back("room_add"), line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
@@ -168,7 +170,7 @@ export const roomPages = {
       if (!waits()) return;
       const { data, error } = await sb.from("e2e_bot_keys").select("agent_id,device,enc,sig").eq("workspace_id", this.around().workspace).eq("agent_id", m.id).is("retired_at", null);
       if (!waits()) return;
-      if (data?.length) { const [b] = data; this.show("room_compare", { ...m, device: b.device, enc: b.enc, sig: b.sig }); return; }
+      if (data?.length) { const [b] = data; this.show("room_compare", { ...m, device: b.device, enc: b.enc, sig: b.sig }); this.heading.focus(); return; }
       msg.textContent = error ? this.friendly(error) : "";
       setTimeout(look, LOOK);
     };
