@@ -7,7 +7,7 @@
 #   EXPECT_FAIL=web/tests/theme.test.mjs EXPECT_TEXT='words of the check' .github/run-tests.sh node web/tests/*.test.mjs
 set -u
 run=$1; shift
-shard=${SHARD:-1/1}; expect=${EXPECT_FAIL:-}; jobs=${JOBS:-1}
+shard=${SHARD:-1/1}; expect=; jobs=${JOBS:-1}
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo "::error::JOBS is not a number of files at a time: $jobs"; exit 1; }
 [[ $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] ||
   { echo "::error::SHARD is not one part of all, such as 1/3: $shard"; exit 1; }
