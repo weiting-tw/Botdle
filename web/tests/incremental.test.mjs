@@ -51,7 +51,7 @@ function from(t) {
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
+  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null }, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
   channel: () => { const c = { heard: {}, on: (_e, f, cb) => { if (f.table) c.heard[f.table] = cb; return c; }, subscribe: (cb) => { c.status = cb; return c; } }; sub = c; return c; }, removeChannel: () => {},
 }) };
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });

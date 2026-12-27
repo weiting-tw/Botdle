@@ -49,7 +49,7 @@ w.matchMedia = globalThis.matchMedia = (q) => ({ matches: still && q.includes("r
 globalThis.ResizeObserver = w.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(node, o) { if (!o) grown.push([node, this.cb]); } unobserve() {} disconnect() {} };
 w.HTMLElement.prototype.getBoundingClientRect = function () { const i = [...w.document.querySelectorAll("#channels li > :first-child")].indexOf(this); return { top: i < 0 ? 0 : 100 + i * 44, height: i < 0 ? 0 : 44, bottom: 0, left: 0, width: 0 }; };
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
+  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null }, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
   channel: (name) => { const c = { name, heard: {}, on: (_e, f, cb) => { if (f.table) c.heard[f.table] = cb; return c; }, subscribe: (cb) => { c.status = cb; return c; } }; subs.push(c); return c; }, removeChannel: (c) => { c.removed = true; },
 }) };
 globalThis.fetch = async (url) => ({ ok: true, json: async () => url.endsWith("/urls") ? { urls: { "p/pic.png": "https://x.supabase.co/storage/v1/object/sign/p/pic.png?token=t" }, expires_in: 3600 } : { workspace: { id: WS, name: "W", owner_id: U } } });

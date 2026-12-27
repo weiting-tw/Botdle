@@ -352,7 +352,7 @@ begin
   checks := checks + 1; select count(*) into n from pg_class k join pg_namespace s on s.oid = k.relnamespace where s.nspname = 'public' and k.relname like 'e2e\_%' and k.relkind = 'r' and k.relrowsecurity
       and exists (select 1 from pg_policy p where p.polrelid = k.oid and p.polname = 'no_oauth_clients' and not p.polpermissive)
       and not has_table_privilege('anon', k.oid, 'select, insert, update, delete') and not has_table_privilege('authenticated', k.oid, 'insert, update, delete');
-    if n <> 8 then failures := failures || format('tables closed: %s of 8', n); end if;
+    if n <> 9 then failures := failures || format('tables closed: %s of 9', n); end if;
   checks := checks + 1; if exists (select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname in ('public', 'private') and p.proname ~ 'e2e'
       and (has_function_privilege('anon', p.oid, 'execute') or p.proname like 'hub\_%' and has_function_privilege('authenticated', p.oid, 'execute') or not coalesce(p.proconfig, '{}') @> array['search_path=""']))
     then failures := failures || format('functions closed: %s', (select string_agg(p.oid::regprocedure::text, ', ') from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname in ('public', 'private') and p.proname ~ 'e2e' and (has_function_privilege('anon', p.oid, 'execute') or not coalesce(p.proconfig, '{}') @> array['search_path=""']))); end if;

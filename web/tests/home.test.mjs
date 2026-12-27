@@ -82,6 +82,9 @@ check("in English they speak English", [...seen].some((s) => /^@\w+ [A-Z]/.test(
 
 home.stop();
 check("signed in: all cleared away", props() === 0 && !art.classList.contains("live") && row.every((el) => !x(el)));
+home.start(art, card); while (!props()) await sleep(100);
+email.dispatchEvent(new w.Event("focusin", { bubbles: true })); home.stop();
+check("also what was just fading out", props() === 0);
 await sleep(6000);
 check("and it stays that way", props() === 0 && still === 0);
 console.log(`${n - bad}/${n} passed`);

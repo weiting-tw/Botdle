@@ -51,6 +51,7 @@ MAX_GOAL = 500
 MAX_DONE_WHEN = 1_000
 MAX_MENTIONS = 100
 MAX_STATE = 1_048_576
+MAX_PASSKEY = 1_023                 # the id of a passkey
 MAX_EPOCH = 2_147_483_647
 MAX_DEPTH = 16                      # lists and objects inside one another
 MAX_COUNTER = 2**53 - 1             # the largest integer JavaScript counts exactly
@@ -458,29 +459,43 @@ def _read_recovery_code(code: Any) -> bytes:
     return base64.b32decode(text)
 
 
-def create_backup(id: str, secret: dict) -> tuple[str, dict]:
-    """(recovery code, backup). Only a person has one."""
+def _lock_secret(id: str, secret: dict, key_for: Callable[[bytes], bytes]) -> dict:
+    """The private keys, locked for their owner. key_for() gives the key for a new salt."""
     import_identity(id, "person", None, secret)     # never back up keys that do not belong together
-    code_bytes, salt, nonce = secrets.token_bytes(20), secrets.token_bytes(16), secrets.token_bytes(NONCE_LEN)
+    salt, nonce = secrets.token_bytes(16), secrets.token_bytes(NONCE_LEN)
     pairs = {name: _fields(secret[name], ("d", "pub")) for name in ("enc", "sig")}
     body = _json_bytes({"v": VERSION, "user": id, **pairs})
-    ct = AESGCM(_recovery_key(code_bytes, salt, id)).encrypt(nonce, body, None)
+    ct = AESGCM(key_for(salt)).encrypt(nonce, body, None)
+    return {"salt": _b64(salt), "n": _b64(nonce), "ct": _b64(ct)}
+
+
+def create_backup(id: str, secret: dict) -> tuple[str, dict]:
+    """(recovery code, backup). Only a person has one."""
+    code_bytes = secrets.token_bytes(20)
+    locked = _lock_secret(id, secret, lambda salt: _recovery_key(code_bytes, salt, id))
     text = base64.b32encode(code_bytes).decode("ascii")
     code = "-".join(text[i:i + 4] for i in range(0, len(text), 4))
-    return code, {"v": VERSION, "user": id, "salt": _b64(salt), "n": _b64(nonce), "ct": _b64(ct)}
+    return code, {"v": VERSION, "user": id, **locked}
 
 
 def restore_backup(id: str, code: str, backup: dict) -> tuple[Identity, dict]:
     """(identity, secret), as create_identity returned them."""
-    _check_version(backup)
-    backup = _fields(backup, ("v", "user", "salt", "n", "ct"))
-    _check_id(backup["user"])
-    salt, nonce, ct = _unb64(backup["salt"], 16), _unb64(backup["n"], NONCE_LEN), _unb64(backup["ct"])
+    backup, salt, nonce, ct = _read_backup(backup, ("v", "user", "salt", "n", "ct"))
     code_bytes = _read_recovery_code(code)
     if backup["user"] != id:
         _fail("recovery_failed")
-    data = _gcm_open(_recovery_key(code_bytes, salt, id), nonce, ct, None, "recovery_failed")
-    secret = _parse_backup_body(data, id)
+    return _open_secret(id, _recovery_key(code_bytes, salt, id), nonce, ct)
+
+
+def _read_backup(backup: Any, names: tuple) -> tuple[dict, bytes, bytes, bytes]:
+    _check_version(backup)
+    backup = _fields(backup, names)
+    _check_id(backup["user"])
+    return backup, _unb64(backup["salt"], 16), _unb64(backup["n"], NONCE_LEN), _unb64(backup["ct"])
+
+
+def _open_secret(id: str, key: bytes, nonce: bytes, ct: bytes) -> tuple[Identity, dict]:
+    secret = _parse_backup_body(_gcm_open(key, nonce, ct, None, "recovery_failed"), id)
     try:
         return import_identity(id, "person", None, secret), secret
     except E2EError as e:
@@ -501,6 +516,42 @@ def _parse_backup_body(data: bytes, user: str) -> dict:
     if body["user"] != user:
         _fail("recovery_failed")
     return secret
+
+
+# ---------------------------------------------------------------------------
+# The same backup, locked for one passkey (section 2.6)
+# ---------------------------------------------------------------------------
+def _passkey_key(prf: bytes, salt: bytes, user: str, passkey: bytes) -> bytes:
+    # The hash of the id: a long one would be more than some engines take here
+    return _hkdf(prf, salt, _framed("passkey", user.encode(), _sha256(passkey)))
+
+
+def _read_passkey(passkey: Any) -> bytes:
+    data = _unb64(passkey, limit=MAX_PASSKEY)
+    _need(len(data) > 0)
+    return data
+
+
+def _check_prf(prf: Any) -> None:
+    _need(isinstance(prf, bytes) and len(prf) == KEY_LEN)
+
+
+def create_passkey_backup(id: str, passkey: str, prf: bytes, secret: dict) -> dict:
+    """`passkey` is the credential id in base64url, `prf` the 32 bytes this passkey gives."""
+    data = _read_passkey(passkey)
+    _check_prf(prf)
+    locked = _lock_secret(id, secret, lambda salt: _passkey_key(prf, salt, id, data))
+    return {"v": VERSION, "user": id, "passkey": passkey, **locked}
+
+
+def restore_passkey_backup(id: str, passkey: str, prf: bytes, copy: dict) -> tuple[Identity, dict]:
+    """(identity, secret), as create_identity returned them."""
+    copy, salt, nonce, ct = _read_backup(copy, ("v", "user", "passkey", "salt", "n", "ct"))
+    data = _read_passkey(copy["passkey"])
+    _check_prf(prf)
+    if copy["user"] != id or copy["passkey"] != passkey:
+        _fail("recovery_failed")
+    return _open_secret(id, _passkey_key(prf, salt, id, data), nonce, ct)
 
 
 # ---------------------------------------------------------------------------
