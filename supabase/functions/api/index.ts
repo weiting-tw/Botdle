@@ -12,7 +12,8 @@
 //     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
 //     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?, goal?, done_when?}
 //                                        in a 🔒 channel `e2e` in place of `body`
-//                                        due_at, goal, done_when: of a task_request
+//                                        due_at, goal, done_when: of a task_request; task_listed false in the answer: it was
+//                                        sent, but the task list is full
 //     POST /api/v1/approvals             {text, channel_id? | reply_to_event_id?, approver_ids?, expires_at?, idempotency_key?}
 //                                        ask a person to approve something; the answer comes as an event
 //     GET  /api/v1/approvals/:id         how a request of this bot stands
@@ -51,7 +52,8 @@
 //     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
-//     POST /api/owner/tasks              {message_id, title, goal_id?, agent_id?, due_at?}  make a message a task
+//     POST /api/owner/tasks              {message_id, title, goal_id?, agent_id?, due_at?}  make a message a task;
+//                                        409 task_limit: the list is full; for the owner with limit and plan
 //     POST /api/owner/tasks/:id/edit     {title?, goal_id?}     goal_id null: in no goal
 //     POST /api/owner/tasks/:id/give     {agent_id, note?, due_at?}  to a bot, or from one bot to another
 //     POST /api/owner/tasks/:id/decide   {decision: done|return, note?}  only a person ends a task
@@ -209,10 +211,13 @@ const SQLSTATE_TO_HTTP: Record<string, [number, string]> = {
 function sqlError(fn: string, error: { code?: string; message: string }): HttpError {
   const mapped = SQLSTATE_TO_HTTP[error.code ?? ""];
   if (mapped) {
-    // Two bots went for one task: the later one is told who has it.
     if (/violates check constraint/.test(error.message)) return new HttpError(400, "bad_request", "value too long, or not one that fits");
+    // Two bots went for one task: the later one is told who has it.
     const taken = error.message.match(/^task_taken: .*?@([\w-]+)/);
-    return new HttpError(mapped[0], mapped[1], error.message, taken ? { handle: taken[1] } : {});
+    // The task list is full: how many the plan has room for, which only the workspace's owner is told.
+    const full = error.message.match(/^task_limit: at most (\d+) .*?, on the plan (.+)$/);
+    return new HttpError(mapped[0], mapped[1], error.message,
+      taken ? { handle: taken[1] } : full ? { limit: Number(full[1]), plan: full[2] } : {});
   }
   console.error(fn, error);
   return new HttpError(500, "internal_error", "internal error");

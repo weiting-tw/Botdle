@@ -10,7 +10,8 @@ private.plans until it is done. Accounts, keys and channels that other tests lef
 migration back puts people with keys on the list, and here that counts as done the day before, as it would be
 in earnest. It says so and stops when the migration is not there. When a later migration writes one of these
 functions anew, taking this one back stops with "... has changed since": then the block in README.md no longer
-fits, and it and this test have to go or change together.
+fits, and it and this test have to go or change together. 20261227075000_task_limit does, for
+hub_plan_status, and is taken back before this one: here, that function is put back first.
 """
 import os
 import re
@@ -45,6 +46,7 @@ back = inside(block("take it back"))
 # A later migration that writes one of the same functions ("Bots in both kinds of channel"): it is taken back first.
 newer = (SUPABASE / "migrations/20261227090000_e2e_bots_in_both.sql").read_text()
 newer_back = inside(block("take it back", "e2e_bots_in_both"))
+plan_status = re.search(r"CREATE OR REPLACE FUNCTION public\.hub_plan_status\(.*?\n\$function\$;\n", migration, re.S)[0]
 listed, plain, deleted, anonymous, guest, later, early = (str(uuid.uuid4()) for _ in range(7))
 owner_b = str(uuid.uuid4())
 
@@ -80,7 +82,7 @@ if r.stdout.strip() != "t":
     sys.exit("20261227070000_e2e_pro is not applied to this database: this test starts from one that has every migration")
 
 script = (
-    "begin;\n" + tell("both", FUNCTIONS) + newer_back + tell("functions now", FUNCTIONS)
+    "begin;\n" + plan_status + tell("both", FUNCTIONS) + newer_back + tell("functions now", FUNCTIONS)
     + "\\o /dev/null\n" + newer + "\n\\o\n" + tell("both again", FUNCTIONS) + newer_back
     # Keys, but not on the list: what is there when other tests ran before, so it is always there.
     + user.format(early, "now() - interval '9 days'", "null", "false")
