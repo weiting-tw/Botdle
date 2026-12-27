@@ -3710,6 +3710,9 @@ const REFUSALS = /status of 400|ERR_FAILED|Failed to load resource/;
 const sentMail = (b) => b.call("POST", "/auth/v1/otp"), tokenOf = (r) => r.postDataJSON().gotrue_meta_security?.captcha_token;
 const LOW = { ...PHONE, viewport: { width: 390, height: 664 } }, NARROW = { ...PHONE, viewport: { width: 320, height: 568 } };
 const send = async ({ page, $ }, email = "demo@example.com") => { await page.goto(home); await $("#email").fill(email); await $("#login-send").click(); };
+// Until the page has a token at hand: one that is pressed before goes without, and Auth says whether it wants one.
+const countTokens = ({ context }) => context.addInitScript(() => { addEventListener("message", (e) => { if (e.data?.state === "token") window.tokens = (window.tokens ?? 0) + 1; }); });
+const tokenHere = ({ page }) => page.waitForFunction(() => window.tokens);
 const humanText = ({ $ }) => $("#login-check > p").innerText();
 // Where the button for the mail is in the card, whether it and the languages are in sight, and whether all of the check is in sight and in the page.
 const layout = ({ page }) => page.evaluate(() => {
@@ -3718,9 +3721,9 @@ const layout = ({ page }) => page.evaluate(() => {
 });
 
 await part("human check, unseen", { signedIn: false, answers: guarded() }, async (b) => {
-  const { page, $, human } = b;
-  await page.goto(home); await $("#login-form").waitFor();
-  await until(() => human.given);
+  const { page, $ } = b;
+  await countTokens(b);
+  await page.goto(home); await $("#login-form").waitFor(); await tokenHere(b);
   const places = await layout(b);
   check("human check, unseen: nothing of it shows", await $("#login-check").isHidden() && await $("#login-check iframe").isHidden());
   await $("#email").fill("demo@example.com"); await $("#login-send").click();
@@ -3728,16 +3731,27 @@ await part("human check, unseen", { signedIn: false, answers: guarded() }, async
   check("human check, unseen: one request, with what the check gave", sentMail(b).length === 1 && /^sample-/.test(tokenOf(sentMail(b)[0])), sentMail(b).map(tokenOf));
   check("human check, unseen: the button did not move meanwhile", places.send > 0);
   await page.clock.install(); await page.evaluate(() => { const m = JSON.parse(localStorage.getItem("botdle.mailed")); localStorage.setItem("botdle.mailed", JSON.stringify({ ...m, at: m.at - 61000 })); });
-  await page.reload(); await $("#login-again").click();
+  await page.reload(); await tokenHere(b); await $("#login-again").click();
   await until(() => sentMail(b).length === 2);
   check("human check, unseen: the next mail takes another", sentMail(b).length === 2 && new Set(sentMail(b).map(tokenOf)).size === 2, sentMail(b).map(tokenOf));
 });
-for (const [what, how] of [["the frame is blocked", "gone"], ["Cloudflare's script is blocked", "no script"], ["Cloudflare refuses", "block"], ["it wants a press", "ask"]]) {
+// Pressed before the check is through: only a server that wants one makes anybody wait.
+await part("human check, unseen, pressed early", { signedIn: false, answers: guarded(), fine: REFUSALS }, async (b) => {
+  const { page, $, context } = b;
+  let go; const later = new Promise((ok) => { go = ok; });
+  await context.route("https://challenges.cloudflare.com/**", async (route) => { await later; await route.fallback(); });
+  await send(b); await until(() => sentMail(b).length === 1); await page.waitForTimeout(200);
+  check("human check, unseen, pressed early: sent at once, and nothing shows while the check is on its way", sentMail(b).length === 1 && tokenOf(sentMail(b)[0]) === undefined && await $("#login-check").isHidden());
+  go(); await $("#login-digits").waitFor();
+  check("human check, unseen, pressed early: then the mail goes by itself with what it gave", sentMail(b).length === 2 && /^sample-/.test(tokenOf(sentMail(b)[1])) && await $("#login-check").isHidden(), sentMail(b).map(tokenOf));
+});
+for (const [what, how] of [["the frame is blocked", "gone"], ["Cloudflare's script is blocked", "no script"], ["Cloudflare refuses", "block"], ["it wants a press", "ask"], ["it never ends", "silent"]]) {
   await part(`human check, switched off, ${what}`, { signedIn: false, fine: REFUSALS }, async (b) => {
     b.human.how = how;
     const from = Date.now();
     await send(b); await b.$("#login-digits").waitFor();
     check(`human check, switched off, ${what}: the mail is sent, and nobody is told anything`, sentMail(b).length === 1 && tokenOf(sentMail(b)[0]) === undefined && await b.$("#login-check").isHidden(), `${Date.now() - from} ms`);
+    if (how === "silent") check("human check, switched off, it never ends: and the mail did not wait for it", Date.now() - from < 10000, `${Date.now() - from} ms; the check is given up after 20 s`);
   });
 }
 for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["390 by 664", LOW], ["390 by 664, English", { ...LOW, locale: "en-US" }], ["320", NARROW], ["320, dark, English", { ...NARROW, colorScheme: "dark", locale: "en-US" }]]) {
@@ -4028,7 +4042,7 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     };
     const signIn = async (b) => { await b.page.goto(home); await b.$("#login-passkey").waitFor(); await b.$("#login-passkey").click(); await b.$("#app").waitFor(); await b.$("#me-e2e").waitFor({ state: "attached" }); };
     const there = async (device, signedIn, walk) => { // another device of this person, with the same server
-      const b = await open({ ...how, signedIn }); lockable(b.p); b.p.passkeys = first.p.passkeys;
+      const strict = guarded(), b = await open({ ...how, signedIn, answers: (p, req) => (p.robots ? strict : answer)(p, req) }); lockable(b.p); b.p.passkeys = first.p.passkeys;
       for (const t of ["e2e_identities", "e2e_backups", "e2e_passkey_backups"]) b.p.tables[t] = structuredClone(first.p.tables[t]);
       await b.context.addInitScript(knowsPasskeys, [true]); await b.context.addInitScript(devicePasskeys, [device, "k1"]);
       if (signedIn) { await enter(b); await drawn(b); } else await signIn(b);
@@ -4076,7 +4090,16 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
       await b.page.evaluate(() => { window.device.says = "NotAllowedError"; }); await b.go("e2e.passkey.open"); await b.$("#e2e-body .e2e-way .error", { hasText: /./ }).waitFor();
       check(`${what}: cancelled: words, and the button is there again with the keyboard on it`, (await b.$("#e2e-body .e2e-way .error").innerText()) === text["e2e.passkey.stopped"] && await b.$("#e2e-body .e2e-way .primary").isEnabled() && await b.page.evaluate(() => document.activeElement.closest(".e2e-way") !== null));
       await b.see("stopped", "#e2e-body", ".e2e-way .primary", ".error");
-      await b.page.evaluate(() => { window.device.says = null; }); await b.go("e2e.passkey.open"); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+      // Auth wants to know that a person is here, and the check wants a press.
+      check(`${what}: nothing of the check for robots was asked for until then`, !b.human.asked.length, b.human.asked);
+      const at = () => b.$("#e2e-body .e2e-way .primary").evaluate((n) => n.getBoundingClientRect().top - n.closest("#e2e-body").firstElementChild.getBoundingClientRect().top);
+      await b.page.evaluate(() => { window.device.says = null; }); b.p.robots = true; b.human.how = "ask";
+      const top = await at(); await b.go("e2e.passkey.open"); await b.$("#e2e-body .e2e-way iframe").waitFor();
+      check(`${what}: a press is wanted: it says so under the button, which stays where it was`, (await b.$("#e2e-body .human-check > p").innerText()) === text["human.ask"] && await at() === top, [top, await at()]);
+      await b.see("robots", "#e2e-body", ".e2e-way .primary", "form input");
+      await b.page.frameLocator("#e2e-body iframe").locator("input").click(); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+      check(`${what}: pressed: the passkey goes with the token`, /^sample-/.test(tokenOf(b.call("POST", "/auth/v1/passkeys/authentication/options").at(-1)) ?? "") && !await b.$("#e2e-body iframe").count());
+      b.p.robots = false; b.log.splice(0, b.log.length, ...b.log.filter((x) => !/status of 400/.test(x))); // that refusal
       check(`${what}: again: open, without the code`, (await b.$("#toast").innerText()) === text["e2e.opened"] && !b.call("POST", "/auth/v1/passkeys/authentication/verify").length);
       // This device has the keys now: another passkey is let open them.
       await b.$("#me-e2e button").click(); await b.$("#e2e-body button", { hasText: text["e2e.passkey.go"] }).waitFor(); await b.see("ready", "#e2e-body", ".e2e-more button");
@@ -4121,8 +4144,8 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     for (const b of [await open({ ...how, signedIn: true })]) {
       lockable(b.p); b.p.passkeys = first.p.passkeys; await b.context.addInitScript(knowsPasskeys, [true]); await b.context.addInitScript(devicePasskeys, ["desk", "k1"]);
       await enter(b); await drawn(b); const mail = helpers(b); await mail.settings(); await b.$("#me-e2e button").click(); await b.$("#e2e-body .primary").click();
-      const also = b.$("#e2e-body .e2e-also button"), code = await b.$("#e2e-body .e2e-code code").textContent(); await also.waitFor(); await also.scrollIntoViewIfNeeded();
-      await mail.see("first-mail", "#e2e-body", "form > .primary", ".e2e-also button");
+      const also = b.$("#e2e-body .e2e-also .small-btn"), code = await b.$("#e2e-body .e2e-code code").textContent(); await also.waitFor(); await also.scrollIntoViewIfNeeded();
+      await mail.see("first-mail", "#e2e-body", "form > .primary", ".e2e-also .small-btn");
       await b.$("#e2e-body form input[type=text]").fill(code); await also.click(); await b.$("#e2e-body input[type=checkbox]").waitFor(); await mail.see("first-mail-picked", "#e2e-body", "form > .primary", "label.check");
       check(`${what}: signed in by mail: the passkey is picked, and the code and what was typed stay`, await b.$("#e2e-body .e2e-code code").textContent() === code && await b.$("#e2e-body form input[type=text]").inputValue() === code);
       await b.$("#e2e-body form > button").click(); await b.$("#e2e-sheet").waitFor({ state: "hidden" });

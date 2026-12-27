@@ -1,7 +1,9 @@
 // The page web/human-check/ at its own address, and Cloudflare Turnstile in it, both played here: no test asks for the real ones.
 //   const human = await standIn(context, [origin]);   a check that passes unseen, until human.how says otherwise:
-//   "pass"; "ask": a box to press; "block": Cloudflare refuses; "gone": the page doesn't load; "no script": Cloudflare's doesn't
-// human.asked: every address that was asked for. human.given: the tokens, each another one.
+//   "pass"; "ask": a box to press; "block": Cloudflare refuses; "gone": the page doesn't load; "no script": Cloudflare's doesn't;
+//   "silent": it never comes to an end
+// human.asked: every address that was asked for. human.given: how many were given tokens. No token is like another, also not of another context.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { HUMAN_CHECK } from "../config.js";
 
@@ -26,7 +28,7 @@ function turnstile(how, first) {
   window.turnstile = { render(at, options) { el = document.querySelector(at); o = options; run(); return "w1"; }, reset: run };
 }
 export async function standIn(context, parents, how = "pass") {
-  const human = { how, asked: [], given: 0 };
+  const human = { how, asked: [], given: 0 }, id = randomUUID();
   const at = new URL(HUMAN_CHECK);
   await context.route((url) => url.href.startsWith(HUMAN_CHECK), (route) => {
     const url = new URL(route.request().url()), name = url.pathname.slice(at.pathname.length);
@@ -38,7 +40,7 @@ export async function standIn(context, parents, how = "pass") {
   await context.route("https://challenges.cloudflare.com/**", (route) => {
     human.asked.push(route.request().url());
     if (human.how === "gone" || human.how === "no script") return route.abort();
-    return route.fulfill({ contentType: "text/javascript", body: `(${turnstile})(${JSON.stringify(human.how)}, ${++human.given});` });
+    return route.fulfill({ contentType: "text/javascript", body: `(${turnstile})(${JSON.stringify(human.how)}, ${JSON.stringify(`${id}-${++human.given}`)});` });
   });
   return human;
 }

@@ -27,7 +27,8 @@ CERT = "/etc/siteverify.pem"
 
 
 class Siteverify:
-    def __init__(self, port=25593):
+    def __init__(self, port=25593, good=lambda token: False):  # good: tokens that others give out and that count too
+        self.good = good
         self.port, self.state, self.asked, self.secret = port, "up", [], "secret-" + os.urandom(6).hex()
         self.fresh, self.spent, self.lock = set(), set(), threading.Lock()
         self.settings = {"GOTRUE_SECURITY_CAPTCHA_ENABLED": "true", "GOTRUE_SECURITY_CAPTCHA_PROVIDER": "turnstile",
@@ -49,10 +50,10 @@ class Siteverify:
                 wrong = "missing-input-response"
             elif token in self.spent:
                 wrong = "timeout-or-duplicate"
-            elif token not in self.fresh:
+            elif token not in self.fresh and not self.good(token):
                 wrong = "invalid-input-response"
             else:
-                self.fresh.remove(token)
+                self.fresh.discard(token)
                 self.spent.add(token)
                 return {"success": True, "error-codes": [], "hostname": "botdle.com"}
         return {"success": False, "error-codes": [wrong]}

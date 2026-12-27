@@ -170,6 +170,8 @@ async function fixtures(page) {
 }
 
 // ---- the browser ----
+// An Auth with CAPTCHA protection on, for the same accounts (with_captcha.py): the pages talk to that one then.
+const captcha = process.env.CAPTCHA_AUTH, wanted = { refused: 0, passed: 0 };
 const tried = []; // the hosts a browser asked the proxy for: none should
 const proxy = createServer((req, res) => { tried.push(req.url); res.writeHead(502).end(); });
 proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
@@ -191,7 +193,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !(b.twice && /status of 409/.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(captcha && /status of 400/.test(text)) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !(b.twice && /status of 409/.test(text))) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
@@ -205,12 +207,17 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.origin !== stack) { strays.push(url.href); return route.abort(); }
+    if (captcha && url.pathname.startsWith("/auth/v1/")) return b.offline ? route.abort("internetdisconnected") : route.fetch({ url: captcha + url.pathname.slice("/auth/v1".length) + url.search }).then((response) => route.fulfill({ response }), () => route.abort().catch(() => {}));
     if (url.pathname !== URLS || route.request().method() !== "POST") return route.continue();
     // Only on a local stack: the function knows Storage by its name inside Docker, and signs links with that.
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
   });
   const human = await playCheck(context);
+  if (captcha) context.on("response", async (r) => {
+    if (!/"captcha_token":/.test(r.request().postData() ?? "") && r.status() !== 400) return;
+    if (r.ok()) wanted.passed++; else if ((await r.text().catch(() => "")).includes("captcha_failed")) wanted.refused++;
+  });
   const page = await context.newPage();
   page.on("websocket", (ws) => {
     if (!ws.url().startsWith(`${stack.replace("http:", "ws:")}/realtime/`)) strays.push(ws.url());
@@ -1459,9 +1466,9 @@ async function passkeys(b) {
   check("passkeys: cancelled: says how to start again", (await text("#passkeys-msg")).includes("再按一次") && inAuth() === "2", await text("#passkeys-msg"));
   await shots("stopped");
   b.leaving = true; const noise = b.log.length;
-  await context.setOffline(true); await idle(); await press(add);
+  await context.setOffline(b.offline = true); await idle(); await press(add);
   check("passkeys: no network: says that", await said("檢查網路", "#passkeys-msg"), await text("#passkeys-msg"));
-  await context.setOffline(false); b.log.length = noise; b.leaving = false;
+  await context.setOffline(b.offline = false); b.log.length = noise; b.leaving = false;
 
   // --- renaming, a long name, many
   const long = "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer";
@@ -1916,6 +1923,7 @@ await browser.close(); server.close(); proxy.close();
 // shows the sign-in page just before the page is loaded again.
 const out = tried.filter((host) => !["raw.githubusercontent.com:443", `${new URL(HUMAN_CHECK).hostname}:443`].includes(host));
 check("nothing tried to leave this computer", !out.length, out);
+if (captcha) check("Auth wanted a token of the check, and got one", wanted.refused > 0 && wanted.passed > 0, wanted);
 check("every file the pages ask for is there", !site.missing.length, site.missing);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}${broken ? `, BREAK=${broken}` : ""}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);

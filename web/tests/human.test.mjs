@@ -57,6 +57,7 @@ const gives = (token = `t${++given}`) => says("token", { token });
 const loads = () => frame().dispatchEvent(new w.Event("load"));
 const visible = () => !slot.classList.contains("shut") && slot.classList.contains("asks");
 const refusal = { error: { code: "captcha_failed", message: "captcha protection: request disallowed" } }, fine = { error: null };
+const wants = (token) => token ? fine : refusal; // the server, once the check is switched on
 
 let part = null;
 // A new check. sent: the token of each request; serves: what the server says to it.
@@ -90,40 +91,53 @@ for (const [name, data, who] of [
   ["another program", { ...good, botdle: "other" }], ["nobody in particular", { state: "token", token: "forged" }], ["no message at all", null], ["words only", "token"],
   ["a token that is none", { ...good, token: 7 }], ["an empty token", { ...good, token: "" }], ["a state that is none", { ...good, state: "done" }],
 ]) {
-  p = fresh(); part.start(); loads(); says("working");
-  p.press(); hears(data, who); await settle();
-  check(`${name}: ignored`, !p.sent.length && !p.over, p.sent);
+  p = fresh(wants); part.start(); loads(); says("working");
+  p.press(); await settle(); hears(data, who); await settle();
+  check(`${name}: ignored`, p.sent.length === 1 && !p.over, p.sent);
   gives("real"); await settle();
-  check(`${name}: and what comes from the frame after it counts`, p.sent.join() === "real" && p.over?.error === null, p.sent);
+  check(`${name}: and what comes from the frame after it counts`, p.sent.length === 2 && p.sent[1] === "real" && p.over?.error === null, p.sent);
 }
 for (const state of ["ask", "blocked", "failed", "working"]) {
-  p = fresh(); part.start(); loads(); says("working"); p.press();
+  p = fresh(wants); part.start(); loads(); says("working"); p.press(); await settle();
   hears({ botdle: "human-check", state }, { origin: "https://evil.example" }); hears({ botdle: "human-check", state }, { source: {} }); await settle();
-  check(`"${state}" from somebody else: ignored`, !p.sent.length && nothing());
+  check(`"${state}" from somebody else: ignored`, p.sent.length === 1 && !p.over && !p.turns.length && nothing());
 }
 
 // ---- unseen ----
-p = fresh(); part.start(); loads(); says("working"); p.press(); await settle();
-check("pressed before it is through: the request waits for it", !p.sent.length && nothing());
+for (const [name, there] of [["not even there", () => {}], ["there, and silent", () => loads()], ["at work", () => { loads(); says("working"); }], ["wanting a press", () => { loads(); says("ask"); }]]) {
+  p = fresh(); part.start(); there(); p.press(); await settle();
+  check(`switched off at the server, the check ${name}: the request goes at once, and nobody is told anything`, p.sent.length === 1 && p.sent[0] === undefined && p.over === fine && !p.turns.length && nothing(), p);
+}
+p = fresh(); p.press(); await settle();
+check("switched off, and not started before: nothing of it is loaded", p.over === fine && !document.querySelector("iframe") && !ears.size);
+p = fresh(wants); p.press(); await settle();
+check("wanted, and not started before: it is loaded then", p.sent.length === 1 && !!frame() && !p.over && nothing(), p.sent);
+loads(); says("working"); gives("then"); await settle();
+check("and the request goes again with what it gives, unseen", p.sent[1] === "then" && p.over === fine && !p.turns.length && nothing(), p);
+
+p = fresh(wants); part.start(); loads(); says("working"); p.press(); await settle();
+check("pressed before it is through: refused, and nothing is shown while it is on its way", p.sent.length === 1 && p.sent[0] === undefined && !p.over && nothing());
 gives("one"); await settle();
-check("then it goes with the token, and nothing was shown", p.sent.join() === "one" && p.over === fine && !p.turns.length && nothing(), p);
+check("then it goes with the token, and nothing was shown", p.sent.length === 2 && p.sent[1] === "one" && p.over === fine && !p.turns.length && nothing(), p);
 check("and another one is asked for, at the check's address", posted.at(-1).do === "again" && posted.at(-1).to === HOME, posted);
 p.press(); await settle();
-check("the next request doesn't get the same one again", p.sent.length === 1, p.sent);
+check("the next request doesn't get the same one again", p.sent.length === 3 && p.sent[2] === undefined, p.sent);
 gives("two"); await settle();
-check("but another", p.sent.join() === "one,two", p.sent);
+check("but another", p.sent.length === 4 && p.sent[3] === "two" && p.over === fine, p.sent);
+gives("at hand"); p.press(); await settle();
+check("one that is there already goes along at once", p.sent.length === 5 && p.sent[4] === "at hand" && p.over === fine, p.sent);
 gives("three");
 const two = [part.take(), part.take()]; await settle(); gives("four");
 check("two that ask at the same time get one each", (await Promise.all(two)).join() === "three,four");
 
-p = fresh(); part.start(); loads(); gives("old"); await pass(279000);
+p = fresh(wants); part.start(); loads(); gives("old"); await pass(279000);
 p.press(); await settle();
 check("a token of 279 seconds still goes", p.sent.join() === "old", p.sent);
 gives("old too"); await pass(281000);
 const before = posted.length; p.press(); await settle();
-check("one of 281 seconds doesn't: another is asked for", p.sent.length === 1 && posted.length === before + 1 && posted.at(-1).do === "again", [p.sent, posted.length]);
+check("one of 281 seconds doesn't: another is asked for", p.sent.length === 2 && p.sent[1] === undefined && posted.length === before + 1 && posted.at(-1).do === "again", [p.sent, posted.length]);
 gives("new"); await settle();
-check("and that one goes, unseen", p.sent.join() === "old,new" && nothing(), p.sent);
+check("and that one goes, unseen", p.sent.length === 3 && p.sent[2] === "new" && p.over === fine && nothing(), p.sent);
 
 // ---- refused with a token ----
 p = fresh((token) => token === "stale" ? refusal : fine); part.start(); loads(); gives("stale"); p.press(); await settle();
@@ -148,7 +162,6 @@ p = fresh(() => ({ error: { code: "over_email_send_rate_limit" } })); part.start
 check("refused for another reason: that is for who asked, without another try", p.sent.length === 1 && p.over.error.code === "over_email_send_rate_limit" && nothing(), p);
 
 // ---- the person has to press ----
-const wants = (token) => token ? fine : refusal; // the server, once the check is switched on
 p = fresh(wants); part.start(); loads(); says("working"); says("ask");
 check("it wants a press, and nobody has sent anything: nothing is shown", nothing() && slot.classList.contains("shut"));
 p.press(); await settle();
@@ -171,17 +184,15 @@ for (const [state, how] of [["blocked", () => says("blocked")], ["failed", () =>
 }
 // ---- it doesn't load, and nothing says so ----
 for (const [name, there, longest] of [["never there", () => {}, 8000], ["there but silent, as when it is blocked", () => loads(), 2000], ["begins and never ends", () => { loads(); says("working"); }, 20000]]) {
-  p = fresh(); part.start(); there(); p.press(); await pass(longest - 200);
-  check(`${name}: waits for it at first`, !p.sent.length);
+  p = fresh(wants); part.start(); there(); p.press(); await pass(longest - 200);
+  check(`${name}, and the server asks: waits for it at first`, p.sent.length === 1 && nothing());
   await pass(300);
-  check(`${name}, and the server doesn't ask: sent without a token, nothing shown`, p.sent.length === 1 && p.sent[0] === undefined && p.over === fine && nothing() && !p.turns.length, p);
-  p = fresh(wants); part.start(); there(); p.press(); await pass(longest + 100);
   check(`${name}, and the server asks: says so, with a button`, words.textContent === t("human.failed") && !retry.hidden && !p.over, words.textContent);
 }
 
 // ---- they go on to something else ----
-p = fresh(); part.start(); loads(); says("working"); p.press(); await settle(); part.cancel(); await settle(); gives(); await settle();
-check("cancelled before anything was sent: nothing is, and who asked knows", !p.sent.length && p.over?.stopped === true && p.turns.join() === "true", p);
+p = fresh(wants); part.start(); loads(); says("working"); p.press(); await settle(); part.cancel(); await settle(); gives(); await settle();
+check("cancelled while it is on its way: nothing goes again, and who asked knows", p.sent.length === 1 && p.over?.stopped === true && p.turns.join() === "true", p);
 p = fresh(wants); part.start(); loads(); says("ask"); p.press(); await settle(); part.cancel(); await settle();
 check("cancelled while it waits for a press: put away", p.over?.stopped === true && nothing(), p);
 check("the room it took stays until the next step, so that no button moves", !slot.classList.contains("shut"));
@@ -194,10 +205,10 @@ check("the same button again while it waits: the first is over, without a word t
 gives("for the second"); await settle();
 check("and goes once", (await second) === fine && p.sent.filter(Boolean).join() === "for the second", p.sent);
 
-p = fresh(); part.start(); loads(); says("working"); const mailing = p.press(); await settle();
+p = fresh(wants); part.start(); loads(); says("working"); const mailing = p.press(); await settle();
 const other = part.pass(async () => fine); await settle();
-check("another button while the first waits unseen: the first is let go, so that it can be pressed again", (await mailing).stopped === true && p.turns.join() === "true" && !p.sent.length, p);
-gives(); check("and the other goes on", await other === fine);
+check("another button while the first waits unseen: the first is let go, so that it can be pressed again", (await mailing).stopped === true && p.turns.join() === "true" && p.sent.length === 1, p);
+check("and the other goes on", await other === fine);
 
 // ---- another language, and the end ----
 p = fresh(wants); part.start(); loads(); says("ask"); p.press(); await settle();

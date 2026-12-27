@@ -831,9 +831,9 @@ node names.test.mjs                                            # 32 checks: your
 node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
-node passkeys.test.mjs                                         # 125 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
+node passkeys.test.mjs                                         # 130 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
 node prf.test.mjs                                             # 108 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
-node e2e-passkey.test.mjs                                     # 197 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node e2e-passkey.test.mjs                                     # 201 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
 node human.test.mjs                                            # the human check, on the side of the sign-in page: whose messages count, a new token each time, and what is said when it fails (offline)
 node human-check.test.mjs                                      # the human check, on the side of its own page: who may start it, and what it reports (offline, Turnstile is a stand-in)
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
@@ -857,7 +857,9 @@ this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
 copy of `supabase/` and removed with its data at the end. After the flows it walks
 through the move to botdle.com (`move.mjs`: this needs ssh-keygen too, and gets
-Cloudflare's `wrangler` with npx); `REPEAT=5` runs each
+Cloudflare's `wrangler` with npx). In Chromium, what is done with passkeys
+is walked through once more beside an Auth with CAPTCHA protection on
+(`supabase/tests/support/with_captcha.py`; Cloudflare is played, offline). `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
 On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is

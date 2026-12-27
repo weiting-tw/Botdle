@@ -18,12 +18,12 @@ const w = new JSDOM(fs.readFileSync(dir + "index.html", "utf8").replace(/<script
 for (const k of ["document", "location", "history", "localStorage", "Node", "AbortController"]) globalThis[k] = w[k];
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["zh-TW"], userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" } });
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "devices.js", "passkeys.js", "config.js", "locales", "e2e"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "devices.js", "passkeys.js", "human.js", "config.js", "locales", "e2e"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 fs.writeFileSync(path.join(tmp, "supabase.js"), "export const createClient = (...x) => globalThis.beside(...x);");
 let settings = { passkeys_enabled: true }, fetched = [];
 globalThis.fetch = async (url, o) => { fetched.push([String(url), o]); if (settings instanceof Error) throw settings; return new Response(JSON.stringify(settings), { status: String(url).includes("/logout") ? 200 : settings.status ?? 200 }); };
 let suggests = true;
-globalThis.addEventListener = w.addEventListener.bind(w);
+for (const k of ["getComputedStyle", "addEventListener", "removeEventListener"]) globalThis[k] = w[k].bind(w);
 globalThis.PublicKeyCredential = { isConditionalMediationAvailable: async () => suggests };
 const { offered, openLogin, openPasskeys } = await import(path.join(tmp, "passkeys.js"));
 const { setLang, onLang } = await import(path.join(tmp, "i18n.js"));
@@ -44,6 +44,7 @@ settings = {};
 
 // ---- the sign-in page ----
 let logins = [], answers = [], suggested = [], told = [], pick = null;
+const tokens = []; // of the check for robots, as Auth got them
 let verdict = null; // what Auth says of the one that comes
 navigator.credentials = { get: (o) => new Promise((done, no) => {
   Object.assign(logins.at(-1), o);
@@ -53,7 +54,7 @@ navigator.credentials = { get: (o) => new Promise((done, no) => {
   if (!o.mediation || logins.at(-1).error) say(logins.at(-1).error);
 }) };
 const auth = { passkey: {
-  startAuthentication: async () => { const quiet = !answers.length, error = (quiet ? suggested : answers).shift() ?? null; logins.push({ error }); return atStart(error) ? { data: null, error } : { data: { challenge_id: "ch", options }, error: null }; },
+  startAuthentication: async (x) => { tokens.push(x?.options?.captchaToken); const quiet = !answers.length, error = (quiet ? suggested : answers).shift() ?? null; logins.push({ error }); return atStart(error) ? { data: null, error } : { data: { challenge_id: "ch", options }, error: null }; },
   verifyAuthentication: async () => ({ data: null, error: verdict }),
 } };
 $("login").hidden = false;
@@ -99,7 +100,15 @@ document.dispatchEvent(new w.Event("visibilitychange")); await wait();
 check("back at the page after 4 minutes: a fresh one, before the old one ends", logins.length === 1, logins);
 document.dispatchEvent(new w.Event("visibilitychange")); await wait();
 check("and only one", logins.length === 1); Date.now = real;
-login.stop(); $("login").hidden = true;
+login.stop();
+// With the check for robots (human.js), as app.js gives it: what it has goes to Auth, from the button and for the suggestion.
+{ const checked = openLogin({ sb: { auth }, friendly, tell: () => {}, asPerson: (run) => run("of the button"), unseen: async () => "of the suggestion" });
+  tokens.length = 0; logins = []; checked.show(); await wait();
+  check("the one the browser suggests brings the token of the check", tokens.join() === "of the suggestion", tokens);
+  tokens.length = 0; checked.stop(); suggests = false; answers.push(denied()); $("login-passkey").click(); await wait();
+  check("so does the button", tokens.includes("of the button"), tokens);
+  suggests = true; checked.stop(); }
+$("login").hidden = true;
 
 // ---- the settings ----
 const DAY = 86400000, iso = (ms) => new Date(Date.now() - ms).toISOString();
@@ -116,7 +125,7 @@ const passkey = {
 };
 const sb = { rpc: async (name, args) => { calls.push([name, args]); return must instanceof Error ? { data: null, error: must } : { data: typeof must === "function" ? must() : must, error: null }; },
   auth: { passkey,
-    signInWithOtp: async (x) => { calls.push(["mail", x]); await slow; return { error: mailing }; } } };
+    signInWithOtp: async (x) => { calls.push(["mail", x]); await slow; return { error: typeof mailing === "function" ? mailing(x) : mailing }; } } };
 let opening = null, changed = 0, keys = false, olds = null, there = null;
 let slow = null, who = "ann", mailing = null, codes = [], made = [];
 globalThis.beside = (url, key, o) => { made.push(o); return { auth: { verifyOtp: async (x) => { calls.push(["verify", x]); const e = codes.shift(); return e ? { data: {}, error: e } : { data: { session: { access_token: "aside", user: { id: who } } }, error: null }; } } }; };
@@ -159,7 +168,13 @@ check("long after the mail: a code first, and nothing is asked of the device or 
 const submit = () => go(() => $("confirm-form").dispatchEvent(new w.Event("submit", { cancelable: true })));
 mailing = fail("over_email_send_rate_limit", { message: "rate" }); await submit();
 check("the mail did not go: said, and it can be sent again", $("confirm-msg").textContent === "沒寄出去：(rate)" && $("confirm-field").hidden && !$("confirm-go").disabled, $("confirm-msg").textContent);
-mailing = null; await submit();
+// Auth wants to know that a person is here (human.js): the check is loaded then, and the mail goes again with its token.
+const checkFrame = () => $("confirm-check").querySelector("iframe");
+check("nothing of the check for robots is loaded until Auth asks for it", !document.querySelector("iframe"));
+mailing = (x) => x.options.captchaToken === "a person" ? null : fail("captcha_failed"); await submit(); await wait(50);
+check("Auth asks: it is loaded, and nothing is said yet", names() === "mail" && !calls[0][1].options.captchaToken && !!checkFrame() && $("confirm-field").hidden && !$("confirm-msg").textContent, [names(), $("confirm-msg").textContent]);
+calls = []; w.dispatchEvent(new w.MessageEvent("message", { origin: "https://botdle.com", source: checkFrame()?.contentWindow, data: { botdle: "human-check", state: "token", token: "a person" } })); await wait();
+check("the mail goes with the token, and the check is gone", names() === "mail" && calls[0][1].options.captchaToken === "a person" && !document.querySelector("iframe"), calls); mailing = null;
 check("the mail goes to who is signed in, and makes no account", names() === "mail" && calls[0][1].email === "ann@example.test" && calls[0][1].options.shouldCreateUser === false && !$("confirm-field").hidden && document.activeElement === $("confirm-digits"), calls);
 check("another mail only after a minute", $("confirm-again").disabled && /秒後/.test($("confirm-again").textContent), $("confirm-again").textContent);
 $("confirm-digits").value = "12"; await submit();

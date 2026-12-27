@@ -188,7 +188,7 @@
 - 退訂和被標成垃圾信的名單：沒有期限（[說明](https://www.smtp2go.com/blog/smtp2go-questions-answered/)）。
 - 開信和點擊追蹤：SMTP 帳號預設關閉（[API 文件](https://developers.smtp2go.com/reference/add-an-smtp-user)）。我們的設定：**未確認**。
 
-**Turnstile 什麼時候載入**：只有登入頁，以及已登入的人新增 passkey 前，在「設定 › 帳號 › Passkey」按下寄信確認本人之後。其他時候完全不載入。Supabase 的保護關著時，登入頁照樣會載入它，只是不會擋人。依它的說明，替我們擋機器人時 Cloudflare 是受託處理；拿同一批資料改進 Turnstile 時，它自己是控管者（2026-12-26 查）。
+**Turnstile 什麼時候載入**：登入頁一打開就載入。已登入的人只有兩種情形會載入，而且要等 Supabase 說需要檢查：新增 passkey 前，在「設定 › 帳號 › Passkey」按下寄信確認本人；在 🔒 頻道的鑰匙視窗按下用 passkey。其他時候完全不載入。Supabase 的保護關著時，登入頁照樣會載入它，只是不會擋人。依它的說明，替我們擋機器人時 Cloudflare 是受託處理；拿同一批資料改進 Turnstile 時，它自己是控管者（2026-12-26 查）。
 
 「看重點」每人每天最多送 20 次、每個工作區 100 次（`F/api/summary.ts:19-22`）。Cloudflare 會不會保存或拿去訓練，repo 引用的是 [Cloudflare 的說明](https://developers.cloudflare.com/workers-ai/platform/data-usage/)（`supabase/README.md:421-422`），程式本身保證不了。
 

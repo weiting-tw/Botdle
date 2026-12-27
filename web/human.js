@@ -1,9 +1,9 @@
 // The check for robots at the sign-in: Cloudflare Turnstile. Its script never runs in this page, which has the keys of
 // 🔒 channels, but in a frame from another address (config.js; web/human-check/ is what is in it). The two only send
 // messages, and each looks at who sent one.
-// Whether a check is needed is for the server to say (docs/human-check.md). So it runs unseen from the start, what it
-// gives goes along, and nothing is shown unless the server refuses: while it is switched off there, a check that
-// doesn't load is in nobody's way.
+// Whether a check is needed is for the server to say (docs/human-check.md). On the sign-in page it runs unseen from the
+// start, elsewhere only once the server has refused. What it has given goes along; nobody waits for it, and nothing is
+// shown, unless the server refuses: while it is switched off there, a check that is slow or doesn't load is in nobody's way.
 import { HUMAN_CHECK } from "./config.js";
 import { t, say, lang, onLang } from "./i18n.js";
 
@@ -102,18 +102,19 @@ export function openCheck(slot) {
   // Gives back what run() did in the end, or { stopped: true } when they went on to something else instead.
   async function pass(run, waits) {
     cancel(true);
-    const known = state === "blocked" || state === "failed"; // it didn't work a moment ago: tried again beside, and nobody waits for it unless the server wants it
-    if (known || state === "off") restart();
+    if (state === "blocked" || state === "failed") restart(); // it didn't work a moment ago: tried again beside
+    if (state === "token" && Date.now() - since > LIVES) again();
     const mine = asking = { over: new AbortController(), waits, shown: false }, { signal } = mine.over;
-    let got, spare = true;
-    for (let sent = known ? "" : await take(signal); ; ) {
+    let got, spare = state === "token"; // it may have lain here for a while
+    for (let sent = spare ? await take(signal) : ""; ; ) {
       if (signal.aborted) return { stopped: true };
       got = await run(sent || undefined);
       if (!refused(got?.error)) break;
       if (signal.aborted) return { stopped: true };
+      if (state === "off") start();
       let next = "";
-      if (sent && spare) { spare = false; next = await take(signal); if (signal.aborted) return { stopped: true }; } // too old by its clock, perhaps: another one, once
-      else if (sent) { frame?.remove(); frame = null; turn("blocked"); } // not again by itself, or it would never end
+      if (!sent || spare) { spare = false; next = await take(signal); if (signal.aborted) return { stopped: true }; } // none yet, or too old by its clock, perhaps: the next one, once
+      else { frame?.remove(); frame = null; turn("blocked"); } // not again by itself, or it would never end
       if (!next) {
         mine.shown = true; waits?.(true);
         next = await person(signal);

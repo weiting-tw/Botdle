@@ -143,7 +143,7 @@ function confirmMe({ sb, friendly, linkToken, openSheet, closeSheet, email, me }
   async function send(pressed = true) {
     human?.cancel(); // pressed again while the check for robots waits for them
     say(msg, () => ""); busy = true; draw();
-    human ??= await import("./human.js").then((m) => m.openCheck($("confirm-check"))).catch(() => null); // only here: whoever is signed in loads nothing of it otherwise
+    human ??= await import("./human.js").then((m) => m.openCheck($("confirm-check"))).catch(() => null); // Cloudflare's part of it only when the server wants it
     const pass = human ? (run) => human.pass(run, (yes) => { if (!signal.aborted) { busy = !yes; draw(); } }) : (run) => run();
     let error = await mail(sb, email, pass);
     if (error === true && pressed && !signal.aborted) error = await mail(sb, email, pass); // that was the one that was cancelled
