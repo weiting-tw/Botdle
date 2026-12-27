@@ -20,13 +20,27 @@ check("how to connect a bot is one press away, at the foot of the page", help &&
 const inHelp = new Set([...(help?.querySelectorAll("[data-i18n]") ?? [])].map((n) => n.dataset.i18n)), openly = [...doc.querySelectorAll("main [data-i18n], .ab-end [data-i18n]")].filter((n) => !n.closest("details")).map((n) => n.dataset.i18n);
 check("it has every way to connect, where the keys stay, the limits, and what to do when a bot is silent", ["connect.add.text", ...["code", "mcp", "echo"].flatMap((k) => [`connect.${k}.text`, `connect.${k}.needs`, `connect.${k}.when`]), "connect.key.text", "control.channels.text", "control.human.text", "control.revoke.text", "relay.text", "relay.limit.text", "relay.task.text", "files.text", "files.limit"].every((k) => inHelp.has(`about.${k}`)) && help.querySelector("#stuck"), [...inHelp].join(" "));
 check("under each button to start it says who can join", [...doc.querySelectorAll(".ab-cta")].length === 2 && [...doc.querySelectorAll(".ab-cta")].every((a) => a.nextElementSibling?.matches(".ab-note[data-i18n]")));
-const demo = [...doc.querySelectorAll(".ab-demo .msg")], keys = (n) => [...n.querySelectorAll("[data-i18n]")].map((x) => x.dataset.i18n).join();
-check("the example, in the order it is read: asked, found and handed over, answered, and the answer itself last", demo.map(keys).join("|") === "about.demo.ask|about.demo.found,about.demo.pass,chain.replied|about.demo.plan" && doc.querySelectorAll(".ab-demo .at-bot").length === 2 && doc.querySelector('.ab-demo [data-i18n="about.demo"]'), demo.map(keys).join("|"));
-check("nobody in it is still at work", !doc.querySelector(".ab-demo .now"));
-check("whom it was handed to has answered, as the channel shows it", doc.querySelector(".ab-demo .chain .target.ok")?.textContent.trim() === "✓@writer" && doc.querySelector(".ab-demo .target.ok .icon[aria-hidden=true]"));
+const example = doc.querySelector(".ab-demo"), demo = [...example.querySelectorAll(".msg")], keys = (n) => [...n.querySelectorAll("[data-i18n]")].filter((x) => !x.closest("[aria-hidden=true], .ab-plan")).map((x) => x.dataset.i18n).join();
+check("the example, in the order it is read: asked, found and handed over, answered, and the answer itself last", demo.map(keys).join("|") === "about.demo.ask,chain.replied|about.demo.found,about.demo.pass,chain.replied|about.demo.plan" && doc.querySelectorAll(".ab-demo .at-bot").length === 2 && doc.querySelector('.ab-demo [data-i18n="about.demo"]'), demo.map(keys).join("|"));
+const lines = (kind) => [...example.querySelectorAll(`.chain .target.${kind}`)].map((n) => `${demo.indexOf(n.closest(".msg"))} ${n.textContent.replace(/\s+/g, "")} ${n.querySelector("[data-i18n]").dataset.i18n}`).join("|");
+check("whom each was handed to has answered, as the channel shows it", lines("ok") === "0 ✓@scout chain.replied|1 ✓@writer chain.replied" && [...example.querySelectorAll(".ok .icon")].every((n) => n.matches("[aria-hidden=true]")), lines("ok"));
+check("and was at work before, in words, which a screen reader is not told", lines("seen") === "0 👀@scout seen.work|1 👀@writer seen.work" && [...example.querySelectorAll(".seen")].every((n) => n.matches(".target[aria-hidden=true]")), lines("seen"));
+check("the page as written is the whole conversation: at no step, and no button to stop it", !example.closest("[data-step]") && !example.querySelector("[data-step], .msg[hidden], .msg [hidden]") && example.querySelector("button[type=button][hidden]"));
+check("a screen reader has all of it once, and is not told again", demo.every((n) => !n.closest("[aria-hidden]")) && !example.querySelector("[aria-live], [role=status], [role=log], [role=alert]") && !example.querySelector(".ab-plan").closest("[aria-hidden]"));
+for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) check(`${name}: the button says what it does`, [...example.querySelectorAll("button [data-i18n]")].map((n) => text[n.dataset.i18n]).join() === (name === "en" ? "Pause,Play" : "暫停,播放"));
 check("both bots have a face, a name and an @ alike, each its own", demo.length === 3 && demo[1].className === demo[2].className && demo.slice(1).map((n) => [...n.querySelectorAll(".who, .at")].map((x) => x.textContent).join()).join("|") === "Scout,@scout|Writer,@writer"
   && new Set(demo.slice(1).map((n) => n.querySelector(".avatar .face[data-look][aria-hidden=true]")?.dataset.look)).size === 2);
-for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) check(`${name}: the plan has the three places, each at a time when it is open on a Saturday`, (name === "en" ? ["10:00 science museum", "14:00 art museum", "16:00 opera house"] : ["10:00 科博館", "14:00 國美館", "16:00 歌劇院"]).every((x) => text["about.demo.plan"]?.includes(x)), text["about.demo.plan"]);
+// ---- the plan in the last message, and how it is drawn: only here ----
+{
+  const plan = example.querySelectorAll(".msg:last-child .text > .ab-plan"), cells = (row, text) => [...row.children].map((n) => { const c = n.cloneNode(true); c.querySelector(".picture")?.remove(); return (text[(n.dataset.i18n ? n : n.querySelector("[data-i18n]"))?.dataset.i18n] ?? c.textContent).trim(); }).join(" ");
+  const rows = [...(plan[0]?.querySelectorAll("tr") ?? [])], roles = (s) => [...new Set([...plan[0].querySelectorAll(s)].map((n) => n.getAttribute("role")))].join();
+  // Against the channel itself it is compared in browser.mjs.
+  check("the plan is one part of the last message, a table drawn as a timeline", plan.length === 1 && plan[0].children.length === 1 && plan[0].querySelector(":scope > .table.itinerary > table > thead > tr") && plan[0].querySelectorAll("tbody > tr").length === 3 && [...plan[0].querySelectorAll("th")].every((n) => n.scope === "col"));
+  check("which still says that it is a table", ["table", "thead, tbody", "tr", "th", "td"].map(roles).join() === "table,rowgroup,row,columnheader,cell", ["table", "thead, tbody", "tr", "th", "td"].map(roles).join());
+  check("each time is in its frame, and each place has its picture first", rows.slice(1).map((r) => [r.cells[0].querySelector(":scope > .hours:only-child")?.textContent, r.cells[1].firstChild === r.cells[1].querySelector(":scope > .picture") && r.cells[1].firstChild.textContent].join(" ")).join() === "10:00 🦕,14:00 🖼️,16:00 🎭");
+  for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) check(`${name}: the plan has the three places, each at a time when it is open on a Saturday`,
+    rows.map((r) => cells(r, text)).join("|") === (name === "en" ? "Time Place|10:00 science museum|14:00 art museum|16:00 opera house" : "時間 地點|10:00 科博館|14:00 國美館|16:00 歌劇院"), rows.map((r) => cells(r, text)).join("|"));
+}
 check("what it is good for has icons, no bot's face", doc.querySelectorAll(".ab-use .ab-three > div > .ab-icon[aria-hidden=true]").length === 3 && !doc.querySelector(".ab-use .face"));
 
 const points = [...(section?.querySelectorAll("h3") ?? [])];
@@ -35,9 +49,24 @@ check("one title and at most four points, each a short title with one text", sec
 
 for (const [name, { text }] of [["zh-Hant", zh], ["en", en]]) {
   const said = [...(section?.querySelectorAll("[data-i18n]") ?? [])].map((n) => text[n.dataset.i18n]).join("\n"), kept = text["about.faq.data.text"];
-  // Botdle encrypts the text of messages, and the storage service encrypts the files. Both can be opened by whoever runs Botdle.
+  // Botdle encrypts the text of messages, and files before they go to Cloudflare R2; the originals left in Supabase have only
+  // the storage service's own encryption. All of it can be opened by whoever runs Botdle (docs/policies/data-inventory.md).
   check(`${name}: messages and files are said to be encrypted on the way and in storage`, /訊息和檔案在傳送和存放時都會加密/.test(said) || /Messages and files are encrypted on the way and where they are stored/.test(said), said);
-  check(`${name}: the answer about where messages are says that whoever runs Botdle can still read both`, /不是端對端加密，所以經營 Botdle 的人技術上讀得到/.test(kept) || /not end-to-end encryption, so whoever runs Botdle can technically read them/.test(kept), kept);
+  const zhName = name === "zh-Hant", answer = (what, ok) => check(`${name}: the answer about whether it is safe: ${what}`, ok, kept);
+  answer("it is about messages and files, encrypted on the way and in storage, and not for people who aren't invited",
+    (zhName ? /訊息和檔案安全嗎/ : /messages and files safe/).test(text["about.faq.data"]) && (zhName ? ["訊息和檔案在傳送和存放時都會加密", "沒有受邀的人看不到"] : ["Messages and files are encrypted on the way and in storage", "people who aren't invited can't see them"]).every((w) => kept.includes(w)));
+  // A promise. The draft of the privacy policy makes it too, with the same cases.
+  const when = (zhName ? /我們只有在(.+?)時，才會查看一般頻道的內容。/ : /We look at what is in normal channels only (.+?)\./).exec(kept)?.[1].split(zhName ? /、|或(?=法律)/ : /, (?:or )?/);
+  answer("the five cases in which whoever runs Botdle looks at normal channels", when?.join("|") === (zhName ? "你要求協助|處理檢舉|查明安全問題|排除故障|法律要求" : "when you ask for help|when we handle a report|when we investigate a security problem|when we fix a fault|when the law requires it"));
+  const policy = fs.readFileSync(path.join(web, `../docs/policies/privacy.${name}.md`), "utf8");
+  const drafted = (zhName ? /我們只在這些情況查看內容：(.+?)。/ : /We look at content only (.+?)\./).exec(policy)?.[1].split(zhName ? "、" : /, (?:or )?/);
+  check(`${name}: they are the cases in the draft of the privacy policy`, when?.length === 5 && drafted?.join("|") === when.join("|"), `${drafted}\n${when}`);
+  check(`${name}: and the draft says plainly that ordinary channels are not end-to-end encrypted and can be read`, (zhName ? /一般頻道\*\*沒有端對端加密\*\*。.*\*\*我們技術上讀得到\*\*/ : /Ordinary channels have \*\*no end-to-end encryption\*\*\..*\*\*we can technically read\*\*/).test(policy));
+  // What can't be used yet is not written.
+  answer("nothing about 🔒 channels, end-to-end encryption, Pro or a trial", kept && !/🔒|端對端|端到端|end-to-end|\bPro\b|試用|\btrial\b/i.test(text["about.faq.data"] + kept));
+  // Where things are kept is in the draft of the privacy policy.
+  const page = [...doc.querySelectorAll("[data-i18n]")].map((n) => text[n.dataset.i18n]).join("\n");
+  check(`${name}: the page does not name the services that keep things`, !/Supabase|\bR2\b/.test(page), page.match(/.*(Supabase|\bR2\b).*/)?.[0]);
   check(`${name}: nothing about 🔒 channels, which not everyone can use`, said && !/🔒|端對端|end-to-end/i.test(said), said);
   // The built-in @echo has no AI behind it, and a program someone wrote need not have one.
   check(`${name}: a bot may pass what it reads to an AI service, not that it always does`, /也可能交給它背後的 AI 服務/.test(said) || /may pass it to the AI service/.test(said), said);
