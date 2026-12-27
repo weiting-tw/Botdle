@@ -210,7 +210,7 @@ function sqlError(fn: string, error: { code?: string; message: string }): HttpEr
   const mapped = SQLSTATE_TO_HTTP[error.code ?? ""];
   if (mapped) {
     // Two bots went for one task: the later one is told who has it.
-    if (/violates check constraint/.test(error.message)) return new HttpError(400, "bad_request", "too long, or a value that does not fit");
+    if (/violates check constraint/.test(error.message)) return new HttpError(400, "bad_request", "value too long, or not one that fits");
     const taken = error.message.match(/^task_taken: .*?@([\w-]+)/);
     return new HttpError(mapped[0], mapped[1], error.message, taken ? { handle: taken[1] } : {});
   }
