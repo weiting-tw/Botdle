@@ -2347,15 +2347,15 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
   check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
   if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
-  const arrow = () => first.locator("summary").evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
+  const arrow = () => first.locator("summary").first().evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
   // At the lower edge, where it would open out of sight.
   await first.evaluate((n) => { const box = document.getElementById("messages"); box.scrollTop += n.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4; });
-  await first.locator("summary").tap();
-  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("botdle run --profile") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
+  await first.locator("summary").first().tap();
+  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("sh ~/.botdle/run-") && await inner.locator(".cmd button").first().isVisible() && await arrow() !== down, await inner.innerText());
   const over = () => inner.evaluate((n) => n.getBoundingClientRect().bottom - document.getElementById("messages").getBoundingClientRect().bottom);
   check("touch: and what opened is in sight", await until(async () => await over() <= 1, 2000), await over());
   if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
-  await first.locator("summary").focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
+  await first.locator("summary").first().focus(); await page.keyboard.press("Enter"); const shut = !await inner.isVisible();
   await page.keyboard.press("Space"); check("touch: the keyboard closes and opens it", shut && await inner.isVisible());
   const near = await overlaps(page, "#messages", ".point button");
   check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
@@ -3271,6 +3271,21 @@ await Promise.all([
     await b.page.evaluate(() => document.documentElement.style.setProperty("--muted", "#777f87"));
     const { bad } = await contrasts(b.page, "#channel");
     check("contrast: a colour that is too weak is found", bad.length && bad.every((x) => x.includes("#777f87")), bad);
+  }),
+  part("a code that is over, and a brief that someone else changed", { ...PHONE, ...LOOK, fine: /status of 409/, viewport: { width: 390, height: 844 }, colorScheme: "light" }, async (b) => {
+    const { page, $, p } = b, make = p.hub["/owner/connect"] ?? HUB["/owner/connect"], ch = p.tables.channels[0].id;
+    p.hub = { ...p.hub, "/owner/connect": (body, p) => ({ ...(make?.(body, p) ?? { connect_code: "bdd_sample0000code" }), agent: { handle: "orca", display_name: "Orca" }, expires_at: new Date(Date.now() - 60000).toISOString() }),
+      [`/owner/channels/${ch}/brief`]: () => [409, { message: "the brief was changed meanwhile: it is at version 4" }] };
+    await enter(b);
+    await $("#menu").click(); await $("#add-open").click(); await $("#pick-code").click(); await $("#connect-form input").first().fill("Orca"); await $("#connect-submit").click();
+    await $("#connect-status.bad").waitFor();
+    const { bad, count } = await contrasts(page, "#add-code .row.end");
+    check("a code that is over: the button for a new one can be read", count && !bad.length && await $("#connect-again.primary").count() === 1, bad);
+    await $("#add-sheet .sheet-head button").last().click(); await page.keyboard.press("Escape"); await page.reload(); await $("#messages .msg").first().waitFor();
+    await $("#channel-gear").click(); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
+    const said = $("#channel-brief form [role=status]", { hasText: "有人在你編輯" }); await said.waitFor();
+    const [mine, form] = [await said.boundingBox(), await $("#channel-brief form").boundingBox()];
+    check("a brief that someone else changed: that is said across the whole form", mine.width > form.width * 0.9, { mine, form });
   }),
   part("contrast, phone", { ...PHONE, ...LOOK, viewport: { width: 390, height: 844 }, colorScheme: "dark" }, (b) => tour(b, sweeper(b, "phone", ["dark"]))),
   part("contrast, signing in", { ...LOOK, signedIn: false, app: true, colorScheme: "light", answers: (p, req) => req.url().includes("/auth/v1/otp") ? [500, { message: "down" }] : answer(p, req) }, async (b) => {

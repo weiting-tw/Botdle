@@ -929,7 +929,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 #install-steps li { display: flex; align-items: center; gap: 14px; }
 #install-steps .i { flex: none; width: 28px; height: 28px; color: var(--accent-text); }
 #install-done { margin-top: 10px; padding: 0; }
-.sheet .row.end > button { color: var(--text); }
+.sheet .row.end > button:not(.primary) { color: var(--text); }
 .lead { margin-bottom: 12px; }
 .choice { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px; margin-bottom: 10px; text-align: left; border-radius: 16px; }
 .choice b { display: block; font-size: 16px; } .choice small { display: block; font-size: 13.5px; font-weight: 400; color: var(--muted); line-height: 1.45; }
@@ -975,6 +975,7 @@ details.self { display: block; } details.self > .self { margin-top: 10px; }
 .cmd { display: flex; align-items: stretch; gap: 8px; }
 .cmd code { flex: 1; min-width: 0; padding: 9px 12px; background: var(--paper); border-radius: 10px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
 .cmd .small-btn { flex: none; }
+.cmd .flag { white-space: nowrap; } .start-kinds > summary { min-height: 44px; padding: 12px 0; font-size: 13px; cursor: pointer; } .start-kinds .cmd { margin: 2px 0 8px; }
 .bot-hero { display: flex; align-items: center; gap: 18px; }
 .bot-hero .face { --s: 64px; }
 .bot-hero .pill { margin: 0 6px 4px 0; }
