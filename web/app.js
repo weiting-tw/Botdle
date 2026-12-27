@@ -5938,7 +5938,7 @@ function deliver(out) {
 async function uploadToHub(slot, f) {
   const r = await fetch(slot.upload_url, { method: slot.method, headers: slot.headers, body: f });
   if (r.ok) return {};
-  throw new Error((await r.json().catch(() => null))?.message ?? `upload did not finish: ${r.status}`);
+  throw Object.assign(new Error((await r.json().catch(() => null))?.message ?? `upload did not finish: ${r.status}`), { status: r.status });
 }
 async function carry(out) {
   if (!waits(out)) return;

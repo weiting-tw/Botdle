@@ -52,12 +52,14 @@ globalThis.__mock = { createClient: () => ({
   channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
   storage: { from: () => ({ uploadToSignedUrl: async () => { if (stuckUpload) await new Promise(() => {}); return { error: uploadError }; } }) },
 }) };
+let toHub = null; // why the hub refuses a file that it is to encrypt itself; "": it takes it
 globalThis.fetch = async (url, { body }) => {
+  if (url === "hub-file") return { ok: !toHub, status: toHub ? 422 : 200, json: async () => ({ message: toHub }) };
   if (!url.endsWith("/attachments")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) };
   if (stuckSlot) await new Promise(() => {});
   const f = JSON.parse(body); slots.push(f.name);
   if (noSlot) return { ok: false, status: 400, json: async () => ({ message: noSlot }) };
-  return { ok: true, json: async () => ({ path: `p${slots.length}`, token: "t", attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } }) };
+  return { ok: true, json: async () => ({ path: `p${slots.length}`, ...(toHub === null ? { token: "t" } : { upload_url: "hub-file", method: "PUT", headers: {} }), attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } }) };
 };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
@@ -181,6 +183,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   const quiet = async () => { for (const tell of [() => heard.messages?.({}), () => w.document.dispatchEvent(new Event("visibilitychange")), () => w.dispatchEvent(new Event("online"))]) { tell(); await wait(200); } await wait(1600); };
   for (const [what, text, refuse, asks] of [
     ["when asking for its place", "位置不給", () => { noSlot = program; }, [1, 0]],
+    ["when the hub gets it", "檔案不收", () => { toHub = program; }, [1, 0]],
     ["when the message is written", "訊息不收", () => { next.push({ store: false, answer: Object.assign(new Error(program), { code: "22023" }) }); }, [1, 1]],
   ]) {
     slots.length = 0; refuse(); pick("c.pdf"); await say(text); await wait(200);
@@ -188,7 +191,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
     await quiet();
     check(`refused ${what}: it stays, with its text and file, and says why`, one(text)?.classList.contains("failed") && one(text).textContent.includes("c.pdf") && one(text).textContent.includes("不能傳執行檔（exe、apk、msi、dmg 等）"), show(text));
     check(`refused ${what}: it isn't sent again by itself`, slots.length === asks[0] && keys(text).length === asks[1], `${slots} ${keys(text)}`);
-    noSlot = null; type(""); await press(text, "放回輸入框"); await wait(200);
+    noSlot = toHub = null; type(""); await press(text, "放回輸入框"); await wait(200);
     check(`refused ${what}: back in the box, the file can be taken out and the text sent`, box() === JSON.stringify([text, "c.pdf", ""]), box());
     w.document.querySelector("#attach-list .x").click(); await submit(); await wait(300);
     check(`refused ${what}: and it goes without the file`, real(text) && !inserts.at(-1).attachments, show(text));
