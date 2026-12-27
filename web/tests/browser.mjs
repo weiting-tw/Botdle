@@ -2188,7 +2188,7 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   // At the lower edge, where it would open out of sight.
   await first.evaluate((n) => { const box = document.getElementById("messages"); box.scrollTop += n.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4; });
   await first.locator("summary").tap();
-  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("botdle run --profile") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
+  check("touch: a tap opens the reason, the command and the steps, and turns the arrow", await inner.isVisible() && (await inner.innerText()).includes("sh ~/.botdle/run-") && await inner.locator(".cmd button").isVisible() && await arrow() !== down, await inner.innerText());
   const over = () => inner.evaluate((n) => n.getBoundingClientRect().bottom - document.getElementById("messages").getBoundingClientRect().bottom);
   check("touch: and what opened is in sight", await until(async () => await over() <= 1, 2000), await over());
   if (chromium) check("touch: a screen reader hears that it is expanded", await told() === true, await told());
@@ -3090,7 +3090,7 @@ await Promise.all([
     const { bad } = await contrasts(b.page, "#channel");
     check("contrast: a colour that is too weak is found", bad.length && bad.every((x) => x.includes("#777f87")), bad);
   }),
-  part("a code that is over, and a brief that someone else changed", { ...PHONE, fine: /status of 409/, ...LOOK, viewport: { width: 390, height: 844 }, colorScheme: "light" }, async (b) => {
+  part("a code that is over, and a brief that someone else changed", { ...PHONE, ...LOOK, fine: /status of 409/, viewport: { width: 390, height: 844 }, colorScheme: "light" }, async (b) => {
     const { page, $, p } = b, make = p.hub["/owner/connect"] ?? HUB["/owner/connect"], ch = p.tables.channels[0].id;
     p.hub = { ...p.hub, "/owner/connect": (body, p) => ({ ...(make?.(body, p) ?? { connect_code: "bdd_sample0000code" }), agent: { handle: "orca", display_name: "Orca" }, expires_at: new Date(Date.now() - 60000).toISOString() }),
       [`/owner/channels/${ch}/brief`]: () => [409, { message: "the brief was changed meanwhile: it is at version 4" }] };

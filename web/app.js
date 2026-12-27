@@ -598,7 +598,7 @@ function botsAtWork() {
   const ids = new Set();
   for (const l of work.values()) {
     const c = l && S.connectors.find((x) => x.id === l.connector_id);
-    if (!c || !health(c).online) continue;
+    if (!c || !health(c).online || leftOff(c, S.agents.find((a) => a.id === c.agent_id))) continue; // the line under the message says why
     const heard = Math.max(...[l.at, c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((x) => new Date(x).getTime()));
     if (Date.now() - heard < WORK_QUIET) ids.add(c.agent_id);
   }
