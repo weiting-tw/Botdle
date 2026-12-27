@@ -4,10 +4,12 @@ Edge calls, the fallback to them, and the pace.
 
     python3 connector/tests/test_sync.py
 """
+import errno
 import importlib.util
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -166,7 +168,7 @@ def main():
         results.append((name, ok))
         print(("PASS " if ok else "FAIL ") + name + (f"  {extra}" if extra and not ok else ""))
 
-    for part in (basics, processes, claude, fallbacks, old_ways, files, pace, talking, limits, trouble_at_the_start, listening):
+    for part in (basics, processes, claude, fallbacks, old_ways, files, pace, talking, limits, trouble_at_the_start, broken_for_one, no_network, listening):
         try:
             part(check)
         except Exception as e:
@@ -694,6 +696,148 @@ def trouble_at_the_start(check):
     got = run(left("start-stop"), down)
     check("stopped while it waits: a normal end, with the message kept", got == ("ended", None, [1, 2, 4], 1), str(got))
     srv.shutdown()
+
+
+def staying(url, st, profile, handler, calls, until):
+    """A bot that goes on (`run`), with a clock that doesn't wait. `calls(real)` stands in for Hub._call."""
+    clock, logs, ended = Clock(), [], None
+    clock.sleep = lambda s: None
+    real, botdle.time = botdle.time, clock
+    try:
+        c = botdle.Connector(url, st.token, profile, handler, log=logs.append, wait=0, interval=1)
+        c.hub._call = calls(c.hub._call)
+        c.stop = Sim(clock, lambda sim: until(c) and sim.set())
+        guard = threading.Timer(20, c.stop.set)
+        guard.start()
+        try:
+            c.run()
+        except Exception as x:
+            ended = x
+        guard.cancel()
+    finally:
+        botdle.time = real
+    return c, logs, ended
+
+
+def broken_for_one(check):
+    """The hub fails over one message every time, and works otherwise: the ones after it must not wait."""
+    fault = botdle.HubError(500, "internal_error", "internal error")
+    note = TMP / "note.txt"
+    note.write_text("hello")
+
+    def handler(ev, ctx):
+        if "first" in ev.text and "task" in ev.text:
+            ctx.task("other", "do it")
+        if "first" in ev.text and "file" in ev.text:
+            ctx.attach(str(note))
+        return "done"
+    cases = [("its first report", "", lambda path, b, first: path == f"/v1/events/{first}/status" and b.get("state") != "failed", "failed"),
+             ("every report", "", lambda path, b, first: path == f"/v1/events/{first}/status", None),
+             ("the ACK", "", lambda path, b, first: path == "/v1/events/ack" and first in b["event_ids"], "replied"),
+             ("the reply", "", lambda path, b, first: path == "/v1/messages" and b.get("reply_to_event_id") == first, "failed"),
+             ("a task", "task", lambda path, b, first: b.get("type") == "task_request", "replied"),
+             ("a file", "file", lambda path, b, first: path == "/v1/attachments", "replied")]
+    for i, (what, words, hits, state) in enumerate(cases):
+        for sync in (True, False):
+            st, srv, url = hub(sync=sync)
+            first, second = st.post_human(f"@echo first {words}"), st.post_human("@echo second")
+
+            def calls(real):
+                def call(method, path, body=None, query=None, apikey=None):
+                    if hits(path, body or {}, first):
+                        raise fault
+                    return real(method, path, body, query, apikey)
+                return call
+            c, logs, ended = staying(url, st, f"one{i}{sync}", handler, calls, lambda c: st.events[second]["state"] == "replied" and not c.journal.pending)
+            name = f"the hub fails over {what} each time{'' if sync else ', without the RPC'}"
+            check(f"{name}: the next message is answered, and the bot goes on", ended is None and st.events[second]["state"] == "replied" and not c.journal.pending,
+                  f"{ended!r} {c.stop.waits[:20]} {logs[-4:]}")
+            check(f"{name}: it was tried for a minute first", sync and what == "the ACK" or c.stop.waits[:6] == [1, 2, 4, 8, 16, 32], str(c.stop.waits[:9]))
+            if state:
+                check(f"{name}: and the message ends as {state}", st.events[first]["state"] == state, st.events[first]["state"])
+            said = " ".join(m["body"] for m in st.messages if m.get("event") == first)
+            if words:
+                check(f"{name}: the channel is told what is missing", ("沒有交給" if words == "task" else "hub 存不進去") in said, said)
+            srv.shutdown()
+
+    # The same error from a hub that takes nothing at all, as with its database down: that is not about the message.
+    for n in (24, 25, 26):      # it can come back between any two calls
+        st, srv, url = hub(sync=False)
+        only, left, handled = st.post_human("@echo hi"), [n], []
+
+        def calls(real):
+            def call(method, path, body=None, query=None, apikey=None):
+                if method == "POST" and path != "/v1/register" and left[0]:
+                    left[0] -= 1
+                    raise fault
+                return real(method, path, body, query, apikey)
+            return call
+        c, logs, ended = staying(url, st, f"all{n}", lambda ev, ctx: handled.append(ev.id) or "done", calls, lambda c: not c.journal.pending and not left[0])
+        check(f"a hub that fails over everything {n} times is waited for, and the message is answered once",
+              ended is None and handled == [only] and st.events[only]["state"] == "replied" and len(st.messages) == 1, f"{ended!r} {handled} {logs[-3:]}")
+        srv.shutdown()
+
+    st, srv, url = hub(sync=False)
+    eid, bodies = st.post_human("@echo hi"), []
+
+    def calls(real):
+        def call(method, path, body=None, query=None, apikey=None):
+            if path == "/v1/messages":
+                bodies.append(body["body"])
+            return real(method, path, body, query, apikey)
+        return call
+    staying(url, st, "long", lambda ev, ctx: ctx.task("other", "x" * 40000) or "done", calls, lambda c: not c.journal.pending)
+    check("a task over the limit is cut, with the name in front of it counted", [len(b) for b in bodies[1:2]] == [32000] and bodies[1].startswith("@other x"), str([len(b) for b in bodies]))
+    srv.shutdown()
+
+    # A gateway that fails is waited for, however long: for an upload and for a task as well.
+    for words, hits in (("task", lambda path, b: b.get("type") == "task_request"), ("file", lambda path, b: path == "/v1/attachments")):
+        st, srv, url = hub(sync=True)
+        eid, box = st.post_human(f"@echo first {words}"), []
+
+        def calls(real):
+            box.append(Outage(real, 40, hits))
+            return box[0]
+        c, logs, ended = staying(url, st, f"gate-{words}", handler, calls, lambda c: not c.journal.pending and not box[0].left)
+        sent = [m for m in st.messages if m.get("event") == eid]
+        check(f"503 for a {words}: tried until it is through, and nothing is left out or sent twice", ended is None and not box[0].left
+              and st.events[eid]["state"] == "replied" and len(sent) == (2 if words == "task" else 1) and "沒有" not in " ".join(m["body"] for m in sent), f"{ended!r} {sent} {logs[-3:]}")
+        srv.shutdown()
+
+
+def no_network(check):
+    """What a broken line looks like when it isn't a ConnectionError."""
+    for i, how in enumerate((ssl.SSLEOFError(8, "EOF occurred in violation of protocol"), ssl.SSLError(1, "bad record mac"),
+                             OSError(errno.EHOSTUNREACH, "No route to host"), OSError(errno.ENETDOWN, "Network is down"))):
+        st, srv, url = hub(sync=True)
+        eid, left = st.post_human("@echo hi"), [12]
+
+        class Opener:
+            def __init__(self, real):
+                self.real = real
+
+            def open(self, req, timeout=None):
+                if left[0] and req.full_url.endswith("/status"):
+                    left[0] -= 1
+                    raise how
+                return self.real.open(req, timeout=timeout)
+
+        def calls(real):
+            real.__self__._opener = Opener(real.__self__._opener)
+            return real
+        c, logs, ended = staying(url, st, f"line{i}", botdle.echo_handler, calls, lambda c: not c.journal.pending and not left[0])
+        check(f"{type(how).__name__} {how.args[1]}: waited for, and answered once", ended is None and not left[0] and st.events[eid]["state"] == "replied"
+              and len(st.messages) == 1, f"{ended!r} {logs[-3:]}")
+        h = botdle.Hub(url)
+        h._opener = type("O", (), {"open": lambda self, req, timeout=None: (_ for _ in ()).throw(how)})()
+        try:
+            h.call("GET", "/v1/events", retries=1)
+            seen = None
+        except Exception as e:
+            seen = e
+        check(f"{type(how).__name__} {how.args[1]}: an update is not taken back for it", seen is not None and botdle.AutoUpdate.away(seen), repr(seen))
+        srv.shutdown()
+    check("a file here that can't be written is no trouble of the hub", not botdle.AutoUpdate.away(OSError(errno.ENOSPC, "No space left on device")))
 
 
 def listening(check):

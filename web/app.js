@@ -7435,7 +7435,7 @@ async function loadSecret(session) {
       changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (S.secret?.vault.state === "ready") toldLocked(); if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
-      noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
+      noLockYet: (a) => older(liveConnector(a.id), [0, 19, 0]), // no version before 0.19.0 can be in a 🔒 channel; what a later one can do isn't known here
       byMcp: (a) => { const c = liveConnector(a.id); return !!c && isMcp(c); },
       writer: (m, handle = false) => m.sender_kind === "agent" ? (handle ? `@${S.agents.find((a) => a.id === m.sender_agent_id)?.handle ?? "bot"}` : senderName(m)) : handle ? person(m.sender_user_id)?.display_name ?? t("member") : senderName(m),
       when: (m) => fmtTime(m.created_at), isLocked, within, goTo, goChannel: (id) => openChannel(id).catch((e) => toast(t("load.failed", { why: friendly(e) }))),

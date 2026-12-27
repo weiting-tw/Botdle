@@ -2701,7 +2701,7 @@ const lockedChannel = async (b) => { // a person with keys, in the settings of t
 const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick .member").first().waitFor(); return await b.$(".e2e-pick").innerText(); };
 await part("🔒 adding bots", LOCK, async (b) => {
   const { page, $, p } = b, old = "現在用的連線程式版本還不支援 🔒 頻道", times = (text, part) => text.split(part).length - 1;
-  lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.0";
+  lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.1";
   await lockedChannel(b);
   let text = await whoCan(b);
   check("🔒 adding bots: two of an old connector, and the reason is said once, above both", times(text, old) === 1 && text.indexOf(old) < Math.min(text.indexOf("@scout"), text.indexOf("@coder")), text);

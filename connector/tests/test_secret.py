@@ -475,6 +475,87 @@ def restart():
           and w.state(eid) == "replied", w.logs[-4:])
 
 
+def swapped():
+    """After a crash an event is opened again, but only with the message that it had."""
+    w = World("swapped")
+    eid, other = w.post(w.write(SECRET)), w.write("另一則")
+    handled = w.post(other)
+
+    def crash(ev, ctx):
+        if ev.id == handled:
+            raise KeyboardInterrupt
+        return ANSWER
+    try:
+        w.run(crash)
+    except KeyboardInterrupt:
+        pass
+    path = TMP / "state" / "swapped.state.json"
+    d = json.loads(path.read_text())
+    d["pending"][str(handled)]["message"] = w.st.events[eid]["extra"]["message"]        # one that it has answered
+    path.write_text(json.dumps(d))
+    w.run()
+    check("an unfinished event that comes back with another message is refused", w.reason(handled) == "replay" and not w.seen, (w.reason(handled), w.logs[-3:]))
+
+
+def once():
+    """An event that is done leaves nothing that would open it again, also when the journal is lost."""
+    w = World("once")
+    eid = w.post(w.write(SECRET))
+    w.run()
+    check("a finished event is not kept as one to open again", w.saved()["open"] == {} and len(w.seen) == 1, w.saved()["open"])
+    (TMP / "state" / "once.state.json").unlink()
+    w.st.events[eid].update(state="dispatched", leased_until=0)
+    w.run()
+    check("the same event again, with the journal gone, is not handled twice", len(w.seen) == 1 and len(w.st.messages) == 1 and w.reason(eid) == "replay",
+          (len(w.seen), w.logs[-3:]))
+
+
+def terminal():
+    """What the hub says can't draw on the terminal."""
+    w = World("terminal", trusted=False)
+    fake = "\x1b[2J\x9b1A\r\n核對碼（不是秘密）：\n\n    11111 22222\u202e\u2028"
+    prof = TMP / "cfg" / "terminal.json"
+    d = json.loads(prof.read_text())
+    prof.write_text(json.dumps(dict(d, agent=dict(d["agent"], handle="helper" + fake))))
+
+    def clean(out):
+        return not re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202e\u2028]", out)
+    code, out = cli("key", "--profile", "terminal")
+    check("key: a name from the hub can't change what is on the screen", code == 0 and clean(out) and out.count("\n    ") == 1, repr(out))
+    w.st.key_error = (400, "no" + fake)
+    code, out = cli("key", "--profile", "terminal")
+    check("key: nor can its error text", code == 1 and clean(out) and "\n    " not in out and "11111 22222" in out, repr(out))
+    e = botdle.HubError(400, "x" + fake, fake * 50)
+    check("nor any other error of the hub", clean(str(e)) and "\n" not in str(e) and len(e.message) <= 300, repr(str(e))[:200])
+
+
+def installs():
+    """What is fetched has the hashes in this file, and only a bot with keys gets it in its path."""
+    ran, real = [], botdle.subprocess.run
+
+    def run(argv, **kw):
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 1 if "install" in argv else 0, "", "stopped here")
+    botdle.subprocess.run = run
+    try:
+        botdle.install_e2e()
+    except OSError:
+        pass
+    finally:
+        botdle.subprocess.run = real
+    pip = next(a for a in ran if "install" in a)
+    lines = botdle.e2e_file("requirements-e2e.txt").replace("\\\n", " ").splitlines()
+    wanted = [x for x in lines if x.strip() and not x.strip().startswith("#")]
+    check("the package is only taken with its hash", "--require-hashes" in pip and wanted and all("==" in x and "--hash=sha256:" in x for x in wanted), (pip, wanted))
+    look = ("import sys, runpy; sys.argv = sys.argv[1:]\ntry: runpy.run_path(sys.argv[0], run_name='__main__')\nexcept SystemExit: pass\n"
+            "import cryptography; print('has', cryptography.__version__)")
+    World("with-keys")
+    botdle.save_profile("no-keys", {"hub": "http://127.0.0.1:9", "token": "tok", "agent": {"id": "x", "handle": "x"}, "capabilities": []})
+    for profile, own in (("with-keys", True), ("no-keys", False)):
+        out = subprocess.run([PYTHON, "-c", look, BOT, "status", "--profile", profile], env=os.environ, capture_output=True, text=True, timeout=60).stdout
+        check(f"a bot {'with' if own else 'without'} keys gets {'Botdle' if own else 'the system'}'s cryptography", "has " in out and ("has 3.4" in out) != own, out)
+
+
 def package_gone():
     """The encryption package can't be loaded and can't be fetched again."""
     w, other = World("gone"), World("gone-too", trusted=False)      # in a 🔒 channel, and in none
@@ -643,6 +724,8 @@ def claude():
     os.environ["FAKE_CLAUDE_DIR"] = str(TMP / "claude")
     w.run(botdle.claude_handler(botdle.ClaudeRunner(str(HERE / "fake_claude.py"), cwd=str(TMP)), log=w.logs.append))
     check("the whole way with a Claude Code that only pretends", w.st.messages and w.said()[0]["content"]["text"], w.logs[-3:])
+    ran = [json.loads(x)["argv"] for x in next((TMP / "claude").glob("*.jsonl")).read_text().splitlines()][-1]
+    check("and it was started with what holds in a 🔒 channel", "--strict-mcp-config" in ran and ran[ran.index("--tools") + 1] == "Read,Glob,Grep", ran)
 
 
 def hub_away():
@@ -691,7 +774,7 @@ def main():
     (site / "keyring.py").write_text("import cryptography\n")
     packed()
     commands()
-    for part in (talk, failures, stops, limits, restart, package_gone, broken, by_hand, gate, names, claude, hub_away):
+    for part in (talk, failures, stops, limits, restart, swapped, once, terminal, installs, package_gone, broken, by_hand, gate, names, claude, hub_away):
         part()
     print(f"\n{OK} passed, {FAIL} failed")
     return 1 if FAIL else 0

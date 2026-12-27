@@ -628,14 +628,14 @@ check("sent again: the same message, sealed both times, and there once", sentHer
     const out = { all: box.textContent, lines: after.map((x) => x.matches(".member") ? [x.querySelector("b").textContent, ...[...x.querySelectorAll(".bot-text span")].map((s) => s.textContent)].join(": ") : x.textContent) };
     $("e2e-sheet").close(); return out;
   };
-  const OLD = "botdle-py/0.18.0", NEW = "botdle-py/0.19.0", seen = [];
+  const OLD = "botdle-py/0.18.1", NEW = "botdle-py/0.19.0", seen = [];
   const is = (name, got, want) => { seen.push(got.all); check(name, got.lines.join("|") === want.join("|"), got.lines.join("|")); };
   T.workspace_members.push({ workspace_id: WS, user_id: uuid(9), role: "member", display_name: "Bo" });
   is("bots that wait for the same thing: said once above them, and people keep their own reason", await listed(["one", OLD], ["two", "botdle-py/0.9.3"]), ["Bo: 還沒設定 🔒 頻道的鑰匙", "這些 bot 現在用的連線程式版本還不支援 🔒 頻道。", "@one", "@two"]);
   T.workspace_members.pop();
   is("different reasons: each bot has its own", await listed(["one", OLD], ["two", OLD], ["zoe", OLD, ["mcp"]]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道", "@two: 現在用的連線程式版本還不支援 🔒 頻道", "@zoe: 沒有用連線程式，伺服器會讀到內容，所以進不來"]);
   is("one bot: the reason is with it", await listed(["one", OLD]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道"]);
-  is("a newer connector without keys, or an unknown version, isn't called unsupported", await listed(["one", NEW], ["two", "botdle-py/0.18.1"], ["zoe", null]), ["這些 bot 的連線程式還沒有 🔒 頻道的鑰匙。", "@one", "@two", "@zoe"]);
+  is("a newer connector without keys, or an unknown version, isn't called unsupported", await listed(["one", NEW], ["two", "botdle-py/0.19.1"], ["zoe", null]), ["這些 bot 的連線程式還沒有 🔒 頻道的鑰匙。", "@one", "@two", "@zoe"]);
   is("old and newer ones are told apart", await listed(["one", OLD], ["two", NEW]), ["@one: 現在用的連線程式版本還不支援 🔒 頻道", "@two: 連線程式還沒有 🔒 頻道的鑰匙"]);
   is("only MCP bots: said once too", await listed(["one", OLD, ["mcp"]], ["two", OLD, ["mcp"]]), ["這些 bot 沒有用連線程式，伺服器會讀到內容，所以進不來。", "@one", "@two"]);
   const room = T.channels.find((c) => c.id === ROOM), keys = T.e2e_bot_keys; room.paused_at = new Date().toISOString();
