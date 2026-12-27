@@ -263,9 +263,13 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     } };
 }
 const ONLY = process.env.ONLY; // part of a name: only the parts that have it
-let walked = 0;
+// PARTS=1/2: every second part, from the first, so that two computers can share them. Each part stands on its own.
+const [mine, of] = (process.env.PARTS || "1/1").split("/").map(Number);
+if (!(Number.isInteger(mine) && Number.isInteger(of) && mine >= 1 && mine <= of)) throw new Error(`PARTS is not one part of all, such as 1/2: ${process.env.PARTS}`);
+let named = 0, walked = 0;
 const part = async (name, options, walk) => {
   if (ONLY && !name.includes(ONLY)) return;
+  if (named++ % of !== mine - 1) return;
   walked++;
   const b = await open(options);
   try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
@@ -3603,7 +3607,8 @@ const byCode = async ({ $ }) => { await $("#email").fill("demo@example.com"); aw
     p.calls.length = 0; await page.reload(); await $("#app").waitFor(); await page.waitForTimeout(500);
     check("passkey tip: not again, and nothing is asked for it", await $("#passkey-tip").isHidden() && !call("GET", "/auth/v1/passkeys").length);
   });
-  await part("passkey tip, on another device", { signedIn: false, answers: tip.answers }, async (b) => { check("passkey tip: answered on one device, not asked on another", !await seen(b)); });
+  const answered = Object.assign(asksOnce(), { account: { passkey_tip: "off" } });
+  await part("passkey tip, on another device", { signedIn: false, answers: answered.answers }, async (b) => { check("passkey tip: answered on one device, not asked on another", !await seen(b)); });
   for (const [name, of, set, more = {}] of [
     ["signed in with a passkey", {}, { method: "webauthn" }], ["signed in with a password", {}, { method: "password" }], ["signed in by mail an hour ago", {}, { ago: 3600 }],
     ["has a passkey", { passkeys: PASSKEYS }, {}], ["the server has none", { passkeys: null }, {}], ["a code would be asked for first", { must: true }, {}],

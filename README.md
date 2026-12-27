@@ -852,6 +852,9 @@ through the move to botdle.com (`move.mjs`: this needs ssh-keygen too, and gets
 Cloudflare's `wrangler` with npx); `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
+`PARTS=1/2 node browser.mjs` walks every second part, and `2/2` the others: GitHub
+runs the two at the same time. So a part may not need what another one left behind.
+
 On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is
 ready for review; its last job, `ci-ok`, is red when any of them failed or was
 stopped. A draft runs nothing and has no `ci-ok`: marking it ready for review
