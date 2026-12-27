@@ -13,8 +13,8 @@
 --             handed in, given to another bot, ended and sent back, whatever the number is:
 --             after a change of plan, too, and when a done task that is sent back makes
 --             one too many.
---   Full      a person who adds a message gets task_limit, with the number and the plan. A
---             task_request goes out, wakes its bots and is answered as ever, but is not on
+--   Full      a person who adds a message gets task_limit. Only the owner is told the number
+--             and the plan, others that it is full. A task_request goes out, wakes its bots and is answered as ever, but is not on
 --             the list: messages.task_listed is false. It is then a task as they were
 --             before there was a list: task_assignments has whom it was given to, when it
 --             runs out and to whom it was handed on. When there is room a person can add
@@ -30,6 +30,9 @@
 -- anyone, not when its task is made. Of the other locks of a message it comes after the
 -- channel's budget (only bots take that) and before the sender's rate, which task_give's
 -- message takes after it. Not taken for an account without a limit.
+-- When a plan changes or the limits are switched on while a task_request is on its way, it may
+-- find a limit only once it holds the locks after this one. It never waits then: when someone
+-- else has the lock, its task goes on the list uncounted, one more than there is room for.
 -- The message that uses up an account's month ends what waits for all its bots, so it wants
 -- events after this lock: private.plan_close_waiting leaves those someone is using.
 --
@@ -85,6 +88,15 @@ as $$
      where w.owner_id = p_user_id and t.state <> 'done' limit p_most) x;
 $$;
 
+create function private.tasks_key(p_user_id uuid)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $$
+  select hashtextextended('botdle.tasks.' || p_user_id, 0);
+$$;
+
 -- Whether there is no room for one more. Until the end of the transaction nobody else gets
 -- an answer for this owner, or two at once would both get the last place.
 create function private.tasks_full(p_user_id uuid, p_at_once integer)
@@ -95,7 +107,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform pg_advisory_xact_lock(hashtextextended('botdle.tasks.' || p_user_id, 0));
+  perform pg_advisory_xact_lock(private.tasks_key(p_user_id));
   return private.tasks_used(p_user_id, p_at_once) >= p_at_once;
 end;
 $$;
@@ -127,7 +139,8 @@ create trigger messages_b_task_limit
 
 -- Every new task comes by here. From the trigger of its message: what that decided, and whether
 -- there still is room, because one statement can write several messages, and all of them are
--- there before the first has its task. From a person who adds a message: there is room, or an error.
+-- there before the first has its task. From a person who adds a message: there is room, or an error,
+-- with the numbers for the owner. Who adds a message that gave bots work is not in the row: no numbers.
 create function private.tasks_limit()
 returns trigger
 language plpgsql
@@ -142,7 +155,12 @@ begin
       return null; -- private.task_of_request goes on without a task
     end if;
     l := private.task_limit(new.workspace_id);
-    if l.owner_id is not null and private.tasks_full(l.owner_id, l.at_once) then
+    -- The message has the lock since messages_task_limit. If not, there was no limit then, and bots
+    -- and the sender's rate are locked by now: not the time to wait for it.
+    if l.owner_id is null or not pg_try_advisory_xact_lock(private.tasks_key(l.owner_id)) then
+      return new;
+    end if;
+    if private.tasks_full(l.owner_id, l.at_once) then
       update public.messages m set task_listed = false where m.id = new.source_message_id;
       return null;
     end if;
@@ -153,7 +171,10 @@ begin
     -- A statement of its own, to see what was committed during the wait: when someone added
     -- this very message, hub_task_add answers with their task.
     if not exists (select 1 from public.tasks t where t.source_message_id = new.source_message_id) then
-      raise exception 'task_limit: at most % unfinished tasks at a time, on the plan %', l.at_once, l.plan using errcode = '55000';
+      if new.added_by_user_id = l.owner_id and new.message_id is null then
+        raise exception 'task_limit: at most % unfinished tasks at a time, on the plan %', l.at_once, l.plan using errcode = '55000';
+      end if;
+      raise exception 'task_limit: the task list is full' using errcode = '55000';
     end if;
   end if;
   update public.messages m set task_listed = true where m.id = new.source_message_id and m.task_listed is false;
@@ -164,9 +185,8 @@ create trigger tasks_b_limit
   before insert on public.tasks
   for each row execute function private.tasks_limit();
 
--- For the page: {used, limit, plan} of the workspace's owner; null without a limit, and for
--- who is not in the workspace. Others than the owner are not told of more than the limit:
--- how far over it the owner is says something about their other workspaces.
+-- For the page: {used, limit, plan} for the workspace's owner, {full} for others in it. Null
+-- without a limit, and for who is not in the workspace.
 create function public.task_quota(p_workspace_id uuid)
 returns jsonb
 language plpgsql
@@ -184,12 +204,14 @@ begin
   if l.owner_id is null then
     return null;
   end if;
-  return jsonb_build_object('limit', l.at_once, 'plan', l.plan,
-    'used', private.tasks_used(l.owner_id, case when l.owner_id is distinct from (select auth.uid()) then l.at_once end));
+  if l.owner_id is distinct from (select auth.uid()) then
+    return jsonb_build_object('full', private.tasks_used(l.owner_id, l.at_once) >= l.at_once);
+  end if;
+  return jsonb_build_object('used', private.tasks_used(l.owner_id), 'limit', l.at_once, 'plan', l.plan);
 end;
 $$;
 
-revoke all on function private.task_limit(uuid), private.tasks_used(uuid, integer), private.tasks_full(uuid, integer),
+revoke all on function private.task_limit(uuid), private.tasks_used(uuid, integer), private.tasks_key(uuid), private.tasks_full(uuid, integer),
   private.messages_task_limit(), private.tasks_limit(), public.task_quota(uuid)
 from public, anon, authenticated, service_role;
 grant execute on function private.tasks_used(uuid, integer) to service_role;
@@ -581,6 +603,7 @@ $function$;
 --   put back public.hub_plan_status, hub_send_message, hub_poll and hub_bot_read: their
 --     files in supabase/db-functions as they were before this migration
 --   drop function public.task_quota(uuid), private.messages_task_limit(), private.tasks_limit(),
---     private.tasks_full(uuid, integer), private.tasks_used(uuid, integer), private.task_limit(uuid);
+--     private.tasks_full(uuid, integer), private.tasks_key(uuid), private.tasks_used(uuid, integer),
+--     private.task_limit(uuid);
 --   alter table public.messages drop column task_listed;
 --   alter table private.plans drop column tasks_at_once;

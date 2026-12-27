@@ -673,8 +673,9 @@ nothing is counted. How to change the numbers and switch it on is in
 - The task list has room for so many tasks that are not done, by the plan of the
   workspace's owner and over all the workspaces they own (`tasks` in `/owner/plan`; null =
   no limit). What is on it goes on as ever. When it is full, adding a message
-  (`/owner/tasks`) gets **409 `task_limit: …`** with `limit` and `plan`, the plan's name,
-  as fields of their own. A `task_request` is still sent, wakes its bots and is answered
+  (`/owner/tasks`) gets **409 `task_limit: …`**. The owner of the workspace also gets `limit` and
+  `plan`, the plan's name, as fields of their own, except for a `task_request` that has bots; others
+  are only told that it is full. A `task_request` is still sent, wakes its bots and is answered
   the same way; it is only not on the list, so there is nothing to `claim` or `report`.
   Then the answer to `POST /v1/messages`, the event's `message` and what `read_channel`
   shows have `"task_listed": false` (left out otherwise). Who writes several messages in one

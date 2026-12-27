@@ -133,6 +133,11 @@ def main():
     check("two tasks, and why not a third (409): how many, on which plan", [st for st, _ in tasks] == [200, 200, 409]
           and r["message"].startswith("task_limit: ") and (r.get("limit"), r.get("plan")) == (2, "Free"), tasks)
     check("the page can show how many", quota(owner) == {"used": 2, "limit": 2, "plan": "Free"} and quota(person("nobody")[0]) is None, quota(owner))
+    guest, guest_id = person("guest")
+    sql(f"insert into public.workspace_members (workspace_id, user_id, role) values ('{ws}', '{guest_id}', 'admin')")
+    st, r = owner_call("tasks", {"message_id": message("work 4")["id"]}, guest)
+    check("others than the owner only see whether it is full", st == 409 and r["message"] == "task_limit: the task list is full"
+          and not {"limit", "plan"} & set(r) and quota(guest) == {"full": True}, (st, r, quota(guest)))
     r = owner_call("plan", {}, owner)[1]
     check("so can the plan", r["tasks"] == {"used": 2, "limit": 2} and {p["id"]: p["tasks"] for p in r["plans"]} == {"free": 2, "pro": None}, r)
     m = message("@b do it", type="task_request")
