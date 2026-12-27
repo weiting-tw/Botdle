@@ -495,17 +495,21 @@ async function openAccount(code: string, email: string) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     throw new HttpError(400, "bad_request", "invite_email: that is no email address");
   }
-  const { opening } = invited(await rpc("hub_invite_open", { p_code: code, p_email: email })) as { opening?: string; status: string };
-  if (opening) {
-    // Confirmed, or Auth takes the first sign-in mail for a sign-up and refuses it.
-    const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
-    await rpc("hub_invite_opened", { p_opening: opening, p_user_id: data?.user?.id ?? null });
-    // Made in the same moment by another request: there is an account, which is all that was asked.
-    if (error && error.code !== "email_exists") {
+  const ask = async () => invited(await rpc("hub_invite_open", { p_code: code, p_email: email })) as { status: string; opening?: string };
+  const { opening } = await ask();
+  if (!opening) return { status: "ok" };
+  // Confirmed, or Auth takes the first sign-in mail for a sign-up and refuses it.
+  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
+  await rpc("hub_invite_opened", { p_opening: opening, p_user_id: data?.user?.id ?? null });
+  if (error) {
+    if (error.code === "validation_failed" || error.code === "email_address_invalid") {
+      throw new HttpError(400, "bad_request", "invite_email: that is no email address");
+    }
+    // Another request for the same address may have been first. Then there is an account, which is all that was asked.
+    const again = await ask();
+    if (again.opening) {
+      await rpc("hub_invite_opened", { p_opening: again.opening, p_user_id: null });
       console.error("createUser", error.status, error.code); // its message may quote the address
-      if (error.code === "validation_failed" || error.code === "email_address_invalid") {
-        throw new HttpError(400, "bad_request", "invite_email: that is no email address");
-      }
       throw new HttpError(500, "internal_error", "could not open the account");
     }
   }

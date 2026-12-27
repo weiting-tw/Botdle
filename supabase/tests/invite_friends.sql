@@ -145,6 +145,15 @@ begin
   checks := checks + 1;
   if pg_temp.redeem(pg_temp.who('a1@example.test'), c) <> 'expired' or pg_temp.redeem(pg_temp.who('a1@example.test')) <> 'ok' then failures := failures || 'an account opened in time still comes in'::text; end if;
 
+  -- Two requests for one address at once: the second finds the account before the first said that it made it.
+  c := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
+  r := public.hub_invite_open(c, 'twice@example.test');
+  q := pg_temp.person('twice@example.test');
+  got := public.hub_invite_open(c, 'twice@example.test')::text || '/' || pg_temp.outcome(format('select public.hub_invite_opened(%L, %L)', r->>'opening', q))
+    || (select '/' || count(*) || '/' || bool_and(o.made) from private.invite_openings o where o.user_id = q);
+  checks := checks + 1;
+  if got <> '{"status": "ok"}/ok/1/true' then failures := failures || format('two at once for one address are one account (%s)', got); end if;
+
   -- 6. The invite worked ---------------------------------------------------------------
   con := pg_temp.bot(p);
   perform private.invite_sweep();

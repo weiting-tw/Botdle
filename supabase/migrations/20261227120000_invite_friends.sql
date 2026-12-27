@@ -138,17 +138,23 @@ begin
 end;
 $$;
 
--- What became of it: the account, or null when it could not be made.
+-- What became of it: the account, or null when it could not be made. Another request for the
+-- same address may have found the account before this one could say that it made it.
 create function public.hub_invite_opened(p_opening uuid, p_user_id uuid)
 returns void
 language plpgsql
 set search_path = ''
 as $$
+declare
+  o private.invite_openings;
 begin
+  select * into o from private.invite_openings where id = p_opening and user_id is null;
+  perform 1 from private.invite_codes where id = o.code_id for update; -- as hub_invite_open: one at a time
   if p_user_id is null then
-    delete from private.invite_openings where id = p_opening and user_id is null;
+    delete from private.invite_openings where id = o.id and user_id is null;
   else
-    update private.invite_openings set user_id = p_user_id where id = p_opening and user_id is null;
+    delete from private.invite_openings where code_id = o.code_id and user_id = p_user_id and id <> o.id;
+    update private.invite_openings set user_id = p_user_id where id = o.id and user_id is null;
   end if;
 end;
 $$;
