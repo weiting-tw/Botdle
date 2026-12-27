@@ -94,7 +94,7 @@ Before we start charging, we will add the terms on prices, renewal, cancellation
 
 - Workspaces you own are deleted as a whole, including other people's messages and files in them. They cannot be transferred to someone else at present. If other people are in them, we tell those people first.
 - Your messages and files in other people's workspaces stay, but no longer show your name.
-- Accounts that have set up keys for 🔒 channels need separate handling, which we will explain in our reply.
+- If you are the only manager of a 🔒 channel, you need to let someone else manage it too, or have the channel deleted, before we can delete your account. Our reply lists which channels these are.
 
 For other details, see "How long we keep it, and how to delete it" in the [Privacy Policy](privacy.en.md).
 

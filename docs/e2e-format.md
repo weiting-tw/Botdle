@@ -328,7 +328,11 @@ s  = 寄件者的 sig 簽 framed("…/message-sig", 標頭 byte, n, ct)
 
 ### 4.5 收到時的檢查
 
-資料庫那一列由呼叫者整理成 `{"channel","id","sender","sender_kind","type","reply_to","mentions","due_at","reassigns"}`，`sender_kind` 是 `"person"` 或 `"bot"`，時間轉成 1.3 節的寫法。依序：
+資料庫那一列由呼叫者整理成 `{"channel","id","sender","sender_kind","type","reply_to","mentions","due_at","reassigns"}`，`sender_kind` 是 `"person"` 或 `"bot"`，時間轉成 1.3 節的寫法。
+
+**寄件者的帳號已經刪掉時**，資料庫那一列的寄件者是空的。只有網頁顯示訊息時，而且那一列是人發的，呼叫者才用標頭的 `sender` 補上這一欄。下面的步驟全部照做：第 3、4 步仍會用那一期名單裡的公鑰驗他的簽名，所以補上的一定是真正簽名的人。這幾種不補，照樣是 `row_mismatch`：資料庫寫的是另一個人；bot 的訊息沒有寄件者；bot 要執行的訊息。
+
+依序：
 
 1. 格式、版本、類型、大小。標頭同時有好幾個問題時：版本 → 欄位格式 → `unsupported_type` → `mentions` 和 `ct` 的大小。
 2. `channel` 不是這個頻道 → `wrong_channel`。沒有那一期 → `unknown_epoch`。

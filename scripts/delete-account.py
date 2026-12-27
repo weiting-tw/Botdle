@@ -12,6 +12,10 @@ the address, also to finish a deletion that stopped halfway, or to repeat one af
 backup was restored. From --delete until the end, the account stays closed to changes.
 --cancel opens it again while the account still exists; what was deleted does not come
 back. Both can be run again at any point. Standard library only.
+
+A `manager` line is a 🔒 channel that only this person manages: it has to be handed over or
+deleted before the account can go. A `rekey` line is one whose key somebody who is left has
+to change afterwards: write these down, once the account is gone they are not shown any more.
 """
 import argparse
 import json
@@ -28,7 +32,7 @@ ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 class Refused(Exception):
-    code = ""
+    code = detail = ""
 
 
 def call(method, path, body=None):
@@ -40,11 +44,11 @@ def call(method, path, body=None):
     except urllib.error.HTTPError as e:
         try:
             got = json.loads(e.read())
-            text, code = got.get("message") or got.get("msg") or got.get("error") or "", got.get("code")
+            text, code, detail = got.get("message") or got.get("msg") or got.get("error") or "", got.get("code"), got.get("details")
         except ValueError:
-            text, code = "", ""
+            text = code = detail = ""
         refused = Refused(f"{method} {path.split('?')[0]}: {e.code} {text}")
-        refused.code = code
+        refused.code, refused.detail = code, detail
         raise refused from None
     except OSError as e:  # also a connection that breaks halfway
         raise Refused(f"no answer from {BASE}: {getattr(e, 'reason', e)}") from None
@@ -65,6 +69,13 @@ def delete_data(**args):
         time.sleep(1)
 
 
+def managed_alone(channels):
+    """The 🔒 channels that are in the way, and what the person can do with each."""
+    for c in channels:
+        todo = "hand it over or have it deleted first" if c["people"] else "nobody to hand it to, have it deleted first"
+        yield f"manager   {c['channel_id']}  #{c['name']} ({c['workspace']}): only they manage it, with {c['people']} other people and {c['bots']} bots in it: {todo}"
+
+
 def show(a):
     print(f"account   {a['user_id']}  {a['email'] or '(gone)'}" + (f"  deletion: {a['state']}" if a["state"] else ""))
     for w in a["owns"]:
@@ -72,8 +83,10 @@ def show(a):
     for w in a["member_of"]:
         print(f"leaves    {w['id']}  {w['name']}: {w['bots']} bots end")
     print(f"stays     {a['messages_kept']} messages in other people's workspaces, without a name")
-    if a["e2e"]:
-        print("stop      has used end-to-end encrypted channels: see docs/account-deletion.md")
+    for line in managed_alone(a.get("e2e_channels", [])):
+        print(line)
+    for c in a.get("e2e_rekey", []):
+        print(f"rekey     {c['channel_id']}  #{c['name']} ({c['workspace']}): afterwards its key has to be changed, people who can: {c['managers']}")
 
 
 def delete_files(uid):
@@ -93,7 +106,13 @@ def delete(a, o):
         if sys.stdin.readline().strip() != o.account:
             print("Nothing was deleted.")
             return 1
-        r = delete_data(p_user_id=uid, p_workspaces=o.workspace, p_shared=o.shared_workspace)
+        try:
+            r = delete_data(p_user_id=uid, p_workspaces=o.workspace, p_shared=o.shared_workspace)
+        except Refused as e:
+            if "e2e_sole_manager" not in str(e):
+                raise
+            raise Refused("\n".join([str(e), *managed_alone(json.loads(e.detail)),
+                                     "Nothing was deleted. What to write to them: docs/account-deletion.md, section 5."])) from None
         print(f"deleted {len(r['deleted_workspaces'])} workspaces, left {r['left_workspaces']}")
     delete_files(uid)
     if a["exists"]:

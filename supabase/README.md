@@ -81,6 +81,7 @@ project's migration history.
 | `20261227043000_connector_lock_order` | A bot's answer that asks other bots locks the connectors in the order of the bots' ids, its own in its place, as every other message does (`private.messages_dispatch`). Changes no data. Needs `20261227040000_tasks` |
 | `20261227050000_e2e_passkeys` | A passkey can open 🔒 channels on a new device, beside the recovery code: `e2e_passkey_backups` keeps the person's own keys, locked on their device with something only the passkey gives, at most 5 for each passkey and key pair; `e2e_add_passkey_backup` is the only way in. For who may have keys (`e2e_enabled()`): until `20261227070000_e2e_pro` that is an account in `private.e2e_people`, since then also one on a plan with 🔒 channels, and everyone who ever had keys. Copies go with the passkey, with the account and when the person makes new keys. Changes no data and leaves the recovery backups alone. Apply it before publishing the web page that uses it; no function needs a deploy. What to look at before and after, and how to take it back: "Opening 🔒 with a passkey" |
 | `20261227070000_e2e_pro` | 🔒 channels come with a plan: `private.plans.e2e_channels` (Pro), and every account that is there when it is applied goes on `private.e2e_people` for good. Nobody else can open a 🔒 channel, be let into one or register keys. `private.e2e_may_open`, `private.e2e_may_join` and `private.e2e_may_have_keys` are the rules, `private.plan_settings.e2e_guests` (false) opens joining to every plan, `e2e_access()` and `e2e_joinable()` tell the page. When a plan ends nothing changes in the channels the person is in. Does not look at `enforce`. Edits `hub_plan_status`. Apply it before publishing the web page that calls `e2e_access()`; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and plans" |
+| `20261227080000_e2e_account_deletion` | An account with 🔒 keys can be deleted: `hub_delete_account` refuses it only while it is the last that can manage a 🔒 channel outside its own workspaces (`e2e_sole_manager`, with the channels in the detail), and waits for rosters that are on their way. `hub_delete_account_look` also gives `e2e_channels` (in the way) and `e2e_rekey` (whose key has to be changed afterwards). `e2e_outdated` answers `left` also for an account that is gone, and for a bot's computer that was disconnected. Nobody opens a 🔒 channel while their account is being deleted. Changes no data. Apply it before publishing the web page that hands a channel over, and delete no account with 🔒 keys before that page is published; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and deleting an account" |
 
 ## Signing out at once
 
@@ -582,7 +583,7 @@ plans" below. A channel is 🔒 from the start or never.
 | `e2e_add_passkey_backup` | person | own keys once more, locked for one of their own passkeys. With 5 for it, `p_replaces` has to name the oldest, which goes in the same step |
 | `e2e_create_channel`, `e2e_grant` | person who manages it | the first and every next roster; members follow in the same transaction |
 | `e2e_add_history` | the same | an older key for a person in the roster, never for a bot |
-| `e2e_outdated` | who can read the channel | who holds the key but left, or has other keys now. The manager confirms; nothing changes by itself |
+| `e2e_outdated` | who can read the channel | who holds the key but left, also when their account is gone, or has other keys now. The manager confirms; nothing changes by itself |
 | `hub_e2e_key`, `hub_e2e_grants` | service role | a bot's computer registers its keys, and reads the rosters |
 
 Errors start with a code (`e2e_stale_epoch: ...`) and never quote what was sent.
@@ -804,6 +805,160 @@ commit;
 
 `tests/e2e_pro_migration.py` runs these three on a scratch database.
 
+### 🔒 channels and deleting an account
+
+`scripts/delete-account.py` deletes an account with 🔒 keys like any other
+([steps](../docs/account-deletion.md)), with two differences:
+
+- **Before:** only who manages a channel can change its key. While the account is the last one that can, for any
+  channel outside its own workspaces, `hub_delete_account` refuses with `e2e_sole_manager` and changes nothing.
+  The detail of the error, and `e2e_channels` of `hub_delete_account_look`, list these channels. Another
+  manager counts only if they are still in the workspace and the channel, with the keys the roster names
+  (`private.e2e_managers`). A channel the person left already is not in the way.
+- **After:** `e2e_outdated` answers `left` for them until somebody changes the key, also when the account is gone:
+  it reads the signed roster, not `e2e_roster`, whose rows go with the account. `e2e_rekey` of the look lists these
+  channels beforehand, with how many people can do it.
+
+| Step | What the person still gets | What happens to their keys |
+|---|---|---|
+| `hub_delete_account` | nothing of any channel, from the next request on | stay, so that a cancelled deletion can be undone |
+| Auth deletes the account | no request is answered | public keys, both kinds of backup, the saved state and their locks go with it (foreign keys) |
+| Somebody who manages the channel changes its key | new messages are locked with a key they never had | |
+
+Until that last step everybody who is left reads and writes as before, with the key the person also has. The
+signed rosters and the headers of messages keep the account's id and public keys: changed, they would no
+longer verify.
+
+**Order:** apply `20261227080000_e2e_account_deletion`, then publish the web page that can hand a channel over,
+and only **then** delete the first account that has 🔒 keys. No function needs a deploy.
+
+Look **before** applying it (reads only). It has to give `t`, `t`, `t`:
+
+```sql
+-- e2e_account_deletion: before
+select to_regprocedure('private.e2e_sole_manager(uuid)') is null as not_applied_yet,
+       to_regprocedure('public.e2e_access()') is not null as plans_are_there,
+       (select bool_and(md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) = v.stamp)
+          from (values ('public.e2e_outdated(uuid)', '4983ae18a7cc51a1ef40b7d898afc26c'),
+               ('public.hub_delete_account_look(text,uuid)', '10a3ee5ddd63690a68283a4ae21ccf2d'),
+               ('public.hub_delete_account(uuid,uuid[],uuid[])', 'c2d16661558c2a038e9a62b5372fa86c')) v (signature, stamp)
+          left join pg_proc on oid = to_regprocedure(v.signature)) is true as functions_as_expected;
+```
+
+Apply the whole file in one transaction, as `supabase db push` does. It locks `channels` for a moment and gives
+up after 0.8 s (`lock timeout`) when that is busy: apply it again.
+
+Look **after** applying (reads only). It gives `t`, `t`, `f`, `t`, `0`. The last one counts accounts that hold a key
+of a channel and are gone; before the first deletion there is none:
+
+```sql
+-- e2e_account_deletion: after
+select exists (select 1 from pg_trigger where tgrelid = 'public.channels'::regclass and tgname = 'channels_e2e_not_while_deleting' and tgenabled = 'O') as no_new_ones,
+       has_function_privilege('service_role', 'public.hub_delete_account(uuid, uuid[], uuid[])', 'execute')
+         and has_function_privilege('service_role', 'public.hub_delete_account_look(text, uuid)', 'execute') as the_script_may,
+       exists (select 1 from pg_proc p where p.proname in ('hub_delete_account', 'hub_delete_account_look', 'e2e_sole_manager', 'e2e_managers')
+                and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))) as others_may,
+       has_function_privilege('authenticated', 'public.e2e_outdated(uuid)', 'execute') as people_ask,
+       (select count(*) from public.e2e_channels ec join public.e2e_grants g on g.channel_id = ec.channel_id and g.epoch = ec.epoch
+         cross join jsonb_array_elements(convert_from(private.e2e_bytes(g.h), 'UTF8')::jsonb->'roster') m
+         where m->>'kind' = 'person' and not exists (select 1 from auth.users u where u.id = (m->>'id')::uuid)) as gone_with_a_key;
+```
+
+To take it back, first finish or cancel every deletion that is under way: `select user_id from
+private.account_deletions where state = 'running'` has to be empty. Afterwards accounts with 🔒 keys are refused again
+(`e2e_account`), and where one was deleted and the key not changed yet (`gone_with_a_key`, above) nobody is asked
+to any more: have that done first. The page needs no change. A `lock timeout` changes nothing: run it again.
+
+```sql
+-- e2e_account_deletion: take it back
+begin;
+set local lock_timeout = '800ms';
+drop trigger channels_e2e_not_while_deleting on public.channels;
+create or replace function public.e2e_outdated(p_channel_id uuid)
+returns table (ref text, reason text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select x.ref, case when cm.id is null then 'left' else 'keys_changed' end
+    from public.e2e_channels ec
+    join public.e2e_roster x on x.channel_id = ec.channel_id and x.epoch = ec.epoch
+    left join public.channel_members cm on cm.channel_id = x.channel_id and (cm.user_id = x.user_id or cm.agent_id = x.agent_id)
+   where ec.channel_id = p_channel_id and private.e2e_person() is not null and private.can_read_channel(p_channel_id)
+     and (cm.id is null
+          or x.user_id is not null and not exists (select 1 from public.e2e_identities i
+               where i.user_id = x.user_id and i.retired_at is null and i.enc = x.enc and i.sig = x.sig)
+          or x.agent_id is not null and not exists (select 1 from public.e2e_bot_keys k
+               join public.connectors c on c.id = k.connector_id and c.status <> 'revoked'
+               join public.connector_credentials t on t.id = k.credential_id and t.revoked_at is null
+              where k.agent_id = x.agent_id and k.device = x.device and k.retired_at is null and k.enc = x.enc and k.sig = x.sig))
+   order by x.ref;
+$$;
+-- The other two as they were: the changed parts back, then compared with the ones before the migration.
+do $do$
+declare
+  f record;
+  def text;
+begin
+  for f in select * from (values
+    ('public.hub_delete_account_look(text,uuid)', $q$,
+    'e2e_channels', (select coalesce(jsonb_agg(to_jsonb(s) order by s.workspace, s.name, s.channel_id), '[]') from private.e2e_sole_manager(u) s),
+    'e2e_rekey', (select coalesce(jsonb_agg(jsonb_build_object(
+               'channel_id', c.id, 'name', c.name, 'workspace', w.name,
+               'managers', (select count(*) from private.e2e_managers(c.id) m (id) where m.id <> u))
+               order by w.name, c.name, c.id), '[]')
+             from public.e2e_channels ec
+             join public.e2e_roster x on x.channel_id = ec.channel_id and x.epoch = ec.epoch and x.user_id = u
+             join public.channels c on c.id = ec.channel_id
+             join public.workspaces w on w.id = c.workspace_id and w.owner_id <> u
+            where c.id not in (select s.channel_id from private.e2e_sole_manager(u) s)))$q$, $q$)$q$),
+    ('public.hub_delete_account(uuid,uuid[],uuid[])', $q$  if exists (select 1 from unnest(given) g (id)
+$q$, $q$  if private.used_e2e(p_user_id) then
+    raise exception 'e2e_account: this account has used end-to-end encrypted channels, see docs/account-deletion.md' using errcode = '55000';
+  end if;
+  if exists (select 1 from unnest(given) g (id)
+$q$),
+    ('public.hub_delete_account(uuid,uuid[],uuid[])', $q$  -- Before the events: a bot's call on a task holds its channel and then wants them. All 🔒 channels of the
+  -- workspaces that stay too, not only those the person is in: a roster on its way (private.e2e_store_grant)
+  -- holds its channel, and may be the one that lets them in, or that makes somebody else manage it.
+  perform 1 from public.channels ch
+    where ch.workspace_id = any (gone) or ch.e2e and ch.workspace_id = any (touched)
+    order by ch.id for no key update;
+  select jsonb_agg(to_jsonb(s) order by s.workspace, s.name, s.channel_id) into stuck from private.e2e_sole_manager(p_user_id) s;
+  if stuck is not null then
+    raise exception 'e2e_sole_manager: 🔒 channels that only this account manages need another manager or have to be deleted first'
+      using errcode = '55000', detail = stuck::text;
+  end if;
+$q$, $q$  -- Before the events: a bot's call on a task holds its channel and then wants them.
+  perform 1 from public.channels ch where ch.workspace_id = any (gone) order by ch.id for no key update;
+$q$),
+    ('public.hub_delete_account(uuid,uuid[],uuid[])', $q$  stuck jsonb;
+$q$, $q$$q$)
+  ) v (signature, is_now, was) loop
+    def := pg_get_functiondef(f.signature::regprocedure);
+    if length(def) - length(replace(def, f.is_now, '')) <> length(f.is_now) then
+      raise exception '% has changed since', f.signature;
+    end if;
+    execute replace(def, f.is_now, f.was);
+  end loop;
+  for f in select * from (values
+    ('public.e2e_outdated(uuid)', '4983ae18a7cc51a1ef40b7d898afc26c'),
+    ('public.hub_delete_account_look(text,uuid)', '10a3ee5ddd63690a68283a4ae21ccf2d'),
+    ('public.hub_delete_account(uuid,uuid[],uuid[])', 'c2d16661558c2a038e9a62b5372fa86c')) v (signature, stamp) loop
+    if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = f.signature::regprocedure) <> f.stamp then
+      raise exception '% is not as it was before', f.signature;
+    end if;
+  end loop;
+end;
+$do$;
+drop function private.e2e_sole_manager(uuid), private.e2e_managers(uuid);
+delete from supabase_migrations.schema_migrations where version = '20261227080000';
+commit;
+```
+
+`tests/e2e_account_deletion_migration.py` runs these three on a scratch database.
+
 ## Hub functions
 
 All `public.hub_*` functions are `SECURITY INVOKER` and executable only by
@@ -902,7 +1057,7 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   | `hub_archive_channel`, `hub_delete_channel` (`channel_to_manage`) | workspace, channel, events, tasks, assignments |
   | `hub_rename_agent`, `hub_set_agent_face`, its icon, `hub_set_bot_duty`, `hub_set_bot_permission`, `hub_resume_agent`, `hub_delete_agent` | workspace, bot, connectors |
   | `hub_set_bot_audience`, `hub_set_human_only` (`bot_and_waiting`) | events that wait for the bot, bot |
-  | `hub_delete_account` | workspaces, tokens, channels, events, then all that goes |
+  | `hub_delete_account` | workspaces, tokens, channels (those that go, and every 🔒 one of the workspaces it leaves), events, then all that goes |
   | `plan_sweep`, a bot that reaches its plan's limit | bots; events and assignments that are not in use |
   | `hub_sweep`, `hub_task_sweep` | what is not in use, the rest the next minute |
   | `messages_seal`, `messages_unseal` | rows of one table for each call |
@@ -1157,10 +1312,12 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/m
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_passkeys.sql  # rolled back; who may keep a copy of their 🔒 keys for a passkey, how many, and what makes them go
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_account_deletion.sql  # rolled back; deleting an account with 🔒 keys: who hands a channel over first, what the others can do, what goes with the account
+python3 supabase/tests/e2e_account_deletion_migration.py  # that migration taken back and applied again, as this file says; set PSQL to change the connection
 tests/e2e/.venv/bin/python tests/e2e/database.py    # real keys: the web module and the connector's talk through the database; leaves its rows; set PSQL to change the connection. tests/e2e/run.sh makes .venv
 bash supabase/tests/connect_code_race.sh            # two sessions exchange one code; set PSQL to change the connection
 python3 supabase/tests/member_removal_race.py       # removing someone while they connect a bot; set PSQL to change the connection
-bash supabase/tests/account_deletion_race.sh        # deleting an account while it joins, connects or is renamed; set PSQL to change the connection
+bash supabase/tests/account_deletion_race.sh        # deleting an account while it joins, connects, is renamed, or a 🔒 channel's roster changes; set PSQL to change the connection
 python3 supabase/tests/approval_race.py            # two people decide one request; set PSQL to change the connection
 python3 supabase/db_functions.py check              # function files match the database; set PSQL to change the connection
 python3 supabase/tests/db_functions.py              # the tool for those files; set PSQL to change the connection
@@ -1229,6 +1386,8 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mention_people.py      # a bot and a person call people with <@USER_ID>, over the api, MCP and the page's way; the hourly limit
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_e2e_pro.py             # signed-in people call it themselves: refused without a plan, by every way in; a plan that ended keeps the channel
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_e2e_account_deletion.py  # scripts/delete-account.py on accounts with 🔒 keys, with the real Auth: what the operator is shown, and what the person's own token still reads. Set PSQL and MAILPIT_URL to change the connection
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
 deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
 ```
