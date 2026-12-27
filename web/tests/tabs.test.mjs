@@ -100,7 +100,7 @@ function tab(W, { session = ANN, at = "", stored = {}, closed = false } = {}) {
     };
     let tell;
     const list = () => { const me = T.session?.user.id, all = seen(B, me, "workspaces").map((w) => ({ id: w.id, name: w.name, mine: w.owner_id === me, news: false })); return { max_owned: 5, owned: all.filter((w) => w.mine).length, workspaces: all }; };
-    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) }, rpc: async (fn) => ({ data: fn === "my_workspaces" ? list() : [], error: null }),
+    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) }, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: fn === "my_workspaces" ? list() : [], error: null }),
       channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, realtime: { setAuth: async () => {} },
       auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
     const fetch = async (address, { body } = {}) => {

@@ -1,13 +1,18 @@
 // "🔒 頻道" in the account window: making keys, the recovery code, and opening them on another
-// device; secret-rooms.js adds the channels. app.js loads this only for an account the server lets use it.
-import { t, parts, say } from "./i18n.js";
+// device, also with a passkey; secret-rooms.js adds the channels. app.js loads this only for an account the server lets use it.
+import { t, parts, say, date } from "./i18n.js";
 import { Vault } from "./e2e/vault.js";
+import { ask as askPasskey } from "./e2e/prf.js";
 import { roomPages, WHY } from "./secret-rooms.js";
 
 const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.code.wrong" };
+// Why a passkey was not let open the keys. The server's refusals start with a word: "e2e_limit: ...".
+const REFUSED = { e2e_limit: "e2e.passkey.why.moved", e2e_malformed: "e2e.passkey.why.moved", e2e_identity_changed: "e2e.passkey.why.keys",
+  e2e_passkey_gone: "e2e.passkey.why.gone", e2e_off: "e2e.passkey.why.off", PGRST202: "e2e.passkey.why.off" };
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, openSheet, closeSheet, friendly, toast,
-// changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
+// held (the passkey they signed in with, { passkey, prf }, or null), gone (whether they have left since), passkeysOn (whether
+// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
 export const openSecret = (app) => new Secret(app).start();
 
 // On the login page: keys that are still here, and a way to take them off this device.
@@ -23,6 +28,15 @@ export async function leftKeys({ el, ask, toast, friendly }) {
   return box;
 }
 
+// Before signing out, when Secret isn't there to ask: its loading failed, or the server never answered.
+export const leaveKeys = async (user, app, words = "e2e.out.text", known = false) => {
+  // known: whether there were some. Storage that can't be read has otherwise given none.
+  if (!await Vault.owners().then((all) => all.includes(user), () => known)) return true;
+  if (!await app.ask(t("e2e.out.ask"), t(words), t("side.signout"), false)) return false;
+  try { await Vault.leave(user); } catch (e) { app.toast(t("e2e.out.failed", { why: app.friendly(e) }), 8000); return false; }
+  return true;
+};
+
 const SLOW = 1500; // ms before a button that says yes can be pressed
 
 class Secret {
@@ -31,6 +45,9 @@ class Secret {
     this.friendly = (e) => this.why(e) ?? app.friendly(e);
     this.vault = new Vault(app.sb, app.user, (id) => this.lookAgain(id));
     this.over = false; // signed out: nothing that was still on its way may draw
+    // passkeys that came with what can open the keys: `held` from signing in, `asked` from a button in this
+    // window, for as long as it is open. Neither is stored, and both go as soon as they have been of use.
+    this.asked = null;
   }
   async start() {
     const { el } = this;
@@ -46,7 +63,10 @@ class Secret {
     // When the finger that is down went down, for buttons that must not be pressed by accident (slow()).
     this.sheet.addEventListener("pointerdown", () => { this.down = performance.now(); }, true);
     this.sheet.addEventListener("click", () => { this.down = null; });
-    this.sheet.addEventListener("close", () => { this.vault.drop(); this.body.replaceChildren(); this.page = null; if (!this.busy) this.then = null; });
+    this.sheet.addEventListener("close", () => { this.vault.drop(); this.asked = null; this.asking?.abort(); this.body.replaceChildren(); 
+      const { page } = this; this.page = null;
+      if (page === "renewed") this.goOn(true); else if (!this.busy) this.then = null; // that page was the last thing in the way
+    });
     document.getElementById("me-account").after(this.row);
     document.body.append(this.sheet);
     await this.reload();
@@ -54,20 +74,35 @@ class Secret {
   }
   async reload() {
     this.failed = null;
-    try { await this.vault.load(); } catch (e) { this.failed = e; this.vault.rooms = null; }
-    if (!this.over) { this.drawRow(); this.changed(); }
+    try {
+      await this.vault.load();
+      if (this.held && this.vault.state === "locked" && !this.tried && await this.openHeld()) { await this.vault.load(); if (!this.over && !this.gone?.()) this.toast(t("e2e.opened")); }
+    } catch (e) { this.failed = e; this.vault.rooms = null; }
+    // With keys here, right or old, it is of no use any more. Without, the recovery code can still let it open them.
+    if (!this.failed && ["ready", "replaced"].includes(this.vault.state)) this.held = null;
+    if (!this.over) { this.drawRow(); this.changed(); this.copied?.(); }
   }
+  // Signed in with a passkey that opens the keys: nothing else is needed. If not, everything goes on with the recovery code.
+  async openHeld() {
+    this.tried = true;
+    try { return await this.vault.openWith(this.held, () => !this.over && !this.gone?.()); }
+    catch (e) { console.warn("🔒", e?.code ?? e?.name); return false; }
+  }
+  // For the list of passkeys: the ids of those that open the keys, or null when there is no telling.
+  opens() { return this.failed || !this.vault.copies ? null : new Set(this.vault.copies.map((c) => c.passkey_id)); }
+  // One of them was deleted there, and its copy with it.
+  async lookCopies() { await this.vault.readCopies(); if (!this.over) { this.redraw(); this.changed(); this.copied?.(); } }
   // What a refusal of the encryption says to a person, or null for any other error.
   why(e) { return e?.name === "E2EError" ? t(WHY[e.code] ?? "e2e.why.other") : e?.name === "StaleError" ? t("e2e.why.tab") : null; }
-  stop() { this.over = true; this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
-  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "room_compare"].includes(this.page)) this.show(this.page); } // a code that is shown stays: nothing else has it
+  stop() { this.over = true; this.held = this.asked = null; this.asking?.abort(); this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
+  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare"].includes(this.page)) this.show(this.page); } // a code that is shown stays: nothing else has it
 
   drawRow() {
     const { el } = this, state = this.failed ? "failed" : this.vault.state, had = this.row.contains(document.activeElement);
     this.row.replaceChildren(
       el("span", {}, el("span", { id: "me-e2e-title" }, t("e2e.title"), " ", el("span", { class: "pill" }, t("e2e.trial"))),
-        el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${state}`))),
-      el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${state}`)));
+        el("small", {}, this.failed ? t("e2e.state.failed", { why: this.friendly(this.failed) }) : t(`e2e.state.${this.byPasskey(state)}`))),
+      el("button", { type: "button", class: "small-btn", onclick: () => (this.failed ? this.reload() : this.open()) }, t(this.failed ? "retry" : `e2e.go.${this.byPasskey(state)}`)));
     if (had) this.row.querySelector("button").focus();
   }
   // `then`: where to go once the keys are here, for a window that opened this one over itself.
@@ -92,32 +127,35 @@ class Secret {
 
   // ---- the pages of the window ----
   show(page, ...more) {
+    this.asking?.abort();
+    if (["ready", "check", "passkey"].includes(page)) this.asked = null; // gone back
     this.page = page;
-    this.heading.replaceChildren(...(page.startsWith("room_") ? [this.el("span", { class: "i i-lock" }), ` ${this.channelName(this.room)}`] : [t("e2e.title")]));
+    this.heading.replaceChildren(...(page.startsWith("room_") ? [this.el("span", { class: "i i-lock" }), ` ${this.channelName(this.room)}`] : [t(page === "renewed" ? "e2e.renewed" : "e2e.title")]));
     this.body.replaceChildren(...this[`page_${page}`](...more).filter(Boolean));
     this.body.scrollTop = 0;
   }
   // A form with one box for the code. `then` gets what was typed, and the box is emptied.
-  // The other codes, those of channels, have a note of their own and small letters.
-  codeForm(label, yes, then, after = null, other = null) {
+  // The other codes, those of channels, have a note of their own and small letters. more: what else stands over the
+  // button, and whether the page has another one that comes first.
+  codeForm(label, yes, then, after = null, other = null, { more = [], second = false, why: whyOf = this.friendly } = {}) {
     const { el } = this;
     const box = el("input", { type: "text", required: true, autocomplete: "off", autocapitalize: other ? "off" : "characters", autocorrect: "off", spellcheck: "false", "aria-describedby": "e2e-never",
       placeholder: other?.holder ?? "XXXX-XXXX-…", class: `e2e-code-box${other ? "" : " caps"}` });
-    const msg = el("p", { class: "error", role: "alert" }), go = el("button", { class: "primary wide" }, yes);
+    const msg = el("p", { class: "error", role: "alert" }), go = el("button", { class: second ? "wide" : "primary wide" }, yes);
     return el("form", { onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = this.busy = true; say(msg, () => "");
       try { await then(box.value); box.value = ""; if (!this.over) after?.(); }
       catch (err) {
-        const key = RECOVERY[err.code], why = () => key ? t(key) : t("save.failed", { why: this.friendly(err) });
+        const key = RECOVERY[err.code], why = () => key ? t(key) : t("save.failed", { why: whyOf(err) });
         if (!this.over) { if (msg.isConnected) say(msg, why); else this.toast(why()); } // gone back meanwhile: said over the page they are on
       }
       go.disabled = this.busy = false;
-    } }, el("label", { class: "field" }, label, box), other?.note ?? this.never(), msg, go);
+    } }, el("label", { class: "field" }, label, box), other?.note ?? this.never(), ...more, msg, go);
   }
   // A button that comes up where another one was just pressed: a second press of that one must not reach it.
-  slow(label, press) {
-    const button = this.el("button", { type: "button", class: "primary wide", disabled: true, onclick: (e) => {
+  slow(label, press, kind = "primary wide") {
+    const button = this.el("button", { type: "button", class: kind, disabled: true, onclick: (e) => {
       if (e.detail && this.down !== null && this.down < ready) return; // begun before it could be pressed
       press(button);
     } }, label);
@@ -145,11 +183,11 @@ class Secret {
       if (this.over || !this.sheet.open || ![from, "code"].includes(this.page)) this.vault.drop(); else this.show("code", code);
     } catch (err) { this.toast(t("save.failed", { why: this.friendly(err) })); e.target.disabled = false; }
   } }, yes); }
-  done(said) {
+  done(said, ms) {
     if (this.failed) { this.then = null; this.shut(); this.toast(t("e2e.kept.failed", { why: this.friendly(this.failed) }), 8000); return; } // the row and the channel offer to try again
     if (this.vault.state === "ready") this.goOn(this.sheet.open);
     else { this.show(this.vault.state); this.heading.focus(); }
-    this.toast(said);
+    this.toast(said, ms);
   }
   // Nothing is left to do with the keys, so what comes next is not behind this window: whoever waits, the
   // settings it was opened from, or the open channel, which a new device may have to check first.
@@ -166,22 +204,139 @@ class Secret {
   }
 
   // Kept first, then read: what goes wrong after that doesn't mean that the code was wrong.
-  async keep(save) { await save(); if (!this.over) await this.reload(); }
+  async keep(save, worked = () => true) { await save(); if (!this.over && worked()) await this.reload(); }
+
+  // ---- opening them with a passkey ----
+  // Set up elsewhere, and there is a passkey that may open them, other than the one they came with: said in the texts.
+  byPasskey(state) { return state === "locked" && this.passkeyWay() ? "locked.passkey" : state; }
+  // Also beside one that was tried: the copies of another one can still open them. Keys that are here change only with the code.
+  passkeyWay() { const { key } = this; return this.vault.state === "locked" && !!globalThis.PublicKeyCredential && !!this.vault.copies?.some((c) => !key || c.backup?.passkey !== key.passkey); }
+  get key() { return this.vault.copies ? this.asked ?? this.held : null; } // no copies to be had: as if there were no passkeys
+  // Under the box for the code: from now on this passkey opens them too. Without one at hand, as after signing in by
+  // mail, a button that asks for it (offer) and then gives way to that. fresh: for keys that are only being made.
+  alsoPasskey(save, said, saidBoth, { fresh = false, offer = true } = {}) {
+    const { el } = this, box = el("input", { type: "checkbox" }), place = el("div", { class: "e2e-also", hidden: true });
+    let failed = null, wants = false, key = null;
+    box.checked = true; box.setAttribute("aria-describedby", "e2e-reads e2e-full"); // who can read then, and which one goes
+    const has = (one) => {
+      const old = fresh ? null : this.vault.oldestOf(one);
+      key = one; place.hidden = false;
+      place.replaceChildren(...[el("label", { class: "check" }, box, el("span", {}, t("e2e.passkey.also"))), this.reads(), old && this.fullNote(old)].filter(Boolean));
+    };
+    if (this.key) has(this.key);
+    else if (offer) this.anyPasskey().then((any) => {
+      if (any && !key) { place.append(...this.passkeyBtn(t("e2e.passkey.too"), (held) => { this.asked = held; has(held); box.focus(); }, "small-btn")); place.hidden = false; }
+    });
+    return {
+      more: [place],
+      then: (typed) => this.keep(async () => {
+        this.asking?.abort(); // the code came first
+        wants = !!key && box.checked;
+        failed = await save(typed, wants ? key : null);
+        this.held = this.asked = null; // used, or not wanted
+      }),
+      after: () => failed ? this.done(t("e2e.passkey.notadded", { why: this.whyNot(failed) }), 10000) : this.done(t(wants ? saidBoth : said)),
+    };
+  }
+  // Whether this account has a passkey that could be asked for. null when that can't be told, or they are off.
+  async anyPasskey() {
+    if (!this.vault.copies || !globalThis.PublicKeyCredential) return null;
+    try { return await this.passkeysOn?.() ? (await this.sb.auth.passkey.list()).data.length > 0 : null; } catch { return null; }
+  }
+  reads() { return this.el("p", { class: "help", id: "e2e-reads" }, t("e2e.passkey.reads")); }
+  fullNote(old) { return this.el("p", { class: "help", id: "e2e-full" }, t("e2e.passkey.full", { day: date(old.created_at, { year: "numeric", month: "short", day: "numeric" }) })); }
+  // Why a passkey didn't come to use. Never what the error holds, only words for its kind. "" when they closed the window.
+  whyNot(e) {
+    const code = e?.code ?? "", key = REFUSED[/^e2e_\w+/.exec(e?.message ?? "")?.[0]] ?? REFUSED[code];
+    if (key) return t(key);
+    if (code === "ERROR_CEREMONY_ABORTED") return "";
+    if (e?.cause?.name === "NotAllowedError" || /^ERROR_AUTHENTICATOR_/.test(code)) return t("e2e.passkey.stopped");
+    if (/^webauthn_challenge_/.test(code)) return t("passkeys.slow");
+    if (code === "passkey_disabled" || /^ERROR_/.test(code)) return t("e2e.passkey.off");
+    return this.friendly(e);
+  }
+  // Asks for a passkey. `then` gets it, and gives what there is to say when that was not enough.
+  passkeyBtn(label, then, look = "primary wide") {
+    const { el } = this, msg = el("p", { class: "error", role: "alert" });
+    const go = el("button", { type: "button", class: look, onclick: async () => {
+      if (this.busy) return;
+      const mine = this.asking = new AbortController(), here = () => !this.over && !mine.signal.aborted && this.sheet.open;
+      go.disabled = true; say(msg, () => "");
+      try {
+        const { held } = await askPasskey(this.sb, { signal: mine.signal });
+        const words = !here() ? null : held ? await then(held, here) : () => t("e2e.passkey.none");
+        if (words && here()) say(msg, words);
+      } catch (e) { if (here()) say(msg, () => this.whyNot(e)); }
+      if (this.asking === mine) this.asking = null;
+      go.disabled = false;
+      if (here() && go.isConnected) go.focus(); // disabled, it had lost it
+    } }, label);
+    return [go, msg];
+  }
+  // The same as with the code from here on: kept, read again, and on to what is left to check.
+  async openAsked(held, here) {
+    this.busy = true;
+    try {
+      let opened = false;
+      await this.keep(async () => { opened = await this.vault.openWith(held, here); }, () => opened);
+      if (this.over) return null;
+      if (opened) { this.held = this.asked = null; this.busy = false; this.done(t("e2e.opened")); return null; }
+    } finally { this.busy = false; }
+    if (this.vault.state !== "locked") return () => t("e2e.locked.unopened");
+    if (here()) { this.asked = held; this.show("locked"); this.heading.focus(); } // which says why, and offers to let it
+    return null;
+  }
 
   page_new() {
     return [this.leaveBack(), this.el("p", {}, t("e2e.new.lead")), this.el("div", { class: "e2e-facts" }, this.protects()), this.el("p", { class: "help" }, parts("e2e.trial.note")), this.start_(t("e2e.new.go"))];
   }
   page_code(code) {
-    const { el } = this;
+    const { el } = this, old = [...this.opens() ?? []]; // passkeys that open the keys these ones take the place of
+    const also = old.length ? this.instead(old) : this.alsoPasskey((typed, held) => this.vault.finish(typed, held), "e2e.made", "e2e.made.also", { fresh: true });
     return [this.leaveBack(), el("p", {}, parts("e2e.code.lead")),
       el("div", { class: "e2e-code", translate: "no" }, el("code", {}, code.split("-").map((four, i, all) => el("span", {}, i < all.length - 1 ? `${four}-` : four))), this.copyChip(code, "code")),
       el("p", { class: "help" }, parts("e2e.code.lost")),
-      this.codeForm(t("e2e.code.again"), t("e2e.code.done"), (typed) => this.keep(() => this.vault.finish(typed)), () => this.done(t("e2e.made")))];
+      this.codeForm(t("e2e.code.again"), t("e2e.code.done"), also.then, also.after, null, also)];
+  }
+  // New keys where passkeys opened the old ones: those are to be replaced, so none is offered here, and a last page says how.
+  instead(old) {
+    const names = this.namesOf(old); // asked for now, so that the page has them when it comes
+    return {
+      then: (typed) => this.keep(async () => { await this.vault.finish(typed); this.held = this.asked = null; }),
+      after: () => {
+        if (this.failed || this.vault.state !== "ready") { this.done(t("e2e.made")); return; }
+        if (!this.sheet.open) { this.goOn(false); this.toast(t("e2e.renewed.toast"), 10000); return; } // gone back while they were saved
+        this.show("renewed", names); this.heading.focus();
+      },
+    };
+  }
+  // [] when that can't be told.
+  async namesOf(ids) {
+    try { return (await this.sb.auth.passkey.list()).data.filter((x) => ids.includes(x.id)).map((x) => x.friendly_name || "Passkey"); } catch { return []; }
+  }
+  page_renewed(names) {
+    const { el } = this, which = el("div", { class: "e2e-old", hidden: true });
+    names.then((all) => {
+      which.hidden = !all.length;
+      which.replaceChildren(el("p", {}, t("e2e.renewed.which")), el("ul", { class: "e2e-list" }, all.map((name) => el("li", {}, name))));
+    });
+    return [el("p", {}, t("e2e.renewed.lead")), which,
+      el("ol", { class: "e2e-list" }, ["e2e.renewed.delete", "e2e.renewed.device", "e2e.renewed.add", "e2e.renewed.let"].map((k) => el("li", {}, parts(k)))),
+      el("p", { class: "help" }, t("e2e.renewed.until")),
+      this.slow(t("e2e.renewed.go"), () => {
+        const { then } = this;
+        this.page = null; this.shut(); // not on to what came next: that waits under the settings
+        then?.(true); this.toPasskeys();
+      }),
+      this.slow(t("e2e.renewed.later"), () => this.shut(), "wide")]; // this page comes only once
   }
   page_locked() {
-    const { el } = this;
-    return [this.leaveBack(), el("p", {}, t("e2e.locked.lead")),
-      this.codeForm(t("e2e.code.enter"), t("e2e.locked.go"), (typed) => this.keep(() => this.vault.restore(typed)), () => this.done(t("e2e.opened"))),
+    const { el, key } = this, way = this.passkeyWay(), also = this.alsoPasskey((typed, held) => this.vault.restore(typed, held), "e2e.opened", "e2e.opened.also", { offer: !way });
+    // It has a copy and it is still locked here: that copy didn't open.
+    const lead = way ? (key ? "e2e.locked.other.lead" : "e2e.locked.passkey.lead") : !key ? "e2e.locked.lead" : this.vault.copiesOf(key).length ? "e2e.locked.unopened" : "e2e.locked.held";
+    return [this.leaveBack(), el("p", {}, t(lead)),
+      way && el("div", { class: "e2e-way" }, this.passkeyBtn(t(key ? "e2e.passkey.other" : "e2e.passkey.open"), (held, here) => this.openAsked(held, here)), el("p", { class: "e2e-or" }, t("e2e.or"))),
+      this.codeForm(t("e2e.code.enter"), t(way ? "e2e.locked.go.code" : "e2e.locked.go"), also.then, also.after, null, { more: also.more, second: way }),
       el("button", { type: "button", class: "link-btn", onclick: () => this.show("renew") }, t("e2e.lost.go"))];
   }
   page_replaced() {
@@ -190,10 +345,15 @@ class Secret {
   page_ready() {
     const { el } = this, number = el("code", { class: "e2e-number", translate: "no" });
     this.vault.number().then((n) => this.drawNumber(number, n), () => { number.textContent = "—"; });
+    // Where the server has no place for the copies yet, or passkeys are off, there is nothing to offer.
+    const passkey = el("button", { type: "button", class: "small-btn", hidden: true, onclick: () => this.show("passkey") }, t("e2e.passkey.go"));
+    // Without a passkey there is nothing to pick: it says to add one first.
+    const first = el("p", { class: "help", hidden: true }, t("e2e.passkey.first"));
+    this.anyPasskey().then((any) => { passkey.hidden = !any; first.hidden = any !== false; });
     return [el("p", {}, t("e2e.ready.lead")),
       this.fold(t("e2e.number"), t("e2e.number.when"), number, el("p", { class: "help" }, t("e2e.number.help"))),
       this.fold(t("e2e.facts"), null, this.protects()),
-      el("div", { class: "e2e-more" }, el("button", { type: "button", class: "small-btn", onclick: () => this.show("check") }, t("e2e.check.go"))),
+      el("div", { class: "e2e-more" }, el("button", { type: "button", class: "small-btn", onclick: () => this.show("check") }, t("e2e.check.go")), passkey), first,
       el("div", { class: "e2e-last" }, el("button", { type: "button", class: "link-btn", onclick: () => this.show("renew") }, t("e2e.renew.go")), el("p", { class: "help" }, t("e2e.renew.when")))];
   }
   drawNumber(box, n) { box.replaceChildren(...n.split(" ").flatMap((five, i) => [i ? " " : "", this.el("span", {}, five)])); }
@@ -201,10 +361,28 @@ class Secret {
     return [this.back(), this.el("p", {}, t("e2e.check.lead")),
       this.codeForm(t("e2e.code.enter"), t("e2e.check.yes"), (typed) => this.vault.tryCode(typed), () => { this.toast(t("e2e.check.ok")); this.show("ready"); })];
   }
+  // Letting a passkey open them: first the passkey, then the recovery code, since the keys can't be read out here.
+  page_passkey() {
+    return [this.back(), this.el("p", {}, t("e2e.passkey.lead")), this.reads(), this.el("p", { class: "help" }, t("e2e.passkey.code.first")),
+      ...this.passkeyBtn(t("e2e.passkey.pick"), async (held, here) => {
+        if (await this.vault.opens(held)) return () => t("e2e.passkey.already");
+        if (here()) { this.asked = held; this.show("passkey_code"); this.body.querySelector("form input").focus(); }
+        return null;
+      })];
+  }
+  page_passkey_code() {
+    const { asked } = this, old = this.vault.oldestOf(asked);
+    return [this.back("ready"), this.el("p", {}, t("e2e.passkey.code")),
+      this.codeForm(t("e2e.code.enter"), t(old ? "e2e.passkey.replace" : "e2e.passkey.add"), async (typed) => {
+        try { await this.vault.addPasskey(typed, asked); }
+        catch (e) { if (this.asked === asked && this.vault.oldestOf(asked)?.id !== old?.id) this.show("passkey_code"); throw e; } // which one goes is another one now: it says so first
+        finally { if (!this.over) this.copied?.(); }
+      }, () => { this.asked = null; this.toast(t("e2e.passkey.added")); if (this.sheet.open && this.page === "passkey_code") this.show("ready"); }, null, { more: old ? [this.fullNote(old)] : [], why: (e) => this.whyNot(e) })];
+  }
   // New keys, because the code or a device is lost.
   page_renew() {
-    return [this.back(), this.el("p", { class: "warn-box" }, parts("e2e.renew.lead")),
-      this.el("ul", { class: "e2e-list" }, ["e2e.renew.check", "e2e.renew.alone", "e2e.renew.old"].map((k) => this.el("li", {}, parts(k)))),
+    return [this.back(), this.vault.state === "locked" && this.passkeyWay() && this.el("p", {}, parts("e2e.renew.try")), this.el("p", { class: "warn-box" }, parts("e2e.renew.lead")),
+      this.el("ul", { class: "e2e-list" }, ["e2e.renew.check", "e2e.renew.alone", "e2e.renew.old", ...(this.vault.copies?.length ? ["e2e.renew.passkeys"] : [])].map((k) => this.el("li", {}, parts(k)))),
       this.start_(t("e2e.renew.yes"))];
   }
   back(to = this.vault.state) { return this.backBtn(() => this.show(to)); }
@@ -213,11 +391,7 @@ class Secret {
 
   // ---- signing out ----
   // False when the person stays. The keys go first: that needs no network, see docs/e2e-encryption.md.
-  async leave() {
-    if (!["ready", "replaced"].includes(this.vault.state)) return true;
-    if (!await this.ask(t("e2e.out.ask"), t("e2e.out.text"), t("side.signout"), false)) return false;
-    try { await Vault.leave(this.user); } catch (e) { this.toast(t("e2e.out.failed", { why: this.friendly(e) }), 8000); return false; }
-    return true;
-  }
+  // By what is on the device, not by the state: that can't be told when the server didn't answer.
+  leave() { return leaveKeys(this.user, this, this.vault.copies?.length ? "e2e.out.text.passkey" : "e2e.out.text", ["ready", "replaced"].includes(this.vault.state)); }
 }
 Object.defineProperties(Secret.prototype, Object.getOwnPropertyDescriptors(roomPages));

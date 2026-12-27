@@ -67,7 +67,7 @@ async function subscribe(state, hub) {
 const withKey = (work, renew) => work().catch(async (e) => { if (code(e) !== "push_key") throw e; await renew(); return work(); });
 
 // ---- for the person who is signed in ----
-// state: the answer of push_state(). around(): { channel, token, guide } of now. go(channel): opens it.
+// state: the answer of push_state(). around(): { channel, token, guide } of now, channel null while none is seen. go(channel): opens it.
 // has(channel): it is in the workspace that is open here.
 export async function openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings, around, go, has, changed }) {
   let on = kept() === user && can() && Notification.permission === "granted", busy = null, trouble = null, alive = true, asked = Date.now();
@@ -223,7 +223,8 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   const looking = () => !document.hidden && document.hasFocus() && Date.now() - acted < IDLE;
   function seen() {
     const { channel } = around();
-    if (!alive || !channel || !(state.devices > 0) || !looking()) return;
+    if (alive && !channel) return away();
+    if (!alive || !(state.devices > 0) || !looking()) return;
     told = channel; toldAt = Date.now();
     clearTimeout(next); next = setTimeout(seen, EVERY);
     sb.rpc("push_seen", { p_channel_id: channel }).then(() => {}, () => {}); // the next one says it again
@@ -285,9 +286,9 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     // True: a notification says so, and the page needs no sound.
     arrived(forThem, channel) {
       if (forThem.some(Boolean)) { seen(); offer(); }
-      return on && document.hidden && !muted.has(channel) && forThem.every(Boolean);
+      return on && (document.hidden || !around().channel) && !muted.has(channel) && forThem.every(Boolean);
     },
-    looks, // another channel was opened
+    looks, // another channel was opened, or something lies over it
     muteRow,
     open() { draw(); },
     // Before signing out. True when they were on: they stay off if that fails.

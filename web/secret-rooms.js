@@ -26,7 +26,7 @@ export const roomPages = {
   },
 
   // What stands for the state in the texts: keys that wait elsewhere, or that couldn't be read, are not the same as none.
-  barOf(state) { return state !== "nokeys" ? state : this.failed ? "failed" : ["locked", "replaced"].includes(this.vault.state) ? this.vault.state : state; },
+  barOf(state) { return state !== "nokeys" ? state : this.failed ? "failed" : ["locked", "replaced"].includes(this.vault.state) ? this.byPasskey(this.vault.state) : state; },
   // Over the message box, while this person can't write there. null: they can.
   banner(id) {
     const { el } = this, { state } = this.status(id), bar = this.barOf(state);

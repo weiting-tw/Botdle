@@ -87,7 +87,7 @@ function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
       q.update = (x) => { change = x; return q; };
       return q;
     };
-    const usualRpc = (fn) => ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null });
+    const usualRpc = (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null });
     let tell;
     const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) },
       channel: () => { const sub = { filters: [], heard: {}, on: (_e, c, f) => { if (c.filter) sub.filters.push(c.filter); if (c.table) sub.heard[c.table] = { filter: c.filter, f }; return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },

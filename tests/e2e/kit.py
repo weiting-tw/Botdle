@@ -32,6 +32,9 @@ SENT = "2030-01-02T03:04:05.678Z"
 SENT_MS = 1893553445678
 DAY = 24 * 60 * 60 * 1000
 
+PASSKEY = base64.urlsafe_b64encode(b"botdle-e2e test passkey").rstrip(b"=").decode()  # a credential id
+PRF = hashlib.sha256(b"botdle-e2e test only/passkey prf").digest()  # what that passkey gives
+
 DOC = (ROOT / "docs/e2e-format.md").read_text(encoding="utf-8")
 CODES = set(re.findall(r"`([a-z_]+)`", DOC.split("## 7.")[1].split("代碼是介面")[0]))
 
@@ -242,13 +245,20 @@ class Actor:
     def recovery(self, raw=None, outer=None, seed=b"botdle-test-only-20b", **changes):
         """Returns (code, backup) for a fixed recovery code; `changes` replaces fields of the encrypted content."""
         assert len(seed) == 20
+        code = base64.b32encode(seed).decode()
+        return ("-".join(code[i:i + 4] for i in range(0, 32, 4)),
+                {"v": 1, "user": self.id, **self._locked(seed, framed("recovery", self.id), raw, changes), **(outer or {})})
+
+    def passkey_copy(self, raw=None, outer=None, passkey=PASSKEY, prf=PRF, info=None, **changes):
+        """The copy for a passkey; `info` replaces what goes into the key besides the PRF result."""
+        info = info or framed("passkey", self.id, sha256(unb64(passkey)))
+        return {"v": 1, "user": self.id, "passkey": passkey, **self._locked(prf, info, raw, changes), **(outer or {})}
+
+    def _locked(self, seed, info, raw, changes):
         salt, n = sha256(b"salt" + seed)[:16], sha256(b"nonce" + seed)[:12]
         body = canon({"v": 1, "user": self.id, "enc": self.secret["enc"], "sig": self.secret["sig"], **changes})
         body = raw(body) if raw else body
-        ct = AESGCM(hkdf(seed, framed("recovery", self.id), salt)).encrypt(n, body, None)
-        code = base64.b32encode(seed).decode()
-        return ("-".join(code[i:i + 4] for i in range(0, 32, 4)),
-                {"v": 1, "user": self.id, "salt": b64(salt), "n": b64(n), "ct": b64(ct), **(outer or {})})
+        return {"salt": b64(salt), "n": b64(n), "ct": b64(AESGCM(hkdf(seed, info, salt)).encrypt(n, body, None))}
 
 
 def wrap(contact, grant_hash, key):

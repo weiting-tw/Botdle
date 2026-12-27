@@ -28,6 +28,7 @@ let reads = 0;
 globalThis.fetch = w.fetch = async (url) => {
   const u = String(url?.url ?? url), t = u.match(/rest\/v1\/(\w+)/)?.[1];
   if (t === "messages") reads++;
+  if (/rpc\/(task_list|waiting_on_me)/.test(u)) return new Response('{"code":"PGRST202"}', { status: 404 }); // the list of work has a connection of its own: work.test.mjs
   const body = JSON.stringify(t ? rowsOf[t] ?? [] : { workspace: { id: WS, name: "W", owner_id: U } });
   return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
 };
