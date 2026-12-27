@@ -11,7 +11,8 @@ import { signsOut } from "./signs-out.mjs";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const read = (f) => fs.readFileSync(dir + f, "utf8");
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-const until = async (ok) => { for (let i = 0; i < 100; i++) { if (ok()) return true; await wait(30); } return false; };
+// Up to 6 seconds: a send without an answer is only said to have failed after 3 (MAY_GO in app.js).
+const until = async (ok) => { for (let i = 0; i < 200; i++) { if (ok()) return true; await wait(30); } return false; };
 const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 
@@ -265,20 +266,20 @@ async function two(W = browser(world())) {
 }
 
 // ---- a message on its way when the page goes ----
-{ // Safari ends the request before the page is told that it goes
-  const [W, one] = await two(), end = held(), lost = { message: "TypeError: Load failed", code: "" };
+{ // Safari ends the request before the page is told that it goes, and on a phone nothing tells it before that
+  const [W, one] = await two(), end = held(), lost = { message: "TypeError: Load failed", code: "" }; // what supabase-js makes of no answer
+  const failed = (text) => !!one.rows(text)[0]?.querySelector(".out-failed");
   W.next = [{ store: false, answer: end.until }];
-  await one.send("cut off"); one.w.dispatchEvent(new one.w.Event("beforeunload")); one.down = true; end.go(lost); await wait(100);
-  check("the request ends as the page is about to go: not said to have failed", !one.rows("cut off")[0]?.querySelector(".out-failed"), one.info());
+  await one.send("cut off"); one.down = true; end.go(lost); await wait(1000);
+  check("the request ends, and nothing says yet that the page goes: not said to have failed", one.rows("cut off").length === 1 && !failed("cut off"), one.info());
   one.down = false; one.reload(); await one.at("cut off"); await until(() => arrived(W, "cut off").length);
-  check("the next page sends it on, with the same key", arrived(W, "cut off").length === 1 && new Set(sent(W, "cut off").map((m) => m.idempotency_key)).size === 1, JSON.stringify(sent(W, "cut off")));
-  W.next = [{ store: false, answer: Promise.resolve(lost) }];
-  one.w.dispatchEvent(new one.w.Event("beforeunload")); await one.send("no net"); const failed = () => !!one.rows("no net")[0]?.querySelector(".out-failed");
-  check("nothing was on its way as the page was to go: a failure is said at once", await until(failed), one.info());
-  const later = held(); W.next = [{ store: false, answer: later.until }];
-  await one.send("stayed"); one.w.dispatchEvent(new one.w.Event("beforeunload")); later.go(lost);
-  const says = () => !!one.rows("stayed")[0]?.querySelector(".out-failed"); await wait(5000); // as long as the page itself waits
-  check("the page stays after all: then it is said", await until(says), one.info());
+  check("the next page sends it on, with the same key", arrived(W, "cut off").length === 1 && sent(W, "cut off").length === 2 && new Set(sent(W, "cut off").map((m) => m.idempotency_key)).size === 1, JSON.stringify(sent(W, "cut off")));
+  W.next = [{ store: false, answer: lost }];
+  await one.send("stayed");
+  check("the page stays: after a while it is said", await until(() => failed("stayed")), one.info());
+  const no = held(); W.next = [{ store: false, answer: no.until }];
+  await one.send("not allowed"); const from = Date.now(); no.go({ code: "42501", message: "row-level security" }); await until(() => failed("not allowed"));
+  check("a refusal, which has a code, is said at once", failed("not allowed") && Date.now() - from < 1500, `${Date.now() - from} ms ${one.info()}`);
 }
 {
   const [W, one, other] = await two(), h = held(); W.next = [{ before: h.until }];
