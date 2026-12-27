@@ -1873,7 +1873,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   const sent = () => p.calls.filter((r) => r.method() !== "GET" && r.url().includes("/rest/v1/message_reactions"));
   await arrow("mine").click();
   const says = (await about("mine").innerText()).replace(/\s+/g, " ");
-  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已送出 [\d:]+ 處理中 [\d:]+ @coder 看過了 已送出 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Waiting for the bot [\d:]+.* Working [\d:]+.* @coder read it Waiting for the bot [\d:]+.* Read, no reply [\d:]+/).test(says)
+  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已送出 [\d:]+ 處理中 [\d:]+ @coder 看過了 已送出 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
     && await row("mine").evaluate((n) => { const [acts, all, chain] = [":scope > .acts", ".eyes-all", ".chain"].map((s) => n.querySelector(s).getBoundingClientRect()); return acts.bottom <= all.top && all.bottom <= chain.top && all.left >= 0 && all.right <= innerWidth; }), says);
   await shot(b, `eyes-${size}-${locale}-open`);
   await page.waitForTimeout(500);
