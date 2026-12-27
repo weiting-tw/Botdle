@@ -41,9 +41,11 @@ const drawn = createHash("sha256"); for (const i of m.icons) drawn.update(fs.rea
 const sha256 = drawn.digest("hex");
 check("the pictures have a number, and are the ones it was given for: when they change, add one to ?v= and note both here", m.icons.every((i) => i.src.endsWith(`.png?v=${DRAWN.v}`)) && sha256 === DRAWN.sha256, `${m.icons.map((i) => i.src).join()} ${sha256}`);
 // A browser that knows SVG shows that one in the tab, where three bots are too small to be seen.
-for (const page of ["web/index.html", "web/about/index.html", "web/oauth/consent/index.html", "scripts/moved/index.html", "scripts/policies/page.html", "scripts/licenses/page.html"]) {
-  const svg = [...fs.readFileSync(`${dir}../${page}`, "utf8").matchAll(/<link rel="icon" href="([^"]+)" type="image\/svg\+xml">/g)].map((l) => l[1].replace(/^(\.\.\/|\{\{up\}\})+/, ""));
-  check(`${page}: the tab has the picture of one bot`, svg.join() === "icons/tab.svg", svg.join());
+// Each link is followed from where the page is published, so that one folder too few or too many is found.
+for (const [page, ...places] of [["web/index.html", ""], ["web/about/index.html", "about/"], ["web/oauth/consent/index.html", "oauth/consent/"], ["scripts/moved/index.html", "", "about/", "oauth/consent/"], ["scripts/policies/page.html", "privacy/"], ["scripts/licenses/page.html", "licenses/"]]) for (const place of places) {
+  const text = fs.readFileSync(`${dir}../${page}`, "utf8").replaceAll("{{up}}", "../".repeat(place.split("/").length - 1));
+  const links = [...text.matchAll(/<link rel="(icon|apple-touch-icon)" href="([^"]+)"/g)].map(([, , href]) => new URL(href, HOME + place).href);
+  check(`${page}${places.length > 1 ? ` at /${place}` : ""}: the tab has the picture of one bot, and every picture is where the page says`, links.join() === ["favicon.ico", "icons/tab.svg", "icons/apple-touch-icon.png"].map((f) => HOME + f).join() && links.every((l) => fs.existsSync(dir + l.slice(HOME.length))), links.join());
 }
 for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"]) {
   const href = fs.readFileSync(dir + page, "utf8").match(/<link rel="manifest" href="([^"]+)">/)?.[1];
@@ -240,7 +242,7 @@ for (const [name, text] of [
 }
 fault("otp_expired", "Token has expired or is invalid");
 const wrong = await enter("111111");
-check("a wrong code, an old one and a used one: Supabase says the same for all, so it names each", ["不對", "最新", "登入過", "重寄過", "1 小時"].every((x) => wrong.includes(x)), wrong);
+check("a wrong code, an old one and a used one: Supabase says the same for all, so it names both, and what to do", ["不對", "已經失效", "最新那封信", "再寄一次"].every((x) => wrong.includes(x)), wrong);
 check("and another can be entered", step() === "login-code" && !$("login-code-go").disabled && d.activeElement === $("login-digits"));
 check("a used link: says so", (await enter(LINK)).includes("這個登入連結已經失效"));
 fault(undefined, "Email link is invalid or has expired");
@@ -285,7 +287,7 @@ check("which signs in", !await press() && verify.length === 1 && verify[0].token
 await open({ at: OURS }); fault(undefined, "Failed to fetch");
 check("no connection: it can be pressed again", (await press()).includes("沒有登入成功") && step() === "login-link" && !$("login-link-go").disabled);
 fault("otp_expired", "Email link is invalid or has expired"); const over = await press();
-check("signed in with the code before: the link says that it is over, and the address can be entered", ["登入過", "重寄過", "1 小時", "再寄一次"].every((x) => over.includes(x)) && step() === "login-form", over);
+check("signed in with the code before: the link says that it is over, and the address can be entered", ["已經失效", "再寄一次"].every((x) => over.includes(x)) && step() === "login-form", over);
 await open({ at: OURS }); $("login-link-no").click();
 check("or not with this link", step() === "login-form" && !verify.length);
 await open(); await send();

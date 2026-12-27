@@ -365,7 +365,7 @@ check("Ctrl-K opens the panel, and closes it", press("k", { ctrlKey: true }, w.d
 open();
 check("before typing: channels, bots, common functions", titles() === "頻道,Bot,常用功能" && $("search-text").value === "", titles());
 check("4 channels, this one last and marked", texts("c").length === 4 && texts("c")[3].includes("general") && texts("c")[3].includes("目前頻道") && !texts("c").slice(0, 3).join().includes("目前"), texts("c").join("|"));
-check("bots: online, then busy, then offline, with their state in words", rows("b").map((r) => r.id).join() === "hit-b-a4,hit-b-a2,hit-b-a3,hit-b-a1" && ["在線", "忙碌中", "還沒連上", "睡著了"].every((s, i) => texts("b")[i].includes(s)) && rows("b").every((r) => r.querySelector(".face")), texts("b").join("|"));
+check("bots: online, then busy, then offline, with their state in words", rows("b").map((r) => r.id).join() === "hit-b-a4,hit-b-a2,hit-b-a3,hit-b-a1" && ["在線", "忙碌中", "還沒連上", "離線"].every((s, i) => texts("b")[i].includes(s)) && rows("b").every((r) => r.querySelector(".face")), texts("b").join("|"));
 const parts = (r) => [...r.children].slice(2).map((x) => x.textContent).join("|");
 check("a bot of this channel: what pressing the row does; its page has a button of its own", parts(rows("b")[1]) === "在訊息裡叫它" && rows("b")[1].parentElement.querySelector("button.hit-view")?.textContent === "查看", parts(rows("b")[1]));
 check("a bot that is elsewhere: that it is, and apart from it what pressing does", parts(rows("b")[0]) === "不在這個頻道|查看" && !rows("b")[0].closest(".hit-pair"), parts(rows("b")[0]));
@@ -490,7 +490,7 @@ if ($("search-here").getAttribute("aria-pressed") === "true") $("search-here").c
 await find("budget");
 const told = (id) => rows("m").find((r) => r.id === `hit-m-${id}`)?.querySelector(".hit-text").textContent;
 check("English: a found decision is in English, what a person typed is as typed", /^Approved/.test(told("ok")) && /^已核准/.test(told("typed")), `${told("ok")} / ${told("typed")}`);
-check("English: a message that can't be decrypted says so in English", li("lost").querySelector(".text").textContent === "(This message can't be decrypted)", li("lost").textContent);
+check("English: a message that can't be read says so in English", li("lost").querySelector(".text").textContent === "(This can't be read)", li("lost").textContent);
 setLang("zh-Hant");
 delays = [300]; $("search-here").click(); await wait(20);
 authCb("SIGNED_OUT", null); await wait(500);

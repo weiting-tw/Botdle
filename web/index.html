@@ -331,7 +331,6 @@
       <button id="mcp-copy" type="button" class="primary copy" data-i18n="mcp.copy"></button>
       <ul class="notes">
         <li data-i18n="mcp.login"></li>
-        <li data-i18n="mcp.header"></li>
         <li data-i18n="mcp.wake"></li>
       </ul>
       <section class="schedule" aria-labelledby="mcp-schedule-title">
@@ -341,6 +340,7 @@
         <p class="help" data-i18n="schedule.often"></p>
         <p class="help" data-i18n="schedule.try"></p>
       </section>
+      <details class="learn-more"><summary data-i18n="more.about"></summary><div class="notes"><p data-i18n="mcp.header"></p></div></details>
     </div>
 
     <div id="add-pair" hidden>
@@ -351,6 +351,7 @@
       <div id="pair-review" hidden>
         <p data-i18n="pair.check"></p>
         <dl id="pair-info"></dl>
+        <details class="learn-more"><summary data-i18n="more.about"></summary><dl id="pair-more"></dl></details>
         <label class="field"><span data-i18n="pair.display"></span><input id="pair-display"></label>
         <label class="field"><span data-i18n="add.handle"></span>
           <span class="prefixed"><span aria-hidden="true">@</span><input id="pair-handle" pattern="[a-z0-9][a-z0-9_\-]{0,39}" data-i18n-title="add.handle.title" autocapitalize="off" spellcheck="false"></span></label>
@@ -572,8 +573,7 @@
   <form id="delete-form" class="sheet-body" novalidate>
     <h2 id="delete-title"></h2>
     <p id="delete-what" data-i18n="option.delete.what"></p>
-    <p data-i18n="option.delete.more"></p>
-    <p class="help" data-i18n="option.delete.audit"></p>
+    <details id="delete-more" class="learn-more"><summary data-i18n="more.about"></summary><p class="help" data-i18n="option.delete.more"></p><p class="help" data-i18n="option.delete.audit"></p></details>
     <div class="field"><label id="delete-label" for="delete-name" data-i18n="option.delete.type"></label><div id="delete-copy"><b id="delete-channel" translate="no"></b></div><input id="delete-name" aria-labelledby="delete-label delete-channel" maxlength="81" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
     <p id="delete-msg" class="error" role="alert"></p>
     <div class="row"><button id="delete-no" type="button" data-i18n="cancel"></button><button id="delete-yes" class="primary danger" disabled></button></div>

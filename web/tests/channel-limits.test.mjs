@@ -76,8 +76,8 @@ await wait(); sub.status("SUBSCRIBED"); await wait();
 // --- a member looks
 await open("member");
 check("a member sees today's count", text().includes("今天已發 3 則，不限制"), text());
-check("and when it starts over, in which zone and by their own clock", text().includes("UTC 00:00") && text().includes(new Date(RESET).toLocaleTimeString("zh-Hant", { hour: "2-digit", minute: "2-digit", hour12: false })), text());
-check("but has nothing to change it with, and is told who can", $("channel-limits") && !$("channel-limits").querySelector("input, button") && !$("channel-pause") && text().includes("只有 workspace 的擁有者和管理員"), text());
+check("and when it starts over, by their own clock, and that it is theirs", text().includes("你這裡的時間") && !text().includes("UTC") && text().includes(new Date(RESET).toLocaleTimeString("zh-Hant", { hour: "2-digit", minute: "2-digit", hour12: false })), text());
+check("but has nothing to change it with, and is told who can", $("channel-limits") && !$("channel-limits").querySelector("input, button") && !$("channel-pause") && text().includes("只有工作區的擁有者和管理員"), text());
 
 // --- an admin sets the number
 await open("admin");
