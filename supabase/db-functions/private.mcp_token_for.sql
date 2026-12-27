@@ -44,7 +44,7 @@ begin
     raise exception 'unknown OAuth client' using errcode = '28000';
   end if;
 
-  ws := private.mcp_workspace(p_user_id);
+  ws := private.mcp_workspace_for(p_user_id, p_client_id, prev.workspace_id);
   -- No new bot goes into a paused channel: then it starts in none, and people add it.
   select id into gen from public.channels where workspace_id = ws and name = 'general' and paused_at is null;
 

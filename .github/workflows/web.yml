@@ -37,6 +37,10 @@ jobs:
     if: ${{ !inputs.expect_fail || inputs.expect_fail == 'web/tests/browser.mjs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.expect_fail && '["1/1"]' || '["1/2", "2/2"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v6
@@ -49,5 +53,6 @@ jobs:
           engine: chromium
       - run: .github/run-tests.sh node web/tests/browser.mjs
         env:
+          PART: ${{ matrix.part }} # of the parts in that one file; SHARD deals out files
           EXPECT_FAIL: ${{ inputs.expect_fail }}
           EXPECT_TEXT: ${{ inputs.expect_text }}
