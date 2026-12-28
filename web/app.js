@@ -8158,6 +8158,19 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
+// What comes above or among the messages moves their buttons, also the one that is being pressed. Let go where it stood, it
+// is pressed all the same: the browser would give the click to what is there by now, or to nothing.
+let pressOn = null; // the button, and where it stood
+document.addEventListener("pointerdown", (e) => { const btn = e.target.closest?.("#messages button"); pressOn = btn && { btn, box: btn.getBoundingClientRect() }; }, { capture: true, passive: true });
+document.addEventListener("click", (e) => {
+  if (!e.isTrusted) return;
+  const was = pressOn; pressOn = null;
+  if (!was?.btn.isConnected || !e.detail || was.btn.contains(e.target)) return; // no detail: with a key
+  const { btn, box } = was, { clientX: x, clientY: y } = e;
+  if (x < box.left || x > box.right || y < box.top || y > box.bottom) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  btn.click();
+}, true);
 $("messages").addEventListener("touchstart", swipeStart, { passive: true });
 $("messages").addEventListener("click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Zoomed in, a finger moves the page over the messages too (style.css).

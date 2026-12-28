@@ -3811,6 +3811,28 @@ await part("pressed while drawn, a bot's new name", {}, async (b) => {
   check("pressed: with the name as it is now", await field.inputValue() === "Coder 2", await field.inputValue());
 });
 
+// Something comes above or among the messages while the button is down, and it is let go beside it: the click still counts.
+await part("pressed while it moves, a message that was not sent", { fine: CHAT.fine, answers: CHAT.answers }, async (b) => {
+  const { page, $, p, call } = b, row = $("#messages .msg.out"), again = row.locator("button").first();
+  p.tables.messages.length = 1; // few enough that all of them move
+  await enter(b);
+  const sent = () => call("POST", "/rest/v1/messages").length, top = async () => (await again.boundingBox()).y;
+  p.down = true;
+  await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
+  const tip = () => page.evaluate(() => { document.getElementById("passkey-tip").hidden = false; });
+  const news = () => arrive(p, { ...p.tables.messages[0], id: "came", body: "剛好有人說話", created_at: iso() });
+  for (const [what, move, aside, counts] of [["a line comes above", tip, 0, true], ["a message comes in", news, 0, true], ["let go somewhere else", () => {}, 300, false]]) {
+    const { x, y, width, height } = await again.boundingBox(), at = [x + width / 2, y + height / 2], before = sent();
+    await page.mouse.move(...at); await page.mouse.down();
+    await move();
+    if (counts) check(`pressed: ${what}: the button is not under the pointer any more`, await until(async () => Math.abs(await top() - y) > height / 2, 3000), [y, await top()]);
+    else await page.mouse.move(at[0] + aside, at[1]);
+    await page.mouse.up();
+    check(`pressed: ${what}: ${counts ? "it is sent again" : "it is not"}`, counts ? await until(() => sent() === before + 1, 2000) : (await page.waitForTimeout(300), sent() === before), sent() - before);
+    await $(".out-failed").waitFor(); // refused again
+  }
+});
+
 // A browser says "change" of a field that goes away while it is typed in.
 await part("a bot taken out while its duty is typed", {}, async (b) => {
   const { page, $, p } = b;
