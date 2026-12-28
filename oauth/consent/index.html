@@ -10,11 +10,11 @@
 <link rel="icon" href="../../icons/tab.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
 <link rel="manifest" href="../../icons/site.webmanifest">
-<script src="../../v101/theme.js"></script>
+<script src="../../v102/theme.js"></script>
 <!-- As on the main page: nothing is drawn before the words are there. -->
-<script type="module" blocking="render" src="../../v101/i18n.js"></script>
-<link rel="stylesheet" href="../../v101/style.css">
-<link rel="stylesheet" href="../../v101/oauth/consent/consent.css">
+<script type="module" blocking="render" src="../../v102/i18n.js"></script>
+<link rel="stylesheet" href="../../v102/style.css">
+<link rel="stylesheet" href="../../v102/oauth/consent/consent.css">
 </head>
 <body>
 <div class="brand"><span class="face f1 e0" aria-hidden="true"><i></i><i></i></span><b>Botdle</b></div>
@@ -22,12 +22,13 @@
   <h1 id="title" data-i18n="loading"></h1>
   <div id="details" hidden>
     <dl id="info"></dl>
-    <fieldset id="place" aria-describedby="place-msg" hidden><legend data-i18n="oauth.place.pick"></legend>
+    <fieldset id="place" aria-describedby="place-msg" hidden><legend></legend>
       <p id="place-msg" class="error" role="alert"></p>
       <div id="places"></div>
+      <div id="moves" aria-live="polite"></div>
     </fieldset>
     <p id="place-note" hidden></p>
-    <p id="lead" data-i18n="oauth.lead"></p>
+    <p id="lead"></p>
     <ul id="points">
       <li data-i18n="oauth.point2"></li>
       <li data-i18n="oauth.point3"></li>
@@ -44,7 +45,7 @@
   <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label"></select></label>
 </main>
 <!-- No module, and before consent.js: see supabase.js. -->
-<script defer src="../../v101/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="../../v101/oauth/consent/consent.js"></script>
+<script defer src="../../v102/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="../../v102/oauth/consent/consent.js"></script>
 </body>
 </html>
