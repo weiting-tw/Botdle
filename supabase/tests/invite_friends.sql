@@ -231,7 +231,16 @@ begin
   perform pg_temp.person('asks@example.test', p_opening => r->>'opening');
   got := concat_ws('/', got, pg_temp.open(c, 'asks@example.test'));
   got := concat_ws('/', got, (select count(*) from private.invite_openings o join private.invite_codes x on x.id = o.code_id where x.label = 'lost2'));
-  if got <> 'ok/too_many/3/off/off/off/ok/used_up/42501 invite_required/ok/1' then failures := failures || format('the api lost its answer: the account counts as one that the code made (%s)', got); end if;
+  -- And one that was made only after the api had given up: no opening says so, only the account.
+  c := public.hub_invite_create(boss, 'free', 1, 'lost3', 1, null)->'codes'->0->>'code';
+  r := public.hub_invite_open(c, 'slow@example.test');
+  perform public.hub_invite_opened((r->>'opening')::uuid, null);
+  perform pg_temp.person('slow@example.test', p_opening => r->>'opening');
+  update private.invite_settings set open_accounts = false;
+  got := concat_ws('/', got, pg_temp.redeem(pg_temp.who('slow@example.test'), c));
+  update private.invite_settings set open_accounts = true;
+  got := concat_ws('/', got, left(pg_temp.outcome(format('select public.hub_workspace_invite_accept(%L, %L)', pg_temp.who('slow@example.test'), c2)), 21));
+  if got <> 'ok/too_many/3/off/off/off/ok/used_up/42501 invite_required/ok/1/off/42501 invite_required' then failures := failures || format('the api lost its answer: the account counts as one that the code made (%s)', got); end if;
 
   -- 6. The invite worked ---------------------------------------------------------------
   con := pg_temp.bot(p);
