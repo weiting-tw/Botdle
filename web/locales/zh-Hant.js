@@ -1633,6 +1633,7 @@ export default {
     "err.friend.many": "30 天內最多建立 10 個邀請，過幾天再試",
     "err.friend.none": "邀請都送出去了，現在不能再建立",
     "err.friend.gone": "這個邀請已經有人用過，或已經收回了",
+    "err.friend.open": "帳號沒有開成，邀請還可以用，過一下再試",
     "err.join.invalid": "找不到這個邀請，連結可能沒有複製完整。請對方再傳一次。",
     "err.join.revoked": "這個邀請連結已經收回了，請對方給你一個新的。",
     "err.join.expired": "這個邀請連結過期了，請對方給你一個新的。",

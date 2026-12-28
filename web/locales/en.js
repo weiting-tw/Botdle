@@ -1633,6 +1633,7 @@ export default {
     "err.friend.many": "You can create at most 10 invites in 30 days. Try again in a few days",
     "err.friend.none": "All your invites are out, so you can't create another now",
     "err.friend.gone": "This invite was already used or taken back",
+    "err.friend.open": "Your account couldn't be opened. The invite still works, so try again in a moment",
     "err.join.invalid": "This invite was not found. The link may not have been copied whole; ask for it again.",
     "err.join.revoked": "This invite link was taken back. Ask for a new one.",
     "err.join.expired": "This invite link has expired. Ask for a new one.",
