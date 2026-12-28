@@ -188,7 +188,8 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
   const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text))) log.push(text); };
-  context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
+  // The record of a task that is gone: the database says so with P0002, which comes here as a 500, and the page tells it.
+  context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
     addEventListener(name, (e) => console.error(`${name}: ${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber}`), true);
@@ -765,8 +766,10 @@ async function channel(b) {
   // Deleted elsewhere while its window is open here. The database tells no page of a row that is gone, only the note it writes.
   const said = async () => (await api(f.token, "GET", `/rest/v1/messages?channel_id=eq.${again.channel_id}&select=id`)).length, before = await said();
   await $("#work-open").click(); await task.locator(".work-more").click(); await until(() => $("#task-log li").count().then((n) => n > 2));
+  b.taskGone = true;
   await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/delete`, {});
   check("work: deleted elsewhere: the open window closes and says so, and the row and the number go", await until(async () => await $("#task-sheet").isHidden() && await $("#toast").innerText() === "這個任務看不到了" && !await task.count() && await $("#work-count").isHidden(), 10000), await $("#work").innerText());
+  b.taskGone = false;
   // The same message again, and this time it is deleted here.
   await api(f.token, "POST", "/functions/v1/api/owner/tasks", { message_id: again.source_message_id });
   check("work: its message is still there and becomes a task again, which comes here by itself", await until(() => task.count(), 10000) && (await inTable())[0].state === "open");
