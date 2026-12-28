@@ -25,10 +25,6 @@ declare
   tk jsonb;
   sid uuid;
 begin
-  select s.created_at into signed from auth.sessions s where s.id = p_session_id and s.user_id = p_user_id;
-  if p_session_id is not null and signed is null then
-    raise exception 'this sign-in is over; sign in again from your MCP client' using errcode = '28000';
-  end if;
   -- Nearly every call ends in the first round. What makes or changes a bot looks again, one at a time.
   for round in 1..2 loop
     if round = 2 then
@@ -36,6 +32,11 @@ begin
     end if;
     select * into m from private.mcp_connectors x where x.user_id = p_user_id and x.client_id = p_client_id and not x.away;
     select * into prev from public.connectors c where c.id = m.connector_id;
+    -- After those two: when they went with a workspace, the sign-ins that don't count any more went with them.
+    select s.created_at into signed from auth.sessions s where s.id = p_session_id and s.user_id = p_user_id;
+    if p_session_id is not null and signed is null then
+      raise exception 'this sign-in is over; sign in again from your MCP client' using errcode = '28000';
+    end if;
     -- A sign-in from before the assistant changed workspace was for the other one. It must
     -- not read or write here without a word, nor bring the assistant back.
     -- Nor may one from before its connection was ended, once a later sign-in has made a new one.
@@ -75,6 +76,10 @@ begin
   end if;
 
   ws := private.mcp_workspace_for(p_user_id, p_client_id, prev.workspace_id);
+  -- In the order of who deletes a workspace or a bot: those first, then what belongs to them.
+  perform 1 from public.workspaces w where w.id in (ws, prev.workspace_id) order by w.id for key share;
+  perform 1 from public.agents a where a.id in (select c.agent_id from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
+     where x.user_id = p_user_id and x.client_id = p_client_id and (c.workspace_id = ws or c.id = prev.id)) order by a.id for no key update;
   if prev.workspace_id <> ws then
     perform private.mcp_put_away(m);
   end if;

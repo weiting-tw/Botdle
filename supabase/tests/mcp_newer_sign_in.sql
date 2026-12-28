@@ -208,7 +208,7 @@ begin
     perform pg_temp.ok(r || ': the new one does', got like '@helper in %', got);
     perform pg_temp.ok(r || ': their browser is still signed in', exists (select 1 from auth.sessions where id = s3));
   end loop;
-  perform pg_temp.ok('nobody else can call what does that', not has_function_privilege('authenticated', 'private.mcp_ended_sign_ins()', 'execute') and not has_function_privilege('service_role', 'private.mcp_ended_sign_ins()', 'execute'));
+  perform pg_temp.ok('nobody else can call what does that', (select not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('service_role', f, 'execute') from to_regprocedure('private.mcp_ended_sign_ins()') f));
 
   -- 6. One assistant has nothing to do with another --------------------------------------------------------------------------
   k := pg_temp.client('Other');

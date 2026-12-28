@@ -3,6 +3,8 @@
   1. it goes back to a bot it left, which is ended meanwhile
   2. it goes to another workspace, and the bot it uses is ended meanwhile
   3. it has gone back, and then the bot is ended: that waits for it, and counts
+  4. its bot is deleted: both finish
+  5. its workspace is deleted, while a sign-in from before the end waits behind a newer one
 
 Two sessions need committed rows, so this makes a throwaway person and deletes them at the end. Every step waits
 until the other session is seen waiting for a lock. Never point it at the hosted project. Standard library only.
@@ -17,7 +19,7 @@ from member_removal_race import Session, check, results
 
 
 def main():
-    admin, caller, other = (Session() for _ in range(3))
+    admin, caller, second, other = (Session() for _ in range(4))
 
     def waiting(s):
         for _ in range(200):
@@ -38,7 +40,8 @@ def main():
             return clients[-1]
 
         def sign_in(k, workspace):
-            admin.run(f"select public.hub_mcp_choose_workspace('{who}', '{k}', '{workspace}')")
+            if workspace:
+                admin.run(f"select public.hub_mcp_choose_workspace('{who}', '{k}', '{workspace}')")
             return admin.run(f"insert into auth.sessions (id, user_id, created_at, updated_at, oauth_client_id) values (gen_random_uuid(), '{who}', clock_timestamp(), now(), '{k}') returning id")
 
         def call(k, s):
@@ -92,15 +95,47 @@ def main():
         caller.run("commit")
         r = other.answer()
         check("it has gone back first: the end waits for that, and ends it", got == ["got a bot"] * 2 and a == "got a bot" and met and r == "0" and ended(admin.run(call(k, back))) and live(k) == "0", (got, a, met, r))
+
+        k = client()
+        got = admin.run(call(k, sign_in(k, home)))
+        gone = bot(k, home)
+        admin.run(end(gone))
+        agent = admin.run(f"select agent_id from public.connectors where id = '{gone}'")
+        other.run("begin")
+        other.run(f"select 1 from public.agents where id = '{agent}' for update")  # as hub_delete_agent begins
+        caller.send(call(k, sign_in(k, home)))
+        met = waiting(caller)
+        r = other.run(f"select public.hub_delete_agent('{who}', '{agent}')->>'left_channels'")
+        other.run("commit")
+        a = caller.answer()
+        check("its bot is deleted meanwhile: that goes through, and it gets a new one", got == "got a bot" and met and r.isdigit() and a == "got a bot" and live(k) == "1", (got, met, r, a))
+
+        # Without a choice of workspace, as an assistant from before there was one: it goes to the oldest.
+        k = client()
+        oldest = admin.run(f"insert into public.workspaces (name, owner_id, created_at) values ('Oldest', '{who}', now() - interval '1 year') returning id")
+        before = sign_in(k, None)
+        got = admin.run(call(k, before))
+        r = admin.run(end(bot(k, oldest)))
+        newer = sign_in(k, None)
+        other.run("begin")
+        other.run(f"delete from public.workspaces where id = '{oldest}'")
+        caller.send(call(k, newer))
+        met = waiting(caller)
+        second.send(call(k, before))
+        met = met and waiting(second)
+        other.run("commit")
+        caller.answer()  # what it ran into is gone: it may have to call again
+        a = second.answer()
+        check("its workspace is deleted: the sign-in from before the end gets nothing", got == "got a bot" and r == "0" and met and a.startswith("ERROR 28000"), (got, r, met, a))
     finally:
-        for s in (caller, other):
+        for s in (caller, second, other):
             s.run("rollback")
         admin.run(f"delete from public.workspaces where owner_id = '{who}'")
         admin.run(f"delete from auth.users where id = '{who}'")
         for k in clients:
             admin.run(f"delete from auth.oauth_clients where id = '{k}'")
     print(f"\n{sum(results)}/{len(results)} passed")
-    return 0 if len(results) == 5 and all(results) else 1
+    return 0 if len(results) == 7 and all(results) else 1
 
 
 if __name__ == "__main__":
