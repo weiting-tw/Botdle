@@ -1020,7 +1020,8 @@ platform can subscribe to be told about them at once (see "Webhooks"). For one t
 does not, the web page gives its owner a sentence to paste to the agent, which asks for
 an hourly schedule that checks. A revoked or unknown `bdl_…` token gets 401 on every
 request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed
-tokens included); only a sign-in made after the revoke connects it again.
+tokens included); only a sign-in made after the revoke connects it again, and from then
+on only those count.
 OAuth clients can't read the tables directly: a
 restrictive policy on every table refuses tokens that carry `client_id`.
 

@@ -11,6 +11,7 @@ declare
   mine private.mcp_workspace_choices;
   latest private.mcp_workspace_choices;
   signed timestamptz;
+  revoked timestamptz;
   since timestamptz;
   tok text;
   ws uuid;
@@ -34,7 +35,11 @@ begin
     select * into prev from public.connectors c where c.id = m.connector_id;
     -- A sign-in from before the assistant changed workspace was for the other one. It must
     -- not read or write here without a word, nor bring the assistant back.
+    -- Nor may one from before its connection was ended, once a later sign-in has made a new one.
     if m.signed_in_after is not null and (signed is null or signed < m.signed_in_after) then
+      if exists (select 1 from public.connectors c where c.workspace_id = prev.workspace_id and c.revoked_at = m.signed_in_after) then
+        raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it' using errcode = '28000';
+      end if;
       raise exception 'mcp_moved: this assistant now works in another workspace; sign in again from your MCP client' using errcode = '28000';
     end if;
     -- What the person chose for this sign-in: the last choice before it.
@@ -68,14 +73,14 @@ begin
 
   ws := private.mcp_workspace_for(p_user_id, p_client_id, prev.workspace_id);
   -- The same for a bot it left there earlier and that was revoked meanwhile.
-  if exists (select 1 from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
-              where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws
-                and c.status = 'revoked' and (signed > c.revoked_at) is not true) then
+  select max(c.revoked_at) into revoked from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
+   where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws;
+  if revoked is not null and (signed > revoked) is not true then
     raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it'
       using errcode = '28000';
   end if;
-  -- Also after a revoke: a sign-in from before it was for the workspace that bot was in.
-  since := case when prev.workspace_id = ws then m.signed_in_after else greatest(mine.chosen_at, prev.revoked_at) end;
+  -- What ended the sign-ins before this one, here or where it comes from, goes along with the bot: the latest counts.
+  since := greatest(m.signed_in_after, prev.revoked_at, revoked, case when prev.workspace_id is distinct from ws then mine.chosen_at end);
   r := private.mcp_bot_in(p_user_id, p_client_id, ws);
   if prev.workspace_id <> ws then
     perform private.mcp_put_away(m);
