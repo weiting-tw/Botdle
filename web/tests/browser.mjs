@@ -3820,17 +3820,31 @@ await part("pressed while it moves, a message that was not sent", { fine: CHAT.f
   p.down = true;
   await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
   const tip = () => page.evaluate(() => { document.getElementById("passkey-tip").hidden = false; });
+  const hide = () => page.evaluate(() => { document.getElementById("passkey-tip").hidden = true; });
   const news = () => arrive(p, { ...p.tables.messages[0], id: "came", body: "剛好有人說話", created_at: iso() });
-  for (const [what, move, aside, counts] of [["a line comes above", tip, 0, true], ["a message comes in", news, 0, true], ["let go somewhere else", () => {}, 300, false]]) {
+  for (const [what, move, aside, counts] of [["a line comes above", tip, 0, true], ["a message comes in", news, 0, true], ["let go somewhere else", tip, 300, false]]) {
+    await hide();
     const { x, y, width, height } = await again.boundingBox(), at = [x + width / 2, y + height / 2], before = sent();
     await page.mouse.move(...at); await page.mouse.down();
     await move();
-    if (counts) check(`pressed: ${what}: the button is not under the pointer any more`, await until(async () => Math.abs(await top() - y) > height / 2, 3000), [y, await top()]);
-    else await page.mouse.move(at[0] + aside, at[1]);
+    check(`pressed: ${what}: the button is not under the pointer any more`, await until(async () => Math.abs(await top() - y) > height / 2, 3000), [y, await top()]);
+    if (aside) await page.mouse.move(at[0] + aside, at[1]);
     await page.mouse.up();
     check(`pressed: ${what}: ${counts ? "it is sent again" : "it is not"}`, counts ? await until(() => sent() === before + 1, 2000) : (await page.waitForTimeout(300), sent() === before), sent() - before);
     await $(".out-failed").waitFor(); // refused again
   }
+  // Something opened over the page meanwhile: what is behind it is not pressed.
+  const before = sent();
+  await hide(); await again.hover(); await page.mouse.down(); await tip();
+  await page.keyboard.press("ControlOrMeta+k"); await $("#search-sheet").waitFor(); await page.mouse.up(); await page.waitForTimeout(300);
+  check("pressed: the search opened over it: it is not sent", sent() === before, sent() - before);
+  await page.keyboard.press("Escape"); await $("#search-sheet").waitFor({ state: "hidden" });
+  // Some can be pressed a little beside what is seen of them.
+  await hide();
+  const name = $("#messages .name-btn").first(), { x, y } = await name.boundingBox();
+  check("pressed: just above a bot's name is still its button", await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".name-btn"), [x + 8, y - 2]));
+  await page.mouse.move(x + 8, y - 2); await page.mouse.down(); await tip(); await page.mouse.up();
+  check("pressed: and opens the bot, moved away meanwhile", await until(() => $("#bot-sheet").isVisible(), 2000));
 });
 
 // A browser says "change" of a field that goes away while it is typed in.

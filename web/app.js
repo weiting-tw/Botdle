@@ -8160,14 +8160,18 @@ for (const type of ["pointerdown", "pointermove"]) document.addEventListener(typ
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
 // What comes above or among the messages moves their buttons, also the one that is being pressed. Let go where it stood, it
 // is pressed all the same: the browser would give the click to what is there by now, or to nothing.
-let pressOn = null; // the button, and where it stood
-document.addEventListener("pointerdown", (e) => { const btn = e.target.closest?.("#messages button"); pressOn = btn && { btn, box: btn.getBoundingClientRect() }; }, { capture: true, passive: true });
+let pressOn = null; // the button, where it stood, and where it was pressed: some can be a little beside what is seen of them
+document.addEventListener("pointerdown", (e) => {
+  const btn = e.target.closest?.("#messages button");
+  pressOn = btn && { btn, box: btn.getBoundingClientRect(), x: e.clientX, y: e.clientY };
+}, { capture: true, passive: true });
 document.addEventListener("click", (e) => {
   if (!e.isTrusted) return;
   const was = pressOn; pressOn = null;
-  if (!was?.btn.isConnected || !e.detail || was.btn.contains(e.target)) return; // no detail: with a key
-  const { btn, box } = was, { clientX: x, clientY: y } = e;
-  if (x < box.left || x > box.right || y < box.top || y > box.bottom) return;
+  if (!was?.btn.isConnected || !e.detail || was.btn.contains(e.target) || document.querySelector(MODAL)) return; // no detail: with a key
+  const { btn, box, x, y } = was, now = btn.getBoundingClientRect(), { clientX, clientY } = e;
+  if (now.left === box.left && now.top === box.top) return; // it stands where it did: they let go beside it
+  if (Math.hypot(clientX - x, clientY - y) > 10 && (clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom)) return;
   e.preventDefault(); e.stopImmediatePropagation();
   btn.click();
 }, true);
