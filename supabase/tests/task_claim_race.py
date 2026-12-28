@@ -11,6 +11,9 @@
   7. everything at once, on a few tasks: no deadlock, and every task as the rules have it
   8. a bot is revoked, a member removed, an account or channel deleted, a channel paused or
      archived, a hair before or after someone uses the bot's task: no deadlock, both are done
+  9. a person deletes a task while its bot reports on it or answers, while another person
+     deletes it, or while it is given to another bot: who comes second is told, no deadlock
+     (runs before 7)
 
 Two sessions need committed rows, so this makes a throwaway workspace and deletes it
 at the end. In 2 to 6 every step waits until the other session is seen waiting for a
@@ -583,6 +586,105 @@ def main():
             admin.run("commit")
             r1, r2 = first.answer(), second.answer()
             check(f"{name}: no deadlock", waited and (r1, r2) == ("false", "false"), (waited, r1, r2))
+
+        # 9. A person deletes it.
+        def delete(t, who=owner):
+            return f"select public.hub_task_delete('{who}', '{t}')->>'deleted'"
+
+        def gone(t):
+            return admin.run(f"select count(*) from public.tasks where id = '{t}'") == "0"
+
+        def held(t):  # the event of the message that gave it to the first bot
+            return admin.run(f"select id from public.delivery_events where agent_id = '{bot[0]}' and message_id = '{task(t)['message_id']}'")
+
+        def said(msg):
+            return admin.run(f"select count(*) from public.messages where reply_to_id = '{msg}'")
+
+        for what, to in (("claims it", None), ("reports progress", bot[0]), ("hands it in", bot[0])):
+            t = new(to)
+            sql = claim(t, 0) if to is None else report(t, 0, "progress" if "progress" in what else "review")
+            waited, r1, r2 = both(delete(t), sql)
+            check(f"deleted while a bot {what}: it waits, and is told", waited and r1 == "true" and r2.startswith("ERROR P0002 task_deleted: ")
+                  and gone(t), (waited, r1, r2))
+        t = new(bot[0])
+        waited, r1, r2 = both(report(t, 0, "progress"), delete(t))
+        check("a report, then deleted: it waits, and takes the report with it", waited and (r1, r2) == ("doing", "true") and gone(t), (waited, r1, r2))
+
+        # Its answer. Not received yet, received, and already holding its event when the delete comes.
+        for received in (False, True):
+            for early in (True, False):
+                t = new(bot[0])
+                if received:
+                    admin.run(f"select public.hub_ack('{token[0]}', array(select (x->>'event_id')::bigint "
+                              f"from jsonb_array_elements(public.hub_poll('{token[0]}', 0, 50, true)->'events') x))")
+                msg, sql = task(t)["message_id"], answer(t, 0, "task_result")
+                waited, r1, r2 = both(*((sql, delete(t)) if early else (delete(t), sql)))
+                check(f"{'it answers, then it is deleted' if early else 'deleted, then it answers'} ({'received' if received else 'not received'}): "
+                      "the answer is there, the task is not", waited and "ERROR" not in r1 + r2 and gone(t) and said(msg) == "1", (waited, r1, r2, said(msg)))
+        t = new(bot[0])
+        msg, answered = task(t)["message_id"], answer(t, 0, "task_result")
+        waited, r1, r2 = crossed(f"select 1 from public.delivery_events where id = {held(t)} for update", delete(t), answered)
+        check("deleted while the bot answers: no deadlock, both are through", waited and (r1, r2) == ("false", "true") and gone(t)
+              and said(msg) == "1", (waited, r1, r2, said(msg)))
+        # Another bot of the same message answers: the delete leaves its event alone, or waits for its assignment.
+        for early in (True, False):
+            msg = say("@b0 @b1 look", "task_request")
+            t = admin.run(f"select id from public.tasks where message_id = '{msg}'")
+            other = 1 - bot.index(task(t)["agent_id"])
+            e = admin.run(f"select id from public.delivery_events where message_id = '{msg}' and agent_id = '{bot[other]}'")
+            sql = f"select public.hub_send_message('{token[other]}', null, 'here', null, {e}, 'text')->>'duplicate'"
+            second.run("begin")
+            r1 = second.run(sql if early else delete(t))
+            first.send(delete(t) if early else sql)
+            then = went_on(first, second)
+            second.run("commit")
+            r2 = first.answer()
+            check(f"{'another bot of the message answers, then it is deleted' if early else 'deleted, then another bot of the message answers'}: both are through",
+                  then != "neither" and "ERROR" not in r1 + r2 and gone(t) and said(msg) == "1", (then, r1, r2, said(msg)))
+
+        # Two people.
+        who = person("admin")
+        t = new(bot[0])
+        waited, r1, r2 = both(delete(t), delete(t, who))
+        rows = admin.run(f"select count(*) from public.audit_log where action = 'task.deleted' and target_id = '{t}'")
+        check("two people delete it: the second is told that there is no such task", waited and r1 == "true"
+              and r2 == "ERROR P0002 task not found" and rows == "1", (waited, r1, r2, rows))
+
+        # Given to another bot, both ways round.
+        def reassign(t):
+            return f"select public.hub_reassign_task('{owner}', {assignment(t)}, '{bot[1]}', null)->>'agent_id'"
+
+        for what in ("give", "reassign"):
+            t = new(bot[0])
+            sql = give(t, 1) if what == "give" else reassign(t)
+            waited, r1, r2 = both(sql, delete(t))
+            check(f"{what}, then delete: it waits, and both are done", waited and r1 in ("b1", bot[1]) and r2 == "true" and gone(t), (waited, r1, r2))
+            t = new(bot[0])
+            sql = give(t, 1) if what == "give" else reassign(t)
+            waited, r1, r2 = both(delete(t), sql)
+            open_ = admin.run(f"select count(*) from public.delivery_events where agent_id = '{bot[1]}' and state = 'dispatched' and message_id in "
+                              f"(select message_id from public.task_assignments where task_id = '{t}')")
+            check(f"delete, then {what}: it waits, and gives nothing", waited and r1 == "true" and r2.startswith("ERROR") and "40P01" not in r2
+                  and gone(t) and open_ == "0", (waited, r1, r2, open_))
+            # The delete comes while the other call holds only what it takes first.
+            for first_lock in ("events", "channel"):
+                t = new(bot[0])
+                hold = (f"select 1 from public.delivery_events where id = {held(t)} for update" if first_lock == "events"
+                        else f"select 1 from public.channels where id = '{ch}' for share")
+                sql = give(t, 1) if what == "give" else reassign(t)
+                if first_lock == "events":
+                    waited, r1, r2 = crossed(hold, delete(t), sql)
+                    ok = waited and r1 in ("b1", bot[1]) and r2 == "true"
+                else:  # shared with the delete: it does not wait
+                    second.run("begin")
+                    second.run(hold)
+                    first.send(delete(t))
+                    then = went_on(first, second)
+                    r1 = second.run(sql)
+                    second.run("commit")
+                    r2 = first.answer()
+                    ok = then == "through" and r2 == "true" and r1.startswith("ERROR") and "40P01" not in r1
+                check(f"delete and {what} at once, {first_lock} taken first: no deadlock", ok and gone(t), (r1, r2))
 
         # 7. What the api answers with a 4xx is fine; a deadlock (40P01) or a broken check is not.
         tasks = [new() for _ in range(4)]

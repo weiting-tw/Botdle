@@ -4569,6 +4569,16 @@ async function workList(b, size) {
   say("done with the keyboard: it is gone from what waits, the number is one less, and the keyboard is on the next", await until(() => $("#work-count .sr").textContent().then((x) => x === "6 件等你處理")) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-reply", await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   Object.assign(rows.find((r) => r.task_id === "t-doing"), { state: "review" }); await $('#work [data-id="t-doing"] .work-row').focus(); taskTold(p);
   say("a bot hands in: the row comes to what waits by itself, and the keyboard with it", await until(() => $('#work [data-group=you] [data-id="t-doing"]').count()) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-doing");
+  // ---- deleting one ----
+  answers("/owner/tasks/t-away/delete", () => { rows.splice(rows.findIndex((r) => r.task_id === "t-away"), 1); taskTold(p); return { task_id: "t-away", deleted: true }; });
+  await $('#work [data-id="t-away"] .work-more').click(); await $("#task-acts [data-do=delete]").waitFor(); i = await inside();
+  const last = await $("#task-acts").evaluate((n) => [n.lastElementChild.dataset.do, getComputedStyle(n.lastElementChild).color !== getComputedStyle(n.firstElementChild).color]);
+  say("delete comes last in the window of a task, in the colour of danger, and it all fits", last[0] === "delete" && last[1] && !i.wide && i.on && !i.out.length, [last, i]);
+  if (phone) await fits(b, "a task that can be deleted", "#task-sheet", "[data-do=delete]");
+  await shot(b, `task-delete-${size}`); await $("#task-acts [data-do=delete]").click(); await $("#ask-yes").waitFor();
+  say("it asks before", await $("#ask-title").textContent() === "刪除這個任務？" && await $("#ask-text").textContent() === "原訊息會留著。" && !call("POST", "/functions/v1/api/owner/tasks/t-away/delete").length);
+  await shot(b, `task-delete-ask-${size}`); await $("#ask-yes").click();
+  say("deleted: the window closes, the row is gone, a word says so and the keyboard is in the list", await until(() => page.evaluate(() => !document.getElementById("task-sheet").open && !document.querySelector('#work [data-id="t-away"]') && document.getElementById("toast").textContent === "已刪除" && document.activeElement.id === "work")) && call("POST", "/functions/v1/api/owner/tasks/t-away/delete").length === 1, await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   // ---- back ----
   const back = async () => { await drawer(); await $("#channels .c-row, #channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden()); };
   await samePlace(); place = null;

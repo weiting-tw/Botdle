@@ -69,7 +69,7 @@ let slow = null; // while it is there, one message that is asked for by its id w
 let authCb; const subs = [], gone = [], timers = [];
 globalThis.__mock = { every: (f, ms) => timers.push(ms), createClient: () => ({
   from, rpc: async (fn, args) => { if (!says[fn]) return { data: [], error: null }; asked[fn].push(args); return says[fn](); }, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
-  channel: (name) => { const c = { name, heard: {}, filters: {}, on: (_e, f, cb) => { if (f.table) { c.heard[f.table] = cb; c.filters[f.table] = f.filter; } else c.system = cb; return c; }, subscribe: (cb) => { c.status = cb; setTimeout(() => cb("SUBSCRIBED")); return c; } }; subs.push(c); return c; }, removeChannel: (c) => gone.push(c),
+  channel: (name) => { const c = { name, heard: {}, filters: {}, on: (_e, f, cb) => { if (f.table) { const as = f.filter === "component=eq.owner" ? "owner" : f.table; c.heard[as] = cb; c.filters[as] = f.filter; } else c.system = cb; return c; }, subscribe: (cb) => { c.status = cb; setTimeout(() => cb("SUBSCRIBED")); return c; } }; subs.push(c); return c; }, removeChannel: (c) => gone.push(c),
 }) };
 globalThis.fetch = async (url, { body, method } = {}) => {
   const at = String(url).replace("/api", ""), sent = body ? JSON.parse(body) : {};
@@ -200,7 +200,7 @@ const ORIGIN = [task("mine", "review", G1), task("stuck", "blocked", { reason: "
 await show(ORIGIN, [row("here", [bot(1, "failed")], { body: "@orca 修好登入" })]);
 check("the buttons: done and send back; answer; give to a bot that was given it, has answered and is there; or pick one; add", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")].join("|") === "完成,退回|回答|改交給 @muse|改交給別的 bot|加入任務", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")]);
 press("stuck", "answer"); await wait(60);
-check("answer: its window, with the keyboard where the answer goes, and the button that sends it", sheet("task-sheet") && w.document.activeElement === $("task-note") && tidy($("task-acts")) === "完成回答並請它繼續", tidy($("task-acts"))); $("task-sheet").close();
+check("answer: its window, with the keyboard where the answer goes, and the button that sends it", sheet("task-sheet") && w.document.activeElement === $("task-note") && tidy($("task-acts")) === "完成回答並請它繼續刪除", tidy($("task-acts"))); $("task-sheet").close();
 press("alone", "pick"); await until(() => $("task-bot").options.length > 1);
 check("give to another: its window, with the keyboard on the bots", sheet("task-sheet") && w.document.activeElement === $("task-bot") && options("task-bot").includes("@muse")); $("task-sheet").close();
 let hold; hubSays = () => new Promise((ok) => { hold = ok; });
@@ -353,8 +353,47 @@ hub.length = 0; hubSays = () => { TASKS = [{ ...TASKS[0], agent_id: "a3", agent_
 check("given to the bot that was picked", hub[0][0] === "/owner/tasks/full/give" && hub[0][1].agent_id === "a3", hub);
 $("task-sheet").close();
 await show([task("over", "done", { also: [{ agent_id: "a2", agent_handle: "muse", state: "open", replied: false }, { agent_id: "a3", agent_handle: "scout", state: "done", replied: false }] })]); press("over", "more"); await wait(60);
-check("done: a bot that had not begun is told as under the message, one that only read it says so, and it can be sent back but not given", /@muse 任務已完成.*@scout 看過了，沒有回覆/.test(tidy($("task-also"))) && tidy($("task-acts")) === "退回" && $("task-give").hidden, [tidy($("task-also")), tidy($("task-acts"))]); $("task-sheet").close();
+check("done: a bot that had not begun is told as under the message, one that only read it says so, and it can be sent back but not given", /@muse 任務已完成.*@scout 看過了，沒有回覆/.test(tidy($("task-also"))) && tidy($("task-acts")) === "退回刪除" && $("task-give").hidden, [tidy($("task-also")), tidy($("task-acts"))]); $("task-sheet").close();
+
+// --- deleting
+const del = () => $("task-acts").querySelector('[data-do="delete"]'), open = async (id) => { press(id, "more"); await wait(60); };
+const yes = async () => { del().click(); $("ask-yes").click(); await wait(60); };
+const quiet = () => $("toast").replaceChildren();
+await show([task("d1", "doing"), task("d2", "review"), task("d3", "done")]); await open("d1"); hub.length = 0;
+check("a task of mine: delete comes last, as a dangerous one", tidy($("task-acts")) === "完成刪除" && $("task-acts").lastElementChild === del() && del().classList.contains("danger"), $("task-acts").innerHTML);
+del().click();
+check("it asks first, in these words and no others", sheet("ask") && tidy($("ask-title")) === "刪除這個任務？" && tidy($("ask-text")) === "原訊息會留著。" && tidy($("ask-yes")) === "刪除" && tidy($("ask-no")) === "取消" && $("ask-yes").classList.contains("danger") && !hub.length, [tidy($("ask")), hub]);
+$("ask-no").click(); await wait(30);
+check("cancelled: nothing is sent, the task stays", !sheet("ask") && !hub.length && sheet("task-sheet") && !!li("d1"), hub);
+del().click(); $("ask").close(); await wait(30);
+check("closed any other way, as signing out does: nothing either", !hub.length && sheet("task-sheet"), hub);
+{ let answer; hubSays = () => new Promise((ok) => { answer = ok; }); quiet(); await yes();
+  says.task_history = () => ({ data: null, error: { message: "task not found" } }); TASKS = [TASKS[1], TASKS[2]]; const n = asked.task_history.length; heard(); await until(() => asked.task_history.length > n); await wait(60);
+  check("on its way, and gone from the database already: the window stays and nothing says that it can't be seen", sheet("task-sheet") && toastSays() === "", toastSays());
+  del().click(); await wait(30);
+  check("it can't be pressed again", !sheet("ask") && del().getAttribute("aria-disabled") === "true" && hub.length === 1, hub);
+  // An answer about its record that is still on its way when the deletion is.
+  let late; const gone = says.task_history; says.task_history = () => new Promise((ok) => { late = ok; }); heard(); await until(() => late);
+  const reads0 = asked.task_list.length, box = $("task-sheet");
+  // As a browser does: "close" is told later, and the answer about the record can come in between.
+  box.close = function () { this.open = false; late(gone()); setTimeout(() => this.dispatchEvent(new w.Event("close")), 20); };
+  answer({ task_id: "d1", deleted: true }); await wait(90); delete box.close; says.task_history = () => ({ data: [], error: null });
+  check("confirmed: sent once", JSON.stringify(hub) === JSON.stringify([["/owner/tasks/d1/delete", {}, "POST"]]), hub);
+  check("done: the window closes, the row is gone, and it says so, not that the task can't be seen", !sheet("task-sheet") && !li("d1") && !!li("d2") && toastSays() === "已刪除", toastSays());
+  check("the keyboard is in the list, which is read again", w.document.activeElement === $("work") && asked.task_list.length > reads0, [w.document.activeElement?.id, asked.task_list.length - reads0]); }
+await open("d3"); hub.length = 0; hubSays = () => { TASKS = [TASKS[0]]; return { task_id: "d3", deleted: true }; }; await yes();
+check("a done one can be deleted too", hub[0]?.[0] === "/owner/tasks/d3/delete" && !li("d3") && !sheet("task-sheet"), hub);
+await open("d2"); quiet(); hubSays = () => ({ error: "task_not_yours: only who added it" }); await quietly(yes);
+check("refused: why, and the task and its window stay", toastSays().startsWith("沒有成功：只有加入任務的人") && sheet("task-sheet") && !!li("d2") && del().getAttribute("aria-disabled") !== "true", toastSays());
+{ let answer; hubSays = () => new Promise((ok) => { answer = ok; }); quiet(); await yes(); const me = S.session; S.session = { ...me, user: { ...me.user, id: "u9" } }; answer({ task_id: "d2", deleted: true }); await wait(60); S.session = me;
+  check("another account by the time it answers: nothing is said or taken away", toastSays() === "" && S.work.tasks.some((x) => x.task_id === "d2"), toastSays()); }
+await show(TASKS); hub.length = 0; del().click(); const asking = sheet("ask"); says.task_history = () => ({ data: null, error: { message: "task not found" } }); await quietly(async () => { heard(); await until(() => !sheet("task-sheet")); });
+check("someone else deletes it while it asks: the window closes and says so", asking && !sheet("task-sheet") && toastSays() === "這個任務看不到了", toastSays());
+$("ask-yes").click(); await wait(60);
+check("and yes then sends nothing", asking && !hub.length && !sheet("ask"), hub);
+says.task_history = () => ({ data: [], error: null });
 await show([task("theirs", "review", { confirm_user_id: "u2", added_by_user_id: "u2" })]); press("theirs", "more"); await wait(60);
+check("not mine: nothing to delete it with", !del());
 check("not mine: no buttons but why, and the title can only be read", $("task-acts").hidden && $("task-give").hidden && $("task-note-row").hidden && tidy($("task-only")).startsWith("只有加入任務的人") && $("task-name").readOnly, tidy($("task-only")));
 says.task_history = () => ({ data: null, error: { message: "task not found" } }); await quietly(async () => { heard(); await until(() => !sheet("task-sheet")); });
 check("it can't be seen any more: the window closes and says so", !sheet("task-sheet") && toastSays() === "這個任務看不到了", toastSays());
@@ -433,6 +472,11 @@ await (async () => {
   answers(task("q3", "open", { source_message_id: "plain" }), { duplicate: false });
   now = await late(async () => { click("general"); menuOf("plain").click(); item().click(); submit("task-add-form"); await until(() => !sheet("task-add-sheet")); $("work-open").click(); });
   check("added: it counts at once", now.includes("2 / 2"), now);
+  const drop = async (id) => { hubSays = () => { TASKS = TASKS.filter((x) => x.task_id !== id); return { task_id: id, deleted: true }; }; li(id).querySelector(".work-more").click(); $("task-acts").querySelector('[data-do="delete"]').click(); $("ask-yes").click(); await wait(60); };
+  QUOTA.used = 2; await show(two); now = await late(() => drop("q1"));
+  check("an unfinished one is deleted: there is room at once", now.includes("1 / 2") && !now.includes("最多"), now);
+  QUOTA.used = 1; await show([task("q1", "done"), two[1]]); now = await late(() => drop("q1"));
+  check("a done one is deleted: the number stays", now.includes("1 / 2"), now);
   QUOTA.used = 2; await show(two); click("general"); hub.length = 0;
   hubSays = (at) => at === "/owner/goals" ? { goal_id: "g77", name: "新的" } : { error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" };
   const full = async () => { set("task-add-title", "我打的標題"); await quietly(async () => { submit("task-add-form"); await until(() => tidy($("task-add-msg"))); }); return [sheet("task-add-sheet"), $("task-add-title").value, tidy($("task-add-msg"))].join("|"); };
@@ -526,6 +570,7 @@ await (async () => {
 check("a sign that comes while the tab is hidden reads nothing", await (async () => { const was = asked.task_list.length; hidden = true; heard(); await wait(1200); hidden = false; return asked.task_list.length === was; })());
 check("many signs are one read", await (async () => { const was = asked.task_list.length; for (let i = 0; i < 20; i++) heard(); await until(() => asked.task_list.length > was); await wait(1200); return asked.task_list.length === was + 1; })());
 check("a message that fails anywhere is a sign too", live().filters.message_state_log === "state=in.(failed,timeout)" && await (async () => { const was = asked.task_list.length; live().heard.message_state_log({ new: { workspace_id: WS } }); return until(() => asked.task_list.length > was); })());
+check("so is a note of the owner's in the log, which is how a deleted task is told", live().filters.owner === "component=eq.owner" && await (async () => { const was = asked.task_list.length; live().heard.owner({ new: { workspace_id: "other" } }); await wait(1200); const other = asked.task_list.length; live().heard.owner({ new: { workspace_id: WS } }); return other === was && await until(() => asked.task_list.length > was); })());
 check("no clock of its own: the one of the page is all there is", timers.join() === "5000", timers);
 await quietly(async () => {
   const was = live(); was.status("CHANNEL_ERROR"); await wait(30);

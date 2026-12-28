@@ -284,6 +284,15 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   app.S.messages = [...app0.messages, ask("s1"), { ...mine, id: "late", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", reply_to_id: "s1", body: "done anyway", created_at: iso(1) }];
   app.redraw(); await wait(20);
   check("it answered all the same: that is what the line says", said("s1").includes("✓@orca 已回覆"), said("s1"));
+  const deleted = (agent, state = "replied") => { const l = over(agent); l.state = state; l.detail.task_deleted = true; return l; };
+  const note = () => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id: "s1", connector_id: null, state: "published", component: "owner", at: iso(40), detail: { task_deleted: true } });
+  await show([...chain("s1", "a1", "dispatched"), deleted("a1"), note()]);
+  const dropped = li("s1").querySelector(".target.ok");
+  check("a person deleted the task before the bot got it: it says that, and not that it was done", said("s1").includes("✓@orca 任務已刪除") && dropped.querySelector(".steps").textContent.includes("任務已刪除") && !dropped.textContent.includes("任務已完成"), said("s1"));
+  await show([...chain("s1", "a1", "dispatched"), over("a1"), deleted("a1", "published"), note()]);
+  check("ended first and deleted later: deleted", said("s1").includes("✓@orca 任務已刪除") && !li("s1").textContent.includes("任務已完成"), said("s1"));
+  await show([...chain("s1", "a1", "dispatched"), note(), over("a1")]);
+  check("a task anew after that, and ended: done", said("s1").includes("✓@orca 任務已完成") && !li("s1").textContent.includes("任務已刪除"), said("s1"));
   // The card, with the rows as the hub writes them: an answer names its connector and message, no agent.
   const task = { ...ask("s1"), type: "task_request", mentioned_agent_ids: ["a4"] }, head = () => li("s1").querySelector(".card-head").textContent;
   const wrote = (state, component, detail, connector_id = "c4") => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id: "s1", delivery_event_id: connector_id && 1, connector_id, state, component, attempt: connector_id && 1, reason_code: null, detail, at: iso(50) });
@@ -296,6 +305,8 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   };
   const ended1 = await card([...sent(), wrote("replied", "owner", { agent_id: "a4", no_reply: true, task_done: true })]);
   check("a card: a person ended the task before the bot got it: done, no result", ended1.includes("已完成") && !ended1.includes("已交回結果"), ended1);
+  const binned = await card([...sent(), wrote("replied", "owner", { agent_id: "a4", no_reply: true, task_done: true, task_deleted: true }), wrote("published", "owner", { task_deleted: true }, null)]);
+  check("a card: the task was deleted: it says that, not done, in neither the colour of success nor of failure", binned.includes("已刪除") && !binned.includes("已完成") && [...li("s1").querySelectorAll(".card-head .pill")].some((p) => p.textContent.includes("已刪除") && !p.matches(".ok, .bad, .warn")), binned);
   for (const [what, log] of [["the bot has the message", got()], ["the bot is at work", atWork()]]) {
     const x = await card([...log, byPerson()]);
     check(`a card: a person ended the task when ${what}: done, no result`, x.includes("已完成") && !x.includes("已交回結果"), x);

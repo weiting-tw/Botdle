@@ -762,6 +762,20 @@ async function channel(b) {
   await $("#channels button", { hasText: "general" }).first().click(); await until(async () => await $("#channel-title").innerText() === "# general");
   const [again] = await inTable(); await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/decide`, { decision: "return", note: "once more" });
   check("work: sent back elsewhere, the number comes here too", await until(async () => await waiting() === "1", 30000), await inTable());
+  // Deleted elsewhere while its window is open here. The database tells no page of a row that is gone, only the note it writes.
+  const said = async () => (await api(f.token, "GET", `/rest/v1/messages?channel_id=eq.${again.channel_id}&select=id`)).length, before = await said();
+  await $("#work-open").click(); await task.locator(".work-more").click(); await until(() => $("#task-log li").count().then((n) => n > 2));
+  await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/delete`, {});
+  check("work: deleted elsewhere: the open window closes and says so, and the row and the number go", await until(async () => await $("#task-sheet").isHidden() && await $("#toast").innerText() === "這個任務看不到了" && !await task.count() && await $("#work-count").isHidden(), 10000), await $("#work").innerText());
+  // The same message again, and this time it is deleted here.
+  await api(f.token, "POST", "/functions/v1/api/owner/tasks", { message_id: again.source_message_id });
+  check("work: its message is still there and becomes a task again, which comes here by itself", await until(() => task.count(), 10000) && (await inTable())[0].state === "open");
+  await task.locator(".work-more").click(); await $('#task-acts [data-do="delete"]').click(); await $("#ask").waitFor();
+  check("work: it asks first", await $("#ask").innerText().then((x) => x.split(/\s*\n\s*/).join("|")) === "刪除這個任務？|原訊息會留著。|取消|刪除", await $("#ask").innerText());
+  await $("#ask-no").click();
+  check("work: not deleted when they think better of it", await $("#task-sheet").isVisible() && (await inTable()).length === 1);
+  await $('#task-acts [data-do="delete"]').click(); await $("#ask-yes").click();
+  check("work: deleted: the window and the row are gone, the messages are not", await until(async () => await $("#task-sheet").isHidden() && !await task.count()) && (await inTable()).length === 0 && await said() === before, await inTable());
 }
 
 // ---- a phone ----
