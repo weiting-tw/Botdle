@@ -2,7 +2,7 @@
 -- after that count: private.mcp_token_for keeps the time in signed_in_after, as it does when the
 -- assistant changes workspace. An assistant that nothing happened to goes on as it is.
 --
--- Needs 20261227110000_mcp_pick_workspace. Section 2 changes data only for an assistant that has
+-- Needs 20261227110000_mcp_pick_workspace. Section 3 changes data only for an assistant that has
 -- signed in again already. No edge function and no web page needs an update.
 
 -- Less than deadlock_timeout (1 s): when a table is busy this gives up, not somebody's request. Then apply it again.
@@ -48,6 +48,9 @@ declare
   sid uuid;
 begin
   select s.created_at into signed from auth.sessions s where s.id = p_session_id and s.user_id = p_user_id;
+  if p_session_id is not null and signed is null then
+    raise exception 'this sign-in is over; sign in again from your MCP client' using errcode = '28000';
+  end if;
   -- Nearly every call ends in the first round. What makes or changes a bot looks again, one at a time.
   for round in 1..2 loop
     if round = 2 then
@@ -94,19 +97,24 @@ begin
   end if;
 
   ws := private.mcp_workspace_for(p_user_id, p_client_id, prev.workspace_id);
-  -- The same for a bot it left there earlier and that was revoked meanwhile.
+  if prev.workspace_id <> ws then
+    perform private.mcp_put_away(m);
+  end if;
+  -- The same for a bot it left there earlier and that was revoked meanwhile, and for one that is
+  -- revoked just now: from here on that waits. In the order of revoke_connector, the token first.
+  perform 1 from public.connector_credentials k where k.connector_id in (select x.connector_id from private.mcp_connectors x
+     join public.connectors c on c.id = x.connector_id where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws) order by k.id for update;
+  perform 1 from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
+   where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws order by c.id for no key update of c;
   select max(c.revoked_at) into revoked from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
-   where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws;
+   where x.user_id = p_user_id and x.client_id = p_client_id and (c.workspace_id = ws or c.id = prev.id);
   if revoked is not null and (signed > revoked) is not true then
     raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it'
       using errcode = '28000';
   end if;
   -- What ended the sign-ins before this one, here or where it comes from, goes along with the bot: the latest counts.
-  since := greatest(m.signed_in_after, prev.revoked_at, revoked, case when prev.workspace_id is distinct from ws then mine.chosen_at end);
+  since := greatest(m.signed_in_after, revoked, case when prev.workspace_id is distinct from ws then mine.chosen_at end);
   r := private.mcp_bot_in(p_user_id, p_client_id, ws);
-  if prev.workspace_id <> ws then
-    perform private.mcp_put_away(m);
-  end if;
   -- Everything before these is over for this assistant.
   delete from private.mcp_workspace_choices x where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at < mine.chosen_at;
   -- It goes elsewhere when what was chosen is no good and they have no other: the next call has to find it there.
@@ -158,13 +166,41 @@ $function$;
 
 
 -- ---------------------------------------------------------------------------
--- 2. Assistants that have signed in again already
+-- 2. When the workspace goes
 -- ---------------------------------------------------------------------------
--- Their connections from before were not written down, but the bot is the same one, or it has the
--- name of the one that was deleted. No sign-in from after the last of those ended is touched.
+-- The time goes with the connection, so the sign-ins that don't count any more go too.
+create function private.mcp_ended_sign_ins()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  m private.mcp_connectors;
+begin
+  select * into m from private.mcp_connectors x where x.connector_id = old.id and not x.away;
+  if m.connector_id is not null then
+    perform private.end_sign_ins(m.user_id, array(
+      select s.id from auth.sessions s where s.user_id = m.user_id and s.oauth_client_id = m.client_id
+         and (s.created_at <= old.revoked_at or s.created_at < m.signed_in_after)));
+  end if;
+  return old;
+end;
+$$;
+revoke all on function private.mcp_ended_sign_ins() from public, anon, authenticated, service_role;
+create trigger mcp_ended_sign_ins
+  before delete on public.connectors
+  for each row execute function private.mcp_ended_sign_ins();
+
+-- ---------------------------------------------------------------------------
+-- 3. Assistants that have signed in again already
+-- ---------------------------------------------------------------------------
+-- Which connections they had before was not written down. They are told by the name the assistant
+-- gave, wherever they were. Of two assistants of one person with the same name, a sign-in may have
+-- to be made again; one from after the last end is never touched.
 update private.mcp_connectors m set signed_in_after = greatest(m.signed_in_after, (
-    select max(o.revoked_at) from public.connectors o join public.agents b on b.id = o.agent_id
-     where o.workspace_id = c.workspace_id and o.paired_by = m.user_id and o.capabilities ? 'mcp' and o.id <> c.id
-       and o.revoked_at <= c.paired_at and (b.id = a.id or b.deleted_handle = a.handle)))
-  from public.connectors c join public.agents a on a.id = c.agent_id
- where c.id = m.connector_id and not m.away;
+    select max(o.revoked_at) from public.connectors o join public.pairing_codes p on p.connector_id = o.id
+     where o.paired_by = m.user_id and o.id <> c.id and o.revoked_at <= c.paired_at
+       and p.connector_version = 'mcp' and p.requested_name = left(trim(k.client_name), 80)))
+  from public.connectors c, auth.oauth_clients k
+ where c.id = m.connector_id and k.id = m.client_id and not m.away;

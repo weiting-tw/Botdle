@@ -68,7 +68,7 @@ do $test$
 declare
   u uuid := gen_random_uuid();   -- owns `home` and `work`, admin of `club`
   o uuid := gen_random_uuid();   -- owns `club`
-  k uuid; home uuid; work uuid; club uuid;
+  k uuid; home uuid; work uuid; club uuid; gone uuid; v uuid;
   s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid;
   got text; r text; c public.connectors; b public.connectors;
 begin
@@ -189,7 +189,28 @@ begin
   got := pg_temp.call(u, k, s1);
   perform pg_temp.ok('which doesn''t forget what was ended before', pg_temp.ended(got), got);
 
-  -- 5. One assistant has nothing to do with another --------------------------------------------------------------------------
+  -- 5. The workspace goes, with the connection and what was kept there: with a choice of workspace and without ------------
+  foreach r in array array['chosen', 'chosen, signed in again', 'no choice', 'no choice, signed in again'] loop
+    insert into auth.users (id, email, aud, role) values (gen_random_uuid(), 'newer-' || gen_random_uuid() || '@example.test', 'authenticated', 'authenticated') returning id into v;
+    gone := pg_temp.workspace(o, 'Gone', '6 days');
+    insert into public.workspace_members (workspace_id, user_id, role) values (gone, v, 'admin');
+    k := pg_temp.client('Helper');
+    if r like 'chosen%' then perform pg_temp.choose(v, k, gone); end if;
+    s1 := pg_temp.sign_in(v, k); got := pg_temp.call(v, k, s1);
+    perform pg_temp.revoke(o, (pg_temp.bot(v, k, gone)).id);
+    s2 := pg_temp.sign_in(v, k); s3 := pg_temp.sign_in(v, null); -- s3: their browser
+    if r like '%again' then got := got || pg_temp.call(v, k, s2); end if;
+    delete from public.workspaces where id = gone;
+    perform pg_temp.ok(r || ': it was there', got ~ '^(@helper in Gone)+$', got);
+    got := pg_temp.call(v, k, s1) || pg_temp.call(v, k, s1);
+    perform pg_temp.ok(r || ': the one from before works nowhere', got like '28000 %28000 %' and not exists (select 1 from public.agents where created_by = v), got);
+    got := pg_temp.call(v, k, s2);
+    perform pg_temp.ok(r || ': the new one does', got like '@helper in %', got);
+    perform pg_temp.ok(r || ': their browser is still signed in', exists (select 1 from auth.sessions where id = s3));
+  end loop;
+  perform pg_temp.ok('nobody else can call what does that', not has_function_privilege('authenticated', 'private.mcp_ended_sign_ins()', 'execute') and not has_function_privilege('service_role', 'private.mcp_ended_sign_ins()', 'execute'));
+
+  -- 6. One assistant has nothing to do with another --------------------------------------------------------------------------
   k := pg_temp.client('Other');
   perform pg_temp.choose(u, k, home); s1 := pg_temp.sign_in(u, k); got := pg_temp.call(u, k, s1);
   perform pg_temp.revoke(u, (pg_temp.bot(u, (select id from auth.oauth_clients where client_name = 'Mover'), work)).id);

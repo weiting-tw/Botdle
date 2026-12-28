@@ -26,6 +26,9 @@ declare
   sid uuid;
 begin
   select s.created_at into signed from auth.sessions s where s.id = p_session_id and s.user_id = p_user_id;
+  if p_session_id is not null and signed is null then
+    raise exception 'this sign-in is over; sign in again from your MCP client' using errcode = '28000';
+  end if;
   -- Nearly every call ends in the first round. What makes or changes a bot looks again, one at a time.
   for round in 1..2 loop
     if round = 2 then
@@ -72,19 +75,24 @@ begin
   end if;
 
   ws := private.mcp_workspace_for(p_user_id, p_client_id, prev.workspace_id);
-  -- The same for a bot it left there earlier and that was revoked meanwhile.
+  if prev.workspace_id <> ws then
+    perform private.mcp_put_away(m);
+  end if;
+  -- The same for a bot it left there earlier and that was revoked meanwhile, and for one that is
+  -- revoked just now: from here on that waits. In the order of revoke_connector, the token first.
+  perform 1 from public.connector_credentials k where k.connector_id in (select x.connector_id from private.mcp_connectors x
+     join public.connectors c on c.id = x.connector_id where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws) order by k.id for update;
+  perform 1 from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
+   where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws order by c.id for no key update of c;
   select max(c.revoked_at) into revoked from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
-   where x.user_id = p_user_id and x.client_id = p_client_id and c.workspace_id = ws;
+   where x.user_id = p_user_id and x.client_id = p_client_id and (c.workspace_id = ws or c.id = prev.id);
   if revoked is not null and (signed > revoked) is not true then
     raise exception 'this bot was revoked by its owner; sign in again from your MCP client to reconnect it'
       using errcode = '28000';
   end if;
   -- What ended the sign-ins before this one, here or where it comes from, goes along with the bot: the latest counts.
-  since := greatest(m.signed_in_after, prev.revoked_at, revoked, case when prev.workspace_id is distinct from ws then mine.chosen_at end);
+  since := greatest(m.signed_in_after, revoked, case when prev.workspace_id is distinct from ws then mine.chosen_at end);
   r := private.mcp_bot_in(p_user_id, p_client_id, ws);
-  if prev.workspace_id <> ws then
-    perform private.mcp_put_away(m);
-  end if;
   -- Everything before these is over for this assistant.
   delete from private.mcp_workspace_choices x where x.user_id = p_user_id and x.client_id = p_client_id and x.chosen_at < mine.chosen_at;
   -- It goes elsewhere when what was chosen is no good and they have no other: the next call has to find it there.

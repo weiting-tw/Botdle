@@ -1,4 +1,4 @@
-"""20261228060000_mcp_newer_sign_in on a database where assistants have signed in again already: section 2 of the file
+"""20261228060000_mcp_newer_sign_in on a database where assistants have signed in again already: section 3 of the file
 writes down since when their sign-ins count. Runs that section as it is in the file, on rows as they were left before
 it. One transaction, rolled back.
 
@@ -15,14 +15,15 @@ from pathlib import Path
 
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 migration = (Path(__file__).resolve().parents[1] / "migrations/20261228060000_mcp_newer_sign_in.sql").read_text()
-found = re.findall(r"(?m)^-- 2\. .*\n-- -+\n((?:.*\n)+)\Z", migration)
+found = re.findall(r"(?m)^-- 3\. .*\n-- -+\n((?:.*\n)+)\Z", migration)
 if len(found) != 1:
-    sys.exit("the migration has no section 2 at its end")
+    sys.exit("the migration has no section 3 at its end")
 
 # What happened to each before the file, and whether its first sign-in and its latest work after it.
 CASES = {
     "ended, and signed in again": (False, True),
     "ended, the bot deleted, and signed in again": (False, True),
+    "ended, and signed in again in another workspace": (False, True),
     "ended, and not signed in again": (False, False),
     "signed in twice, nothing ended": (True, True),
 }
@@ -36,7 +37,7 @@ exception when sqlstate '28000' then
 end;
 $$;
 do $do$
-declare t pg_temp.t; w text; c public.connectors;
+declare t pg_temp.t; w text; c public.connectors; ws uuid;
 begin
   foreach w in array array[%s] loop
     t := row(w, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
@@ -57,6 +58,11 @@ begin
     end if;
     if w like '%%deleted%%' then
       perform public.hub_delete_agent(t.v, c.agent_id);
+    end if;
+    if w like '%%another workspace' then
+      insert into public.workspaces (name, owner_id) values ('Second', t.v) returning id into ws;
+      perform public.hub_mcp_choose_workspace(t.v, t.k, ws);
+      update private.mcp_workspace_choices set chosen_at = now() - interval '4 hours' where user_id = t.v;
     end if;
     insert into auth.sessions (id, user_id, created_at, updated_at)
     values (t.s2, t.v, now() - case when w like '%%not signed%%' then interval '150 minutes' else interval '1 hour' end, now());
@@ -87,7 +93,7 @@ def check(what, ok, got):
 
 
 for what, then in CASES.items():
-    if what.endswith("and signed in again"):
+    if "and signed in again" in what:
         got = said["without", what]
         check(f"it is the section that makes the difference: {what}", got == (True, True), got)
     got = said["with", what]
