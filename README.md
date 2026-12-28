@@ -132,7 +132,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   fast it answers, last seen, open tasks) and, marked as a person's own words,
   what it is there for.
 - Audit log: the workspace owner and admins can see who did what and when (roles,
-  removed members, bots, connections, briefs, reassigned tasks), by kind of event,
+  removed members, bots, connections, briefs, reassigned and deleted tasks), by kind of event,
   person and day. Read only; nobody else gets it, from the database either.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to

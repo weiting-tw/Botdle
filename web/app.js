@@ -232,6 +232,7 @@ const ERRORS = [
   [/^too many open invite links/i, "err.links"],
   [/^task_e2e/, "err.task.e2e"],
   [/^task_not_yours/, "err.task.notyours"],
+  [/^(task not found|task_deleted)/, "work.gone"],
   [/^task_state: this bot has/, "err.task.has"],
   [/^task_state: only/, "err.task.return"],
   [/^task_state/, "err.task.done"],
@@ -263,7 +264,7 @@ const ERRORS = [
   [/default duty/i, "err.duty"],
   [/only the owner of the bot/i, "err.botowner"],
   [/^(bot|connector) not found/i, "err.botgone"],
-  [/^(approval request|invite link|member|message|task|goal) not found|violates foreign key/i, "err.gone"],
+  [/^(approval request|invite link|member|message|goal) not found|violates foreign key/i, "err.gone"],
   [/(not a member of|not in|no longer in) this workspace/i, "err.left"],
   [/workspace owner required|only an owner can/i, "err.owner"],
   [/at least one owner/i, "err.lastowner"],
@@ -492,6 +493,8 @@ function failure(state, reason, sealed) {
   return { code, summary: t("chain.failed", { state: stepLabel(state), why: t(`why.${code}`) }) };
 }
 
+// A person deleted the task: what said it was over says that instead. By the latest note, as the message can be a task again.
+const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.detail?.task_deleted)?.detail.task_deleted;
 // Where the message is with each @mentioned bot: `eyes` is for the 👀 of those that have it (see
 // eyesOf), and `chain` a line for each of the others, which says why if it is stuck or has failed. Tapping
 // a line shows what to do about it, and every step with its time.
@@ -507,6 +510,7 @@ function chainFor(msg) {
     groups.get(key).entries.push(l);
   }
   if (!groups.size) return null;
+  const deleted = taskDeleted(entries), over = deleted ? "step.deleted" : "step.over";
   const bots = []; // one for each: its line, and the words that count it
   for (const g of groups.values()) {
     const agent = S.agents.find((a) => a.id === g.agentId);
@@ -550,7 +554,7 @@ function chainFor(msg) {
         seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) && sure ? "later" : "done";
         if (how.reaction && seen === "done" && !isEyes(how.reaction)) hint = t("chain.reacted", { emoji: how.reaction });
         // A person ended the task before the bot got it.
-        if (how.task_done && !asks) { seen = null; cls = "ok"; icon = "✓"; summary = t("chain.over"); }
+        if (how.task_done && !asks) { seen = null; cls = "ok"; icon = "✓"; summary = t(deleted ? "chain.deleted" : "chain.over"); }
       } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
     } else if (TAKEN.includes(current)) seen = "work";
     else {
@@ -575,7 +579,7 @@ function chainFor(msg) {
     else if (ASKED[seen]) { cls = seen; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t(over) : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
     else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
     const body = [hint ? el("div", { class: "hint" }, hint) : null, steps], key = `${msg.id}|${g.connectorId ?? g.agentId}`;
@@ -590,7 +594,7 @@ function chainFor(msg) {
     if (S.openSteps.has(key)) more.open = true;
     const own = away || cls === "fail" || cls === "now stuck" || cls in ASKED;
     const state = cls === "now stuck" ? t("chain.held") : again ? t("step.again") : terminal ? stepLabel(terminal.state)
-      : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? "step.over" : "step.read") : stepLabel(current ?? "dispatched");
+      : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? over : "step.read") : stepLabel(current ?? "dispatched");
     bots.push({ key, own, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
   const eyes = bots.filter((b) => b.seen).sort((a, b) => SEEN.indexOf(a.seen) - SEEN.indexOf(b.seen));
@@ -2916,7 +2920,7 @@ async function saveBudget(ch, inp) {
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
 // stalled: the bot stopped answering, but the task's deadline has not passed.
-const TASK_CLASS = { result: "ok", over: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
+const TASK_CLASS = { result: "ok", over: "ok", deleted: "", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 // Nothing marks an approval expired when its time passes, so check the time too.
 const approvalStatus = (a) => a?.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a?.status;
@@ -3064,7 +3068,7 @@ function taskStatus(m, agentId) {
   if (a?.state === "done") {
     // A person may end a task without a result: then the log says so. Handed in with the tools there is no message either, and no such note.
     const over = S.log.some((l) => l.message_id === m.id && l.detail?.task_done && l.detail.agent_id === agentId);
-    return taskPill(over && !a.result_message_id ? "over" : "result");
+    return taskPill(!over || a.result_message_id ? "result" : taskDeleted(S.log.filter((l) => l.message_id === m.id).sort((x, y) => x.id - y.id)) ? "deleted" : "over");
   }
   if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
@@ -4877,7 +4881,7 @@ const AUDIT_KINDS = {
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed", "channel.archived", "channel.restored", "channel.deleted"],
-  tasks: ["task.reassigned"],
+  tasks: ["task.reassigned", "task.deleted"],
   approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
   e2e: ["e2e.channel_created", "e2e.rekeyed", "e2e.identity_changed", "e2e.bot_key"],
 };
@@ -4950,6 +4954,7 @@ const AUDIT_SAYS = {
   "channel.restored": (e, x) => ["audit.is.restored", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
   "channel.deleted": (e, x) => ["audit.is.deleted.channel", { channel: x.name ? `#${x.name}` : auditTarget(e), n: x.messages ?? 0, files: x.files ?? 0 }],
   "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
+  "task.deleted": (e, x) => ["audit.is.deleted.task", { channel: auditChannel(x.channel_id) }],
   "approval.requested": (e, x) => ["audit.is.asked", { channel: auditChannel(x.channel_id) }],
   "approval.cancelled": (e, x) => ["audit.is.withdrawn", { channel: auditChannel(x.channel_id) }],
   "approval.approved": (e, x) => ["audit.is.agreed", auditAsked(x)],
@@ -5367,6 +5372,8 @@ function hearWork() {
   const down = (why) => { if (work.sub !== sub) return; work.sub = null; console.warn("realtime, work:", why); sb.removeChannel(sub); };
   sub.on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `workspace_id=eq.${ws}` }, () => workSoon())
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_state_log", filter: "state=in.(failed,timeout)" }, ({ new: row }) => { if (!row?.workspace_id || row.workspace_id === ws) workSoon(); })
+    // A deleted task is told by its note in the log: deletes don't pass a filter.
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_state_log", filter: "component=eq.owner" }, ({ new: row }) => { if (!row?.workspace_id || row.workspace_id === ws) workSoon(); })
     // Only now changes are told: what happened since the list was read is in the next one.
     .on("system", {}, ({ extension, status, message }) => { if (extension === "postgres_changes" && work.sub === sub) { if (status === "error") down(message); else workSoon(); } });
   Promise.resolve().then(() => sb.realtime.setAuth()).catch((e) => console.warn("realtime:", e)).then(() => {
@@ -5525,11 +5532,11 @@ async function changeTask(x, what, body) {
   renderWork(); drawTask(); readWorkAgain();
   return now;
 }
-// was: how it stood before, null when it is new. The owner's number of the plan follows at once, the next read says it again.
+// was: how it stood before, null when it is new. x: null when it is deleted. The owner's number of the plan follows at once, the next read says it again.
 function putTask(x, was) {
-  const more = (x.state !== "done") - (!!was && was.state !== "done"), quota = S.work?.quota;
-  if (S.work) S.work = { ...S.work, quota: quota?.limit === undefined ? quota : quotaOf({ ...quota, full: undefined, used: quota.used + more }), tasks: [x, ...S.work.tasks.filter((y) => y.task_id !== x.task_id)] };
-  if (task.x?.task_id === x.task_id) task.x = x;
+  const more = (!!x && x.state !== "done") - (!!was && was.state !== "done"), quota = S.work?.quota;
+  if (S.work) S.work = { ...S.work, quota: quota?.limit === undefined ? quota : quotaOf({ ...quota, full: undefined, used: quota.used + more }), tasks: [...(x ? [x] : []), ...S.work.tasks.filter((y) => y.task_id !== (x ?? was).task_id)] };
+  if (x && task.x?.task_id === x.task_id) task.x = x;
 }
 // ---- drawing it ----
 function countWork(n) {
@@ -5702,7 +5709,7 @@ async function addTask(e) {
 }
 // ---- one task ----
 // x: how it stands. log: what happened to it, null until it is read. bots: whom it can go to.
-const task = { x: null, log: null, why: null, bots: [], saving: new Set() };
+const task = { x: null, log: null, why: null, bots: [], saving: new Set(), deleting: new Set() };
 function openTask(x, focus = null) {
   Object.assign(task, { x, log: null, why: null, bots: [] });
   $("task-note").value = "";
@@ -5722,7 +5729,7 @@ async function refreshTask() {
   const turn = refreshTask.turn = (refreshTask.turn ?? 0) + 1;
   let log = null, why = null;
   try { log = must(await sb.rpc("task_history", { p_task_id: id })) ?? []; } catch (e) { why = e; }
-  if (turn !== refreshTask.turn || task.x?.task_id !== id) return;
+  if (turn !== refreshTask.turn || task.x?.task_id !== id || task.deleting.has(id)) return; // deleted from here: that it is not found is no news
   if (/^task not found/.test(why?.message)) { closeSheet("task-sheet"); toast(t("work.gone")); return; } // the channel, or the person's place in it, is gone
   Object.assign(task, log ? { log, why: null } : { why });
   drawTask();
@@ -5755,7 +5762,7 @@ function drawTask() {
   const back = ["review", "blocked", "done"].includes(x.state);
   $("task-note-row").hidden = !(mine && back) && !gives;
   const act = (what, words, cls = "") => el("button", { type: "button", class: cls, "data-do": what, "aria-disabled": going && "true" }, words);
-  putIn("task-acts", mine ? [x.state !== "done" ? act("done", t("work.do.done"), x.state === "review" ? "primary" : "") : null, back ? act("return", t(x.state === "blocked" ? "work.do.answered" : "work.do.return")) : null].filter(Boolean) : null);
+  putIn("task-acts", mine ? [x.state !== "done" ? act("done", t("work.do.done"), x.state === "review" ? "primary" : "") : null, back ? act("return", t(x.state === "blocked" ? "work.do.answered" : "work.do.return")) : null, act("delete", t("work.do.delete"), "danger")].filter(Boolean) : null);
   putIn("task-only", mine ? null : [answersThere(x) ? [t("work.reply"), el("br")] : null, t("err.task.notyours")]);
   const others = task.bots.filter((a) => a.id !== x.agent_id), says = JSON.stringify([lang, others.map((a) => [a.id, botHealth(a).label])]);
   $("task-give").hidden = !gives;
@@ -5790,8 +5797,30 @@ async function taskPressed(e) {
   const button = e.target.closest("[data-do]"), what = button?.dataset.do, { x } = task;
   if (!what || !x || button.getAttribute("aria-disabled") === "true") return;
   if (what === "go") { goToWork({ kind: "task", x }); return; }
+  if (what === "delete") { deleteTask(x); return; }
   const note = $("task-note").value.trim() || null, give = /^give:(.+)$/.exec(what)?.[1];
   taskChanged(await changeTask(x, give ? "give" : "decide", give ? { agent_id: give, note } : { decision: what, note }));
+}
+// Nothing comes back to put in its place: the row is gone from the database.
+async function deleteTask(x) {
+  const id = x.task_id, me = S.session.user.id;
+  if (work.going.has(id) || !await ask(t("work.delete.title"), t("work.delete.text"), t("work.do.delete"))) return;
+  // While it asked, someone else may have deleted it, and its window is gone.
+  if (S.session?.user.id !== me || !$("task-sheet").open || task.x?.task_id !== id) return;
+  work.going.add(id); task.deleting.add(id); renderWork(); drawTask();
+  try {
+    await hub(`/owner/tasks/${id}/delete`, {});
+    if (S.session?.user.id !== me) return;
+    const was = S.work?.tasks.find((y) => y.task_id === id);
+    if (was) putTask(null, was);
+    renderWork(); // before the window closes: the keyboard is not to go to the row that leaves
+    if (task.x?.task_id === id) { refreshTask.turn++; closeSheet("task-sheet"); }
+    toast(t("work.deleted"));
+  } catch (err) {
+    if (S.session?.user.id !== me) return;
+    toast(t("work.failed", { why: friendly(err) }));
+  } finally { work.going.delete(id); task.deleting.delete(id); }
+  renderWork(); drawTask(); readWorkAgain();
 }
 // It went through: what was written with it is used up, and the record has a new line.
 function taskChanged(now) {
