@@ -8158,6 +8158,25 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
+// What comes above or among the messages moves their buttons, also the one that is being pressed. Let go where it stood, it
+// is pressed all the same: the browser would give the click to what is there by now, or to nothing.
+let pressOn = null; // the button, where it stood, and where it was pressed: some can be a little beside what is seen of them
+document.addEventListener("pointerdown", (e) => {
+  const btn = e.button === 0 ? e.target.closest?.("#messages button") : null;
+  pressOn = btn && { btn, box: btn.getBoundingClientRect(), x: e.clientX, y: e.clientY };
+}, { capture: true, passive: true });
+document.addEventListener("wheel", () => { pressOn = null; }, { capture: true, passive: true }); // they moved it themselves
+document.addEventListener("click", (e) => {
+  if (!e.isTrusted) return;
+  const was = pressOn; pressOn = null;
+  if (!was?.btn.isConnected || !e.detail || was.btn.contains(e.target) || document.querySelector(MODAL)) return; // no detail: with a key
+  const { btn, box, x, y } = was, now = btn.getBoundingClientRect(), { clientX, clientY } = e;
+  if (!now.width || (now.left === box.left && now.top === box.top)) return; // out of sight, or where it stood: they let go beside it
+  const within = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  if (!within(clientX, clientY) && (within(x, y) || Math.hypot(clientX - x, clientY - y) > 10)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  btn.click();
+}, true);
 $("messages").addEventListener("touchstart", swipeStart, { passive: true });
 $("messages").addEventListener("click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Zoomed in, a finger moves the page over the messages too (style.css).
