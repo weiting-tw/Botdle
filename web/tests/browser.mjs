@@ -3879,6 +3879,33 @@ await part("pressed while it moves, a request to approve", {}, async (b) => {
   }
 });
 
+// A finger is another matter: the browser gives its click to what is under it when it lets go, wherever it went down.
+if (engine === "chromium") await part("pressed while it moves, a finger", PHONE, async (b) => {
+  const { page, $, p } = b, row = $('#messages [data-id="m4"]'), reply = row.locator(".reply-btn"), cdp = await page.context().newCDPSession(page);
+  await enter(b); await reply.evaluate((x) => x.scrollIntoView({ block: "center" })); await page.waitForTimeout(300);
+  const middle = async (x) => { const r = await x.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+  const on = (at) => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest("#messages .reply-btn"), at);
+  const shift = (x, y) => page.evaluate(([x, y]) => { // in a sheet: drawn anew, the message would lose a style of its own
+    const sheet = new CSSStyleSheet(); sheet.replaceSync(`#messages [data-id="m4"] { position: relative; left: ${x}px; top: ${y}px; }`); document.adoptedStyleSheets = [sheet];
+  }, [x, y]);
+  const press = async (at, move) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] }); await move();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await page.waitForTimeout(400); // for the click that comes of it
+  };
+  const text = await middle(row.locator(".text").first()), button = await middle(reply), before = await on(text);
+  let under;
+  await press(text, async () => { await shift(text.x - button.x, text.y - button.y); under = await on(text); });
+  check("pressed: a finger on the words, and a button comes under it: it is not pressed", !before && under && await $("#reply-to").isHidden(), [before, under]);
+  await press(text, async () => {});
+  check("pressed: a finger on the button, which stays: it is", await $("#reply-to").isVisible());
+  await $("#reply-to button").tap(); await shift(0, 0);
+  // Its message is drawn anew under the finger: another button, but the one they pressed.
+  await reply.evaluate((x) => { x.id = "old"; });
+  const said = p.tables.messages.find((m) => m.id === "m4"); said.body = said.body.slice(0, -1) + "。";
+  await press(await middle(reply), async () => { tell(p, "UPDATE", "m4"); await $("#old").waitFor({ state: "detached" }); });
+  check("pressed: a finger on the button, drawn anew meanwhile: it is", await $("#reply-to").isVisible());
+});
+
 // A browser says "change" of a field that goes away while it is typed in.
 await part("a bot taken out while its duty is typed", {}, async (b) => {
   const { page, $, p } = b;

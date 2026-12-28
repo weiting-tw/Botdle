@@ -8189,15 +8189,26 @@ for (const type of ["pointerdown", "pointermove"]) document.addEventListener(typ
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
 // What comes above or among the messages moves their buttons, also the one that is being pressed. Let go where it stood, it
 // is pressed all the same: the browser would give the click to what is there by now, or to nothing.
+// The other way round, a finger that went down on none presses none that came under it: a mouse does not, but a finger's click
+// goes to what is there when it is let go. One that did not move counts, as a phone gives it the taps just beside it.
+let stood = null; // where each of them stood then
 let pressOn = null; // the button, where it stood, and where it was pressed: some can be a little beside what is seen of them
 document.addEventListener("pointerdown", (e) => {
   const btn = e.button === 0 ? e.target.closest?.("#messages button") : null;
   pressOn = btn && { btn, box: btn.getBoundingClientRect(), x: e.clientX, y: e.clientY };
+  stood = !btn && e.pointerType === "touch" ? new Map([...$("messages").querySelectorAll("button")].map((x) => [x, x.getBoundingClientRect()])) : null;
 }, { capture: true, passive: true });
+document.addEventListener("pointercancel", () => { stood = null; }, { capture: true, passive: true }); // no click comes of it
 document.addEventListener("wheel", () => { pressOn = null; }, { capture: true, passive: true }); // they moved it themselves
 document.addEventListener("click", (e) => {
   if (!e.isTrusted) return;
-  const was = pressOn; pressOn = null;
+  const was = pressOn, had = stood; pressOn = stood = null;
+  const into = had && e.detail && e.target.closest?.("#messages button");
+  if (into) {
+    const a = had.get(into), b = into.getBoundingClientRect();
+    if (a?.left !== b.left || a.top !== b.top) { e.preventDefault(); e.stopImmediatePropagation(); }
+    return;
+  }
   if (!was?.btn.isConnected || !e.detail || was.btn.contains(e.target) || document.querySelector(MODAL)) return; // no detail: with a key
   const { btn, box, x, y } = was, now = btn.getBoundingClientRect(), { clientX, clientY } = e;
   if (!now.width || (now.left === box.left && now.top === box.top)) return; // out of sight, or where it stood: they let go beside it
