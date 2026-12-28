@@ -99,6 +99,7 @@ def main():
         for t in threads: t.start()
         for t in threads: t.join()
         check("with the code there is an account, one, also when asked for three times at once", sorted({x[0] for x in at_once}) == [200] and accounts(ben) == 1, at_once)
+        check("the account says that a code made it", sql(f"select raw_app_meta_data ? 'invite_opening' and raw_app_meta_data->>'provider' = 'email' from auth.users where email = '{ben}'") == "t")
         st, r = invites("open", code=code, email=address("ann"))
         check("an address that has an account gets the same answer", (st, r) == (200, {"status": "ok"}), (st, r))
         st, r = first.mail_sign_in(ben)

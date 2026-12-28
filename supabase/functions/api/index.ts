@@ -498,8 +498,9 @@ async function openAccount(code: string, email: string) {
   const ask = async () => invited(await rpc("hub_invite_open", { p_code: code, p_email: email })) as { status: string; opening?: string };
   const { opening } = await ask();
   if (!opening) return { status: "ok" };
-  // Confirmed, or Auth takes the first sign-in mail for a sign-up and refuses it.
-  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
+  // Confirmed, or Auth takes the first sign-in mail for a sign-up and refuses it. The account
+  // says itself that a code made it: the call after this one may never arrive.
+  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true, app_metadata: { invite_opening: opening } });
   await rpc("hub_invite_opened", { p_opening: opening, p_user_id: data?.user?.id ?? null });
   if (error) {
     if (error.code === "validation_failed" || error.code === "email_address_invalid") {

@@ -131,7 +131,7 @@
 | 工作區邀請：角色、頻道、次數、誰用過 | 邀請成員 | `private.workspace_invites` 等，連結只存雜湊 | 擁有者和管理員看得到列表 | 沒有期限，跟著工作區 | `M/20261225010100_workspace_invites.sql:10-49` |
 | 註冊邀請碼兌換紀錄，含 **email** | 防止重複試用 | `private.invite_redemptions` | 沒有其他人 | 沒有期限。刪除帳號時清掉 email；試用過的，只留一個無法直接看出 email 的標記。這個功能預設關閉，正式環境**已啟用**，成員不能發碼（2026-12-26 查） | `M/20261224150902_invite_codes.sql:52-61`、`:17-28`；`M/20261226115000_account_deletion.sql:135-158`、`:346-350` |
 | 誰邀請了誰：哪個帳號發的邀請碼、哪個帳號用了、自己的 bot 第一次回覆的時間 | 讓邀請人知道邀請有沒有成功，防止濫用 | `private.invite_codes.created_by`、`private.invite_redemptions`（`first_reply_at`） | 邀請人只看得到狀態：還沒用、加入了、接上 bot 了。看不到是誰。拿到連結的人看得到邀請人自己設的名字 | 沒有期限。任何一方刪除帳號時，清掉他的編號，邀請有沒有成功會留著。「邀請朋友」預設關閉 | `M/20261227120000_invite_friends.sql` |
-| 邀請碼幫哪個帳號開通 | 對方登入後不用再輸入邀請碼 | `private.invite_openings`，沒有 email | 沒有其他人 | 跟著帳號。開了帳號但 7 天內沒有登入過，帳號連同 email 一起刪除 | `M/20261227120000_invite_friends.sql` |
+| 邀請碼幫哪個帳號開通 | 對方登入後不用再輸入邀請碼 | `private.invite_openings`，沒有 email；帳號上留一個編號（`auth.users` 的 `invite_opening`），表示是邀請碼開的 | 沒有其他人 | 跟著帳號。開了帳號但 7 天內沒有登入過，帳號連同 email 一起刪除 | `M/20261227120000_invite_friends.sql` |
 | 試錯紀錄（配對碼、邀請連結、邀請碼） | 防猜測 | `private` 的表 | 沒有其他人 | 同一人下次試時，清掉 10 分鐘（邀請碼 1 天）以前的 | `M/20261224083424_pair_code_lockout.sql:66`；`M/20261225010100_workspace_invites.sql:200`；`M/20261224150902_invite_codes.sql:316` |
 | 方案、每月 bot 訊息數、連線占用、保留哪些 bot | 額度 | `private.account_plans` 等 | 本人（自己的用量） | 沒有期限，跟著帳號。額度預設關閉，正式環境**沒有啟用**，也沒有開始收費的日期（2026-12-26 查）。沒啟用時，程式不記 bot 訊息數和連線占用。任務上限是當場數現有的任務，不另外存 | `M/20261224150752_plans_and_limits.sql:64-155` |
 | 刪除過的帳號：帳號編號、工作區編號、時間，**沒有 email** | 從備份還原後能再刪一次 | `private.account_deletions` | 沒有其他人 | 沒有期限 | `M/20261226115000_account_deletion.sql:15-27` |

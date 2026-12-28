@@ -14,6 +14,7 @@
 --              others stay out of every workspace, a link into somebody's included
 --              (workspace_members_need_invite). An account that nobody signed
 --              in to is deleted after 7 days, for its address was perhaps someone else's.
+--   Failures   the account itself says that a code made it, from the moment it exists.
 --
 -- Which invites worked: invite_redemptions.first_reply_at, when the friend's own bot
 -- answered someone. The person who invited sees that, and not who it was: no name, no
@@ -31,8 +32,6 @@ create table private.invite_openings (
   code_id uuid not null references private.invite_codes (id) on delete cascade,
   -- null until the api has made the account.
   user_id uuid references auth.users (id) on delete cascade,
-  -- Made for this code, not an account that was there before.
-  made boolean not null,
   opened_at timestamptz not null default now()
 );
 create unique index invite_openings_once_idx on private.invite_openings (code_id, user_id);
@@ -48,6 +47,29 @@ stable
 security definer
 set search_path = ''
 as $$ select u.id from auth.users u where u.email = lower(p_email) and u.deleted_at is null order by u.created_at limit 1 $$;
+
+-- A code made this account; nobody added it by hand. Written on the account itself, as the api
+-- makes it, because what comes after that can fail. People can't change their app metadata.
+create function private.made_by_invite(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$ select exists (select 1 from auth.users u where u.id = p_user_id and u.raw_app_meta_data ? 'invite_opening') $$;
+
+-- The opening that made an account, when the api could not say so any more.
+create function private.invite_found(p_opening uuid default null, p_user_id uuid default null)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update private.invite_openings o set user_id = u.id from auth.users u
+   where o.user_id is null and u.raw_app_meta_data->>'invite_opening' = o.id::text
+     and (p_opening is null or o.id = p_opening) and (p_user_id is null or u.id = p_user_id)
+     and not exists (select 1 from private.invite_openings x where x.code_id = o.code_id and x.user_id = u.id);
+$$;
 
 -- The person connected a bot of their own (@echo, which every account starts with, runs
 -- in Botdle and is not one), and it answered someone.
@@ -114,7 +136,7 @@ end;
 $$;
 
 -- The same, and too_many: this code opened 3 accounts already. ok with `opening`: make
--- the account and tell hub_invite_opened. ok without: the address has an account. Such an
+-- the account, with `opening` in its app metadata as invite_opening, and tell hub_invite_opened. ok without: the address has an account. Such an
 -- address counts as well, or a code would tell which addresses are in Botdle.
 create function public.hub_invite_open(p_code text, p_email text)
 returns jsonb
@@ -133,6 +155,7 @@ begin
     return jsonb_build_object('status', st);
   end if;
   who := private.user_by_email(p_email);
+  if who is not null then perform private.invite_found(p_user_id => who); end if;
   update private.invite_openings set opened_at = now() where code_id = c.id and user_id = who; -- asked again: 7 days from now
   if found then
     return jsonb_build_object('status', 'ok');
@@ -140,12 +163,13 @@ begin
   if (select count(*) from private.invite_openings x where x.code_id = c.id) >= 3 then
     return jsonb_build_object('status', 'too_many');
   end if;
-  insert into private.invite_openings (code_id, user_id, made) values (c.id, who, who is null) returning * into o;
+  insert into private.invite_openings (code_id, user_id) values (c.id, who) returning * into o;
   return jsonb_strip_nulls(jsonb_build_object('status', 'ok', 'opening', case when who is null then o.id end));
 end;
 $$;
 
--- What became of it: the account, or null when it could not be made. Another request for the
+-- What became of it: the account, or null when Auth did not say that it made one. It may have
+-- made it all the same. Another request for the
 -- same address may have found the account before this one could say that it made it.
 create function public.hub_invite_opened(p_opening uuid, p_user_id uuid)
 returns void
@@ -158,6 +182,7 @@ begin
   select * into o from private.invite_openings where id = p_opening and user_id is null;
   perform 1 from private.invite_codes where id = o.code_id for update; -- as hub_invite_open: one at a time
   if p_user_id is null then
+    perform private.invite_found(o.id) where o.id is not null;
     delete from private.invite_openings where id = o.id and user_id is null;
   else
     delete from private.invite_openings where code_id = o.code_id and user_id = p_user_id and id <> o.id;
@@ -190,6 +215,7 @@ begin
   end if;
   select * into s from private.invite_settings;
   perform pg_advisory_xact_lock(hashtext('botdle.invite.' || p_user_id::text));
+  perform private.invite_found(p_user_id => p_user_id);
   if p_code is null then
     if not private.needs_invite(p_user_id) then
       return jsonb_build_object('status', 'none');
@@ -211,10 +237,8 @@ begin
   end if;
   st := private.invite_code_status(c);
   -- Switched off: the accounts that it opened and that are not in yet stay out as well.
-  -- A second code may have found the account that the first one made.
-  if not private.invite_opens(c)
-     and exists (select 1 from private.invite_openings o where o.code_id = c.id and o.user_id = p_user_id)
-     and exists (select 1 from private.invite_openings o where o.user_id = p_user_id and o.made) then
+  -- A code for many people opens no accounts, and still lets them in.
+  if c.max_uses = 1 and not private.invite_opens(c) and private.made_by_invite(p_user_id) and private.needs_invite(p_user_id) then
     st := 'off';
   end if;
   if st <> 'ok' and not (st = 'expired' and p_code is null) then
@@ -267,7 +291,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if exists (select 1 from private.invite_openings o where o.user_id = new.user_id and o.made) and private.needs_invite(new.user_id)
+  if private.made_by_invite(new.user_id) and private.needs_invite(new.user_id)
      and public.hub_invite_redeem(new.user_id, null)->>'status' <> 'ok' then
     raise exception 'invite_required: enter an invite code to start using Botdle' using errcode = '42501';
   end if;
@@ -369,28 +393,31 @@ as $$
 begin
   update private.invite_redemptions r set first_reply_at = now()
    where r.first_reply_at is null and r.user_id is not null and private.own_bot_answered(r.user_id);
+  perform private.invite_found();
   -- Locked first: a code that opens one of them at this moment is waited for, and seen below.
-  perform 1 from auth.users u where u.last_sign_in_at is null
-     and exists (select 1 from private.invite_openings o where o.user_id = u.id and o.made) for update of u;
+  perform 1 from auth.users u where u.last_sign_in_at is null and u.created_at < now() - interval '7 days'
+     and u.raw_app_meta_data ? 'invite_opening' for update;
+  perform 1 from private.invite_openings o join auth.users u on u.id = o.user_id
+   where u.last_sign_in_at is null and u.created_at < now() - interval '7 days' and u.raw_app_meta_data ? 'invite_opening' for update of o;
   -- Only accounts that a code made, that no code opened in the last 7 days, that nobody ever
   -- signed in to, and that are in nothing.
-  delete from auth.users u using private.invite_openings o
-   where o.user_id = u.id and o.made and u.last_sign_in_at is null
+  delete from auth.users u
+   where u.raw_app_meta_data ? 'invite_opening' and u.created_at < now() - interval '7 days' and u.last_sign_in_at is null
      and not exists (select 1 from private.invite_openings x where x.user_id = u.id and x.opened_at >= now() - interval '7 days')
      and not exists (select 1 from private.invite_redemptions r where r.user_id = u.id)
      and not exists (select 1 from public.workspace_members m where m.user_id = u.id);
-  -- The api stopped between the two calls.
+  -- The api stopped before there was an account.
   delete from private.invite_openings o where o.user_id is null and o.opened_at < now() - interval '1 hour';
 end;
 $$;
 select cron.schedule('botdle-invites', '*/10 * * * *', $$select private.invite_sweep()$$);
 
 revoke all on function
-  private.user_by_email(text), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_opens(private.invite_codes), private.invite_sweep(),
+  private.user_by_email(text), private.made_by_invite(uuid), private.invite_found(uuid, uuid), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_opens(private.invite_codes), private.invite_sweep(),
   private.workspace_members_need_invite(),
   public.hub_invite_look(text), public.hub_invite_open(text, text), public.hub_invite_opened(uuid, uuid), public.hub_invite_take_back(uuid, uuid)
 from public, anon, authenticated;
 grant execute on function
-  private.user_by_email(text), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_opens(private.invite_codes),
+  private.user_by_email(text), private.made_by_invite(uuid), private.invite_found(uuid, uuid), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_opens(private.invite_codes),
   public.hub_invite_look(text), public.hub_invite_open(text, text), public.hub_invite_opened(uuid, uuid), public.hub_invite_take_back(uuid, uuid)
 to service_role;

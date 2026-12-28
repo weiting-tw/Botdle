@@ -13,15 +13,16 @@ exception when others then
   return sqlstate || ' ' || sqlerrm;
 end;
 $$;
-create function pg_temp.person(p_email text, p_created timestamptz default now()) returns uuid language sql as $$
-  insert into auth.users (id, email, aud, role, created_at, email_confirmed_at)
-  values (gen_random_uuid(), p_email, 'authenticated', 'authenticated', p_created, now()) returning id;
+create function pg_temp.person(p_email text, p_created timestamptz default now(), p_opening text default null) returns uuid language sql as $$
+  insert into auth.users (id, email, aud, role, created_at, email_confirmed_at, raw_app_meta_data)
+  values (gen_random_uuid(), p_email, 'authenticated', 'authenticated', p_created, now(),
+    jsonb_strip_nulls(jsonb_build_object('provider', 'email', 'invite_opening', p_opening))) returning id;
 $$;
 -- What the api does: ask, make the account, say which.
 create function pg_temp.open(p_code text, p_email text) returns text language plpgsql as $$
 declare r jsonb := public.hub_invite_open(p_code, p_email);
 begin
-  if r ? 'opening' then perform public.hub_invite_opened((r->>'opening')::uuid, pg_temp.person(p_email)); end if;
+  if r ? 'opening' then perform public.hub_invite_opened((r->>'opening')::uuid, pg_temp.person(p_email, p_opening => r->>'opening')); end if;
   return r->>'status' || case when r ? 'opening' then '+' else '' end;
 end;
 $$;
@@ -204,11 +205,33 @@ begin
   -- Two requests for one address at once: the second finds the account before the first said that it made it.
   c := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
   r := public.hub_invite_open(c, 'twice@example.test');
-  q := pg_temp.person('twice@example.test');
+  q := pg_temp.person('twice@example.test', p_opening => r->>'opening');
   got := public.hub_invite_open(c, 'twice@example.test')::text || '/' || pg_temp.outcome(format('select public.hub_invite_opened(%L, %L)', r->>'opening', q))
-    || (select '/' || count(*) || '/' || bool_and(o.made) from private.invite_openings o where o.user_id = q);
+    || (select '/' || count(*) from private.invite_openings o where o.code_id = (select x.code_id from private.invite_openings x where x.id = (r->>'opening')::uuid));
   checks := checks + 1;
-  if got <> '{"status": "ok"}/ok/1/true' then failures := failures || format('two at once for one address are one account (%s)', got); end if;
+  if got <> '{"status": "ok"}/ok/1' then failures := failures || format('two at once for one address are one account (%s)', got); end if;
+
+  -- The account was made, and the api never heard of it (it says null, and asks again), or could not say so.
+  c := public.hub_invite_create(boss, 'free', 1, 'lost', 1, null)->'codes'->0->>'code';
+  r := public.hub_invite_open(c, 'unheard@example.test');
+  perform pg_temp.person('unheard@example.test', p_opening => r->>'opening');
+  perform public.hub_invite_opened((r->>'opening')::uuid, null);
+  r := public.hub_invite_open(c, 'unsaid@example.test');
+  perform pg_temp.person('unsaid@example.test', p_opening => r->>'opening');
+  perform pg_temp.open(c, 'usual@example.test');
+  got := concat_ws('/', pg_temp.open(c, 'unheard@example.test'), pg_temp.open(c, 'fourth@example.test'), (select count(*) from private.invite_openings o join private.invite_codes x on x.id = o.code_id where x.label = 'lost'));
+  update private.invite_settings set open_accounts = false;
+  got := concat_ws('/', got, pg_temp.redeem(pg_temp.who('unheard@example.test')), pg_temp.redeem(pg_temp.who('unsaid@example.test')), pg_temp.redeem(pg_temp.who('unsaid@example.test'), c));
+  update private.invite_settings set open_accounts = true;
+  got := concat_ws('/', got, pg_temp.redeem(pg_temp.who('unsaid@example.test')), pg_temp.redeem(pg_temp.who('unheard@example.test')),
+    left(pg_temp.outcome(format('select public.hub_workspace_invite_accept(%L, %L)', pg_temp.who('unheard@example.test'), c2)), 21));
+  checks := checks + 1;
+  c := public.hub_invite_create(boss, 'free', 1, 'lost2', 1, null)->'codes'->0->>'code';
+  r := public.hub_invite_open(c, 'asks@example.test');
+  perform pg_temp.person('asks@example.test', p_opening => r->>'opening');
+  got := concat_ws('/', got, pg_temp.open(c, 'asks@example.test'));
+  got := concat_ws('/', got, (select count(*) from private.invite_openings o join private.invite_codes x on x.id = o.code_id where x.label = 'lost2'));
+  if got <> 'ok/too_many/3/off/off/off/ok/used_up/42501 invite_required/ok/1' then failures := failures || format('the api lost its answer: the account counts as one that the code made (%s)', got); end if;
 
   -- 6. The invite worked ---------------------------------------------------------------
   con := pg_temp.bot(p);
@@ -255,13 +278,19 @@ begin
   perform pg_temp.open(c, 'never@example.test'), pg_temp.open(c, 'came@example.test'), pg_temp.open(c, 'stranger@example.test');
   update auth.users set last_sign_in_at = now() where email = 'came@example.test';
   update private.invite_openings set opened_at = now() - interval '6 days';
+  update auth.users set created_at = created_at - interval '6 days';
   perform private.invite_sweep();
   got := (pg_temp.who('never@example.test') is not null)::text;
   update private.invite_openings set opened_at = now() - interval '8 days';
+  update auth.users set created_at = created_at - interval '2 days';
   -- Never signed in as far as Auth says, but in somebody's workspace; and one that a newer code opened just now.
   c2 := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
-  perform pg_temp.open(c2, 'member@example.test'), pg_temp.open(c2, 'again@example.test');
-  update private.invite_openings set opened_at = now() - interval '8 days' where user_id in (pg_temp.who('member@example.test'), pg_temp.who('again@example.test'));
+  -- Or that was asked for again. And one that the api could not say it made, with nothing about it in the openings.
+  perform pg_temp.open(c2, 'member@example.test'), pg_temp.open(c2, 'again@example.test'), pg_temp.open(c2, 'renewed@example.test'),
+    pg_temp.person('nothing@example.test', p_opening => gen_random_uuid()::text), pg_temp.person('fresh@example.test', p_opening => gen_random_uuid()::text);
+  update private.invite_openings set opened_at = now() - interval '8 days' where user_id in (select u.id from auth.users u where u.email ~ '^(member|again|renewed)@');
+  update auth.users set created_at = now() - interval '8 days' where email ~ '^(member|again|renewed|nothing)@';
+  perform pg_temp.open(c2, 'renewed@example.test');
   update private.invite_settings set required_from = null; -- else joining uses the code up
   insert into public.workspace_members (workspace_id, user_id, role) select w.id, pg_temp.who('member@example.test'), 'member' from public.workspaces w where w.owner_id = boss;
   update private.invite_settings set required_from = now() - interval '1 hour';
@@ -272,8 +301,9 @@ begin
   got := concat_ws('/', got, pg_temp.who('never@example.test') is not null, pg_temp.who('came@example.test') is not null, pg_temp.who('stranger@example.test') is not null,
     pg_temp.who('a1@example.test') is not null, pg_temp.who('boss@example.test') is not null, (select count(*) from private.invite_openings where user_id is null));
   checks := checks + 1;
-  got := concat_ws('/', got, pg_temp.who('member@example.test') is not null, pg_temp.who('again@example.test') is not null);
-  if got <> 'true/f/t/t/t/t/0/t/t' then
+  got := concat_ws('/', got, pg_temp.who('member@example.test') is not null, pg_temp.who('again@example.test') is not null,
+    pg_temp.who('renewed@example.test') is not null, pg_temp.who('nothing@example.test') is not null, pg_temp.who('fresh@example.test') is not null);
+  if got <> 'true/f/t/t/t/t/0/t/t/t/f/t' then
     failures := failures || format('go after 7 days; not who signed in, not an account from before, not who is in (%s)', got); end if;
   checks := checks + 1;
   if not exists (select 1 from cron.job where jobname = 'botdle-invites') then failures := failures || 'by itself'::text; end if;

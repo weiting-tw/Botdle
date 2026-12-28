@@ -3,7 +3,7 @@
   1. two addresses for the last of the 3 places: one is opened, the other gets nothing
   2. ten addresses at once for a new code: exactly 3 are opened
   3. two accounts that one code opened sign in at once: exactly one comes in
-  4. an old account is opened by a newer code while the sweep runs: it stays
+  4. an old account is opened again, by a newer code or the same one, while the sweep runs: it stays
 
 Two sessions need committed rows, so this makes throwaway accounts, switches the
 invite codes on while it runs, and puts everything back at the end. Run it alone.
@@ -115,18 +115,21 @@ def main():
         uses = admin.run(f"select uses from private.invite_codes where code_hash = private.hub_sha256(private.hub_norm_code('{code}'))")
         check("two accounts of one code sign in at once: one comes in", waited and got == ["ok", "used_up"] and uses == "1", (waited, got, uses))
 
-        old, new = new_code(), new_code()
-        who = person("old")
-        admin.run(opens(old, "old"))
-        admin.run(f"update private.invite_openings set made = true, opened_at = now() - interval '8 days' where user_id = '{who}'")
-        first.run("begin")
-        got = [first.run(opens(new, "old"))]
-        sweep.send("select private.invite_sweep()")
-        waited = waiting(sweep)
-        first.run("commit")
-        sweep.answer()
-        left = admin.run(f"select count(*) from auth.users where id = '{who}'")
-        check("a newer code opens an old account while the sweep runs: it stays", waited and got == ["ok"] and left == "1", (waited, got, left))
+        for name, codes in (("a newer code", (new_code(), new_code())), ("the same code", (new_code(),) * 2)):
+            mail = f"old{len(results)}"
+            opening = admin.run(f"select public.hub_invite_open('{codes[0]}', '{MAIL}-{mail}@example.test')->>'opening'")
+            who = person(mail)
+            admin.run(f"update auth.users set created_at = now() - interval '8 days', raw_app_meta_data = jsonb_build_object('invite_opening', '{opening}') where id = '{who}'")
+            admin.run(f"select public.hub_invite_opened('{opening}', '{who}')")
+            admin.run(f"update private.invite_openings set opened_at = now() - interval '8 days' where id = '{opening}'")
+            first.run("begin")
+            got = [first.run(opens(codes[1], mail))]
+            sweep.send("select private.invite_sweep()")
+            waited = waiting(sweep)
+            first.run("commit")
+            sweep.answer()
+            left = admin.run(f"select count(*) from auth.users where id = '{who}'")
+            check(f"{name} opens an old account while the sweep runs: it stays", waited and got == ["ok"] and left == "1", (waited, got, left))
     finally:
         for s in (first, second):
             s.run("rollback")
@@ -138,7 +141,7 @@ def main():
             s.p.stdin.close()
             s.p.wait(10)
     print(f"{sum(results)}/{len(results)} passed")
-    return 0 if all(results) and len(results) == 4 else 1
+    return 0 if all(results) and len(results) == 5 else 1
 
 
 if __name__ == "__main__":
