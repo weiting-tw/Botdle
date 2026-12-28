@@ -11,7 +11,8 @@
 --              yet that it is theirs. Signing in does (the mail), and only then
 --              hub_invite_redeem uses the code, without it being typed again, on any device.
 --   Typos      a code opens at most 3 accounts, and lets in only the first who signs in. The
---              others stay out of a workspace (needs_invite). An account that nobody signed
+--              others stay out of every workspace, a link into somebody's included
+--              (workspace_members_need_invite). An account that nobody signed
 --              in to is deleted after 7 days, for its address was perhaps someone else's.
 --
 -- Which invites worked: invite_redemptions.first_reply_at, when the friend's own bot
@@ -132,7 +133,8 @@ begin
     return jsonb_build_object('status', st);
   end if;
   who := private.user_by_email(p_email);
-  if exists (select 1 from private.invite_openings x where x.code_id = c.id and x.user_id = who) then
+  update private.invite_openings set opened_at = now() where code_id = c.id and user_id = who; -- asked again: 7 days from now
+  if found then
     return jsonb_build_object('status', 'ok');
   end if;
   if (select count(*) from private.invite_openings x where x.code_id = c.id) >= 3 then
@@ -209,7 +211,10 @@ begin
   end if;
   st := private.invite_code_status(c);
   -- Switched off: the accounts that it opened and that are not in yet stay out as well.
-  if not private.invite_opens(c) and exists (select 1 from private.invite_openings o where o.code_id = c.id and o.user_id = p_user_id and o.made) then
+  -- A second code may have found the account that the first one made.
+  if not private.invite_opens(c)
+     and exists (select 1 from private.invite_openings o where o.code_id = c.id and o.user_id = p_user_id)
+     and exists (select 1 from private.invite_openings o where o.user_id = p_user_id and o.made) then
     st := 'off';
   end if;
   if st <> 'ok' and not (st = 'expired' and p_code is null) then
@@ -250,6 +255,27 @@ begin
     || case when c.kind = 'trial' then jsonb_build_object('plan', (private.account_plan(p_user_id)).id, 'expires_at', until) else '{}'::jsonb end;
 end;
 $$;
+
+-- A link into somebody's workspace lets in everyone who has an account, and codes make
+-- accounts: one code would bring in 3 people that way, and go on being unused. So joining
+-- uses up the code that made the account, and without one that still counts there is no
+-- way in. Nobody else is asked: accounts added by hand, or in before.
+create function private.workspace_members_need_invite()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from private.invite_openings o where o.user_id = new.user_id and o.made) and private.needs_invite(new.user_id)
+     and public.hub_invite_redeem(new.user_id, null)->>'status' <> 'ok' then
+    raise exception 'invite_required: enter an invite code to start using Botdle' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+create trigger workspace_members_need_invite before insert on public.workspace_members
+  for each row execute function private.workspace_members_need_invite();
 
 -- As in 20261224150902, and: codes are for people whose own bot has answered (`ready`).
 -- Having a workspace was enough, so one person could open accounts with their own codes
@@ -343,6 +369,9 @@ as $$
 begin
   update private.invite_redemptions r set first_reply_at = now()
    where r.first_reply_at is null and r.user_id is not null and private.own_bot_answered(r.user_id);
+  -- Locked first: a code that opens one of them at this moment is waited for, and seen below.
+  perform 1 from auth.users u where u.last_sign_in_at is null
+     and exists (select 1 from private.invite_openings o where o.user_id = u.id and o.made) for update of u;
   -- Only accounts that a code made, that no code opened in the last 7 days, that nobody ever
   -- signed in to, and that are in nothing.
   delete from auth.users u using private.invite_openings o
@@ -358,6 +387,7 @@ select cron.schedule('botdle-invites', '*/10 * * * *', $$select private.invite_s
 
 revoke all on function
   private.user_by_email(text), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_opens(private.invite_codes), private.invite_sweep(),
+  private.workspace_members_need_invite(),
   public.hub_invite_look(text), public.hub_invite_open(text, text), public.hub_invite_opened(uuid, uuid), public.hub_invite_take_back(uuid, uuid)
 from public, anon, authenticated;
 grant execute on function

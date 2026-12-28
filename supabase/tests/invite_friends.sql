@@ -172,6 +172,34 @@ begin
   got := concat_ws('/', got, pg_temp.redeem(q));
   checks := checks + 1;
   if got <> 'off/off/42501 invite_required/ok' then failures := failures || format('switched off, the accounts it opened stay out too (%s)', got); end if;
+  -- One account, two codes: the one that made it is taken back, the other one counts; not when it is switched off.
+  c := public.hub_invite_create(boss, 'free', 1, 'first', 1, null)->'codes'->0->>'code';
+  c2 := public.hub_invite_create(boss, 'free', 1, 'second', 1, null)->'codes'->0->>'code';
+  got := concat_ws('/', pg_temp.open(c, 'both@example.test'), pg_temp.open(c2, 'both@example.test'));
+  q := pg_temp.who('both@example.test');
+  update private.invite_settings set open_accounts = false;
+  got := concat_ws('/', got, pg_temp.redeem(q), pg_temp.redeem(q, c2), pg_temp.enters(q));
+  update private.invite_settings set open_accounts = true;
+  -- Whichever of them was asked for last.
+  perform public.hub_invite_revoke(boss, null, 'first', 'test');
+  update private.invite_openings o set opened_at = now() + interval '1 minute' from private.invite_codes x where x.id = o.code_id and x.label = 'first' and o.user_id = q;
+  got := concat_ws('/', got, pg_temp.redeem(q));
+  checks := checks + 1;
+  if got <> 'ok+/ok/off/off/42501 invite_required/ok' then failures := failures || format('two codes for one account: the one that still counts, and none when switched off (%s)', got); end if;
+
+  -- Into somebody's workspace by a link.
+  c := public.hub_invite_create(boss, 'free', 1, 'joins', 1, null)->'codes'->0->>'code';
+  c2 := public.hub_workspace_invite_create(boss, (select w.id from public.workspaces w where w.owner_id = boss), 'member',
+    array(select x.id from public.channels x join public.workspaces w on w.id = x.workspace_id where w.owner_id = boss and x.name = 'general'), 10, 1)->>'token';
+  perform pg_temp.open(c, 'j1@example.test'), pg_temp.open(c, 'j2@example.test'), pg_temp.person('hand@example.test');
+  got := concat_ws('/', pg_temp.outcome(format('select public.hub_workspace_invite_accept(%L, %L)', pg_temp.who('j1@example.test'), c2)),
+    left(pg_temp.outcome(format('select public.hub_workspace_invite_accept(%L, %L)', pg_temp.who('j2@example.test'), c2)), 21),
+    pg_temp.outcome(format('select public.hub_workspace_invite_accept(%L, %L)', pg_temp.who('hand@example.test'), c2)));
+  got := concat_ws('/', got, (select x.uses from private.invite_codes x where x.label = 'joins'),
+    (select string_agg(split_part(u.email, '@', 1), ',' order by u.email) from public.workspace_members m join auth.users u on u.id = m.user_id
+      where m.workspace_id = (select w.id from public.workspaces w where w.owner_id = boss) and u.id <> boss));
+  checks := checks + 1;
+  if got <> 'ok/42501 invite_required/ok/1/hand,j1' then failures := failures || format('one person for one code there too, and it uses the code up; an account added by hand is asked for none (%s)', got); end if;
 
   -- Two requests for one address at once: the second finds the account before the first said that it made it.
   c := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
@@ -234,7 +262,9 @@ begin
   c2 := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
   perform pg_temp.open(c2, 'member@example.test'), pg_temp.open(c2, 'again@example.test');
   update private.invite_openings set opened_at = now() - interval '8 days' where user_id in (pg_temp.who('member@example.test'), pg_temp.who('again@example.test'));
+  update private.invite_settings set required_from = null; -- else joining uses the code up
   insert into public.workspace_members (workspace_id, user_id, role) select w.id, pg_temp.who('member@example.test'), 'member' from public.workspaces w where w.owner_id = boss;
+  update private.invite_settings set required_from = now() - interval '1 hour';
   perform pg_temp.open(public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code', 'again@example.test');
   perform public.hub_invite_open(public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code', 'stopped@example.test');
   update private.invite_openings set opened_at = now() - interval '2 hours' where user_id is null;

@@ -122,6 +122,7 @@ def main():
         other = owner(f"invites/mine/{it}/take-back", {}, ben_in)[0]
         st, r = owner(f"invites/mine/{it}/take-back", {}, ann)
         check("only who made it takes it back, and can make it again", (opened, other, st, r.get("left")) == (200, 409, 200, 2), (opened, other, st, r))
+        check("no id: 400", owner(f"invites/mine/{'-' * 36}/take-back", {}, ann)[0] == 400)
         st, r = first.mail_sign_in(dora)
         st, r = owner("invites/redeem", {}, r["access_token"])
         check("an account it opened doesn't get in any more", st == 409 and r["message"].startswith("invite_revoked"), (st, r))

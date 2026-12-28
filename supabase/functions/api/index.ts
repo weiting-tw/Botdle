@@ -872,7 +872,7 @@ async function route(req: Request): Promise<Response> {
     }
     const tb = path.match(/^\/owner\/invites\/mine\/([0-9a-f-]{36})\/take-back$/);
     if (tb) {
-      return json(await rpc("hub_invite_take_back", { p_user_id: uid, p_id: tb[1] }));
+      return json(await rpc("hub_invite_take_back", { p_user_id: uid, p_id: uuid(tb[1], "id") }));
     }
     if (path === "/owner/invites/redeem") {
       // Without a code: the one that opened this account, if one did ("none" if not).
