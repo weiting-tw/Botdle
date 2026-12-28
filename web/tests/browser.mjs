@@ -3830,7 +3830,7 @@ await part("pressed while it moves, a message that was not sent", { fine: CHAT.f
     check(`pressed: ${what}: the button is not under the pointer any more`, await until(async () => Math.abs(await top() - y) > height / 2, 3000), [y, await top()]);
     if (aside) await page.mouse.move(at[0] + aside, at[1]);
     await page.mouse.up();
-    check(`pressed: ${what}: ${counts ? "it is sent again" : "it is not"}`, counts ? await until(() => sent() === before + 1, 2000) : (await page.waitForTimeout(300), sent() === before), sent() - before);
+    check(`pressed: ${what}: ${counts ? "it is sent again, once" : "it is not"}`, (!counts || await until(() => sent() > before, 2000)) && (await page.waitForTimeout(300), sent() === before + (counts ? 1 : 0)), sent() - before);
     await $(".out-failed").waitFor(); // refused again
   }
   // Something opened over the page meanwhile: what is behind it is not pressed.
@@ -3845,6 +3845,38 @@ await part("pressed while it moves, a message that was not sent", { fine: CHAT.f
   check("pressed: just above a bot's name is still its button", await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".name-btn"), [x + 8, y - 2]));
   await page.mouse.move(x + 8, y - 2); await page.mouse.down(); await tip(); await page.mouse.up();
   check("pressed: and opens the bot, moved away meanwhile", await until(() => $("#bot-sheet").isVisible(), 2000));
+});
+
+// It moved because they scrolled, or they let go on the button next to it: neither is a press.
+await part("pressed while it moves, a request to approve", {}, async (b) => {
+  const { page, $, p } = b, cases = ["scrolled", "beside"];
+  for (const id of cases) {
+    p.tables.messages.push({ ...p.tables.messages[0], id: `ask-${id}`, type: "approval_request", body: "為什麼\n".repeat(20), created_at: iso(30) });
+    p.tables.approvals.push({ id: `ap-${id}`, request_message_id: `ask-${id}`, action_summary: "訂票", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
+    p.hub[`/owner/approvals/ap-${id}/decide`] = () => ({ status: "approved" });
+  }
+  await enter(b);
+  const decided = () => p.calls.filter((r) => r.url().endsWith("/decide")).length;
+  const card = async (id) => {
+    const row = $(`#messages [data-id="ask-${id}"]`), yes = row.getByRole("button", { name: "核准", exact: true }), no = row.getByRole("button", { name: "拒絕", exact: true });
+    await yes.evaluate((x) => x.scrollIntoView({ block: "center" })); await page.waitForTimeout(100);
+    return { row, yes, no, was: await yes.boundingBox(), before: decided() };
+  };
+  {
+    const { yes, was, before } = await card("scrolled");
+    await yes.hover(); await page.mouse.down(); await page.mouse.wheel(0, -120);
+    check("pressed: scrolled away: the button is not under the pointer any more", await until(async () => Math.abs((await yes.boundingBox()).y - was.y) > was.height, 3000));
+    await page.mouse.up(); await page.waitForTimeout(300);
+    check("pressed: scrolled away: nothing is approved", decided() === before, decided() - before);
+  }
+  {
+    const { row, yes, no, was, before } = await card("beside"), next = await no.boundingBox(), y = was.y + was.height / 2;
+    await page.mouse.move(was.x + was.width - 0.5, y); await page.mouse.down();
+    await row.evaluate((x) => { x.style.position = "relative"; x.style.top = "1px"; });
+    check("pressed: let go on the one beside it: it moved a little, and the other is near", (await yes.boundingBox()).y !== was.y && next.x - was.x - was.width < 9, [was, next]);
+    await page.mouse.move(next.x + 0.5, y); await page.mouse.up(); await page.waitForTimeout(300);
+    check("pressed: let go on the one beside it: nothing is approved", decided() === before, decided() - before);
+  }
 });
 
 // A browser says "change" of a field that goes away while it is typed in.

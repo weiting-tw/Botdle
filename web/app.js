@@ -8162,16 +8162,18 @@ $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "
 // is pressed all the same: the browser would give the click to what is there by now, or to nothing.
 let pressOn = null; // the button, where it stood, and where it was pressed: some can be a little beside what is seen of them
 document.addEventListener("pointerdown", (e) => {
-  const btn = e.target.closest?.("#messages button");
+  const btn = e.button === 0 ? e.target.closest?.("#messages button") : null;
   pressOn = btn && { btn, box: btn.getBoundingClientRect(), x: e.clientX, y: e.clientY };
 }, { capture: true, passive: true });
+document.addEventListener("wheel", () => { pressOn = null; }, { capture: true, passive: true }); // they moved it themselves
 document.addEventListener("click", (e) => {
   if (!e.isTrusted) return;
   const was = pressOn; pressOn = null;
   if (!was?.btn.isConnected || !e.detail || was.btn.contains(e.target) || document.querySelector(MODAL)) return; // no detail: with a key
   const { btn, box, x, y } = was, now = btn.getBoundingClientRect(), { clientX, clientY } = e;
-  if (now.left === box.left && now.top === box.top) return; // it stands where it did: they let go beside it
-  if (Math.hypot(clientX - x, clientY - y) > 10 && (clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom)) return;
+  if (!now.width || (now.left === box.left && now.top === box.top)) return; // out of sight, or where it stood: they let go beside it
+  const within = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  if (!within(clientX, clientY) && (within(x, y) || Math.hypot(clientX - x, clientY - y) > 10)) return;
   e.preventDefault(); e.stopImmediatePropagation();
   btn.click();
 }, true);
