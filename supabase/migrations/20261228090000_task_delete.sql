@@ -28,6 +28,7 @@
 -- 3. drop function public.hub_task_delete(uuid, uuid), private.task_delete(public.tasks, uuid), private.task_work(uuid),
 --      private.task_was_deleted(uuid), private.task_deleted_says();
 --    drop table private.deleted_task_people, private.deleted_tasks;
+--    and the nightly job botdle-cron-history again as in 20261224062629_idle_load.
 -- Deleted tasks don't come back.
 
 set local lock_timeout = '800ms';
@@ -56,18 +57,27 @@ create table private.deleted_tasks (
   deleted_at timestamptz not null default now()
 );
 create index deleted_tasks_message_idx on private.deleted_tasks (source_message_id);
--- user_id is null for someone nobody knows, as in private.task_work_people.
+-- user_id is null for someone nobody knows, as in private.task_work_people. No foreign keys to people and bots:
+-- writing one locks the person's row while the task is locked, and deleting an account takes those the other way
+-- round. Who is gone is seen when it is read, and the rows are gone after a day.
 create table private.deleted_task_people (
   task_id uuid not null references private.deleted_tasks (task_id) on delete cascade,
-  agent_id uuid not null references public.agents (id) on delete cascade,
-  user_id uuid references auth.users (id) on delete set null
+  agent_id uuid not null,
+  user_id uuid
 );
 create index deleted_task_people_agent_idx on private.deleted_task_people (agent_id);
 create index deleted_task_people_task_idx on private.deleted_task_people (task_id);
-create index deleted_task_people_user_idx on private.deleted_task_people (user_id);
 alter table private.deleted_tasks enable row level security;
 alter table private.deleted_task_people enable row level security;
 revoke all on private.deleted_tasks, private.deleted_task_people from public, anon, authenticated, service_role;
+
+-- The nightly clean-up of 20261224062629, with these two. People count for a day (private.task_work_people). The task
+-- itself for as long as its message could come back in private.waiting_on_me, which looks 30 days back.
+select cron.schedule('botdle-cron-history', '23 3 * * *', $$
+  delete from cron.job_run_details where coalesce(end_time, start_time) < now() - interval '3 days';
+  delete from private.deleted_task_people x using private.deleted_tasks d where d.task_id = x.task_id and d.deleted_at < now() - interval '1 day';
+  delete from private.deleted_tasks where deleted_at < now() - interval '30 days';
+$$);
 
 create function private.task_was_deleted(p_task_id uuid)
 returns boolean
@@ -230,7 +240,8 @@ begin
   return query
   select w.who from private.task_work(p_agent_id) w
   union
-  select x.user_id from private.deleted_task_people x join private.deleted_tasks d on d.task_id = x.task_id
+  select u.id from private.deleted_task_people x join private.deleted_tasks d on d.task_id = x.task_id
+    left join auth.users u on u.id = x.user_id -- null when the account is gone since: nobody knows them any more
    where x.agent_id = p_agent_id and d.deleted_at > now() - interval '1 day';
 end;
 $$;
@@ -375,36 +386,42 @@ begin
    cross join lateral private.task_work(b.agent_id) w
    where b.agent_id is not null and w.task_id = t.id;
 
-  -- Those of the bot that has it are locked (private.task_lock). Of the others, what is in use at this
-  -- moment is on its way: waiting for it here would be against the order of locks.
-  for d in
-    update public.delivery_events e
-       set state = 'replied', leased_until = null, next_attempt_at = null, last_error_code = null, last_error = null
-     where e.id in (select y.id from public.task_assignments x
-                      join public.delivery_events y on y.workspace_id = x.workspace_id and y.message_id = x.message_id and y.agent_id = x.agent_id
-                     where x.task_id = t.id and y.state = 'dispatched'
-                     order by y.id for update of y skip locked)
-    returning e.*
+  -- Again until nothing is open. Someone may be giving what another bot had of the same message to a third one, which
+  -- does not lock the task: the first round waits for them, and only the next one sees what they gave.
   loop
-    told := told || concat(d.message_id, d.agent_id);
-    -- It may have read the message without a word that it did. Ended, the event no longer says whose work
-    -- that is, and of a bot that never had the task nothing else does.
-    insert into private.deleted_task_people (task_id, agent_id, user_id)
-    select t.id, d.agent_id, private.started_by(d.message_id)
-    union select t.id, d.agent_id, w from private.work_started_by(d.message_id) w where w is not null;
-    perform private.hub_log(d.workspace_id, d.channel_id, d.message_id, d.id, d.connector_id,
-      'replied', 'owner', d.attempt, null, jsonb_build_object('agent_id', d.agent_id, 'no_reply', true, 'task_done', true, 'task_deleted', true));
-  end loop;
-  -- Nothing runs out any more, and no bot has it on its list.
-  for a in
-    update public.task_assignments x set state = 'done', closed_at = now()
-     where x.task_id = t.id and x.state in ('open', 'timeout', 'plan_paused')
-    returning x.*
-  loop
-    if concat(a.message_id, a.agent_id) <> all (told) then
-      perform private.hub_log(a.workspace_id, a.channel_id, a.message_id, null, null,
-        'published', 'owner', null, null, jsonb_build_object('agent_id', a.agent_id, 'task_done', true, 'task_deleted', true));
-    end if;
+    -- Those of the bot that has it are locked (private.task_lock). Of the others, what is in use at this
+    -- moment is on its way: waiting for it here would be against the order of locks.
+    for d in
+      update public.delivery_events e
+         set state = 'replied', leased_until = null, next_attempt_at = null, last_error_code = null, last_error = null
+       where e.id in (select y.id from public.task_assignments x
+                        join public.delivery_events y on y.workspace_id = x.workspace_id and y.message_id = x.message_id and y.agent_id = x.agent_id
+                       where x.task_id = t.id and y.state = 'dispatched'
+                       order by y.id for update of y skip locked)
+      returning e.*
+    loop
+      told := told || concat(d.message_id, d.agent_id);
+      -- It may have read the message without a word that it did. Ended, the event no longer says whose work
+      -- that is, and of a bot that never had the task nothing else does.
+      insert into private.deleted_task_people (task_id, agent_id, user_id)
+      select t.id, d.agent_id, private.started_by(d.message_id)
+      union select t.id, d.agent_id, w from private.work_started_by(d.message_id) w where w is not null;
+      perform private.hub_log(d.workspace_id, d.channel_id, d.message_id, d.id, d.connector_id,
+        'replied', 'owner', d.attempt, null, jsonb_build_object('agent_id', d.agent_id, 'no_reply', true, 'task_done', true, 'task_deleted', true));
+    end loop;
+    -- Nothing runs out any more, and no bot has it on its list.
+    for a in
+      update public.task_assignments x set state = 'done', closed_at = now()
+       where x.task_id = t.id and x.state in ('open', 'timeout', 'plan_paused')
+      returning x.*
+    loop
+      if concat(a.message_id, a.agent_id) <> all (told) then
+        perform private.hub_log(a.workspace_id, a.channel_id, a.message_id, null, null,
+          'published', 'owner', null, null, jsonb_build_object('agent_id', a.agent_id, 'task_done', true, 'task_deleted', true));
+      end if;
+    end loop;
+    exit when not found and not exists (
+      select 1 from public.task_assignments x where x.task_id = t.id and x.state in ('open', 'timeout', 'plan_paused'));
   end loop;
 
   -- Pages of others read the list again when they get this one.

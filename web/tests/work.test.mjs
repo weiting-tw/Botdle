@@ -385,6 +385,10 @@ await open("d3"); hub.length = 0; hubSays = () => { TASKS = [TASKS[0]]; return {
 check("a done one can be deleted too", hub[0]?.[0] === "/owner/tasks/d3/delete" && !li("d3") && !sheet("task-sheet"), hub);
 await open("d2"); quiet(); hubSays = () => ({ error: "task_not_yours: only who added it" }); await quietly(yes);
 check("refused: why, and the task and its window stay", toastSays().startsWith("沒有成功：只有加入任務的人") && sheet("task-sheet") && !!li("d2") && del().getAttribute("aria-disabled") !== "true", toastSays());
+for (const error of ["task not found", "task_deleted: a person deleted this task; there is nothing left to do or hand in"]) for (const [what, press] of [["delete", yes], ["done", async () => { $("task-acts").querySelector('[data-do="done"]').click(); await wait(60); }]]) {
+  quiet(); hubSays = () => ({ error }); await quietly(press);
+  check(`someone else was a moment earlier (${what}, ${error.slice(0, 14)}): it says that the task can't be seen any more`, toastSays() === "沒有成功：這個任務看不到了", toastSays());
+}
 { let answer; hubSays = () => new Promise((ok) => { answer = ok; }); quiet(); await yes(); const me = S.session; S.session = { ...me, user: { ...me.user, id: "u9" } }; answer({ task_id: "d2", deleted: true }); await wait(60); S.session = me;
   check("another account by the time it answers: nothing is said or taken away", toastSays() === "" && S.work.tasks.some((x) => x.task_id === "d2"), toastSays()); }
 await show(TASKS); hub.length = 0; del().click(); const asking = sheet("ask"); says.task_history = () => ({ data: null, error: { message: "task not found" } }); await quietly(async () => { heard(); await until(() => !sheet("task-sheet")); });

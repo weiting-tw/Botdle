@@ -463,8 +463,26 @@ begin
   r := pg_temp.hub('select public.hub_delete_account(%L)', q::text);
   delete from auth.users where id = q; -- as the api function does after it
   perform pg_temp.ok('who it was of can delete their account', r not like 'ERROR%' and not exists (select 1 from auth.users where id = q)
-    and exists (select 1 from private.deleted_task_people where task_id = t and user_id is null), r);
+    and exists (select 1 from private.task_work_people(two) x where x is null), r);
   perform pg_temp.ok('... then nobody knows whose it was: no member is named', pg_temp.ask(k2, gen, p) like 'ERROR 22023%', pg_temp.ask(k2, gen, p));
+
+  -- The nightly clean-up: people after a day, the rest after 30.
+  select command into s from cron.job where jobname = 'botdle-cron-history';
+  update private.deleted_tasks set deleted_at = now() - interval '23 hours' where task_id = t;
+  execute s;
+  perform pg_temp.ok('the nightly clean-up leaves whose work it was for a day', exists (select 1 from private.deleted_task_people where task_id = t));
+  update private.deleted_tasks set deleted_at = now() - interval '25 hours' where task_id = t;
+  execute s;
+  perform pg_temp.ok('... then it goes, and that there was a task stays', not exists (select 1 from private.deleted_task_people where task_id = t)
+    and exists (select 1 from private.deleted_tasks where task_id = t));
+  update private.deleted_tasks set deleted_at = now() - interval '29 days' where task_id = t;
+  execute s;
+  perform pg_temp.ok('... for 30 days', exists (select 1 from private.deleted_tasks where task_id = t));
+  update private.deleted_tasks set deleted_at = now() - interval '31 days' where task_id = t;
+  execute s;
+  perform pg_temp.ok('... and not longer', not exists (select 1 from private.deleted_tasks where task_id = t));
+  t := pg_temp.new(gen, p, 'gone with the workspace');
+  perform pg_temp.del(p, t);
   r := pg_temp.hub('select public.hub_delete_account(%L, ''{}'', array[%L]::uuid[])', u::text, ws::text);
   perform pg_temp.ok('the owner can delete the account and the workspace', r not like 'ERROR%' and not exists (select 1 from public.workspaces where id = ws)
     and not exists (select 1 from private.deleted_tasks d where d.task_id = t), r);
