@@ -79,7 +79,7 @@ begin
   -- In the order of who deletes a workspace or a bot: those first, then what belongs to them.
   perform 1 from public.workspaces w where w.id in (ws, prev.workspace_id) order by w.id for key share;
   perform 1 from public.agents a where a.id in (select c.agent_id from private.mcp_connectors x join public.connectors c on c.id = x.connector_id
-     where x.user_id = p_user_id and x.client_id = p_client_id and (c.workspace_id = ws or c.id = prev.id)) order by a.id for no key update;
+     where x.user_id = p_user_id and x.client_id = p_client_id and (c.workspace_id = ws or c.id = prev.id)) order by a.id for key share;
   if prev.workspace_id <> ws then
     perform private.mcp_put_away(m);
   end if;

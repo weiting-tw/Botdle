@@ -3,7 +3,7 @@
   1. it goes back to a bot it left, which is ended meanwhile
   2. it goes to another workspace, and the bot it uses is ended meanwhile
   3. it has gone back, and then the bot is ended: that waits for it, and counts
-  4. its bot is deleted: both finish
+  4. its bot is deleted, or gets another name: both finish
   5. its workspace is deleted, while a sign-in from before the end waits behind a newer one
 
 Two sessions need committed rows, so this makes a throwaway person and deletes them at the end. Every step waits
@@ -110,6 +110,21 @@ def main():
         a = caller.answer()
         check("its bot is deleted meanwhile: that goes through, and it gets a new one", got == "got a bot" and met and r.isdigit() and a == "got a bot" and live(k) == "1", (got, met, r, a))
 
+        k = client()
+        got = admin.run(call(k, sign_in(k, home)))
+        gone = bot(k, home)
+        admin.run(end(gone))
+        agent = admin.run(f"select agent_id from public.connectors where id = '{gone}'")
+        newer = sign_in(k, home)
+        other.run("begin")
+        other.run(f"select 1 from public.workspaces where id = '{home}' for no key update")  # as hub_rename_agent begins
+        caller.send(call(k, newer))
+        met = waiting(caller)
+        r = other.run(f"select public.hub_rename_agent('{who}', '{agent}', 'Another name')->>'display_name'")
+        other.run("commit")
+        a = caller.answer()
+        check("its bot gets another name meanwhile: both go through", got == "got a bot" and met and r == "Another name" and a == "got a bot" and live(k) == "1", (got, met, r, a))
+
         # Without a choice of workspace, as an assistant from before there was one: it goes to the oldest.
         k = client()
         oldest = admin.run(f"insert into public.workspaces (name, owner_id, created_at) values ('Oldest', '{who}', now() - interval '1 year') returning id")
@@ -135,7 +150,7 @@ def main():
         for k in clients:
             admin.run(f"delete from auth.oauth_clients where id = '{k}'")
     print(f"\n{sum(results)}/{len(results)} passed")
-    return 0 if len(results) == 7 and all(results) else 1
+    return 0 if len(results) == 8 and all(results) else 1
 
 
 if __name__ == "__main__":
