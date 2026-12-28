@@ -355,6 +355,9 @@ const isVisitor = (c) => !isHosted(c) && !isMcp(c) && !isProgram(c);
 const hasStarted = (c) => !!(c.last_heartbeat_at || c.last_poll_at);
 function health(c) {
   if (c.status === "revoked") return { label: t("health.revoked"), cls: "bad", online: false };
+  // Its assistant was signed in to use another workspace. Someone did that on purpose, so nothing
+  // is wrong here; which workspace that is, is not known here.
+  if (c.away_since) return { label: t("health.away"), cls: "", online: false, away: true };
   if (!hasStarted(c)) return { label: t("health.idle"), cls: "warn", online: false, notStarted: true };
   const seen = [c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((t) => new Date(t).getTime());
   const age = (Date.now() - Math.max(...seen)) / 1000;
@@ -419,6 +422,11 @@ function kindPick(run, handle) {
 // one line under a message says it.
 function fixFor(c, handle) {
   const h = health(c);
+  if (h.away) {
+    // Only who connected it can switch it back, and only while they run this workspace.
+    const a = S.agents.find((x) => x.id === c.agent_id), mine = !!a && botOwner(a) === S.session.user.id && !onlyMember();
+    return { away: true, mine, wait: "chain.wait.away", text: t(mine ? "fix.away" : "fix.away.other") };
+  }
   if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }) };
   if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted") };
   if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor") };
@@ -470,6 +478,7 @@ function leftOff(conn, agent, owes) {
   if (!S.members.some((m) => m.agent_id === agent.id)) return because("not_in_channel", addItHint(agent));
   if (agent.plan_pause && !owes) return because("plan_paused");
   const fix = c && fixFor(c, agent.handle);
+  if (fix?.away) return { away: true, says: t("chain.left.away"), hint: t("chain.away.again") };
   return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
 }
 const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), ...fix.start?.() ?? []);
@@ -521,6 +530,7 @@ function chainFor(msg) {
     if (after?.answer && !asks) reached.set("replied", { state: "replied", at: after.answer.created_at });
     // A person sent the task back, or gave it to the same bot once more: a new message has it now, and nothing failed.
     const again = terminal?.reason_code === "reassigned" && !!terminal.detail?.agent_id && terminal.detail.agent_id === terminal.detail.to_agent_id;
+    let away = false; // neither stuck nor failed, and still a line of its own, which says why
     let cls, icon, summary, hint = "", seen = null; // seen: one of SEEN or ASKED, for a bot that has the message and has not answered it in words
     if (again) { cls = "ok"; icon = "↻"; summary = t("chain.again"); }
     else if (terminal) {
@@ -530,6 +540,7 @@ function chainFor(msg) {
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) hint = addItHint(agent) ?? hint;
+      else if (code === "processing_timeout" && conn && health(conn).away) hint = t("chain.away.again"); // nothing comes late from there
     } else if (current === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
       const how = reached.get("replied").detail;
@@ -547,7 +558,10 @@ function chainFor(msg) {
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
-        if (fix) {
+        if (fix?.away) {
+          away = true; cls = "now away"; summary = t(fix.wait);
+          hint = fix.mine ? t("chain.away.mine") : "";
+        } else if (fix) {
           cls = "now stuck"; summary = t(fix.wait);
           hint = stuckHint(fix);
         } else if (conn && isMcp(conn)) { summary = t("chain.wait.mcp"); hint = t("chain.mcp", { ago: lastSeen(conn) }); }
@@ -557,7 +571,7 @@ function chainFor(msg) {
     }
     // It has the message and still owes an answer, and none comes while it is away: that is no 👀.
     const left = ["work", "asks", "later"].includes(seen) && !(asks && S.at) ? leftOff(conn, agent, seen === "work") : null;
-    if (left) { cls = "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
+    if (left) { away = !!left.away; cls = away ? "now away" : "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
     else if (ASKED[seen]) { cls = seen; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
@@ -574,7 +588,7 @@ function chainFor(msg) {
       el("summary", { class: "line", title: t("steps.show") }, el("span", { class: ASKED[cls] ? `icon i i-${ASKED[cls]}` : "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)),
       el("div", { class: "body" }, body));
     if (S.openSteps.has(key)) more.open = true;
-    const own = cls === "fail" || cls === "now stuck" || cls in ASKED;
+    const own = away || cls === "fail" || cls === "now stuck" || cls in ASKED;
     const state = cls === "now stuck" ? t("chain.held") : again ? t("step.again") : terminal ? stepLabel(terminal.state)
       : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? "step.over" : "step.read") : stepLabel(current ?? "dispatched");
     bots.push({ key, own, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
@@ -1347,7 +1361,7 @@ function renderBots() {
     const handle = `@${a.handle}`, [name, at] = headOf(a);
     // What is wrong comes first, and what only is so (busy, waiting, an update) after it.
     const pause = planPill(a), only = a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null;
-    const wrong = !fine && !h.busy && (!h.online || !!h.cls), label = [fine ? null : h.label, wrong];
+    const wrong = !fine && !h.busy && !h.away && (!h.online || !!h.cls), label = [fine ? null : h.label, wrong];
     const under = fitLine([[pause, true], wrong ? label : [], [only, true], wrong ? [] : label, ...says.slice(fine ? 0 : 1).map((x) => [x, false])].filter(([x]) => x));
     const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, title: [`${a.display_name} ${handle}`, pause?.textContent, fine ? h.label : null, ...says, only?.textContent].filter(Boolean).join(" · "), onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
@@ -1605,17 +1619,18 @@ function dutyHere(a) {
 function factsOf(a, h, main) {
   const list = [], r = seatHere(a) && aboutHere()?.roster.find((x) => x.agent_id === a.id);
   if (main) {
-    if (isHosted(main)) list.push(t("bot.hosted"));
+    if (h.away) { /* how it answers and when it was last here do not apply */ }
+    else if (isHosted(main)) list.push(t("bot.hosted"));
     else if (isMcp(main)) list.push(t("bot.mcp"));
     else if (isVisitor(main)) list.push(t("bot.visits"));
-    if (!h.notStarted && !isHosted(main)) list.push(t(isVisitor(main) ? "bot.last.visit" : "bot.last.seen", { ago: lastSeen(main) }));
+    if (!h.notStarted && !h.away && !isHosted(main)) list.push(t(isVisitor(main) ? "bot.last.visit" : "bot.last.seen", { ago: lastSeen(main) }));
     if (main.observed_poll_interval_seconds != null && isProgram(main) && h.online) list.push(t("bot.every", { every: everyText(main.observed_poll_interval_seconds) }));
     if (waitingFor(main)) list.push(t("bot.has.waiting", { n: waitingFor(main) }));
   }
   // The pills say that it takes people only, and that it is offline: then "answers when
   // mentioned" would mislead, as it would someone it doesn't listen to. When it was last seen is said once.
   const deaf = hearsSome(a) && a.audience !== "members" && botOwner(a) !== S.session.user.id;
-  if (r && !cardWhy) list.push(...rosterLines({ ...r, human_only: false, last_seen_at: main && !h.notStarted && !isHosted(main) ? null : r.last_seen_at }).filter((x) => (h.online && !deaf) || x !== t("roster.at_once")));
+  if (r && !cardWhy) list.push(...rosterLines({ ...r, human_only: false, last_seen_at: main && !h.notStarted && !isHosted(main) ? null : r.last_seen_at }).filter((x) => ((h.online && !deaf) || x !== t("roster.at_once")) && !(h.away && x === t("bot.away")))); // the box above says it
   else if (seatHere(a)) list.push(cardWhy ? t("botcard.failed", { why: friendly(cardWhy) }) : t("loading"));
   if (hearsSome(a) && botOwner(a) !== S.session.user.id) list.push(audienceText(a));
   return el("ul", { class: "facts", "data-id": "facts" }, list.map((x) => el("li", {}, x)));
@@ -2474,10 +2489,11 @@ function editBrief(ch, b) {
 // What the hub knows of a bot, and apart from that what a person says of it.
 function rosterLines(r) {
   const { replies, checks_every_seconds: secs } = r.connection;
+  const away = !!liveConnector(r.agent_id)?.away_since; // the roster only says it is not connected
   return [
     t("roster.owner", { who: personName(r.owner?.user_id) }),
-    replies === "when_it_checks" && secs ? t("roster.checks", { every: everyText(secs) }) : t(`roster.${replies}`),
-    r.last_seen_at && t("bot.last.seen", { ago: ago(r.last_seen_at) }),
+    away ? t("bot.away") : replies === "when_it_checks" && secs ? t("roster.checks", { every: everyText(secs) }) : t(`roster.${replies}`),
+    !away && r.last_seen_at && t("bot.last.seen", { ago: ago(r.last_seen_at) }),
     r.human_only && t("bot.humanonly"),
     r.open_task_count > 0 && t("roster.tasks", { n: r.open_task_count, titles: r.open_tasks.map((x) => t(x.state === "timeout" ? "roster.late" : "roster.title", { title: x.title })).join(t("list.comma")) }),
   ].filter(Boolean);
@@ -4659,7 +4675,7 @@ async function loadAgents(ws) {
   const r = await read("*,icon");
   return must(r.error?.code === "42703" ? await read("*") : r);
 }
-const CONNECTOR = "id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at";
+const CONNECTOR = "id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at,away_since";
 // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
 // Without them only the buttons to archive and restore are missing.
 const readManages = () => sb.from("channel_members").select("channel_id").eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; });
@@ -6897,7 +6913,7 @@ function guideAt() {
   const here = botsHere(), echo = here.find(isBuiltin), own = S.agents.filter((a) => !isBuiltin(a));
   const said = (a) => S.messages.some((m) => m.sender_agent_id === a.id);
   // The one that is here first, then the one connected last.
-  const running = own.filter((a) => { const c = liveConnector(a.id); return c && hasStarted(c); })
+  const running = own.filter((a) => { const c = liveConnector(a.id); return c && hasStarted(c) && !c.away_since; })
     .sort((x, y) => here.includes(y) - here.includes(x) || new Date(liveConnector(y.id).paired_at) - new Date(liveConnector(x.id).paired_at));
   // Asking a bot: written, sent, or stuck because the bot isn't running.
   const asking = (a) => {
@@ -6911,7 +6927,7 @@ function guideAt() {
   guide.by ??= own.find(said)?.id ?? null;
   if (guide.by) return { step: 3, bot: [...S.agents, ...S.goneAgents].find((a) => a.id === guide.by) };
   if (running.length) return { step: 2, bot: running[0], how: asking(running[0]), when: pace(liveConnector(running[0].id)) };
-  const idle = own.find((a) => liveConnector(a.id)); // has its credential, was never started
+  const idle = own.find((a) => liveConnector(a.id) && !liveConnector(a.id).away_since); // has its credential, was never started
   const left = own.find((a) => !liveConnector(a.id) && !wasRevoked(a)); // named once, and the code is gone
   guide.hello ||= !!echo && said(echo);
   if (echo && !guide.hello && !idle && !left && !S.connect) return { step: 0, bot: echo, how: asking(echo) };
@@ -6928,7 +6944,7 @@ function memberAt() {
   const answers = (a) => { const c = liveConnector(a.id); return !!c && !a.plan_pause && !isMcp(c) && health(c).online && !fixFor(c, a.handle); };
   const slow = (a) => pace(liveConnector(a.id)) !== "";
   const can = here.filter((a) => hears(a) && answers(a)).sort((x, y) => slow(x) - slow(y) || readiness(botHealth(x)) - readiness(botHealth(y)));
-  const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) ? t("health.mcp") : botHealth(a).label }));
+  const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) && !botHealth(a).away ? t("health.mcp") : botHealth(a).label }));
   const mine = S.messages.filter((m) => fromMe(m) && sentAt(m) > guide.since);
   const stepOf = (m, a) => S.log.findLast((l) => l.message_id === m.id && (S.connectors.find((c) => c.id === l.connector_id)?.agent_id ?? l.detail?.agent_id) === a.id)?.state;
   const everyone = [...S.agents, ...S.goneAgents];

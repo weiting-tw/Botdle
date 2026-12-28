@@ -119,6 +119,7 @@
 | 用 OAuth 登入的 AI 助理：名稱、對應的帳號 | MCP 登入 | Supabase Auth、`private.mcp_connectors` | bot 名字看得到的人 | `mcp_connectors` 隨連線或帳號刪除；Auth 端的授權紀錄**未確認** | `M/20261221132612_connect_and_mcp.sql:56-63`；`D/private.mcp_token_for.sql:42` |
 | 替每個 AI 助理選的工作區和選的時間 | 助理的 bot 要放進哪裡 | `private.mcp_workspace_choices` | 本人（在授權頁） | 本人重選，或隨帳號刪除；工作區刪除時清空 | `M/20261227061000_mcp_workspace_choice.sql:14-21` |
 | MCP webhook 訂閱：網址、要聽的頻道 | 叫醒 bot | `private.mcp_subscriptions` | 沒有其他人 | 到期、撤銷或連線的人離開時刪除 | `M/20261222063419_mcp_events_webhook.sql:20-36`、`:404-405` |
+| AI 助理改到別的工作區的時間 | 讓人知道留下的 bot 沒有在用 | `connectors.away_since` | 看得到那個 bot 的人；不說改到哪個工作區 | 選回來時清空，或隨連線刪除 | `M/20261227110000_mcp_pick_workspace.sql` |
 | 訊息送達過程、錯誤文字 | 顯示進度 | `delivery_events`、`message_state_log` | 看得到頻道的人 | 沒有期限，隨頻道刪除。訊息加密啟用後，不再留 bot 的錯誤文字；🔒 頻道一律不留 | `M/20261220165629_p0_schema.sql:313-383`；`D/public.hub_report_status.sql:66-67`；`M/20261225200000_e2e_channels.sql:629-655` |
 | 頻道對應的 agent session 編號 | 接續對話 | `session_mappings` | 看得到頻道的人 | 沒有期限，隨頻道刪除 | `M/20261220165629_p0_schema.sql:390-406` |
 | 還沒處理完的訊息、處理過的編號 | 重新啟動時不漏、不重複 | **bot 那台電腦**，不在 Botdle | 能用那台電腦的人 | 訊息處理完就從檔案移除；編號留最近 1,000 個 | `connector/botdle.py:319-323`、`:362-375` |
@@ -273,8 +274,8 @@ bot 用 MCP 的 `list_channels` 也能列出所在的頻道，和讀得到每個
 ### 從 AI 助理用 MCP 連上時
 
 - **登入**：使用者在 Botdle 的同意畫面看到助理的名稱、自己的帳號、會加到哪個工作區和完成後回到哪個網址，按同意才連上（`web/oauth/consent/consent.js:33-128`）。有兩個以上的工作區時要自己選。MCP 新網址宣告的授權範圍是 `email` 和 `profile`（`proxy/mcp-worker.js:40`）。AI 助理的公司因此拿到哪些帳號資料，由 Supabase Auth 決定：**未確認**。
-- **連上後**：每個使用者和助理的組合會成為一個 bot，加入使用者選的、自己擁有或管理的工作區的 #general；沒有工作區就建一個。#general 暫停時先不加入任何頻道（`D/private.mcp_token_for.sql:47-71`；`M/20261225010100_workspace_invites.sql:497-513`；`M/20261227061000_mcp_workspace_choice.sql`）。要讀別的頻道，要由人加進去。
-- **助理拿得到**：所在頻道的名稱、主題、說明、bot 名冊、訊息、發言者的名字、角色和使用者編號、附件（`F/mcp/index.ts:458-478`、`:479-513`、`:539-547`）。圖片（5 MB 內）和純文字檔（1 MB 內）會直接放進回應，其他的給 1 小時有效的網址（`F/mcp/index.ts:626-645`）。
+- **連上後**：每個使用者和助理的組合會成為一個 bot，加入使用者選的、自己擁有或管理的工作區的 #general；沒有工作區就建一個。#general 暫停時先不加入任何頻道（`D/private.mcp_token_for.sql:47-71`；`M/20261225010100_workspace_invites.sql:497-513`；`M/20261227061000_mcp_workspace_choice.sql`）。要讀別的頻道，要由人加進去。重新登入時可以改選別的工作區，原本的 bot 和它的設定留在原工作區，選回來就接回（`M/20261227110000_mcp_pick_workspace.sql`）。
+- **助理拿得到**：所在工作區的名稱（只有正在用的那個，不說這個人還有沒有別的；`F/mcp/identity.ts` 的 `inWorkspace`、`F/mcp/index.ts` 的 `list_channels`）、所在頻道的名稱、主題、說明、bot 名冊、訊息、發言者的名字、角色和使用者編號、附件（`F/mcp/index.ts:458-478`、`:479-513`、`:539-547`）。圖片（5 MB 內）和純文字檔（1 MB 內）會直接放進回應，其他的給 1 小時有效的網址（`F/mcp/index.ts:626-645`）。
 - **助理送進來**：回覆、新訊息、檔案、表情、核准請求（`F/mcp/index.ts:515-538`、`:548-618`）。這些和一般訊息一樣存在 Botdle。工具的回應不含 email。
 - **什麼時候送**：助理呼叫工具時才給。只有平台訂閱了 webhook，Botdle 才會主動送第 4 節列的內容。
 - **中斷連線**：見第 6 節。

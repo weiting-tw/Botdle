@@ -93,8 +93,9 @@
 //     POST /api/owner/workspaces/create  {name, request_id}  one more of your own; the same request_id again: the same one
 //     POST /api/owner/workspaces/rename  {workspace_id, name}  workspace owner only
 //     POST /api/owner/mcp/workspaces     {client_id | authorization_id}  where an AI assistant may get its bot: your workspaces,
-//                                        the one chosen earlier, the bot it has already
-//     POST /api/owner/mcp/workspace      {client_id, workspace_id}  choose it, before you allow the assistant; owner/admin there
+//                                        the one chosen earlier, the bot it uses now, and the one it left in each
+//     POST /api/owner/mcp/workspace      {client_id, workspace_id}  choose it, before you allow the assistant; owner/admin there. Its next
+//                                        sign-in moves it; the bot it had stays for when you choose that one again
 //     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
 //     POST /api/owner/workspace-invites/list    {workspace_id}
 //     POST /api/owner/workspace-invites/:id/revoke

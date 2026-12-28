@@ -13,7 +13,7 @@ AS $function$
            'owner', private.hub_sender(a.workspace_id, 'human', private.bot_owner(a.id), null, null) - 'kind' - 'agent_handle',
            'connection', jsonb_build_object(
              'kind', k.kind,
-             'replies', case when k.kind = 'none' or c.seen is null then 'not_connected'
+             'replies', case when k.kind = 'none' or c.seen is null or c.away_since is not null then 'not_connected'
                              when k.kind = 'mcp' then 'when_it_runs'
                              when k.kind = 'schedule' or (k.kind = 'connector' and c.observed_poll_interval_seconds > 60) then 'when_it_checks'
                              else 'at_once' end,

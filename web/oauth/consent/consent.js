@@ -33,35 +33,64 @@ async function ask(url, session, body) {
 const authorization = (session, action) => ask(`${SUPABASE_URL}/auth/v1/oauth/authorizations/${encodeURIComponent(id)}${action ? "/consent" : ""}`, session, action && { action });
 
 const line = (tag, textContent, more) => Object.assign(document.createElement(tag), { textContent, ...more });
-// Where its bot goes, as POST /owner/mcp/workspaces tells it: a name, or a choice between several.
-// Nothing is picked for the person but what they picked for this agent before.
+// Where its bot goes, as POST /owner/mcp/workspaces tells it: a name, or a choice between several. It moves only
+// when the person picks another place: the current one is picked for them, else only what they picked before.
 let place;
-const several = () => !place.connected && place.workspaces.length > 1;
+// What there is to pick from. Where the bot is now counts, though they may no longer add one there.
+const choices = () => {
+  const { workspaces, connected: c } = place;
+  return !c || workspaces.some((w) => w.id === c.workspace_id) ? workspaces : [{ id: c.workspace_id, name: c.workspace_name, mine: false, handle: c.handle }, ...workspaces];
+};
+const several = () => choices().length > 1;
+const picked = () => $("places").querySelector("input:checked")?.value;
 function showPlace(facts) {
   const { workspaces, chosen, connected, problem } = place, one = workspaces[0];
-  const words = connected ? () => connected.workspace_name : problem || several() ? null : () => one?.name ?? t("oauth.place.new");
-  say($("info"), () => [...facts, ...(words ? [["oauth.place", words()]] : [])].flatMap(([key, value]) => [line("dt", t(key)), line("dd", value)]));
+  const words = several() ? null : connected ? () => connected.workspace_name : problem ? null : () => one?.name ?? t("oauth.place.new");
+  say($("info"), () => [...facts, ...(words ? [[connected ? "oauth.place.now" : "oauth.place.to", words()]] : [])].flatMap(([key, value]) => [line("dt", t(key)), line("dd", value)]));
   $("place").hidden = !several();
-  $("places").replaceChildren(...(several() ? workspaces : []).map((w) => {
+  say($("place").querySelector("legend"), () => t(connected ? "oauth.place.use" : "oauth.place.pick"));
+  $("places").replaceChildren(...(several() ? choices() : []).map((w) => {
     const row = line("label", "", { className: "kind" }), text = line("span", "");
     text.append(line("b", w.name));
-    if (!w.mine) { const from = line("span", "", { className: "help" }); say(from, () => t("ws.others")); text.append(from); }
-    row.append(line("input", "", { type: "radio", name: "place", value: w.id, checked: w.id === chosen }), text);
+    for (const key of [w.id === connected?.workspace_id && "oauth.place.current", !w.mine && "ws.others"].filter(Boolean)) {
+      const help = line("span", "", { className: "help" }); say(help, () => t(key)); text.append(help);
+    }
+    row.append(line("input", "", { type: "radio", name: "place", value: w.id, checked: w.id === (connected?.workspace_id ?? chosen) }), text);
     return row;
   }));
-  const note = connected ? () => t("oauth.place.here", { handle: connected.handle }) : problem ? () => t(problem === "invite_required" ? "oauth.place.code" : "oauth.place.member") : () => "";
+  const note = !connected && problem ? () => t(problem === "invite_required" ? "oauth.place.code" : "oauth.place.member") : () => "";
   say($("place-note"), note);
   $("place-note").hidden = !note();
-  $("starts").hidden = !!connected; // it is in the channels it is in
+  say($("lead"), () => t(connected ? "oauth.lead.again" : "oauth.lead"));
   $("lead").hidden = $("points").hidden = !connected && !!problem;
+  showMove();
   busy(false);
+}
+// What picking it would do to a bot that is connected, said before Allow is pressed.
+function showMove() {
+  const c = place.connected, to = c && several() ? choices().find((w) => w.id === picked()) : null;
+  const moving = !!to && to.id !== c.workspace_id;
+  // Which channels it starts in: of a new bot only.
+  $("starts").hidden = !!c && !(moving && !to.handle);
+  say($("moves"), () => {
+    if (!to) return [];
+    if (!moving) return line("p", t("oauth.move.none"), { className: "help" });
+    const box = line("div", "", { className: "status-box warn" }), list = line("ul", ""), both = line("details", "", { className: "learn-more" });
+    const from = c.workspace_name, handle = c.handle;
+    list.append(...[t("oauth.move.stops", { from, handle }), t("oauth.move.waiting"), t("oauth.move.signin")].map((x) => line("li", x)));
+    both.append(line("summary", t("oauth.move.both")), line("p", t("oauth.move.both.help")));
+    box.append(line("b", to.handle ? t("oauth.move.back", { to: to.name, handle: to.handle }) : t("oauth.move.new", { to: to.name })), list);
+    if (!place.workspaces.some((w) => w.id === c.workspace_id)) box.append(line("p", t("oauth.move.admin", { from })));
+    box.append(both);
+    return box;
+  });
 }
 // Without a place for the bot there is nothing to allow.
 function busy(on) {
   for (const n of [$("deny"), ...$("places").querySelectorAll("input")]) n.disabled = on;
   $("approve").disabled = on || !place.connected && !!place.problem;
 }
-$("places").addEventListener("change", () => say($("place-msg"), () => ""));
+$("places").addEventListener("change", () => { say($("place-msg"), () => ""); showMove(); });
 
 async function main() {
   if (!id) return fail("oauth.noid");
@@ -77,21 +106,33 @@ async function main() {
   const { data, error } = await authorization(session);
   if (error) return refused(error);
   if (!data) return fail("oauth.invalid");
-  // Allowed before: Auth has gone on already, and says neither whom nor where to. That is enough for a bot that is
-  // connected, and where the only place is the one they chose; else a new bot needs a place, and until then the answer stays here.
+  // Allowed before: Auth has gone on already, and says neither whom nor where to. With several places they are asked
+  // again. With one, that is enough for a bot that is connected or where they chose it; else a new bot needs a place,
+  // and until then the answer stays here.
   const back = "authorization_id" in data ? "" : data.redirect_url;
   const where = (now) => ask(`${HUB_API}/owner/mcp/workspaces`, now, back ? { authorization_id: id } : { client_id: data.client?.id });
   const first = await where(session);
   if (first.error) return refused(first.error);
   place = first.data;
-  if (back && !place.problem && !several() && (place.connected || place.chosen)) { location.href = back; return; }
+  const write = (now, client, to) => ask(`${HUB_API}/owner/mcp/workspace`, now, { client_id: client, workspace_id: to });
+  const at = place.connected?.workspace_id;
+  if (back && !several() && (at || !place.problem && place.chosen)) {
+    // Another place picked before and never finished would still count: written back first.
+    if (at && place.chosen !== at) {
+      const { error: no } = await write(session, data.client?.id ?? place.client.id, at);
+      if (no) return refused(no);
+    }
+    location.href = back;
+    return;
+  }
   const name = data.client?.name || data.client?.client_name || place.client?.name || "";
   say($("title"), () => t("oauth.ask", { name: name || t("oauth.someone") }));
   const show = () => showPlace([["oauth.agent", name || t("oauth.someone")], ["oauth.account", session.user.email || ""], ["oauth.return", data.redirect_uri || back.split("?")[0]]]);
   show();
   $("details").hidden = false;
   const decide = async (ok) => {
-    const to = place.connected ? null : several() ? $("places").querySelector("input:checked")?.value : place.workspaces[0]?.id;
+    // Also where it is now: that takes back another pick that was never finished.
+    const to = several() ? picked() : place.connected?.workspace_id ?? place.workspaces[0]?.id;
     if (ok && several() && !to) {
       say($("place-msg"), () => t("oauth.place.none"));
       return $("places").querySelector("input").focus();
@@ -100,7 +141,7 @@ async function main() {
     const now = (await sb.auth.getSession()).data.session ?? session; // it may have been renewed since
     // First where to, then the yes: the agent may call at once, and its bot is made then.
     if (ok && to) {
-      const { error: no } = await ask(`${HUB_API}/owner/mcp/workspace`, now, { client_id: data.client?.id ?? place.client.id, workspace_id: to });
+      const { error: no } = await write(now, data.client?.id ?? place.client.id, to);
       if (no) {
         busy(false);
         if (![403, 404, 409].includes(no.status) || /jwt|session/i.test(no.message)) return refused(no);
