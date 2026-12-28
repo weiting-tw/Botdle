@@ -64,15 +64,27 @@ as $$
       and not exists (select 1 from private.hosted_connectors h where h.connector_id = c.id));
 $$;
 
--- Why a code can't be used, or 'ok'.
+-- Why a code can't be used, or 'ok'. A person's codes end with their account.
 create function private.invite_code_status(c private.invite_codes)
 returns text
 language sql
 stable
 set search_path = ''
 as $$
-  select case when c.id is null then 'invalid' when c.revoked_at is not null then 'revoked'
+  select case when c.id is null then 'invalid' when c.revoked_at is not null or (c.by_member and c.created_by is null) then 'revoked'
               when c.uses >= c.max_uses then 'used_up' when c.expires_at <= now() then 'expired' else 'ok' end;
+$$;
+
+-- May this code open accounts now: both switches, and codes that are needed and work once.
+create function private.invite_opens(c private.invite_codes)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (select 1 from private.invite_settings s
+    where s.open_accounts and s.required_from <= now() and (s.member_codes_enabled or not coalesce(c.by_member, false)))
+    and coalesce(c.max_uses, 1) = 1;
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -80,7 +92,8 @@ $$;
 -- No limit on guessing: a code has over 110 bits.
 -- ---------------------------------------------------------------------------
 -- {status: ok | off | invalid | revoked | used_up | expired, invited_by?}
--- invited_by: the name that person gave themselves, never a part of their address.
+-- invited_by: the name that person has in a workspace of their own, never the one they have in
+-- somebody else's, nor a part of their address.
 create function public.hub_invite_look(p_code text)
 returns jsonb
 language plpgsql
@@ -91,14 +104,10 @@ declare
   c private.invite_codes;
   st text;
 begin
-  if not (select s.open_accounts from private.invite_settings s) then
-    return jsonb_build_object('status', 'off');
-  end if;
   select * into c from private.invite_codes where code_hash = private.hub_sha256(private.hub_norm_code(p_code));
-  st := private.invite_code_status(c);
-  if st = 'ok' and c.max_uses > 1 then st := 'off'; end if;
+  st := case when private.invite_opens(c) then private.invite_code_status(c) else 'off' end;
   return jsonb_strip_nulls(jsonb_build_object('status', st, 'invited_by', case when st = 'ok' and c.by_member then (
-    select m.display_name from public.workspace_members m
+    select m.display_name from public.workspace_members m join public.workspaces w on w.id = m.workspace_id and w.owner_id = m.user_id
     where m.user_id = c.created_by and m.display_name is not null order by m.created_at limit 1) end));
 end;
 $$;
@@ -117,12 +126,8 @@ declare
   who uuid;
   st text;
 begin
-  if not (select s.open_accounts from private.invite_settings s) then
-    return jsonb_build_object('status', 'off');
-  end if;
-  select * into c from private.invite_codes where code_hash = private.hub_sha256(private.hub_norm_code(p_code)) for update;
-  st := private.invite_code_status(c);
-  if st = 'ok' and c.max_uses > 1 then st := 'off'; end if;
+  select * into c from private.invite_codes where code_hash = private.hub_sha256(private.hub_norm_code(p_code)) for update; -- one at a time, or more than 3 get through
+  st := case when private.invite_opens(c) then private.invite_code_status(c) else 'off' end;
   if st <> 'ok' then
     return jsonb_build_object('status', st);
   end if;
@@ -203,6 +208,10 @@ begin
      where code_hash = private.hub_sha256(private.hub_norm_code(p_code)) for update;
   end if;
   st := private.invite_code_status(c);
+  -- Switched off: the accounts that it opened and that are not in yet stay out as well.
+  if not private.invite_opens(c) and exists (select 1 from private.invite_openings o where o.code_id = c.id and o.user_id = p_user_id and o.made) then
+    st := 'off';
+  end if;
   if st <> 'ok' and not (st = 'expired' and p_code is null) then
     return jsonb_build_object('status', st);
   end if;
@@ -334,9 +343,11 @@ as $$
 begin
   update private.invite_redemptions r set first_reply_at = now()
    where r.first_reply_at is null and r.user_id is not null and private.own_bot_answered(r.user_id);
-  -- Only accounts that a code made, that nobody ever signed in to, and that are in nothing.
+  -- Only accounts that a code made, that no code opened in the last 7 days, that nobody ever
+  -- signed in to, and that are in nothing.
   delete from auth.users u using private.invite_openings o
-   where o.user_id = u.id and o.made and o.opened_at < now() - interval '7 days' and u.last_sign_in_at is null
+   where o.user_id = u.id and o.made and u.last_sign_in_at is null
+     and not exists (select 1 from private.invite_openings x where x.user_id = u.id and x.opened_at >= now() - interval '7 days')
      and not exists (select 1 from private.invite_redemptions r where r.user_id = u.id)
      and not exists (select 1 from public.workspace_members m where m.user_id = u.id);
   -- The api stopped between the two calls.
@@ -346,10 +357,10 @@ $$;
 select cron.schedule('botdle-invites', '*/10 * * * *', $$select private.invite_sweep()$$);
 
 revoke all on function
-  private.user_by_email(text), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_sweep(),
+  private.user_by_email(text), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_opens(private.invite_codes), private.invite_sweep(),
   public.hub_invite_look(text), public.hub_invite_open(text, text), public.hub_invite_opened(uuid, uuid), public.hub_invite_take_back(uuid, uuid)
 from public, anon, authenticated;
 grant execute on function
-  private.user_by_email(text), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes),
+  private.user_by_email(text), private.own_bot_answered(uuid), private.invite_code_status(private.invite_codes), private.invite_opens(private.invite_codes),
   public.hub_invite_look(text), public.hub_invite_open(text, text), public.hub_invite_opened(uuid, uuid), public.hub_invite_take_back(uuid, uuid)
 to service_role;

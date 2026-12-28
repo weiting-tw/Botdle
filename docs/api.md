@@ -945,12 +945,12 @@ until they redeem a code.
 | `/owner/invites/mine/create` | makes one of them: the same with `code` and `expires_at`, the only time it is shown. 403 while it is off or before the person is in, 409 `invite_not_ready`, 429 `invite_none_left`, `invite_too_many` (10 in 30 days) |
 | `/owner/invites/mine/:id/take-back` | takes back an unused one; the answer is that of `/owner/invites/mine`. 409 `invite_gone` when it was used or taken back |
 
-While `open_accounts` is on, a code that works once also opens an account. Sign-up in
+While `open_accounts` is on and codes are needed (`required_from`), a code that works once also opens an account. Sign-up in
 Supabase Auth stays closed; these two are the only routes, and need no sign-in:
 
 | Route | |
 |---|---|
-| `POST /v1/invites/look {code}` | `{status: "ok", invited_by?}`: the name that person set for themselves, if they did. Refused as above, and 403 `invite_off` |
+| `POST /v1/invites/look {code}` | `{status: "ok", invited_by?}`: the name that person set for themselves in a workspace of their own, if they did. Refused as above, and 403 `invite_off` |
 | `POST /v1/invites/open {code, email}` | `{status: "ok"}`: there is an account for the address now, or there was one; the answer doesn't say which. Then ask Auth for the sign-in mail as always. The code is used up only when the person has signed in. 400 `invite_email`, 403 `invite_off`, 429 `invite_too_many` (3 addresses for a code) |
 
 `create`, `list` and `revoke` are for the one person named in `admin_user_id`;

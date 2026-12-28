@@ -89,6 +89,18 @@ begin
   if (select open_accounts from private.invite_settings) or public.hub_invite_look(c) <> '{"status": "off"}' or pg_temp.open(c, 'early@example.test') <> 'off' or pg_temp.who('early@example.test') is not null then
     failures := failures || 'off at first: a good code opens nothing'::text; end if;
   update private.invite_settings set open_accounts = true;
+  got := '';
+  -- Nobody needs a code: it would never be used up, and let in everyone who has it.
+  update private.invite_settings set required_from = null;
+  got := concat_ws('/', pg_temp.open(c, 'early@example.test'), public.hub_invite_look(c)->>'status');
+  update private.invite_settings set required_from = now() + interval '1 day';
+  got := concat_ws('/', got, pg_temp.open(c, 'early@example.test'));
+  update private.invite_settings set required_from = now() - interval '1 hour', member_codes_enabled = false;
+  got := concat_ws('/', got, pg_temp.open(c, 'early@example.test'), public.hub_invite_look(c)->>'status');
+  update private.invite_settings set member_codes_enabled = true;
+  checks := checks + 1;
+  if got <> 'off/off/off/off/off' or pg_temp.who('early@example.test') is not null then
+    failures := failures || format('nor while no code is needed, nor a person''s code while people have none to give away (%s)', got); end if;
 
   -- 3. Without a good code there is no account ---------------------------------------
   c2 := pg_temp.code(ann);
@@ -109,6 +121,11 @@ begin
   update public.workspace_members set display_name = 'Ann' where user_id = ann;
   checks := checks + 1;
   if public.hub_invite_look(' ' || lower(c)) <> '{"status": "ok", "invited_by": "Ann"}' then failures := failures || format('else who invites (%s)', public.hub_invite_look(c)); end if;
+  insert into public.workspace_members (workspace_id, user_id, role, display_name, created_at)
+  select w.id, ann, 'member', 'Ann of Secret Co', now() - interval '9 days' from public.workspaces w where w.owner_id = boss;
+  checks := checks + 1;
+  if public.hub_invite_look(c)->>'invited_by' <> 'Ann' then failures := failures || format('not by the name they have in somebody else''s workspace (%s)', public.hub_invite_look(c)); end if;
+  delete from public.workspace_members m using public.workspaces w where w.id = m.workspace_id and w.owner_id = boss and m.user_id = ann;
   got := pg_temp.open(c, 'typo@example.test') || '/' || pg_temp.open(c, 'ben@example.test') || '/' || pg_temp.open(c, 'Ben@Example.test');
   p := pg_temp.who('ben@example.test');
   checks := checks + 1;
@@ -144,6 +161,17 @@ begin
   update private.invite_codes set expires_at = now() where created_by = ann and code_prefix = left(c, 4);
   checks := checks + 1;
   if pg_temp.redeem(pg_temp.who('a1@example.test'), c) <> 'expired' or pg_temp.redeem(pg_temp.who('a1@example.test')) <> 'ok' then failures := failures || 'an account opened in time still comes in'::text; end if;
+
+  -- Switched off after it opened an account that is not in yet.
+  c := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
+  perform pg_temp.open(c, 'late@example.test');
+  q := pg_temp.who('late@example.test');
+  update private.invite_settings set open_accounts = false;
+  got := concat_ws('/', pg_temp.redeem(q), pg_temp.redeem(q, c), pg_temp.enters(q));
+  update private.invite_settings set open_accounts = true;
+  got := concat_ws('/', got, pg_temp.redeem(q));
+  checks := checks + 1;
+  if got <> 'off/off/42501 invite_required/ok' then failures := failures || format('switched off, the accounts it opened stay out too (%s)', got); end if;
 
   -- Two requests for one address at once: the second finds the account before the first said that it made it.
   c := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
@@ -183,20 +211,39 @@ begin
   checks := checks + 1;
   if got not like '54000 invite_too_many%' or (select count(*) from private.invite_codes where created_by = ann) <> 10 then failures := failures || format('but not without end (%s)', got); end if;
 
+  -- An account that is deleted takes its codes along.
+  q := pg_temp.person('gone@example.test', now() - interval '1 day');
+  c := private.invite_new_code();
+  insert into private.invite_codes (code_hash, code_prefix, kind, max_uses, expires_at, created_by, by_member)
+  values (private.hub_sha256(private.hub_norm_code(c)), left(c, 4), 'free', 1, now() + interval '1 day', q, true);
+  got := public.hub_invite_look(c)->>'status';
+  delete from auth.users where id = q;
+  got := concat_ws('/', got, public.hub_invite_look(c)->>'status', pg_temp.open(c, 'b2@example.test'));
+  checks := checks + 1;
+  if got <> 'ok/revoked/revoked' then failures := failures || format('the codes of a deleted account open nothing (%s)', got); end if;
+
   -- 8. Accounts that nobody signed in to ------------------------------------------------------
   c := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
   perform pg_temp.open(c, 'never@example.test'), pg_temp.open(c, 'came@example.test'), pg_temp.open(c, 'stranger@example.test');
   update auth.users set last_sign_in_at = now() where email = 'came@example.test';
+  update private.invite_openings set opened_at = now() - interval '6 days';
   perform private.invite_sweep();
   got := (pg_temp.who('never@example.test') is not null)::text;
   update private.invite_openings set opened_at = now() - interval '8 days';
+  -- Never signed in as far as Auth says, but in somebody's workspace; and one that a newer code opened just now.
+  c2 := public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code';
+  perform pg_temp.open(c2, 'member@example.test'), pg_temp.open(c2, 'again@example.test');
+  update private.invite_openings set opened_at = now() - interval '8 days' where user_id in (pg_temp.who('member@example.test'), pg_temp.who('again@example.test'));
+  insert into public.workspace_members (workspace_id, user_id, role) select w.id, pg_temp.who('member@example.test'), 'member' from public.workspaces w where w.owner_id = boss;
+  perform pg_temp.open(public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code', 'again@example.test');
   perform public.hub_invite_open(public.hub_invite_create(boss, 'free', 1, '', 1, null)->'codes'->0->>'code', 'stopped@example.test');
   update private.invite_openings set opened_at = now() - interval '2 hours' where user_id is null;
   perform private.invite_sweep();
   got := concat_ws('/', got, pg_temp.who('never@example.test') is not null, pg_temp.who('came@example.test') is not null, pg_temp.who('stranger@example.test') is not null,
     pg_temp.who('a1@example.test') is not null, pg_temp.who('boss@example.test') is not null, (select count(*) from private.invite_openings where user_id is null));
   checks := checks + 1;
-  if got <> 'true/f/t/t/t/t/0' then
+  got := concat_ws('/', got, pg_temp.who('member@example.test') is not null, pg_temp.who('again@example.test') is not null);
+  if got <> 'true/f/t/t/t/t/0/t/t' then
     failures := failures || format('go after 7 days; not who signed in, not an account from before, not who is in (%s)', got); end if;
   checks := checks + 1;
   if not exists (select 1 from cron.job where jobname = 'botdle-invites') then failures := failures || 'by itself'::text; end if;

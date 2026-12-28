@@ -1,0 +1,131 @@
+"""One invite code in several hands at the same moment, on a scratch database:
+
+  1. two addresses for the last of the 3 places: one is opened, the other gets nothing
+  2. ten addresses at once for a new code: exactly 3 are opened
+  3. two accounts that one code opened sign in at once: exactly one comes in
+
+Two sessions need committed rows, so this makes throwaway accounts, switches the
+invite codes on while it runs, and puts everything back at the end. Run it alone.
+Numbers 1 and 3 wait until the other session is seen waiting for a lock. Never point
+it at the hosted project. Standard library only.
+
+    PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' \\
+        python3 supabase/tests/invite_friends_race.py
+"""
+import os
+import shlex
+import subprocess
+import sys
+import time
+
+PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
+MAIL = f"invite-friends-race-{os.getpid()}-{int(time.time())}"
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"  {detail}"))
+
+
+class Session:
+    """One psql. An error comes back as text, 'ERROR <sqlstate> <message>'."""
+
+    def __init__(self):
+        self.p = subprocess.Popen(PSQL + ["-qAtX"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  text=True, bufsize=1)
+        self.pid = self.run("select pg_backend_pid()")
+
+    def send(self, sql):
+        self.p.stdin.write(sql + "\n;\n\\if :ERROR\n\\echo ERROR :SQLSTATE :LAST_ERROR_MESSAGE\n\\endif\n\\echo ~done~\n")
+
+    def answer(self):
+        lines = []
+        for line in self.p.stdout:
+            if line.strip() == "~done~":
+                return "\n".join(lines)
+            lines.append(line.rstrip("\n"))
+        raise RuntimeError("psql ended")
+
+    def run(self, sql):
+        self.send(sql)
+        return self.answer()
+
+
+def main():
+    admin, first, second = (Session() for _ in range(3))
+    crowd = [Session() for _ in range(10)]
+    for s in (first, second, *crowd):
+        s.run("set role service_role")
+
+    def waiting(s):
+        for _ in range(100):
+            if admin.run(f"select wait_event_type from pg_stat_activity where pid = {s.pid}") == "Lock":
+                return True
+            time.sleep(0.05)
+        return False
+
+    def person(name):
+        return admin.run("insert into auth.users (id, email, aud, role, email_confirmed_at) values "
+                         f"(gen_random_uuid(), '{MAIL}-{name}@example.test', 'authenticated', 'authenticated', now()) returning id")
+
+    def new_code():
+        return admin.run(f"select public.hub_invite_create('{boss}', 'free', 1, '{MAIL}', 1, 1)->'codes'->0->>'code'")
+
+    def opens(code, name):
+        return f"select public.hub_invite_open('{code}', '{MAIL}-{name}@example.test')->>'status'"
+
+    def places(code):
+        return admin.run("select count(*) from private.invite_openings o join private.invite_codes c on c.id = o.code_id "
+                         f"where c.code_hash = private.hub_sha256(private.hub_norm_code('{code}'))")
+
+    before = admin.run("select format('required_from = %L, admin_user_id = %L, open_accounts = %L', required_from, admin_user_id, open_accounts) from private.invite_settings")
+    boss = person("boss")
+    try:
+        admin.run(f"update private.invite_settings set required_from = now() - interval '1 hour', admin_user_id = '{boss}', open_accounts = true")
+
+        code = new_code()
+        got = [first.run(opens(code, "a")), first.run(opens(code, "b"))]
+        first.run("begin")
+        got.append(first.run(opens(code, "c")))
+        second.send(opens(code, "d"))
+        waited = waiting(second)
+        first.run("commit")
+        got.append(second.answer())
+        check("the last of 3 places, asked for twice at once: the second waits, and gets nothing",
+              waited and got == ["ok", "ok", "ok", "too_many"] and places(code) == "3", (waited, got, places(code)))
+
+        code = new_code()
+        for i, s in enumerate(crowd):
+            s.send(opens(code, f"crowd{i}"))
+        got = sorted(s.answer() for s in crowd)
+        check("ten addresses at once: exactly 3 are opened", got == ["ok"] * 3 + ["too_many"] * 7 and places(code) == "3", (got, places(code)))
+
+        code = new_code()
+        two = [person("x"), person("y")]
+        for who in ("x", "y"):
+            first.run(opens(code, who))
+        first.run("begin")
+        got = [first.run(f"select public.hub_invite_redeem('{two[0]}', null)->>'status'")]
+        second.send(f"select public.hub_invite_redeem('{two[1]}', null)->>'status'")
+        waited = waiting(second)
+        first.run("commit")
+        got.append(second.answer())
+        uses = admin.run(f"select uses from private.invite_codes where code_hash = private.hub_sha256(private.hub_norm_code('{code}'))")
+        check("two accounts of one code sign in at once: one comes in", waited and got == ["ok", "used_up"] and uses == "1", (waited, got, uses))
+    finally:
+        for s in (first, second):
+            s.run("rollback")
+        admin.run(f"update private.invite_settings set {before}")
+        admin.run(f"delete from private.invite_redemptions where email like '{MAIL}%'")
+        admin.run(f"delete from private.invite_codes where label = '{MAIL}'")
+        admin.run(f"delete from auth.users where email like '{MAIL}%'")
+        for s in (admin, first, second, *crowd):
+            s.p.stdin.close()
+            s.p.wait(10)
+    print(f"{sum(results)}/{len(results)} passed")
+    return 0 if all(results) and len(results) == 3 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

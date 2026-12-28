@@ -7480,9 +7480,11 @@ async function lookFriend() {
 }
 // In without typing a code: the one that opened this account, or the one this browser came with.
 async function redeemKept() {
-  const opened = await hub("/owner/invites/redeem", {}).catch((err) => { if (/^invite_invalid/.test(err.message)) return {}; throw err; }); // an api from before it wants a code
+  let why = null;
+  const opened = await hub("/owner/invites/redeem", {}).catch((err) => { if (!/^invite_invalid/.test(err.message)) why = err; return {}; }); // an api from before it wants a code
   if (opened.status === "ok") { dropFriend(); return true; }
-  const code = keptFriend();
+  const code = keptFriend(); // perhaps a newer link than the one that opened the account
+  if (!code && why) throw why;
   if (!code) return false;
   dropFriend();
   return (await hub("/owner/invites/redeem", { code })).status === "ok";
@@ -8037,8 +8039,9 @@ function countAgain() {
 async function sendMail(email) {
   let over = null; // why the code they came with doesn't count
   if (keptFriend()) try { await hubOpen("/v1/invites/open", { code: friend.code, email }); } catch (err) {
-    if (codeIsOver(err)) { dropFriend(); renderFriend(over = err); } // they may have an account all the same
-    else { $("login-msg").className = "error"; say($("login-msg"), () => t("login.failed", { why: friendly(err) })); seeMsg(); return; }
+    if (/^invite_email/.test(err.message)) { $("login-msg").className = "error"; say($("login-msg"), () => t("login.failed", { why: friendly(err) })); seeMsg(); return; }
+    over = err; // they may have an account all the same, so the mail is asked for
+    if (codeIsOver(err)) { dropFriend(); renderFriend(err); }
   }
   // The mail reads its language at the end of the address.
   const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}${location.pathname}?mail=${lang}` } });

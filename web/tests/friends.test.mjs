@@ -146,7 +146,11 @@ function newcomer(T, B, { opened = true, code = null } = {}) {
   T.hub[OPEN] = refuse("invite_email"); await asks(T, "ben@example");
   check("no email address: it says so, and no mail is asked for", /email address/.test(says(T)) && !T.mails.length, says(T));
   T.hub[OPEN] = refuse("invite_too_many: this invite code was used with 3 email addresses already"); await asks(T, "fourth@example.com");
-  check("too many addresses: the same, and the link is kept", /3 email addresses/.test(says(T)) && !T.mails.length && !!T.w.localStorage.getItem("botdle.code"), says(T));
+  T.otp = { message: "Signups not allowed for otp" }; await asks(T, "fourth@example.com");
+  check("too many addresses, and no account: it says so, and the link is kept", /3 email addresses/.test(says(T)) && !!T.w.localStorage.getItem("botdle.code"), says(T));
+  T.otp = null; T.mails.length = 0; await asks(T, "old@example.com");
+  check("who has an account gets the mail all the same", T.mails.join() === "old@example.com" && /old@example.com/.test(says(T)), `${T.mails} ${says(T)}`);
+  T.mails.length = 0;
   T.hub[OPEN] = () => ({ status: "ok" }); await asks(T, "ben@example.com");
   check("the account is opened for that address, and only then the mail is asked for", JSON.stringify(T.did(OPEN).at(-1)) === JSON.stringify({ code: "ABCD-1", email: "ben@example.com" }) && T.mails.join() === "ben@example.com" && /ben@example.com/.test(says(T)), `${T.mails} ${says(T)}`);
 }
@@ -193,6 +197,11 @@ for (const [status, word] of [["invalid", /No such invite code/], ["revoked", /t
 {
   const B = world(), T = tab(B, { session: BEN }); newcomer(T, B); T.hub[REDEEM] = refuse("invite_revoked");
   check("the invite was taken back before they signed in: it says so", await until(() => /taken back/.test(T.$("invite-form")?.textContent)) && T.$("app").hidden);
+}
+{
+  const B = world(), T = tab(B, { session: BEN, hash: "#code=ABCD-2" }); newcomer(T, B, { opened: false, code: "ABCD-2" });
+  const redeem = T.hub[REDEEM]; T.hub[REDEEM] = (b) => b.code === undefined ? refuse("invite_revoked")() : redeem(b);
+  check("the old one was taken back, and they came with a new one: that counts", await T.at("from my place") && T.did(REDEEM).at(-1).code === "ABCD-2", JSON.stringify(T.did(REDEEM)));
 }
 {
   const T = tab(world(), { session: BEN, hash: "#code=ABCD-1" });
