@@ -226,6 +226,7 @@ const ERRORS = [
   [/^invite_none_left/, "err.friend.none"],
   [/^invite_not_ready/, "friends.wait"],
   [/^invite_gone/, "err.friend.gone"],
+  [/^could not open the account/, "err.friend.open"],
   [/^invite_/, "err.invite.unknown"],
   [/^account_deleting/, "err.deleting"],
   [/^join_invalid/, "err.join.invalid"],
