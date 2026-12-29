@@ -43,7 +43,7 @@ if len(stamps) != 3:
     sys.exit("the guard does not name three functions")
 
 # "To go back", steps 2 and 3, and the files it says the functions come from.
-head = migration[:migration.index("set local lock_timeout")]
+head = migration[:migration.index("\nset local lock_timeout")]
 back = one(r"(?ms)^-- To go back.*?(?=^-- How far people had read)", head, "To go back")
 drops = re.sub(r"(?m)^--\s*(2\. )?", "", one(r"(?ms)^-- 2\. .*?(?=^-- 3\. )", back, "step 2"))
 rights = re.sub(r"(?m)^--\s*", "", one(r"(?ms)^-- 3\. .*? named above, and\n(.*)", back, "the rights of step 3"))

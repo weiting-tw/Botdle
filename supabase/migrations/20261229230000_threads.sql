@@ -30,7 +30,8 @@
 --
 -- To go back, in this order and in one transaction (supabase/tests/threads_migration.py does it):
 -- 1. The page and the edge functions, once they use any of this.
--- 2. drop trigger messages_a_thread_root on public.messages; drop trigger messages_a_thread_root_stays on public.messages;
+-- 2. set local lock_timeout = '800ms';
+--    drop trigger messages_a_thread_root on public.messages; drop trigger messages_a_thread_root_stays on public.messages;
 --    drop function private.message_thread_root(), public.channel_threads(uuid, uuid[]), public.thread_seen(uuid);
 --    drop table private.thread_reads;
 --    drop function public.hub_bot_read(text, uuid, integer, uuid);
@@ -38,6 +39,8 @@
 --    revoke all on function public.hub_bot_read(text, uuid, integer) from public, anon, authenticated;
 --    grant execute on function public.hub_bot_read(text, uuid, integer) to service_role;
 -- How far people had read is lost. Messages written in threads stay, and are among the channel's again for bots.
+-- Going back locks messages and workspace_members against reading too, for a moment; hence the limit in 2. When
+-- it gives up nothing has changed, and it is run again.
 
 set local lock_timeout = '800ms';
 
