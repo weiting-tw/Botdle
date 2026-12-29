@@ -8,7 +8,7 @@
      config.js, and the newest connector (loadLatestVersion in app.js). Nothing
      from another site runs here. GitHub Pages can't send headers, and a <meta>
      can't say frame-ancestors (who may show this page in a frame). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self' https://botdle.com; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Botdle</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icons/tab.svg" type="image/svg+xml">
@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v103/theme.js">
-<link rel="preload" as="script" href="v103/early.js">
-<link rel="modulepreload" href="v103/config.js">
-<link rel="preload" as="style" href="v103/style.css">
-<link rel="preload" as="script" href="v103/boot.js">
-<link rel="modulepreload" href="v103/i18n.js">
-<link rel="modulepreload" href="v103/locales/zh-Hant.js">
-<link rel="modulepreload" href="v103/locales/en.js">
-<link rel="modulepreload" href="v103/phone.js">
-<link rel="modulepreload" href="v103/sound.js">
-<link rel="modulepreload" href="v103/faces.js">
-<link rel="modulepreload" href="v103/supabase.js">
-<link rel="preload" as="script" href="v103/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v103/app.js?v=103">
-<script src="v103/theme.js"></script>
+<link rel="preload" as="script" href="v104/theme.js">
+<link rel="preload" as="script" href="v104/early.js">
+<link rel="modulepreload" href="v104/config.js">
+<link rel="preload" as="style" href="v104/style.css">
+<link rel="preload" as="script" href="v104/boot.js">
+<link rel="modulepreload" href="v104/i18n.js">
+<link rel="modulepreload" href="v104/locales/zh-Hant.js">
+<link rel="modulepreload" href="v104/locales/en.js">
+<link rel="modulepreload" href="v104/phone.js">
+<link rel="modulepreload" href="v104/sound.js">
+<link rel="modulepreload" href="v104/faces.js">
+<link rel="modulepreload" href="v104/supabase.js">
+<link rel="preload" as="script" href="v104/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v104/app.js?v=104">
+<script src="v104/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v103/early.js"></script>
-<link rel="stylesheet" href="v103/style.css">
-<meta name="botdle-news" content="%E4%BB%BB%E5%8B%99%E7%B4%B0%E7%AF%80%E5%A4%9A%E4%BA%86%E3%80%8C%E5%88%AA%E9%99%A4%E3%80%8D%EF%BC%8C%E6%8C%89%E4%B8%8B%E5%8E%BB%E5%85%88%E5%95%8F%E4%B8%80%E6%AC%A1%EF%BC%9B%E5%8E%9F%E8%A8%8A%E6%81%AF%E5%92%8C%E5%9B%9E%E8%A6%86%E9%83%BD%E7%95%99%E8%91%97"></head>
+<script src="v104/early.js"></script>
+<link rel="stylesheet" href="v104/style.css">
+<meta name="botdle-news" content="%E6%89%8B%E6%A9%9F%E4%B8%8A%E6%8C%89%E8%91%97%E8%A8%8A%E6%81%AF%E6%99%82%E5%89%9B%E5%A5%BD%E6%9C%89%E6%96%B0%E8%A8%8A%E6%81%AF%E9%80%B2%E4%BE%86%EF%BC%8C%E4%B8%8D%E6%9C%83%E8%AA%A4%E6%8C%89%E5%88%B0%E5%88%A5%E7%9A%84%E6%8C%89%E9%88%95%EF%BC%9B%E7%99%BB%E5%85%A5%E9%A0%81%E6%9C%83%E5%9C%A8%E8%83%8C%E6%99%AF%E7%A2%BA%E8%AA%8D%E6%98%AF%E7%9C%9F%E4%BA%BA%EF%BC%8C%E5%B9%B3%E5%B8%B8%E7%9C%8B%E4%B8%8D%E5%88%B0"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v103/boot.js"></script>
+<script src="v104/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -60,6 +60,7 @@
     <h1 data-i18n="login.title"></h1>
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
     <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b></div>
+    <div id="login-friend" class="status-box" role="status" hidden></div>
     <form id="login-form">
       <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email webauthn" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
@@ -92,6 +93,8 @@
       <p class="help" data-i18n="login.link.else"></p>
       <button type="button" class="wide" id="login-link-no" data-i18n="login.link.no"></button>
     </form>
+    <!-- human.js: the words, the frame, and the button for when it didn't work -->
+    <div id="login-check" class="human-check shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <!-- policies -->
@@ -406,6 +409,7 @@
         <button type="button" id="people-open" data-set="people"><span class="i i-people" aria-hidden="true"></span><span data-i18n="people.title"></span><span id="people-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="archived-open" data-set="archived" hidden><span class="i i-archive" aria-hidden="true"></span><span data-i18n="archived.title"></span><span id="archived-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="plan-open" data-set="plan" hidden><span class="i i-card" aria-hidden="true"></span><span data-i18n="plan.title"></span><span id="plan-name" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
+        <button type="button" id="friends-open" data-set="friends" hidden><span class="i i-share" aria-hidden="true"></span><span data-i18n="friends.title"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="audit-open" data-set="audit" hidden><span class="i i-log" aria-hidden="true"></span><span data-i18n="audit.title"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
       <div>
@@ -465,6 +469,7 @@
         <p id="archived-none" class="muted" data-i18n="archived.none" hidden></p>
       </section>
       <section id="set-plan" hidden><div id="plan-body"></div></section>
+      <section id="set-friends" hidden><div id="friends-body"></div></section>
       <!-- 只給工作區的擁有者和管理員看，資料庫也只給他們 -->
       <section id="set-audit" hidden>
         <p class="help" data-i18n="audit.help"></p>
@@ -603,6 +608,7 @@
     <p id="confirm-text"></p>
     <label id="confirm-field" class="field" hidden><span data-i18n="login.code"></span><input id="confirm-digits" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="confirm-msg"></label>
     <p id="confirm-msg" class="error" role="alert"></p>
+    <div id="confirm-check" class="human-check shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <div class="row"><button id="confirm-no" type="button" data-i18n="cancel"></button><button id="confirm-go" class="primary"></button></div>
     <button id="confirm-again" type="button" class="link-btn" hidden></button>
   </form>
@@ -619,11 +625,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v103/i18n.js"></script>
-<script type="module" src="v103/phone.js"></script>
-<script type="module" src="v103/sound.js"></script>
+<script type="module" src="v104/i18n.js"></script>
+<script type="module" src="v104/phone.js"></script>
+<script type="module" src="v104/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v103/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v103/app.js?v=103"></script>
+<script defer src="v104/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v104/app.js?v=104"></script>
 </body>
 </html>
