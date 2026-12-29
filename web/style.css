@@ -849,7 +849,7 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .box .add-it { padding: 0 0 8px; } .box .add-it > span { display: block; margin-top: 6px; color: var(--muted); }
 .adds { display: flex; flex-wrap: wrap; gap: 8px; } .msg.me .adds { justify-content: flex-end; } .box[open] + .adds { display: none; }
 .chain .box .add-it .small-btn { margin: 0; display: inline-flex; align-items: center; }
-@media (max-width: 359px) { .chain .box > summary, .box .group { padding-inline: 8px; } .chain .box > summary { font-size: 13px; } } /* the longest takes two lines */
+@media (max-width: 359px) { .chain .box > summary, .box .group { padding-inline: 8px; } .chain .box > summary { font-size: 13px; } .chain .box > summary > .icon { display: none; } } /* the longest takes two lines, also in a wide font */
 @keyframes pulse { 50% { opacity: .25; } }
 /* A bot is at work on an answer: its face and three moving dots, where the answer will come. */
 .typing { --face: 32px; display: flex; align-items: center; gap: 12px; }

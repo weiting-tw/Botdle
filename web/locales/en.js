@@ -1181,7 +1181,7 @@ export default {
     "box.count": "{n} {state}",
     "box.head": "{state} ({n})",
     "box.asks.you": "to approve",
-    "box.asks": "to be approved",
+    "box.asks": "for approval",
     "box.stuck": "stuck",
     "box.fail": "failed",
     "box.away": "used elsewhere",
