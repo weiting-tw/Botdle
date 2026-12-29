@@ -142,6 +142,16 @@ for engine in "$@"; do
       node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
       echo "== $engine, run $run: $result in ${SECONDS}s"
     fi
+    # What a person does with passkeys, once more where Auth wants to know that they are one (docs/human-check.md).
+    if [ "$engine" = chromium ] && [ "$run" = 1 ] && [ -z "${BREAK:-}" ]; then
+      for part in passkeys locked; do
+        case "${ONLY:-}" in ""|"$part") ;; *) continue ;; esac
+        SECONDS=0
+        result=passed
+        ONLY=$part python3 supabase/tests/support/with_captcha.py $project node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
+        echo "== $engine, $part, with CAPTCHA protection on: $result in ${SECONDS}s"
+      done
+    fi
     [ -z "${BREAK:-}" ] || continue # a fault in a page of flows.mjs
     case "${ONLY:-}" in ""|move) ;; *) continue ;; esac
     SECONDS=0

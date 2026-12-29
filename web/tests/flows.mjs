@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
+import { CHECK_HOSTS, standIn } from "./turnstile.mjs";
 import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
@@ -169,6 +170,8 @@ async function fixtures(page) {
 }
 
 // ---- the browser ----
+// An Auth with CAPTCHA protection on, for the same accounts (with_captcha.py): the pages talk to that one then.
+const captcha = process.env.CAPTCHA_AUTH, wanted = { refused: 0, passed: 0 };
 const tried = []; // the hosts a browser asked the proxy for: none should
 const proxy = createServer((req, res) => { tried.push(req.url); res.writeHead(502).end(); });
 proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
@@ -179,6 +182,9 @@ const REFUSED = "securitypolicyviolation";
 const NOISE = /^error: Viewport argument key "interactive-widget" not recognized and ignored\.$/;
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
+// Cloudflare's check for robots at the sign-in, played here: everybody passes, and the stack doesn't ask for it.
+const playCheck = (context) => standIn(context, [origin, process.env.PASSKEY_ORIGIN].filter(Boolean));
+
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
 async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW", userAgent }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
@@ -187,7 +193,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text))) log.push(text); };
+  const note = (text) => { if (!NOISE.test(text) && !(captcha && /status of 400/.test(text)) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text))) log.push(text); };
   // The record of a task that is gone: the database says so with P0002, which comes here as a 500, and the page tells it.
   context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
@@ -202,6 +208,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.origin !== stack) { strays.push(url.href); return route.abort(); }
+    if (captcha && url.pathname.startsWith("/auth/v1/")) return b.offline ? route.abort("internetdisconnected") : route.fetch({ url: captcha + url.pathname.slice("/auth/v1".length) + url.search }).then((response) => route.fulfill({ response }), () => route.abort().catch(() => {}));
     if (url.pathname !== URLS || route.request().method() !== "POST") return route.continue();
     // Only on a local stack: the function knows Storage by its name inside Docker, and signs links with that.
     const response = await route.fetch();
@@ -212,12 +219,17 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), (route) => outside(route).catch((e) => {
     if (!/^route\.\w+: Route is already handled!/.test(e.message)) throw e;
   }));
+  const human = await playCheck(context);
+  if (captcha) context.on("response", async (r) => {
+    if (!/"captcha_token":/.test(r.request().postData() ?? "") && r.status() !== 400) return;
+    if (r.ok()) wanted.passed++; else if ((await r.text().catch(() => "")).includes("captcha_failed")) wanted.refused++;
+  });
   const page = await context.newPage();
   page.on("websocket", (ws) => {
     if (!ws.url().startsWith(`${stack.replace("http:", "ws:")}/realtime/`)) strays.push(ws.url());
     ws.on("framereceived", ({ payload }) => { const id = String(payload).includes("Subscribed to PostgreSQL") && /botdle-([0-9a-f-]{36})-/.exec(payload)?.[1]; if (id) live.add(id); });
   });
-  Object.assign(b, { page, $: (...s) => page.locator(...s), press: (where) => touch ? where.tap() : where.click() });
+  Object.assign(b, { page, human, $: (...s) => page.locator(...s), press: (where) => touch ? where.tap() : where.click() });
   return b;
 }
 async function part(name, options, walk) {
@@ -358,7 +370,9 @@ const mail = (locale) => async (b) => {
     };
   });
   // Another device waits for the code while the button is pressed here.
-  const far = await browser.newContext({ locale }), there = await far.newPage();
+  const far = await browser.newContext({ locale });
+  await playCheck(far);
+  const there = await far.newPage();
   await there.goto(home);
   await there.evaluate((to) => localStorage.setItem("botdle.mailed", JSON.stringify({ email: to, at: Date.now() })), email);
   await there.reload();
@@ -1474,9 +1488,9 @@ async function passkeys(b) {
   check("passkeys: cancelled: says how to start again", (await text("#passkeys-msg")).includes("再按一次") && inAuth() === "2", await text("#passkeys-msg"));
   await shots("stopped");
   b.leaving = true; const noise = b.log.length;
-  await context.setOffline(true); await idle(); await press(add);
+  await context.setOffline(b.offline = true); await idle(); await press(add);
   check("passkeys: no network: says that", await said("檢查網路", "#passkeys-msg"), await text("#passkeys-msg"));
-  await context.setOffline(false); b.log.length = noise; b.leaving = false;
+  await context.setOffline(b.offline = false); b.log.length = noise; b.leaving = false;
 
   // --- renaming, a long name, many
   const long = "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer";
@@ -1553,7 +1567,7 @@ async function update(b) {
   // version has its own address: under one address, a browser that keeps files would go on with the old one.
   const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
   site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address)
-    : path === "app.js" ? once(String(change(path, body)), "showHome(true); offering = offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
+    : path === "app.js" ? once(String(change(path, body)), "showHome(true); checkHere(); offering = offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
   site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
   let was, uid;
   try {
@@ -1561,7 +1575,10 @@ async function update(b) {
     was = await kept();
     check(`update: signed in with supabase-js ${BEFORE.version}`, was?.refresh_token && !await newer(), Object.keys(was ?? {}));
   } finally { Object.assign(site, { change, answer }); }
+  const forLogin = b.human.asked.splice(0).length;
   await loadAgain(b);
+  await page.waitForLoadState("networkidle");
+  check("update: the check for robots is asked for on the sign-in page, and nothing of it once signed in", forLogin && !b.human.asked.length && !await $("#login-check iframe").count(), [forLogin, b.human.asked]);
   check("update: the new version opens signed in, with the same sign-in", await newer() && of(await kept()) === of(was) && await mine(uid), [await newer(), of(await kept()) === of(was)]);
   // Closed for longer than a token lasts, as over a night: the old one kept is over when the new version opens.
   await page.evaluate((s) => localStorage.setItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)), JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 })), was);
@@ -1962,9 +1979,11 @@ for (const [width, height, touch] of [[390, 844, true], [1440, 900, false]]) {
 
 await browser.close(); server.close(); proxy.close();
 // The page asks this one for the connector's version. The answer above is missed now and then, when the page is loaded
-// again at that moment; any other address there still ends up in strays.
-const out = tried.filter((host) => host !== "raw.githubusercontent.com:443");
+// again at that moment; any other address there still ends up in strays. So
+// is one of the check for robots when its page is let go: the proxy sees only the host, any other address there is in strays too.
+const out = tried.filter((host) => !["raw.githubusercontent.com:443", ...CHECK_HOSTS].includes(host));
 check("nothing tried to leave this computer", !out.length, out);
+if (captcha) check("Auth wanted a token of the check, and got one", wanted.refused > 0 && wanted.passed > 0, wanted);
 check("every file the pages ask for is there", !site.missing.length, site.missing);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}${broken ? `, BREAK=${broken}` : ""}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);

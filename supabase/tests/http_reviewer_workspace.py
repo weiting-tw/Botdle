@@ -1,7 +1,8 @@
 """End-to-end check of scripts/reviewer-workspace.py over HTTP on a local Supabase stack (`supabase start`):
 twice gives the same data, a bot that signed in since goes into #launch, and it changes nothing for an account
 that is in another workspace or uses its own. Also what signing in with a password does without an account or an
-invite.
+invite, and what the script says when the project asks for a human check (that Auth is one of its own,
+support/auth_with_hook.py).
 
     SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \\
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' \\
@@ -13,9 +14,15 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, join, results
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "support"))
+from auth_with_hook import SecondAuth  # noqa: E402
+from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, join, results  # noqa: E402
 
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../scripts/reviewer-workspace.py")
@@ -45,6 +52,30 @@ def script(name, **env):
         **os.environ, "SUPABASE_URL": BASE, "SUPABASE_ANON_KEY": KEY, "REVIEWER_EMAIL": address(name), "REVIEWER_PASSWORD": PASSWORD, **env})
 
 
+def project_with(auth):
+    """The address of a project whose sign-in is that Auth: it serves /auth/v1/token and nothing else."""
+    class Gateway(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            path = self.path.removeprefix("/auth/v1")
+            try:
+                r = urllib.request.urlopen(urllib.request.Request(auth + path, data=body, headers={"Content-Type": "application/json"}), timeout=10)
+            except urllib.error.HTTPError as e:
+                r = e
+            with r:
+                answer = r.read()
+                self.send_response(r.status)
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *_):
+            pass
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def everything(tok, ws):
     return {t: sorted(map(str, rest(f"{t}?{'id' if t == 'workspaces' else 'workspace_id'}=eq.{ws}&select={cols}", tok))) for t, cols in {
         "workspaces": "id,name", "channels": "id,name", "channel_briefs": "channel_id,goal,scope,done_when,notes,version", "agents": "id,handle", "channel_members": "channel_id,agent_id,user_id",
@@ -52,8 +83,8 @@ def everything(tok, ws):
 
 
 def main():
-    if not KEY or not BASE.startswith(("http://127.0.0.1", "http://localhost")):
-        print("Set SUPABASE_ANON_KEY and a local SUPABASE_URL.")
+    if not KEY or not BASE.startswith(("http://127.0.0.1", "http://localhost")) or "docker" not in PSQL[0]:
+        print("Set SUPABASE_ANON_KEY, a local SUPABASE_URL, and PSQL with the container of the database.")
         return 2
 
     tok, me = person("one")
@@ -141,6 +172,14 @@ def main():
 
     r = script("one", REVIEWER_PASSWORD="not-the-password")
     check("a wrong password: stops, and does not print it", r.returncode == 1 and "stopped:" in r.stderr and "not-the-password" not in r.stdout + r.stderr, r.stdout + r.stderr)
+    # The human check at sign-in (CAPTCHA protection). Without a token Auth refuses by itself and asks nobody.
+    project = next(x for x in PSQL if x.startswith("supabase_db_")).removeprefix("supabase_db_")
+    with SecondAuth(project, GOTRUE_SECURITY_CAPTCHA_ENABLED="true", GOTRUE_SECURITY_CAPTCHA_PROVIDER="turnstile", GOTRUE_SECURITY_CAPTCHA_SECRET="test") as url:
+        with project_with(url) as server:
+            r = script("one", SUPABASE_URL=f"http://127.0.0.1:{server.server_port}")
+            server.shutdown()
+    check("the project asks for a human check: one line that says what to do", r.returncode == 1 and r.stderr.startswith("stopped: the project asks for a human check")
+          and "switch off" in r.stderr and "back on" in r.stderr and len(r.stderr.splitlines()) == 1, r.stdout + r.stderr)
     for what, env in {"no address": {"SUPABASE_URL": "https://[x"}, "no port": {"SUPABASE_URL": "http://localhost:x"}, "a key that is none": {"SUPABASE_ANON_KEY": "鑰匙"}}.items():
         r = script("one", **env)
         check(f"{what}: one line that says so", r.returncode == 1 and r.stderr.startswith("stopped:") and len(r.stderr.splitlines()) == 1, r.stderr)

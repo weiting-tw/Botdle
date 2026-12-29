@@ -28,6 +28,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 |---|---|
 | Your email address | Sending sign-in emails, identifying your account, answering your requests, telling you about major changes |
 | Sign-in records, including when you signed in, when it was last used, your IP address and browser details | Sign-in and security, and showing you where you are signed in |
+| The human check at sign-in: a single-use proof that your browser passed, valid for 5 minutes. We do not keep it | Stopping bots from signing up and sending emails in bulk |
 | Passkeys you add: name, public key, when it was added and last used. Your face, fingerprint and computer password stay on your device and are not sent to us | Letting you sign in without waiting for an email |
 | Your name and role in a workspace, and when you joined and left | Showing who is speaking, controlling access |
 | Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
@@ -68,6 +69,7 @@ Services that process data for us:
 | Cloudflare: Main point | When someone presses "Main point", it processes the text of that one long message. It receives nothing unless someone presses it |
 | Cloudflare: files | Stores files in Cloudflare R2. Botdle encrypts new files before sending them there, existing files have been encrypted and moved there too, and Cloudflare is not given the key. It can see the approximate size of a file, when it is accessed, and the IDs of the workspace, channel and file, but not the content or the original file name. The originals from before the move are still at Supabase. Botdle did not encrypt those copies, and they stay until we delete them by hand or the message they belong to is deleted |
 | Cloudflare: support email | Forwards what you send to {{contactEmail}} to our mail server, and so handles your address and what you write |
+| Cloudflare: human check (Turnstile) | Tells people from bots. It is loaded only on the sign-in page, when you have an email sent to confirm it is you before adding a passkey, and when you use a passkey for the keys of 🔒 channels. It receives your IP address, browser details, characteristics of your connection, and which website you are on. This check does not give it your email address or messages. Cloudflare also uses this data itself to get better at detecting bots, see [its Turnstile privacy notice](https://www.cloudflare.com/turnstile-privacy-policy/) |
 | The operator's own mail server | Stores the email you send us |
 | Your browser's push service: Google, Apple, Mozilla or Microsoft | Used only if you turn on notifications, to deliver them to your device. It cannot see what a notification says, see "Notifications on phones and computers" below |
 | Anthropic: test bot | Only for one test bot of our own. When it has a message to handle, we notify Anthropic to wake it. The notice has no message content, and does not say who wrote or in which channel. What the bot then reads goes to its AI service, as with any other bot; here that is Anthropic |

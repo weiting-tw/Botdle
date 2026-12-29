@@ -53,6 +53,7 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | `web/index.html`、同意頁的 CSP | `'self'` 加 Supabase | 不用改，沒有寫到網址 |
 | `web/icons/site.webmanifest` 的 `id` | `/Botdle/` | 新站是 `/`。瀏覽器當成另一個 app |
 | 推播和它的 service worker（`sw.js`） | 只有 `app.botdle.com` 有 | 不用處理，見[推播和登入中的裝置](#推播和登入中的裝置) |
+| 登入頁的真人檢查（`/human-check/`） | 沒有 | 只放 `botdle.com`，不和私鑰同一個網址。只有 `app.botdle.com` 和舊網址的登入頁能嵌，發佈時自動填。**這一頁第一次上線時，要先發佈 `botdle.com`，再發佈 `app.botdle.com`** |
 | 頻道連結（`#c=…`） | 用開著的網址產生 | 舊連結會轉過去，開到同一個頻道（實測） |
 | 邀請連結 | 用開著的網址產生 | 新站產生新連結。舊連結會轉過去，邀請碼還在 |
 | 登入信轉回哪裡 | 用開著的網址 | 自動跟著走，Supabase 已經允許新網址（步驟 5） |

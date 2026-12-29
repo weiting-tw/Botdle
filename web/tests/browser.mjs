@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
+import { CHECK_HOSTS, standIn } from "./turnstile.mjs";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
 import zhHant from "../locales/zh-Hant.js";
@@ -260,9 +261,10 @@ async function open({ signedIn = true, app = false, realSocket = false, fine = /
     const [status, body, headers] = got, raw = typeof body === "string" || Buffer.isBuffer(body);
     return route.fulfill({ status, headers: { ...cors, "Content-Type": "application/json", ...headers }, body: raw ? body : JSON.stringify(body) });
   });
+  const human = await standIn(context, [origin]);
   if (!realSocket) await context.routeWebSocket(/.*/, (ws) => { if (ws.url().startsWith(`${SUPABASE_URL.replace("https", "wss")}/realtime/v1/websocket`)) socket(p, ws); else { strays.push(ws.url()); ws.close(); } });
   const page = await context.newPage();
-  return { p, page, context, log, strays, $: (...s) => page.locator(...s), call: (method, path) => p.calls.filter((r) => r.method() === method && new URL(r.url()).pathname === path),
+  return { p, page, context, human, log, strays, $: (...s) => page.locator(...s), call: (method, path) => p.calls.filter((r) => r.method() === method && new URL(r.url()).pathname === path),
     async close(name) { // the end of every part: nothing refused, no error, no other host
       await page.waitForTimeout(100);
       check(`${name}: nothing refused, no error in the console, no other host`, !log.length && !strays.length, [...log, ...strays].join("\n  "));
@@ -4173,6 +4175,166 @@ for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["phone, 390",
     check(`${what}: that press sends the mail`, await until(() => call("POST", "/auth/v1/otp").length === 1, 3000), call("POST", "/auth/v1/otp").length);
   });
 }
+// ---- the check for robots: human.js, web/human-check/ ----
+// Auth with its CAPTCHA protection on: every sign-in needs a token of the check, and each is good once.
+const guarded = () => {
+  const used = new Set(), needs = /^\/auth\/v1\/(otp|token|passkeys\/authentication\/options)$/;
+  return (p, req) => {
+    const path = new URL(req.url()).pathname;
+    if (!needs.test(path) || /grant_type=refresh_token/.test(req.url())) return answer(p, req);
+    const token = req.postDataJSON().gotrue_meta_security?.captcha_token, fresh = /^sample-/.test(token ?? "") && !used.has(token);
+    used.add(token);
+    return fresh ? answer(p, req) : [400, { code: 400, error_code: "captcha_failed", msg: `captcha protection: request disallowed (${token ? "timeout-or-duplicate" : "no captcha_token found"})` }];
+  };
+};
+const REFUSALS = /status of 400|ERR_FAILED|Failed to load resource/;
+const sentMail = (b) => b.call("POST", "/auth/v1/otp"), tokenOf = (r) => r.postDataJSON().gotrue_meta_security?.captcha_token;
+const LOW = { ...PHONE, viewport: { width: 390, height: 664 } }, NARROW = { ...PHONE, viewport: { width: 320, height: 568 } };
+const send = async ({ page, $ }, email = "demo@example.com") => { await page.goto(home); await $("#email").fill(email); await $("#login-send").click(); };
+// Until the page has a token at hand: one that is pressed before goes without, and Auth says whether it wants one.
+const countTokens = ({ context }) => context.addInitScript(() => { addEventListener("message", (e) => { if (e.data?.state === "token") window.tokens = (window.tokens ?? 0) + 1; }); });
+const tokenHere = ({ page }) => page.waitForFunction(() => window.tokens);
+const humanText = ({ $ }) => $("#login-check > p").innerText();
+// Where the button for the mail is in the card, whether it and the languages are in sight, and whether all of the check is in sight and in the page.
+const layout = ({ page }) => page.evaluate(() => {
+  const at = (id) => document.getElementById(id).getBoundingClientRect(), slot = at("login-check"), inSight = (r) => r.height > 0 && r.top >= 0 && r.bottom <= innerHeight, parts = [...document.querySelectorAll("#login-check > p, #login-check iframe, #login-check button")].filter((n) => n.checkVisibility({ visibilityProperty: true })).map((n) => n.getBoundingClientRect());
+  return { send: at("login-send").top - at("login-card").top, within: document.documentElement.scrollWidth <= innerWidth && parts.length > 0 && parts.every((r) => r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight + 1), slot: slot.top, sight: inSight(at("login-send")), langs: inSight(document.querySelector("#login .lang").getBoundingClientRect()) };
+});
+
+await part("human check, unseen", { signedIn: false, answers: guarded() }, async (b) => {
+  const { page, $ } = b;
+  await countTokens(b);
+  await page.goto(home); await $("#login-form").waitFor(); await tokenHere(b);
+  const places = await layout(b);
+  check("human check, unseen: nothing of it shows", await $("#login-check").isHidden() && await $("#login-check iframe").isHidden());
+  await $("#email").fill("demo@example.com"); await $("#login-send").click();
+  await $("#login-digits").waitFor();
+  check("human check, unseen: one request, with what the check gave", sentMail(b).length === 1 && /^sample-/.test(tokenOf(sentMail(b)[0])), sentMail(b).map(tokenOf));
+  check("human check, unseen: the button did not move meanwhile", places.send > 0);
+  await page.clock.install(); await page.evaluate(() => { const m = JSON.parse(localStorage.getItem("botdle.mailed")); localStorage.setItem("botdle.mailed", JSON.stringify({ ...m, at: m.at - 61000 })); });
+  await page.reload(); await tokenHere(b); await $("#login-again").click();
+  await until(() => sentMail(b).length === 2);
+  check("human check, unseen: the next mail takes another", sentMail(b).length === 2 && new Set(sentMail(b).map(tokenOf)).size === 2, sentMail(b).map(tokenOf));
+});
+// Pressed before the check is through: only a server that wants one makes anybody wait.
+await part("human check, unseen, pressed early", { signedIn: false, answers: guarded(), fine: REFUSALS }, async (b) => {
+  const { page, $, context } = b;
+  let go; const later = new Promise((ok) => { go = ok; });
+  await context.route("https://challenges.cloudflare.com/**", async (route) => { await later; await route.fallback(); });
+  await send(b); await until(() => sentMail(b).length === 1); await page.waitForTimeout(200);
+  check("human check, unseen, pressed early: sent at once, and nothing shows while the check is on its way", sentMail(b).length === 1 && tokenOf(sentMail(b)[0]) === undefined && await $("#login-check").isHidden());
+  go(); await $("#login-digits").waitFor();
+  check("human check, unseen, pressed early: then the mail goes by itself with what it gave", sentMail(b).length === 2 && /^sample-/.test(tokenOf(sentMail(b)[1])) && await $("#login-check").isHidden(), sentMail(b).map(tokenOf));
+});
+for (const [what, how] of [["the frame is blocked", "gone"], ["Cloudflare's script is blocked", "no script"], ["Cloudflare refuses", "block"], ["it wants a press", "ask"], ["it never ends", "silent"]]) {
+  await part(`human check, switched off, ${what}`, { signedIn: false, fine: REFUSALS }, async (b) => {
+    b.human.how = how;
+    const from = Date.now();
+    await send(b); await b.$("#login-digits").waitFor();
+    check(`human check, switched off, ${what}: the mail is sent, and nobody is told anything`, sentMail(b).length === 1 && tokenOf(sentMail(b)[0]) === undefined && await b.$("#login-check").isHidden(), `${Date.now() - from} ms`);
+    if (how === "silent") check("human check, switched off, it never ends: and the mail did not wait for it", Date.now() - from < 10000, `${Date.now() - from} ms; the check is given up after 20 s`);
+  });
+}
+for (const [size, options] of [["desktop", {}], ["phone", PHONE], ["390 by 664", LOW], ["390 by 664, English", { ...LOW, locale: "en-US" }], ["320", NARROW], ["320, dark, English", { ...NARROW, colorScheme: "dark", locale: "en-US" }]]) {
+  const what = `human check, a press, ${size}`, words = /English/.test(size) ? en.text : zhHant.text;
+  await part(what, { ...options, signedIn: false, answers: guarded(), fine: REFUSALS, reducedMotion: "reduce" }, async (b) => {
+    const { page, $, human } = b;
+    human.how = "ask";
+    if (/664/.test(size)) { await b.context.addInitScript(knowsPasskeys, [true]); b.p.passkeys = []; } // with that button too, there is the least room
+    await page.goto(home); if (/664/.test(size)) await $("#login-passkey").waitFor();
+    await $("#email").fill("old@example.com");
+    const before = await layout(b);
+    await $("#login-send").click(); await $("#login-check iframe").waitFor();
+    const now = await layout(b);
+    check(`${what}: it says what to do, in the page's language, and all of it is in sight`, await humanText(b) === words["human.ask"] && now.within, [await humanText(b), now]);
+    check(`${what}: the button for the mail stays where it was`, now.send === before.send, [before, now]);
+    if (/664/.test(size)) check(`${what}: it is in sight before and after, and the languages before`, before.sight && before.langs && now.sight, [before, now]);
+    check(`${what}: the frame has the focus and a name`, await page.evaluate(() => document.activeElement.tagName) === "IFRAME" && await $("#login-check iframe").getAttribute("title") === words["human.title"]);
+    await shot(b, `human-ask-${size.replace(/\W+/g, "-")}`);
+    await $("#email").fill("demo@example.com"); // another address: what waited for the press is over
+    check(`${what}: another address puts it away, and the button still stays`, await $("#login-check iframe").isHidden() && (await layout(b)).send === before.send && await $("#login-send").isEnabled());
+    await $("#login-send").click(); await $("#login-check iframe").waitFor();
+    const refusals = sentMail(b).length;
+    await page.keyboard.press("Tab"); await page.keyboard.press("Space"); // the keyboard is in the frame already
+    await $("#login-digits").waitFor();
+    const last = sentMail(b).slice(refusals);
+    check(`${what}: pressed with the keyboard, the mail goes by itself, to the new address`, last.length === 1 && last[0].postDataJSON().email === "demo@example.com" && /^sample-/.test(tokenOf(last[0])), last.map((r) => r.postData()));
+    check(`${what}: and it is gone from the page`, await $("#login-check").isHidden());
+  });
+}
+for (const [how, key] of [["block", "human.blocked"], ["gone", "human.failed"], ["no script", "human.failed"]]) for (const [size, options] of [["desktop", {}], ["390 by 664", LOW], ["320", NARROW]]) {
+  const what = `human check, ${how}, ${size}`;
+  await part(what, { ...options, signedIn: false, answers: guarded(), fine: REFUSALS, reducedMotion: "reduce" }, async (b) => {
+    const { page, $, human } = b;
+    human.how = how;
+    if (/664/.test(size)) { await b.context.addInitScript(knowsPasskeys, [true]); b.p.passkeys = []; } // with that button too, there is the least room
+    await page.goto(home); if (/664/.test(size)) await $("#login-passkey").waitFor();
+    await $("#email").fill("demo@example.com");
+    const before = await layout(b);
+    await $("#login-send").click(); await $("#login-check button").waitFor();
+    const now = await layout(b);
+    check(`${what}: says why and has a button to try again, all in sight, in the page's own words only`, await humanText(b) === zhHant.text[key] && now.within && !/captcha|[a-z]{4}/i.test((await $("#login-card").innerText()).replace(/Botdle|Email|passkey|繁體中文|English/gi, "")), [await humanText(b), now, await $("#login-card").innerText()]);
+    check(`${what}: the button for the mail stays, and can be pressed`, now.send === before.send && await $("#login-send").isEnabled(), [before, now]);
+    if (/664/.test(size)) check(`${what}: it is in sight before and after, and the languages before`, before.sight && before.langs && now.sight, [before, now]);
+    await shot(b, `human-${how.replace(" ", "-")}-${size.replace(/\W+/g, "-")}`);
+    human.how = "pass"; await $("#login-check button").click(); await $("#login-digits").waitFor();
+    check(`${what}: tried again, the mail goes by itself`, sentMail(b).filter(tokenOf).length === 1);
+  });
+}
+// Come with the invite of a friend: what it says stands above the form, and the check below it.
+for (const [size, options] of [["390 by 664", LOW], ["390 by 664, English, dark", { ...LOW, locale: "en-US", colorScheme: "dark" }], ["320", NARROW], ["320, English", { ...NARROW, locale: "en-US" }]]) {
+  const what = `human check, a friend's invite, ${size}`, by = "a-friend-with-quite-a-long-name-that-has-to-break";
+  await part(what, { ...options, signedIn: false, answers: guarded(), fine: REFUSALS, reducedMotion: "reduce" }, async (b) => {
+    const { page, $, human, p, call } = b;
+    p.hub = { "/v1/invites/look": () => ({ invited_by: by }), "/v1/invites/open": () => ({}) }; human.how = "ask";
+    if (/664/.test(size)) { await b.context.addInitScript(knowsPasskeys, [true]); p.passkeys = []; }
+    await page.goto(`${home}#code=friend-code`); await $("#login-friend", { hasText: by }).waitFor(); if (/664/.test(size)) await $("#login-passkey").waitFor();
+    await $("#email").fill("demo@example.com");
+    const before = await layout(b);
+    await shot(b, `human-friend-before-${size.replace(/\W+/g, "-")}`);
+    await $("#login-send").click(); await $("#login-check iframe").waitFor();
+    const now = await layout(b), box = await $("#login-friend").evaluate((n) => ({ cut: n.scrollWidth > n.clientWidth, there: n.checkVisibility() }));
+    await shot(b, `human-friend-${size.replace(/\W+/g, "-")}`);
+    check(`${what}: all of the check is in sight, and the button for the mail with it, where it was`, now.within && now.sight && now.send === before.send && box.there && !box.cut, [before, now, box]);
+    await page.frameLocator("#login-check iframe").locator("input").click(); await $("#login-digits").waitFor();
+    check(`${what}: the account is opened once, and the mail goes with the token`, call("POST", "/functions/v1/api/v1/invites/open").length === 1 && sentMail(b).length === 2 && /^sample-/.test(tokenOf(sentMail(b)[1])), sentMail(b).map(tokenOf));
+  });
+}
+await part("human check, a friend's invite, switched off, it never ends", { signedIn: false, fine: REFUSALS }, async (b) => {
+  b.p.hub = { "/v1/invites/look": () => ({ invited_by: "demo" }), "/v1/invites/open": () => ({}) }; b.human.how = "silent";
+  await b.page.goto(`${home}#code=friend-code`); await b.$("#login-friend").waitFor(); await b.$("#email").fill("demo@example.com");
+  const from = Date.now(); await b.$("#login-send").click(); await b.$("#login-digits").waitFor();
+  check("human check, a friend's invite, switched off, it never ends: the mail doesn't wait for it", sentMail(b).length === 1 && tokenOf(sentMail(b)[0]) === undefined && Date.now() - from < 10000, `${Date.now() - from} ms`);
+});
+await part("human check, always refused", { signedIn: false, fine: REFUSALS, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/otp" ? [400, { code: 400, error_code: "captcha_failed", msg: "captcha protection: request disallowed (invalid-input-secret)" }] : answer(p, req) }, async (b) => {
+  await send(b); await b.$("#login-check button").waitFor();
+  const n = sentMail(b).length; await b.page.waitForTimeout(600);
+  check("human check, always refused: tried twice, then it is up to the person", n === 2 && sentMail(b).length === 2, [n, sentMail(b).length]);
+});
+await part("human check, password", { signedIn: false, fine: REFUSALS, answers: ((open) => (p, req) => { const got = open(p, req); return got[0] === 200 ? passwords(p, req) : got; })(guarded()) }, async (b) => {
+  const { page, $, human } = b;
+  human.how = "ask";
+  await page.goto(`${home}?${BY_PASSWORD}`); await $("#login-password").waitFor();
+  await byPassword(b, RIGHT, SECRET); await $("#login-check iframe").waitFor();
+  check("human check, password: a refusal by the check is not called a wrong password", await $("#password-msg").innerText() === "");
+  await page.frameLocator("#login-check iframe").locator("input").click();
+  await $("#messages .msg").first().waitFor();
+  check("human check, password: pressed, it signs in without typing the password again", page.url() === home);
+  check("human check, password: signed in, the frame is gone", await $("#login-check iframe").count() === 0);
+});
+await part("human check, signed in", {}, async (b) => {
+  await enter(b);
+  check("human check, signed in: nothing of it is asked for", !b.human.asked.length, b.human.asked);
+});
+await part("human check, others who send messages", { signedIn: false, answers: guarded(), fine: REFUSALS }, async (b) => {
+  const { page, $, human } = b;
+  human.how = "ask";
+  await page.goto(home); await until(() => human.given);
+  // From the page itself, so not from the frame: it is not believed.
+  await page.evaluate(() => postMessage({ botdle: "human-check", state: "token", token: "sample-forged" }, "*"));
+  await $("#email").fill("demo@example.com"); await $("#login-send").click(); await $("#login-check iframe").waitFor();
+  check("human check, others who send messages: a token from elsewhere is not used", !sentMail(b).map(tokenOf).includes("sample-forged"), sentMail(b).map(tokenOf));
+});
 // Passkeys, where the browser and the server have them, and nothing of them where one doesn't. How they work is in flows.mjs.
 const PASSKEYS = [["k1", "Windows · Chrome", 4000, null], ["k2", "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer", 90000, 3000], ["k3", "iCloud Keychain", 9000000, 86400]]
   .map(([id, friendly_name, ago, used]) => ({ id, friendly_name, created_at: iso(ago), ...(used !== null && { last_used_at: iso(used) }) }));
@@ -4386,7 +4548,7 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     };
     const signIn = async (b) => { await b.page.goto(home); await b.$("#login-passkey").waitFor(); await b.$("#login-passkey").click(); await b.$("#app").waitFor(); await b.$("#me-e2e").waitFor({ state: "attached" }); };
     const there = async (device, signedIn, walk) => { // another device of this person, with the same server
-      const b = await open({ ...how, signedIn }); lockable(b.p); b.p.passkeys = first.p.passkeys;
+      const strict = guarded(), b = await open({ ...how, signedIn, answers: (p, req) => (p.robots ? strict : answer)(p, req) }); lockable(b.p); b.p.passkeys = first.p.passkeys;
       for (const t of ["e2e_identities", "e2e_backups", "e2e_passkey_backups"]) b.p.tables[t] = structuredClone(first.p.tables[t]);
       await b.context.addInitScript(knowsPasskeys, [true]); await b.context.addInitScript(devicePasskeys, [device, "k1"]);
       if (signedIn) { await enter(b); await drawn(b); } else await signIn(b);
@@ -4429,12 +4591,23 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     });
     // Signed in by mail: a button, and what it says when it is cancelled.
     await there("desk", true, async (b) => {
-      await b.settings(); await b.see("locked-row", "#me-e2e", "button"); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead");
+      const before = site.seen.length, ours = () => site.seen.slice(before).filter((x) => x.endsWith("/human.js")).length;
+      await b.settings(); await b.see("locked-row", "#me-e2e", "button"); const early = ours(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead");
+      check(`${what}: our part of the check for robots comes with the window, so that a press has nothing to wait for`, !early && await until(() => ours() === 1), [early, ours()]);
       await b.see("locked", "#e2e-body", ".e2e-way .primary", "form button", "form input");
       await b.page.evaluate(() => { window.device.says = "NotAllowedError"; }); await b.go("e2e.passkey.open"); await b.$("#e2e-body .e2e-way .error", { hasText: /./ }).waitFor();
       check(`${what}: cancelled: words, and the button is there again with the keyboard on it`, (await b.$("#e2e-body .e2e-way .error").innerText()) === text["e2e.passkey.stopped"] && await b.$("#e2e-body .e2e-way .primary").isEnabled() && await b.page.evaluate(() => document.activeElement.closest(".e2e-way") !== null));
       await b.see("stopped", "#e2e-body", ".e2e-way .primary", ".error");
-      await b.page.evaluate(() => { window.device.says = null; }); await b.go("e2e.passkey.open"); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+      // Auth wants to know that a person is here, and the check wants a press.
+      check(`${what}: nothing of the check for robots was asked for until then`, !b.human.asked.length, b.human.asked);
+      const at = () => b.$("#e2e-body .e2e-way .primary").evaluate((n) => n.getBoundingClientRect().top - n.closest("#e2e-body").firstElementChild.getBoundingClientRect().top);
+      await b.page.evaluate(() => { window.device.says = null; }); b.p.robots = true; b.human.how = "ask";
+      const top = await at(); await b.go("e2e.passkey.open"); await b.$("#e2e-body .e2e-way iframe").waitFor();
+      check(`${what}: a press is wanted: it says so under the button, which stays where it was`, (await b.$("#e2e-body .human-check > p").innerText()) === text["human.ask"] && await at() === top, [top, await at()]);
+      await b.see("robots", "#e2e-body", ".e2e-way .primary", "form input");
+      await b.page.frameLocator("#e2e-body iframe").locator("input").click(); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+      check(`${what}: pressed: the passkey goes with the token`, /^sample-/.test(tokenOf(b.call("POST", "/auth/v1/passkeys/authentication/options").at(-1)) ?? "") && !await b.$("#e2e-body iframe").count());
+      b.p.robots = false; b.log.splice(0, b.log.length, ...b.log.filter((x) => !/status of 400/.test(x))); // that refusal
       check(`${what}: again: open, without the code`, (await b.$("#toast").innerText()) === text["e2e.opened"] && !b.call("POST", "/auth/v1/passkeys/authentication/verify").length);
       // This device has the keys now: another passkey is let open them.
       await b.$("#me-e2e button").click(); await b.$("#e2e-body button", { hasText: text["e2e.passkey.go"] }).waitFor(); await b.see("ready", "#e2e-body", ".e2e-more button");
@@ -4479,8 +4652,8 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     for (const b of [await open({ ...how, signedIn: true })]) {
       lockable(b.p); b.p.passkeys = first.p.passkeys; await b.context.addInitScript(knowsPasskeys, [true]); await b.context.addInitScript(devicePasskeys, ["desk", "k1"]);
       await enter(b); await drawn(b); const mail = helpers(b); await mail.settings(); await b.$("#me-e2e button").click(); await b.$("#e2e-body .primary").click();
-      const also = b.$("#e2e-body .e2e-also button"), code = await b.$("#e2e-body .e2e-code code").textContent(); await also.waitFor(); await also.scrollIntoViewIfNeeded();
-      await mail.see("first-mail", "#e2e-body", "form > .primary", ".e2e-also button");
+      const also = b.$("#e2e-body .e2e-also .small-btn"), code = await b.$("#e2e-body .e2e-code code").textContent(); await also.waitFor(); await also.scrollIntoViewIfNeeded();
+      await mail.see("first-mail", "#e2e-body", "form > .primary", ".e2e-also .small-btn");
       await b.$("#e2e-body form input[type=text]").fill(code); await also.click(); await b.$("#e2e-body input[type=checkbox]").waitFor(); await mail.see("first-mail-picked", "#e2e-body", "form > .primary", "label.check");
       check(`${what}: signed in by mail: the passkey is picked, and the code and what was typed stay`, await b.$("#e2e-body .e2e-code code").textContent() === code && await b.$("#e2e-body form input[type=text]").inputValue() === code);
       await b.$("#e2e-body form > button").click(); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
@@ -6179,7 +6352,9 @@ if (engine === "chromium" && walks("side bar, rows of channels")) {
 }
 await browser.close(); server.close(); proxy.close();
 check(`there are parts to walk${ONLY ? ` with "${ONLY}" in their name` : ""}${of > 1 ? `, in share ${PART}` : ""}`, walked > 0);
-const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
+// Those of the check for robots: a request of it can get past context.route when its page is let go, and the proxy sees only
+// the host. Any other address there is refused in context.route, and fails the test.
+const strange = tried.filter((h) => ![`${new URL(SUPABASE_URL).host}:443`, ...CHECK_HOSTS].includes(h));
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
