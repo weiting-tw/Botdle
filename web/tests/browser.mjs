@@ -852,12 +852,46 @@ await part("consent, chosen before", { answers: allowed }, async (b) => {
   await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w2" }) }); await b.$("#details").waitFor();
   check("consent, chosen before: that one is picked", await b.$("#places input:checked").inputValue() === "w2");
 });
+// Where a bot of this agent is now: in that workspace, as @sample unless said.
+const inPlace = (i, name, handle = "sample") => ({ workspace_id: `w${i}`, workspace_name: name, handle, display_name: "Sample Agent" });
+const own = (...names) => names.map(([name, handle = null], i) => ({ id: `w${i + 1}`, name, mine: true, handle }));
+const written = (to) => JSON.stringify({ client_id: "client1", workspace_id: to });
 await part("consent, connected", { answers: allowed }, async (b) => {
+  const { page, $, call } = b, connected = inPlace(2, "Studio");
+  const workspaces = own(["Home", "sample2"], ["Studio", "sample"], [LONG_PLACE]);
+  await at(b, { "/owner/mcp/workspaces": places([], { workspaces, chosen: "w1", connected }) }); await $("#details").waitFor();
+  check("consent, connected: where it is now is picked and says so, whatever was picked before", await $("#places input:checked").inputValue() === "w2" && (await $("#places .kind").nth(1).locator(".help").allInnerTexts()).join() === "目前在這裡" && await $("#places .help").count() === 1);
+  check("consent, connected: asked as a second sign-in, not as joining", await page.getByRole("group", { name: "要在哪個工作區用它？" }).count() === 1 && !(await $("#info").innerText()).includes("工作區"), await $("#details").innerText());
+  check("consent, connected: picking where it is changes nothing, and says so", await $("#moves").innerText() === "什麼都不會變。" && await $("#starts").isHidden() && await $("#moves[aria-live=polite]").count() === 1);
+  await $("#places input").first().check();
+  const said = await $("#moves").innerText();
+  check("consent, connected: another says before Allow that it takes up its bot there", said.includes("改用「Home」原本的 @sample2") && /「Studio」的 @sample 停止收訊息.*名字和頻道都留著/.test(said) && said.includes("逾時") && said.includes("重新登入") && !said.includes("管理員") && await $("#starts").isHidden(), said);
+  check("consent, connected: how to have both is folded away", await $("#moves .learn-more p").isHidden());
+  await $("#moves .learn-more summary").click();
+  check("consent, connected: and opens", (await $("#moves .learn-more p").innerText()).includes("另一個連線"));
+  await $("#places input").nth(2).check();
+  check("consent, connected: where it has no bot, a new one is said, with the channels it starts in", (await $("#moves").innerText()).includes(`會在「${LONG_PLACE}」新增一個 bot`) && await $("#starts").isVisible(), await $("#moves").innerText());
+  await $("#places input").nth(1).check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, connected: where it is, is written down too", call("POST", CHOOSE).at(-1).postData() === written("w2"));
+  await at(b, { "/owner/mcp/workspaces": places([], { workspaces, connected }) }); await $("#details").waitFor();
+  await $("#places input").first().check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, connected: and so is another", call("POST", CHOOSE).at(-1).postData() === written("w1"));
+});
+await part("consent, connected where only a member", { answers: allowed }, async (b) => {
   const { page, $, call } = b;
-  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await $("#details").waitFor();
-  check("consent, connected: says where it is and how to change that, and offers no choice", await $("#info dd").last().innerText() === "Studio" && /@sample.*中斷它的連線/.test(await $("#place-note").innerText()) && await $("#places input").count() === 0, await $("#details").innerText());
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Other"], { connected: inPlace(9, "Team") }) }); await $("#details").waitFor();
+  check("consent, not an admin there: it is still there to pick, on top", (await $("#places b").allInnerTexts()).join() === "Team,Home,Other" && await $("#places input:checked").inputValue() === "w9" && (await $("#places .kind").first().locator(".help").allInnerTexts()).join() === "目前在這裡,別人邀請你加入的");
+  await $("#places input").nth(1).check();
+  check("consent, not an admin there: leaving says that coming back needs help", (await $("#moves").innerText()).includes("你不是「Team」的管理員"), await $("#moves").innerText());
+  await $("#places input").first().check(); await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
+  check("consent, not an admin there: staying is written down", call("POST", CHOOSE).at(-1).postData() === written("w9"));
+});
+await part("consent, connected, one workspace", { answers: allowed }, async (b) => {
+  const { page, $, call } = b;
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { connected: inPlace(1, "Home") }) }); await $("#details").waitFor();
+  check("consent, connected, one: nothing about another workspace", (await $("#info dd").last().innerText()) === "Home" && await $("#place").isHidden() && await $("#place-note").isHidden() && await $("#starts").isHidden(), await $("#details").innerText());
   await $("#approve").click(); await page.waitForURL("https://agent.example/cb?did=approve");
-  check("consent, connected: nothing is written down", !call("POST", CHOOSE).length);
+  check("consent, connected, one: written down, then allowed", call("POST", CHOOSE).at(-1).postData() === written("w1") && call("POST", YES).length === 1);
 });
 await part("consent, nowhere to go", { answers: allowed }, async (b) => {
   const { $ } = b;
@@ -870,8 +904,16 @@ await part("consent, nowhere to go", { answers: allowed }, async (b) => {
 });
 await part("consent, allowed before", { answers: auto }, async (b) => {
   const { page, $, p, call } = b;
-  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { connected: { workspace_id: "w2", workspace_name: "Studio", handle: "sample", display_name: "Sample Agent" } }) }); await page.waitForURL(BACK);
-  check("consent, allowed before: a connected bot goes on at once", call("POST", ASK).at(-1).postData() === JSON.stringify({ authorization_id: "auth1" }));
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1", connected: inPlace(1, "Home") }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: a connected bot with one workspace goes on at once", call("POST", ASK).at(-1).postData() === JSON.stringify({ authorization_id: "auth1" }) && !call("POST", CHOOSE).length);
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { connected: inPlace(1, "Home") }) }); await page.waitForURL(BACK);
+  check("consent, allowed before: a move never finished, to a place that is gone, is taken back before going on", call("POST", CHOOSE).map((r) => r.postData()).join() === written("w1"));
+  await at(b, { "/owner/mcp/workspaces": places(["Home"], { connected: inPlace(9, "Team") }) }); await $("#details").waitFor();
+  check("consent, allowed before, only a member where it is and one place of their own: that is a choice too", page.url() === consent && (await $("#places b").allInnerTexts()).join() === "Team,Home");
+  await at(b, { "/owner/mcp/workspaces": places(["Home", "Studio"], { chosen: "w1", connected: inPlace(2, "Studio") }) }); await $("#details").waitFor();
+  check("consent, allowed before, connected with two: it stops to ask, where it is picked", page.url() === consent && await $("#places input:checked").inputValue() === "w2" && call("POST", CHOOSE).length === 1, page.url());
+  await $("#places input").first().check(); await $("#approve").click(); await page.waitForURL(BACK);
+  check("consent, allowed before, connected: the other is written down, then on with Auth's answer", call("POST", CHOOSE).at(-1).postData() === written("w1") && !call("POST", YES).length);
   await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1" }) }); await page.waitForURL(BACK);
   check("consent, allowed before: so does one whose only place is the one they chose", true);
   await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await $("#details").waitFor();
@@ -3077,6 +3119,9 @@ part("touch, consent", PHONE, async (b) => {
   await fits(b, "letting an app in", "main", "#approve", "#deny", "#home", "[data-lang]");
   await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE, "Studio"]) }); await b.$("#places input").first().waitFor();
   await fits(b, "choosing a workspace for it", "main", "#places .kind", "#approve", "#deny");
+  await at(b, { "/owner/mcp/workspaces": places(["Home", LONG_PLACE], { connected: { workspace_id: "w9", workspace_name: LONG_PLACE, handle: "an-agent-with-quite-a-long-name", display_name: "Sample Agent" } }) }); await b.$("#places input").first().waitFor();
+  await b.$("#places input").nth(2).check();
+  await fits(b, "moving it to another", "main", "#places .kind", "#moves .learn-more summary", "#approve", "#deny");
 }),
 part("touch, first steps", { ...PHONE, guide: null }, async (b) => { // someone who never put them away, whose own bot never came
   const { page, $, p, call } = b, messages = p.tables.messages.splice(0);
@@ -3766,6 +3811,74 @@ await part("pressed while drawn, a bot's new name", {}, async (b) => {
   await drawn.waitFor();
   await button.click();
   check("pressed: with the name as it is now", await field.inputValue() === "Coder 2", await field.inputValue());
+});
+
+// Something comes above or among the messages while the button is down, and it is let go beside it: the click still counts.
+await part("pressed while it moves, a message that was not sent", { fine: CHAT.fine, answers: CHAT.answers }, async (b) => {
+  const { page, $, p, call } = b, row = $("#messages .msg.out"), again = row.locator("button").first();
+  p.tables.messages.length = 1; // few enough that all of them move
+  await enter(b);
+  const sent = () => call("POST", "/rest/v1/messages").length, top = async () => (await again.boundingBox()).y;
+  p.down = true;
+  await $("#body").fill("送不出去的"); await $("#send-btn").click(); await $(".out-failed").waitFor();
+  const tip = () => page.evaluate(() => { document.getElementById("passkey-tip").hidden = false; });
+  const hide = () => page.evaluate(() => { document.getElementById("passkey-tip").hidden = true; });
+  const news = () => arrive(p, { ...p.tables.messages[0], id: "came", body: "剛好有人說話", created_at: iso() });
+  for (const [what, move, aside, counts] of [["a line comes above", tip, 0, true], ["a message comes in", news, 0, true], ["let go somewhere else", tip, 300, false]]) {
+    await hide();
+    const { x, y, width, height } = await again.boundingBox(), at = [x + width / 2, y + height / 2], before = sent();
+    await page.mouse.move(...at); await page.mouse.down();
+    await move();
+    check(`pressed: ${what}: the button is not under the pointer any more`, await until(async () => Math.abs(await top() - y) > height / 2, 3000), [y, await top()]);
+    if (aside) await page.mouse.move(at[0] + aside, at[1]);
+    await page.mouse.up();
+    check(`pressed: ${what}: ${counts ? "it is sent again, once" : "it is not"}`, (!counts || await until(() => sent() > before, 2000)) && (await page.waitForTimeout(300), sent() === before + (counts ? 1 : 0)), sent() - before);
+    await $(".out-failed").waitFor(); // refused again
+  }
+  // Something opened over the page meanwhile: what is behind it is not pressed.
+  const before = sent();
+  await hide(); await again.hover(); await page.mouse.down(); await tip();
+  await page.keyboard.press("ControlOrMeta+k"); await $("#search-sheet").waitFor(); await page.mouse.up(); await page.waitForTimeout(300);
+  check("pressed: the search opened over it: it is not sent", sent() === before, sent() - before);
+  await page.keyboard.press("Escape"); await $("#search-sheet").waitFor({ state: "hidden" });
+  // Some can be pressed a little beside what is seen of them.
+  await hide();
+  const name = $("#messages .name-btn").first(), { x, y } = await name.boundingBox();
+  check("pressed: just above a bot's name is still its button", await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".name-btn"), [x + 8, y - 2]));
+  await page.mouse.move(x + 8, y - 2); await page.mouse.down(); await tip(); await page.mouse.up();
+  check("pressed: and opens the bot, moved away meanwhile", await until(() => $("#bot-sheet").isVisible(), 2000));
+});
+
+// It moved because they scrolled, or they let go on the button next to it: neither is a press.
+await part("pressed while it moves, a request to approve", {}, async (b) => {
+  const { page, $, p } = b, cases = ["scrolled", "beside"];
+  for (const id of cases) {
+    p.tables.messages.push({ ...p.tables.messages[0], id: `ask-${id}`, type: "approval_request", body: "為什麼\n".repeat(20), created_at: iso(30) });
+    p.tables.approvals.push({ id: `ap-${id}`, request_message_id: `ask-${id}`, action_summary: "訂票", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
+    p.hub[`/owner/approvals/ap-${id}/decide`] = () => ({ status: "approved" });
+  }
+  await enter(b);
+  const decided = () => p.calls.filter((r) => r.url().endsWith("/decide")).length;
+  const card = async (id) => {
+    const row = $(`#messages [data-id="ask-${id}"]`), yes = row.getByRole("button", { name: "核准", exact: true }), no = row.getByRole("button", { name: "拒絕", exact: true });
+    await yes.evaluate((x) => x.scrollIntoView({ block: "center" })); await page.waitForTimeout(100);
+    return { row, yes, no, was: await yes.boundingBox(), before: decided() };
+  };
+  {
+    const { yes, was, before } = await card("scrolled");
+    await yes.hover(); await page.mouse.down(); await page.mouse.wheel(0, -120);
+    check("pressed: scrolled away: the button is not under the pointer any more", await until(async () => Math.abs((await yes.boundingBox()).y - was.y) > was.height, 3000));
+    await page.mouse.up(); await page.waitForTimeout(300);
+    check("pressed: scrolled away: nothing is approved", decided() === before, decided() - before);
+  }
+  {
+    const { row, yes, no, was, before } = await card("beside"), next = await no.boundingBox(), y = was.y + was.height / 2;
+    await page.mouse.move(was.x + was.width - 0.5, y); await page.mouse.down();
+    await row.evaluate((x) => { x.style.position = "relative"; x.style.top = "1px"; });
+    check("pressed: let go on the one beside it: it moved a little, and the other is near", (await yes.boundingBox()).y !== was.y && next.x - was.x - was.width < 9, [was, next]);
+    await page.mouse.move(next.x + 0.5, y); await page.mouse.up(); await page.waitForTimeout(300);
+    check("pressed: let go on the one beside it: nothing is approved", decided() === before, decided() - before);
+  }
 });
 
 // A browser says "change" of a field that goes away while it is typed in.
@@ -4670,6 +4783,16 @@ async function workList(b, size) {
   say("done with the keyboard: it is gone from what waits, the number is one less, and the keyboard is on the next", await until(() => $("#work-count .sr").textContent().then((x) => x === "6 件等你處理")) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-reply", await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   Object.assign(rows.find((r) => r.task_id === "t-doing"), { state: "review" }); await $('#work [data-id="t-doing"] .work-row').focus(); taskTold(p);
   say("a bot hands in: the row comes to what waits by itself, and the keyboard with it", await until(() => $('#work [data-group=you] [data-id="t-doing"]').count()) && await page.evaluate(() => document.activeElement.closest("li")?.dataset.id) === "t-doing");
+  // ---- deleting one ----
+  answers("/owner/tasks/t-away/delete", () => { rows.splice(rows.findIndex((r) => r.task_id === "t-away"), 1); taskTold(p); return { task_id: "t-away", deleted: true }; });
+  await $('#work [data-id="t-away"] .work-more').click(); await $("#task-acts [data-do=delete]").waitFor(); i = await inside();
+  const last = await $("#task-acts").evaluate((n) => [n.lastElementChild.dataset.do, getComputedStyle(n.lastElementChild).color !== getComputedStyle(n.firstElementChild).color]);
+  say("delete comes last in the window of a task, in the colour of danger, and it all fits", last[0] === "delete" && last[1] && !i.wide && i.on && !i.out.length, [last, i]);
+  if (phone) await fits(b, "a task that can be deleted", "#task-sheet", "[data-do=delete]");
+  await shot(b, `task-delete-${size}`); await $("#task-acts [data-do=delete]").click(); await $("#ask-yes").waitFor();
+  say("it asks before", await $("#ask-title").textContent() === "刪除這個任務？" && await $("#ask-text").textContent() === "原訊息會留著。" && !call("POST", "/functions/v1/api/owner/tasks/t-away/delete").length);
+  await shot(b, `task-delete-ask-${size}`); await $("#ask-yes").click();
+  say("deleted: the window closes, the row is gone, a word says so and the keyboard is in the list", await until(() => page.evaluate(() => !document.getElementById("task-sheet").open && !document.querySelector('#work [data-id="t-away"]') && document.getElementById("toast").textContent === "已刪除" && document.activeElement.id === "work")) && call("POST", "/functions/v1/api/owner/tasks/t-away/delete").length === 1, await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   // ---- back ----
   const back = async () => { await drawer(); await $("#channels .c-row, #channels li > :first-child").filter({ hasText: "general" }).first().click(); await until(() => $("#work").isHidden()); };
   await samePlace(); place = null;

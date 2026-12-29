@@ -818,6 +818,7 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .chain .ok .icon { color: var(--ok); font-weight: 700; }
 .chain .i.icon { width: 16px; height: 16px; }
 .chain .now .icon { width: 8px; height: 8px; margin: 0 4px; border-radius: 9px; background: var(--busy); animation: pulse 1.4s ease-in-out infinite; }
+.chain .away .icon { background: var(--idle); animation: none; }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; } .eyes-all .steps { padding: 4px 0 0; }
 .steps .step { padding: 1px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
 .steps .step.fail { background: var(--bad-soft); color: var(--bad); }

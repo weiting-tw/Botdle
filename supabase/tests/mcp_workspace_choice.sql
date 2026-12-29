@@ -40,16 +40,16 @@ $$;
 create function pg_temp.call(p_user uuid, p_client uuid, p_later interval default '0') returns text language plpgsql as $$
 declare s uuid := gen_random_uuid(); got text;
 begin
-  insert into auth.sessions (id, user_id, created_at, updated_at) values (s, p_user, now() + p_later, now());
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (s, p_user, clock_timestamp() + p_later, now());
   got := pg_temp.as_role('service_role', format('select public.hub_mcp_token_for(%L, %L, %L)', p_user, p_client, s));
   return case when got like '{%' then '' else got end;
 end;
 $$;
 create function pg_temp.place(p_user uuid, p_client uuid) returns uuid language sql as $$
-  select c.workspace_id from private.mcp_connectors m join public.connectors c on c.id = m.connector_id where m.user_id = p_user and m.client_id = p_client;
+  select c.workspace_id from private.mcp_connectors m join public.connectors c on c.id = m.connector_id where m.user_id = p_user and m.client_id = p_client and not m.away;
 $$;
 create function pg_temp.stop(p_user uuid, p_client uuid) returns void language sql as $$
-  select public.hub_revoke_connector(p_user, (select connector_id from private.mcp_connectors where user_id = p_user and client_id = p_client), 'test');
+  select public.hub_revoke_connector(p_user, (select connector_id from private.mcp_connectors where user_id = p_user and client_id = p_client and not away), 'test');
 $$;
 create function pg_temp.workspace(p_owner uuid, p_name text, p_age interval) returns uuid language sql as $$
   with w as (insert into public.workspaces (name, owner_id, created_at) values (p_name, p_owner, now() - p_age) returning id),
@@ -96,7 +96,7 @@ begin
   -- 2. What the page is told -----------------------------------------------------------
   a := pg_temp.ask(u, c1);
   perform pg_temp.ok('own workspaces, the oldest first, then where they are admin; none where they are only a member',
-    a->'workspaces' = jsonb_build_array(jsonb_build_object('id', old_, 'name', 'Old', 'mine', true), jsonb_build_object('id', new_, 'name', 'New', 'mine', true), jsonb_build_object('id', run_, 'name', 'Run', 'mine', false)), a::text);
+    a->'workspaces' = jsonb_build_array(jsonb_build_object('id', old_, 'name', 'Old', 'mine', true, 'handle', null), jsonb_build_object('id', new_, 'name', 'New', 'mine', true, 'handle', null), jsonb_build_object('id', run_, 'name', 'Run', 'mine', false, 'handle', null)), a::text);
   perform pg_temp.ok('nothing chosen, nothing connected, no problem', a->'chosen' = 'null' and a->'connected' = 'null' and a->'problem' = 'null', a::text);
   perform pg_temp.ok('and which assistant it is about', a->'client' = jsonb_build_object('id', c1, 'name', 'Assistant One'), a::text);
   a := pg_temp.ask(m, c1);
@@ -136,19 +136,11 @@ begin
     where g.workspace_id = new_ and g.handle = 'assistant-one' and ch.name = 'general'));
   perform pg_temp.ok('and nowhere else', (select count(*) from public.agents where handle = 'assistant-one' and workspace_id in (old_, new_, run_, joined, closed)) = 1);
 
-  -- 4. While it is connected it stays --------------------------------------------------------
+  -- 4. While it is connected: mcp_pick_workspace.sql has what a choice does then --------------
   a := pg_temp.ask(u, c1);
   perform pg_temp.ok('the page is told where it is', a->'connected' = jsonb_build_object('workspace_id', new_, 'workspace_name', 'New', 'handle', 'assistant-one', 'display_name', 'Assistant One'), a::text);
-  got := pg_temp.choose(u, c1, old_);
-  perform pg_temp.ok('another workspace can''t be chosen for it', got like '55000 mcp_connected%', got);
-  got := pg_temp.choose(u, c1, new_);
-  perform pg_temp.ok('its own can', got like '{%', got);
-  update private.mcp_workspace_choices set workspace_id = old_ where user_id = u and client_id = c1;
-  got := pg_temp.call(u, c1);
-  perform pg_temp.ok('and a new sign-in finds it where it was', got = '' and pg_temp.place(u, c1) = new_, got);
 
   -- 5. Revoked ----------------------------------------------------------------------------------
-  update private.mcp_workspace_choices set workspace_id = new_ where user_id = u and client_id = c1;
   perform pg_temp.stop(u, c1);
   got := pg_temp.call(u, c1, '-1 hour');
   perform pg_temp.ok('a sign-in from before does not bring it back, chosen or not', got like '28000%', got);
@@ -163,8 +155,8 @@ begin
   got := pg_temp.call(u, c2);
   perform pg_temp.ok('a new assistant goes into the oldest own one, as before', got = '' and pg_temp.place(u, c2) = old_, got);
   perform pg_temp.stop(u, c1);
-  update private.mcp_workspace_choices set workspace_id = new_ where user_id = u and client_id = c1;
-  got := pg_temp.call(u, c1, '1 second');
+  perform pg_temp.choose(u, c1, new_);
+  got := pg_temp.call(u, c1);
   perform pg_temp.stop(u, c1);
   delete from private.mcp_workspace_choices where user_id = u and client_id = c1;
   got := got || pg_temp.call(u, c1, '1 second');

@@ -12,3 +12,6 @@ main ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 15p
 #places .kind > span { min-width: 0; } #places .kind input { margin: 0; }
 #places .kind:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 #place-msg { margin: 0 0 8px; } #place-note { margin: 0; }
+#moves:not(:empty) { margin-top: 10px; overflow-wrap: anywhere; } #moves p { margin: 0; }
+#moves .status-box { gap: 8px; } #moves .status-box b { font-size: 15px; } #moves ul { font-size: inherit; gap: 4px; }
+#moves .learn-more { margin-block: -8px; } #moves .learn-more > p { margin: 0 0 8px; }
