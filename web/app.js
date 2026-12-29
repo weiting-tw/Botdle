@@ -2617,10 +2617,10 @@ const cantDo = (ch, a) => roomGuard(ch) ? GUARDED.filter((x) => cannot(a, x, ch.
 // The rows of the first page: which there are for this person, and what each says.
 function roomRows(ch) {
   const locked = isLocked(ch.id), bots = botsHere(), about = aboutHere(), max = ch.daily_message_budget, hops = ch.hop_limit ?? 10;
-  const few = bots.filter((a) => cantDo(ch, a).length).length, odd = locked ? S.secret?.outdatedIn?.(ch.id) ?? 0 : 0;
+  const few = ch.archived_at ? 0 : bots.filter((a) => cantDo(ch, a).length || a.plan_pause || botHealth(a).away).length, odd = locked ? S.secret?.outdatedIn?.(ch.id) ?? 0 : 0;
   const does = [...channelOptions(ch), ...deleteOption(ch)].map((o) => t(`option.${o.id}`));
   return [
-    locked && ["people", "lock", t("e2e.sub", { people: S.members.filter((m) => m.kind === "human").length, bots: bots.length }), odd > 0 && ["warn", t("channel.outdated", { n: odd })]],
+    locked && ["people", "lock", t("e2e.sub", S.secret?.countIn?.(ch.id) ?? { people: S.members.filter((m) => m.kind === "human").length, bots: bots.length }), odd > 0 && ["warn", t("channel.outdated", { n: odd })]],
     !locked && ["bots", "chat", bots.length ? t("channel.sub", { n: bots.length, online: bots.filter((a) => botHealth(a).online).length }) : t("channel.nobots"), few > 0 && ["warn", t("channel.limited", { n: few })]],
     !locked && ["brief", "log", about ? Object.keys(BRIEF).map((k) => about.brief?.[k]).find(Boolean) ?? t("brief.none") : notYet()],
     !ch.archived_at && ["limits", "tune", max ? t("limits.sum.max", { hops, max }) : t("limits.sum", { hops }), max && about?.usage?.bot_messages_today >= max && ["bad", t("limits.full")]],
@@ -2701,6 +2701,8 @@ function keepSteps() {
   if (by < 0) { roomSteps = want; roomLeaving = true; history.go(by); }
   while (roomSteps < want) history.pushState({ ...history.state, room: ++roomSteps }, "");
 }
+// Before the page is loaded again: closing a file or the settings would go back, and that calls the loading off.
+function dropSteps() { if (history.state) history.replaceState(null, ""); roomSteps = 0; }
 function roomPopped() {
   const at = history.state?.room ?? 0, sheet = $("channel-sheet");
   if (roomLeaving && S.session) setAddress(S.channelId); // the step may be from before another channel was opened
@@ -2710,6 +2712,7 @@ function roomPopped() {
   if (back && sheet.open) {
     const over = [...document.querySelectorAll(MODAL)].filter((d) => d !== sheet);
     if (over.length) closeSheet((over.find((d) => d.contains(document.activeElement)) ?? over.at(-1)).id); // what is open on top of it goes first
+    else if (!at) closeSheet("channel-sheet"); // page by page would add steps, on top of where a link has led by now
     else do backInRoom(); while (roomDepth() > at);
   }
   keepSteps(); // also after the browser's forward button
@@ -2728,7 +2731,7 @@ function renderChannelBots(ch) {
     no.length > 0 && el("span", { class: "pill warn" }, t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }))].filter(Boolean); return all.length > 0 && el("span", { class: "flags" }, all); };
   const row = (a) => { const h = botHealth(a); return rowNext({ "data-row": a.id, onclick: () => showRoom("bot", { bot: a.id }) },
     whoText(a, h, el("span", { class: "row-sub" }, stateText(h), " · ", seat(a)?.duty || a.duty || t("duty.none")), flagsOf(a, cantDo(ch, a)))); };
-  fill($("channel-bots"), [!inBots.length && el("p", { class: "muted small" }, t("members.none")),
+  fill($("channel-bots"), [!ch.archived_at && inBots.length > 0 && S.guard?.failed && guardFailed(), !inBots.length && el("p", { class: "muted small" }, t("members.none")),
     inBots.length + others.length > 0 && el("div", { class: "rows", "data-row": "rows" }, inBots.map(row), others.length > 0 && rowNext({ "data-row": "add", onclick: () => showRoom("add") },
       el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("members.join")), el("span", { class: "muted small" }, paused ? t("limits.paused") : t("members.join.n", { n: others.length }))))]);
   fill($("channel-add"), [paused && others.length > 0 && el("p", { class: "help", id: "others-paused" }, t("paused.nobots")), others.length > 0 && el("div", { class: "rows", "data-row": "rows" }, others.map((a) => { const h = botHealth(a);
@@ -7347,7 +7350,7 @@ function openAgain(id, said, channel = null) {
   leaveTexts(true); allLeft = true;
   try { if (said) sessionStorage.setItem(SAID, said); } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
-  if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+  dropSteps();
   setAddress(channel); // the one that is open now is of the workspace they leave
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   $("app").hidden = true; showLoading(t("load.channels"));
@@ -8119,7 +8122,7 @@ function lastUser(id) {
 // what the browser and the tab kept.
 function startOver() {
   if (S.session) {
-    if (history.state?.viewer) history.replaceState(null, ""); // or closing it goes back, instead of loading again
+    dropSteps();
     linked = null; dropKeptLink(); setAddress(null); // the channel they had open is not for the next person
     signedOut();
     location.reload();
@@ -8457,8 +8460,8 @@ $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
 if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
 window.addEventListener("popstate", () => {
-  const ours = stepLeaving;
-  stepLeaving = false;
+  const ours = stepLeaving && !history.state?.viewer; // else it was a step of the settings, on top of ours
+  if (ours) stepLeaving = false;
   // The step before was made when the file was opened. If another channel closed it, that is the open one now, and
   // hashchange, which comes next, must not find the old one.
   if (ours && S.session) setAddress(S.channelId);

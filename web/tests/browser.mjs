@@ -4163,6 +4163,48 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`chan
   await page.goBack(); say("then it closes, and the channel is still open", await until(() => $("#channel-sheet").isHidden()) && await $("#channel-title").innerText() === named && await steps() === 0 && await $("#body").isVisible(), page.url());
 });
 
+// Led elsewhere with the settings open: their steps in the history are neither to hold that up nor to bring the old channel back.
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const [what, file] of [["a notification from another workspace"], ["taken out of the workspace"], ["signed out elsewhere"], ["a link"], ["a link, with a window on top"],
+  ...size === "wide" ? [["archived", true], ["deleted", true]] : []]) await part(`led elsewhere from the settings, ${size}, ${what}`, { ...options, fine: /ERR_ABORTED|Failed to (fetch|load resource)|no longer in this workspace/ }, async (b) => {
+  const { page, $, p } = b, [X, Y, CLUB] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`), at = (id) => `${home}#c=${id}`, [usual] = p.tables.channels, [m4] = p.tables.messages.filter((m) => m.id === "m4");
+  p.tables.channel_briefs = [];
+  p.tables.channels = deletable([{ ...usual, id: X, is_default: true }, { ...usual, id: Y, name: "plans" }, { ...usual, id: CLUB, workspace_id: "ws2", name: "club" }]);
+  p.tables.workspaces = [{ id: WS, name: "Home", owner_id: U }, { id: "ws2", name: "Club", owner_id: U }];
+  p.tables.workspace_members.push({ user_id: U, workspace_id: "ws2", role: "owner", display_name: "小安" });
+  p.tables.channel_members = [X, Y].flatMap((c) => ["a1", "a2"].map((agent_id) => ({ id: `${c}-${agent_id}`, kind: "agent", agent_id, channel_id: c, workspace_id: WS, permission: "post" })));
+  p.tables.messages = [{ ...m4, channel_id: X }, { ...m4, id: "y1", channel_id: Y }, { ...m4, id: "z1", channel_id: CLUB, workspace_id: "ws2", attachments: [] }];
+  p.rpc = { ...p.rpc, push_state: PUSH, is_workspace_admin: true, channel_roster: p.tables.agents.map((a) => ({ agent_id: a.id, handle: a.handle, connection: { replies: "when_it_checks" }, owner: { user_id: U }, open_task_count: 0, open_tasks: [], duty: null, human_only: false })) };
+  const plans = () => p.tables.channels.find((c) => c.id === Y);
+  p.hub[`/owner/channels/${Y}/archive`] = () => { Object.assign(plans(), { archived_at: iso(), archived_by: U }); return {}; };
+  p.hub[`/owner/channels/${Y}/delete`] = () => { p.tables.channels = p.tables.channels.filter((c) => c.id !== Y); return {}; };
+  await page.goto(at(Y)); await $("#messages .msg").first().waitFor(); await $("#channel-push").waitFor({ state: "attached" });
+  if (file) { await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor(); }
+  await $("#channel-gear").click(); await page.waitForLoadState("networkidle"); await toRoom(b, file ? "manage" : "bots");
+  if (!file) { await $("#channel-bots .rows > button").first().click(); await $("#channel-bot [data-duty]").waitFor(); await page.waitForTimeout(300); }
+  // Where it ends, and that it stays there.
+  const ends = async (name, id) => {
+    const there = async () => await $("#app").isVisible() && (await $("#channel-title").innerText()).includes(name) && await $("#channel-sheet").isHidden() && page.url() === at(id);
+    const came = await until(there, 5000); await page.waitForTimeout(500);
+    check(`led elsewhere from the settings, ${size}: ${what}: it gets there, and stays`, came && await there(), [await $("#channel-title").innerText(), page.url(), await $("#app").isVisible()]);
+  };
+  if (what.startsWith("a notification")) { await page.evaluate((id) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { botdle: "open", channel: id }, ports: [] })), CLUB); await ends("club", CLUB); }
+  else if (what.startsWith("taken")) {
+    p.tables.workspace_members = p.tables.workspace_members.filter((m) => m.workspace_id !== WS); p.hub["/owner/bootstrap"] = () => ({ workspace: { id: "ws2", name: "Club", owner_id: U } });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await ends("club", CLUB);
+  } else if (what.startsWith("signed out")) {
+    await page.evaluate((key) => { window.before = true; localStorage.removeItem(key); new BroadcastChannel(key).postMessage({ event: "SIGNED_OUT", session: null }); }, `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`);
+    check(`led elsewhere from the settings, ${size}: ${what}: the sign-in page, loaded again`, await until(async () => { try { return await $("#login").isVisible() && await page.evaluate(() => !window.before); } catch { return false; } }, 5000), page.url());
+  } else if (what.startsWith("a link")) {
+    if (what.endsWith("on top")) { await $("#channel-bot [data-duty]").click(); await $("#bot-sheet").waitFor(); }
+    await page.evaluate((id) => { location.hash = `c=${id}`; }, X); await ends("general", X);
+    await page.goBack(); await ends("plans", Y);
+  } else {
+    if (what === "archived") { await $("#channel-archive").click(); await $("#ask-yes").click(); } else { await $("#channel-delete").click(); await $("#delete-name").fill("plans"); await $("#delete-yes").click(); }
+    await ends("general", X);
+    check(`led elsewhere from the settings: ${what}, a file beside: nothing says there is no such channel`, !(await $("#toast").innerText()).includes(zhHant.text["link.missing"]), await $("#toast").innerText());
+  }
+});
+
 // A browser says "change" of a field that goes away while it is typed in.
 await part("a bot taken out while its duty is typed", {}, async (b) => {
   const { page, $, p } = b;
