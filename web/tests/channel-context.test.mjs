@@ -114,6 +114,14 @@ check("it says that it gives no permission", brief().textContent.includes("不�
 
 check("all of it is there at once, and the first page says the first part", !brief().querySelector(".rows details") && brief().querySelector("dl")?.textContent.includes("打得開") && $("room-brief").textContent.includes("上線<u>新站</u>"), $("room-brief").textContent);
 
+// --- a bot whose assistant was signed in to another workspace: found from the first page
+T.connectors.push({ id: "k1", agent_id: "a1", mode: "supervisor", status: "offline", capabilities: ["mcp"], last_poll_at: iso(900), away_since: iso(600) });
+sub.status("SUBSCRIBED"); await wait(); await open("member");
+$("room-bots").click();
+check("used elsewhere: the list of bots says so", head("mine").textContent.includes("在別處使用"), head("mine").textContent);
+check("used elsewhere: so does its page, and not when it was last here", part("mine", "known").includes("別的工作區") && !part("mine", "known").includes("最後回應"), part("mine", "known"));
+T.connectors.length = 0; sub.status("SUBSCRIBED"); await wait();
+
 // --- the rows of the bots
 const reread = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(); };
 const shown = (h) => T.agents.find((a) => a.handle === h), dutyOf = () => $("channel-bot").querySelector("[data-duty]");
