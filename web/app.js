@@ -496,13 +496,15 @@ const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), .
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
 const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
   : el("span", {}, t("chain.addit"), addItButton(agent));
-// Once a bot is in, the button of the next one moves to where its own was: a second press so soon was not meant for that one.
-let addNext = 0; // no other until then
-const addItButton = (agent, more) => el("button", { type: "button", class: "small-btn", ...more, onclick: async () => {
-  if (Date.now() < addNext) return;
-  addNext = Infinity;
-  await addBot(agent.id);
-  addNext = Date.now() + 1000;
+let joining = false, joinedAt = 0;
+const addItButton = (agent, more) => el("button", { type: "button", class: "small-btn add-now", "aria-disabled": String(joining), ...more, onclick: async (e) => {
+  // Once a bot is in, the button of the next one moves to where its own was: a second press there so soon was not meant
+  // for that one. The keyboard (detail 0) stays on the button it is on.
+  if (joining || (e.detail && Date.now() - joinedAt < 1000)) return;
+  const now = (on) => { joining = on; for (const b of document.querySelectorAll(".add-now")) b.setAttribute("aria-disabled", String(on)); };
+  now(true);
+  if (await addBot(agent.id)) joinedAt = Date.now();
+  now(false);
 } }, t("members.add.label", { handle: agent.handle }));
 
 // Why it ended with a bot without an answer: under the message, and in the list of work. sealed: what the bot's own computer said of a 🔒 one.
@@ -608,7 +610,7 @@ function chainFor(msg) {
   const ofBot = new Map();
   for (const b of found) { const id = b.agentId ?? b.key; ofBot.set(id, [...ofBot.get(id) ?? [], b]); }
   if (ofBot.size > 1) {
-    const bots = [...ofBot.values()].map((same) => asOne(same));
+    const bots = [...ofBot.values()].map((same) => asOne(msg, same));
     return { chain: el("div", { class: "chain" }, boxOf(msg, bots)), agents: bots.map((b) => b.agentId) };
   }
   const eyes = found.filter((b) => b.seen).sort((a, b) => SEEN.indexOf(a.seen) - SEEN.indexOf(b.seen)), own = (b) => HELP.includes(b.group) || b.cls in ASKED;
@@ -617,13 +619,14 @@ function chainFor(msg) {
   return { eyes: eyes.length ? eyesOf(msg, eyes) : null, chain: lines.length ? el("div", { class: "chain" }, lines.map((b) => lineOf(b))) : null };
 }
 // Among several, a bot with several computers, which gets the message on each, is one bot all the same: what is furthest
-// on counts, and the others are told of inside. When its time ran out the hub names no computer, and that counts unless
-// something came after it.
+// on counts, and the others are told of inside. When its time ran out the hub names no computer, and that counts while
+// the task stands so: what the bot does after that is not always in the log. Of a task that isn't read, unless something came after it.
 const FURTHEST = ["ok", "asks", "work", "done", "wait", "away", "stuck", "fail"];
-function asOne(same) {
+function asOne(msg, same) {
   const was = same.map((b) => b.key), [key] = was;
   const on = (b) => FURTHEST.indexOf(b.cls === "ok" ? "ok" : b.cls === "expired" ? "done" : b.group);
-  const late = same.find((b) => b.overdue && same.every((x) => x === b || (x.last.id < b.last.id && !(x.answered > b.last.at))));
+  const stands = assignment(msg.id, same[0].agentId)?.state;
+  const late = same.find((b) => b.overdue && (stands ? stands === "timeout" : same.every((x) => x === b || (x.last.id < b.last.id && !(x.answered > b.last.at)))));
   const [first, ...others] = same.sort((a, b) => (b === late) - (a === late) || on(a) - on(b));
   for (const b of others) for (const at of ["body", "steps"]) first[at] = [first[at], el("div", { class: "hint" }, b.conn && first.conn ? t("chain.other", { what: b.summary }) : b.summary), b[at]].flat();
   // Its row is the same one whichever computer counts, so that it stays open and keeps the keyboard.
@@ -651,12 +654,12 @@ function boxOf(msg, bots) {
   const key = stillOpen(msg, bots), rank = (b) => b.add ? -2 : WITHIN.indexOf(b.seen ?? b.cls);
   const groups = GROUPS.map((name) => ({ name, bots: bots.filter((b) => b.group === name).sort((a, b) => rank(a) - rank(b)) })).filter((g) => g.bots.length);
   const forMe = (b) => S.approvals.some((a) => a.request_message_id === b.ask && (S.decides || a.approver_ids?.includes(S.session.user.id)));
-  const says = (g) => t(`box.${g.name === "asks" && g.bots.every(forMe) ? "asks.you" : g.name}`), many = t("box.bots", { n: bots.length }), [first] = groups, only = groups.length === 1;
+  const which = (g) => g.name === "asks" && g.bots.every(forMe) ? "asks.you" : g.name, says = (g) => t(`box.${which(g)}`), many = t("box.bots", { n: bots.length }), [first] = groups, only = groups.length === 1;
   const words = (g, text) => HELP.includes(g.name) ? el("b", { class: g.name }, text) : text;
   // More than three would take a third line on a phone. Closed or open, it says the same.
   const quiet = groups.filter((g) => !HELP.includes(g.name)), counted = groups.length < 4 || !quiet.length ? groups : [...groups.filter((g) => HELP.includes(g.name)), { name: "rest", bots: quiet.flatMap((g) => g.bots) }];
   const total = only ? [el("b", {}, many), " ", words(first, says(first))]
-    : [el("b", {}, many, t("box.colon")), counted.map((g, i) => [i ? " · " : null, words(g, t("box.count", { n: g.bots.length, state: g.name === "away" ? t("box.away.short") : says(g) }))])];
+    : [el("b", {}, many, t("box.colon")), counted.map((g, i) => [i ? " · " : null, words(g, t("box.count", { n: g.bots.length, state: ["asks", "away"].includes(which(g)) ? t(`box.${g.name}.short`) : says(g) }))])];
   const mark = first.name === "asks" ? "asks i i-user" : HELP.includes(first.name) ? `${first.name} i i-alert` : groups.some((g) => ["work", "wait"].includes(g.name)) ? "busy" : null;
   const inside = groups.map((g) => {
     const lines = g.bots.map((b) => lineOf(b, true)), state = g.name === "wait" ? t("box.wait.head") : says(g);
@@ -6547,6 +6550,7 @@ async function addBot(agentId) {
     const a = S.agents.find((x) => x.id === agentId);
     if (a) toast(t("members.added", { handle: a.handle }));
     refreshSoon();
+    return true;
   } catch (err) { toast(t("members.add.failed", { why: friendly(err) })); }
 }
 async function removeBot(m, a) {

@@ -2274,7 +2274,7 @@ for (const width of [320, 390]) for (const locale of ["zh-TW", "en-US"]) await p
 });
 
 // Two that one press adds: once the first is in, the button of the second stands where its own was.
-for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`several bots, two to add, ${size}`, options, async (b) => {
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`several bots, two to add, ${size}`, { ...options, fine: /status of 503|^error: no words for this error: +down$/ }, async (b) => {
   const { page, $, p } = b, T = p.tables, say = (what, ...rest) => check(`several bots, two to add, ${size}: ${what}`, ...rest), ids = T.channel_members.filter((m) => m.agent_id).map((m) => m.agent_id).slice(0, 2);
   T.messages = [{ ...T.messages[0], id: "two", attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: "u2", hop: 0, body: "@all", created_at: iso(5) }];
   T.message_state_log = ids.map((agent_id, i) => ({ id: i + 1, message_id: "two", channel_id: CH, connector_id: null, state: "failed", reason_code: "not_in_channel", detail: { agent_id }, at: iso(4) }));
@@ -2283,16 +2283,25 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`seve
   const adds = $('[data-id="two"] .adds button'), sent = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/rest/v1/channel_members")).map((r) => r.postDataJSON().agent_id).join(), at = (n) => n.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
   const [x, y] = await at(adds.first()), press = () => size === "phone" ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
   await page.clock.setFixedTime(Date.now()); // the second press comes right after, however slow this computer is
+  // On its way none can be pressed, which a screen reader hears; the keyboard stays where it is.
+  let answer, tries = 0; const held = new Promise((r) => { answer = r; });
+  await page.route(/rest\/v1\/channel_members/, async (route) => { if (route.request().method() !== "POST") return route.fallback(); tries++; await held; await route.fulfill({ status: 503, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"message":"down"}' }); });
+  const off = () => adds.evaluateAll((all) => all.map((n) => n.getAttribute("aria-disabled")).join());
+  await adds.first().focus(); await page.keyboard.press("Enter");
+  say("while the first is on its way, both are off, and the keyboard is still on it", await until(() => tries === 1) && await off() === "true,true" && await adds.first().evaluate((n) => n === document.activeElement), await off());
+  await page.keyboard.press("Enter"); await adds.nth(1).click({ force: true }); await page.waitForTimeout(200);
+  say("and pressing them sends nothing", tries === 1, tries);
+  answer(); await until(async () => await off() === "false,false"); await page.unroute(/rest\/v1\/channel_members/);
   await press();
-  say("the first one is added", await until(() => sent() === ids[0]), sent());
+  say("refused: it can be pressed again at once", await until(() => sent() === ids[0]), sent());
   T.channel_members.push(gone.find((m) => m.agent_id === ids[0])); tell(p, "UPDATE", "two");
   await until(async () => await adds.count() === 1);
   const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".adds button")?.dataset.key, [x, y]);
   say("then the button of the other stands there", under?.includes(ids[1]), under);
   await press(); await page.waitForTimeout(300);
   say("a second press right away adds no other", sent() === ids[0], sent());
-  await page.clock.setFixedTime(Date.now() + 2000); await press();
-  say("and one a little later does", await until(() => sent() === ids.join()), sent());
+  await adds.first().focus(); await page.keyboard.press("Enter");
+  say("the keyboard does, as it stands on that one", await until(() => sent() === ids.join()), sent());
 });
 
 for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {

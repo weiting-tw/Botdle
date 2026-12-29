@@ -558,6 +558,19 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   app.S.messages = [...app.S.messages, { ...mine, id: "after", sender_kind: "agent", sender_user_id: null, sender_agent_id: "b0", reply_to_id: "s1", body: "done", created_at: iso(10) }]; app.redraw(); await wait(20);
   check("a status, time ran out, then its answer in words, which the log has no line for: not failed", line("s1") === "2 個 bot：1 個處理中 · 1 個看過或結束" && adds("s1"), line("s1"));
 
+  // What came after that the hub has no line for: how the task stands says it, as on the card.
+  const stands = (state, x) => ({ ...there, assignments: [{ id: 1, message_id: "s1", agent_id: "b0", state, reassigned_to: null, result_message_id: null, ...x }] });
+  const said1 = () => state(0, ...chain("s1", "b0", "dispatched", "processing", "replied")), DONE = "1 個看過或結束", WORKS = "2 個 bot 處理中", FAILED = "1 個失敗 · 1 個處理中";
+  for (const [what, log, more, want] of [["a status, time ran out, then the result", () => [...said1(), overdue(0)], stands("done", { result_message_id: "r" }), `2 個 bot：1 個處理中 · ${DONE}`],
+    ["time ran out, then it took the task again", () => [...atIt(0), overdue(0)], stands("open"), WORKS],
+    ["time ran out, then only a status", () => [...atIt(0), overdue(0), ...state(0, ...chain("s1", "b0", "replied"))], stands("timeout"), `2 個 bot：${FAILED}`]]) {
+    await fresh([...log(), ...atIt(1)], more);
+    check(`several, ${what}: as the task stands`, line("s1") === want && adds("s1"), line("s1"));
+    await fresh(log(), more);
+    check(`one bot, ${what}: its time running out keeps its own line`, text("s1").length === 2 && text("s1")[1] === late, said("s1"));
+  }
+  app.S.assignments = [];
+
   // One bot, and more than one thing to say of it.
   await fresh([...atIt(0), hubRow(0, "failed", "plan_paused", { plan: "quota" })], { ...there, agents: [...few, ...crowd.map((a) => a.id === "b0" ? { ...a, plan_pause: "quota" } : a)] });
   check("one bot paused by its plan while at work: 👀, and a line that says it is paused", said("s1") === "👀：@bot0 處理中 | ✗@bot0 失敗：這個 bot 到了上限，已暫停", said("s1"));
@@ -593,6 +606,12 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("its other computer answers: the opened row stays open, with the keyboard on it", says(bot0()).includes("已回覆") && boxOf("s1").open && row0().open && w.document.activeElement === bot0().querySelector("summary"), [says(bot0()), row0().open, w.document.activeElement?.outerHTML.slice(0, 80)]);
   await press(bot0()); app.redraw(); await wait(20);
   check("... closed by hand, it stays closed when drawn anew", !row0().open && boxOf("s1").open, boxOf("s1").outerHTML.slice(0, 200));
+
+  // Alone it has a line for each computer. What was open there is open in its one row.
+  await fresh([...state(0, ...chain("s1", "b0", "dispatched")), ...onB("dispatched")]);
+  await press(li("s1").querySelectorAll(":scope > .chain > .target")[1]);
+  app.S.log = [...app.S.log, ...atIt(1)]; app.redraw(); await wait(20);
+  check("the line of its second computer was open and another bot joins: its row is open, and in sight", boxOf("s1").open && row0().open, boxOf("s1").outerHTML.slice(0, 200));
 
   // Switched to another workspace on one computer: waiting as usual comes before that, and that before stuck.
   const away = k(0, { away_since: iso(60) }), sentTwice = () => [...sentTo(0), ...onB("dispatched"), ...atIt(1)];

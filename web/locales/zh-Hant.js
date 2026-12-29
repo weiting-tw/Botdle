@@ -1182,6 +1182,7 @@ export default {
     "box.head": "{state}（{n}）",
     "box.asks.you": "等你核准",
     "box.asks": "等核准",
+    "box.asks.short": "等核准",
     "box.stuck": "卡住",
     "box.fail": "失敗",
     "box.away": "在別處使用",
