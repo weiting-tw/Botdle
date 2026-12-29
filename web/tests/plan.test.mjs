@@ -48,7 +48,7 @@ globalThis.fetch = async (url, opts) => {
   if (opts.headers.Authorization === `Bearer ${stale}`) return new Response(JSON.stringify({ message: "expired" }), { status: 401 });
   const no = (status, message) => new Response(JSON.stringify({ message }), { status });
   if (p === "/owner/bootstrap") return invited ? Response.json({ workspace: { id: WS, name: "Mine", owner_id: U } }) : no(403, "invite_required: enter an invite code to start using Botdle");
-  if (p === "/owner/invites/redeem") { if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
+  if (p === "/owner/invites/redeem") { if (!body.code) return Response.json({ status: "none" }); if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
   if (p.startsWith("/owner/plan")) return plan ? Response.json(plan) : no(404, "not found");
   return Response.json({});
 };

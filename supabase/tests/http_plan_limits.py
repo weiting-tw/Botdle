@@ -192,7 +192,17 @@ def main():
           and "code_hash" not in r["codes"][0], (st, r))
     sql("update private.invite_settings set member_codes_enabled = true")
     st, r = owner_call("invites/mine/create", {}, new)
-    check("switched on, people have codes to give away", st == 200 and r["left"] == 2 and owner_call("invites/mine", {}, new)[1] == {"enabled": True, "left": 2}, (st, r))
+    check("switched on, but not before their own bot has answered (409)", st == 409 and r["message"].startswith("invite_not_ready"), (st, r))
+    home = owner_call("bootstrap", {}, new)[1]["workspace"]["id"]
+    room = rest("GET", f"channels?workspace_id=eq.{home}&name=eq.general&select=id", None, new)[1][0]["id"]
+    own = exchange(owner_call("connect", {"workspace_id": home, "handle": "own", "channel_ids": [room]}, new)[1]["connect_code"])[1]["token"]
+    rest("POST", "messages", {"workspace_id": home, "channel_id": room, "sender_kind": "human", "sender_user_id": new_id, "body": "@own hi"}, new)
+    event = call("GET", API + "/v1/events?cursor=0&wait=0", None, own)[1]["events"][0]["event_id"]
+    st, r = call("POST", API + "/v1/messages", {"reply_to_event_id": event, "body": "hello"}, own)
+    check("their bot answers", st in (200, 201), (st, r))
+    st, r = owner_call("invites/mine/create", {}, new)
+    mine = owner_call("invites/mine", {}, new)[1]
+    check("then they have codes to give away, and the code is shown once", st == 200 and r["left"] == 2 and "code" in r and mine["left"] == 2 and "code" not in mine and len(mine["invites"]) == 1, (st, r, mine))
     check("not before they are in themselves (403)", owner_call("invites/mine/create", {}, guess)[0] == 403)
     check("a bot's token manages nothing (401)", owner_call("invites/list", {}, b)[0] == 401)
 

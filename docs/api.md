@@ -943,13 +943,22 @@ until they redeem a code.
 
 | Route | |
 |---|---|
-| `/owner/invites/redeem {code}` | `{status: "ok", kind, plan?, expires_at?}`. Refused: 404 `invite_invalid`, 409 `invite_revoked`, `invite_expired`, `invite_used_up`, `invite_already_redeemed`, `invite_trial_used`, `invite_no_email`, `invite_already_on_plan`, 429 `invite_rate_limited` (5 tries in 10 minutes per person) |
+| `/owner/invites/redeem {code?}` | `{status: "ok", kind, plan?, expires_at?}`. Without `code`: the one that opened this account, or `{status: "none"}`. Refused: 404 `invite_invalid`, 409 `invite_revoked`, `invite_expired`, `invite_used_up`, `invite_already_redeemed`, `invite_trial_used`, `invite_no_email`, `invite_already_on_plan`, 429 `invite_rate_limited` (5 tries in 10 minutes per person) |
 | `/owner/invites/create {kind, count?, label?, max_uses?, valid_days?}` | `kind`: `free` (one use, at most 30 days) or `trial` (`max_uses`, Pro for 14 days). The codes are in this answer only |
 | `/owner/invites/list` | every code's first characters, uses, dates, and who took it back and why |
 | `/owner/invites/revoke {ids \| label, reason}` | takes back the given codes, or all with that label. Trials that already started go on |
 
-| `/owner/invites/mine` | `{enabled: false}`, or `{enabled: true, left}`: the free codes the person can still give away |
-| `/owner/invites/mine/create` | makes one of them: `{enabled, left, code, expires_at}`. 403 while it is off or before the person is in, 429 `invite_none_left` |
+| `/owner/invites/mine` | `{enabled: false}`, or `{enabled: true, left, ready, invites}`: how many free codes the person can still give away; `ready`: a bot of their own has answered someone, and only then they can make one; `invites`: `[{id, state, created_at, expires_at?}]`, state `open`, `joined` or `connected` (the friend's own bot has answered). Not who used it |
+| `/owner/invites/mine/create` | makes one of them: the same with `code` and `expires_at`, the only time it is shown. 403 while it is off or before the person is in, 409 `invite_not_ready`, 429 `invite_none_left`, `invite_too_many` (10 in 30 days) |
+| `/owner/invites/mine/:id/take-back` | takes back an unused one; the answer is that of `/owner/invites/mine`. 409 `invite_gone` when it was used or taken back |
+
+While `open_accounts` is on and codes are needed (`required_from`), a code that works once also opens an account. Sign-up in
+Supabase Auth stays closed; these two are the only routes, and need no sign-in:
+
+| Route | |
+|---|---|
+| `POST /v1/invites/look {code}` | `{status: "ok", invited_by?}`: the name that person set for themselves in a workspace of their own, if they did. Refused as above, and 403 `invite_off` |
+| `POST /v1/invites/open {code, email}` | `{status: "ok"}`: there is an account for the address now, or there was one; the answer doesn't say which. Then ask Auth for the sign-in mail as always. The code is used up only when the person has signed in. 400 `invite_email`, 403 `invite_off`, 429 `invite_too_many` (3 addresses for a code) |
 
 `create`, `list` and `revoke` are for the one person named in `admin_user_id`;
 without it nobody can use them. `mine` is off until `member_codes_enabled`.
