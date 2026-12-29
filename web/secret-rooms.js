@@ -54,6 +54,8 @@ export const roomPages = {
         el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show"))),
     ].filter(Boolean);
   },
+  // Who the panel lists: those with the key, which not everyone in the channel has. null: not known here.
+  countIn(id) { if (!this.rooms?.epoch(id)) return null; const here = this.rooms.roster(id), people = here.filter((m) => m.kind === "person").length; return { people, bots: here.length - people }; },
   // How many of them the panel has a word of warning for.
   outdatedIn(id) { const here = this.outdated?.id === id && this.rooms?.epoch(id) ? this.rooms.roster(id).map(refOf) : []; return here.length && this.outdated.rows.filter((x) => here.includes(x.ref)).length; },
   // Said while nobody else manages it, as long as that can still be changed. Who left the workspace doesn't count, and

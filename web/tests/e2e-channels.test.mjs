@@ -376,6 +376,10 @@ check("with it she reads what was said before", hist && (await annChannel.open(r
   $("channel-sheet").close(); S.secret.outdated = null; server.outdated = [{ ref: ann.ref, reason: "keys" }]; $("channel-gear").click();
   const needs = () => $("channel-nav").textContent;
   await until(() => needs().includes("有 1 位成員要處理")); check("she has other keys: the first page of the settings says that one member needs a look", needs().includes("有 1 位成員要處理"), needs());
+  const listed = S.secret.rooms.roster(ROOM), people = listed.filter((m) => m.kind === "person").length;
+  T.channel_members.push({ id: "no-key", kind: "human", user_id: "u-no-key", channel_id: ROOM, workspace_id: T.channel_members[0].workspace_id }); globalThis.__page.refreshSoon(); await until(() => S.members.some((m) => m.id === "no-key"));
+  check("someone in the channel without the key is not counted: the page behind it lists who has it", S.members.some((m) => m.id === "no-key") && needs().includes(`${people} 人和 ${listed.length - people} 個 bot`), needs());
+  T.channel_members.pop(); globalThis.__page.refreshSoon(); await until(() => !S.members.some((m) => m.id === "no-key"));
   $("channel-sheet").close(); S.secret.outdated = null; server.outdated = []; $("channel-gear").click(); await wait(300);
   check("... and nothing when all is well", !needs().includes("要處理"), needs()); $("channel-sheet").close(); S.secret.outdated = was;
 }

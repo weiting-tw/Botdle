@@ -119,6 +119,14 @@ $("bot-sheet").close(); $("channel-gear").click(); await wait();
 const line = (id) => d.querySelector(`#channel-bots button[data-row="${id}"]`), page = $("channel-bot"), idle = (action) => box("a1", "workspace", action, "ch1");
 check("channel settings: a line per bot in it, with what it can't do, in words", line("a1")?.querySelector(".pill")?.textContent === "不能：叫醒其他 bot、交任務給其他 bot" && line("a2") && !line("a2").querySelector(".pill.warn") && !line("a3"), $("channel-bots").textContent);
 check("the first page counts them", $("room-bots").textContent.includes("1 個 bot 有事情不能做"), $("room-bots").textContent);
+{
+  const jobs = T.agents.find((a) => a.id === "a2"), said = async () => { w.dispatchEvent(new w.Event("focus")); await wait(400); return $("room-bots").textContent; };
+  jobs.plan_pause = "rate"; let now = await said(); check("and one that the plan stopped", now.includes("2 個 bot 有事情不能做"), now);
+  jobs.plan_pause = null; now = await said(); check("not any more once it goes on", now.includes("1 個 bot 有事情不能做"), now);
+  T.connectors.push({ id: "away", agent_id: "a2", status: "offline", capabilities: ["mcp"], last_poll_at: new Date().toISOString(), away_since: new Date().toISOString() });
+  now = await said(); check("and one that is used elsewhere", now.includes("2 個 bot 有事情不能做"), now);
+  T.connectors.at(-1).away_since = null; now = await said(); check("and not once it is back", now.includes("1 個 bot 有事情不能做"), now);
+}
 line("a1").click();
 check("its three switches are on a page of its own, and nowhere else", page.querySelectorAll("[data-guard]").length === 3 && d.querySelectorAll("#channel-panel [data-guard]").length === 3 && $("channel-heading").textContent === "MINE", $("channel-heading").textContent);
 check("one that is set but stopped elsewhere keeps its tick, in grey, and says so in its own name", ["wake_bots", "create_tasks"].every((x) => idle(x).checked && idle(x).matches(".idle") && idle(x).closest("label").textContent.includes("現在沒有作用")) && idle("wake_bots").closest("label").textContent.includes("bot 的主人關掉了") && idle("create_tasks").closest("label").textContent.includes("不能叫醒其他 bot"), page.textContent);
