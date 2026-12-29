@@ -2170,8 +2170,13 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   for (const n of [4, 5, 6]) step("all", n, "processing");
   for (let n = 18; n < 24; n++) step("all", n, "replied", { at: iso(20) });
   for (const n of [4, 5]) step("two", n, "dispatched");
+  // One of every kind that needs someone, with one whose assistant is used in another workspace now.
+  T.agents.push({ ...agent, id: "b24", handle: "moved", display_name: "moved" }); T.channel_members.push({ ...member, id: "g24", agent_id: "b24" });
+  T.connectors.push({ ...conn, id: "k24", agent_id: "b24", capabilities: ["mcp"], version: null, status: "offline", last_heartbeat_at: iso(900), last_poll_at: iso(900), away_since: iso(600) });
+  step("moved", 0, "replied", { detail: { no_reply: true } }); step("moved", 3, "failed", { reason_code: "hop_limit" }); step("moved", 4, "processing"); for (const n of [1, 5, 24]) step("moved", n, "dispatched");
   T.messages = [{ ...base, id: "all", body: "@all 大家好", created_at: iso(60) }, { ...base, id: "ask", type: "approval_request", sender_kind: "agent", sender_agent_id: "b0", sender_user_id: null, body: "買雲端空間", reply_to_id: "all", created_at: iso(25) }, { ...base, id: "two", body: "@helper-4 @helper-5", created_at: iso(10) }];
-  T.approvals = [{ id: "ap", request_message_id: "ask", action_summary: "買雲端空間", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [] }];
+  T.messages.push({ ...base, id: "moved", body: "@all 還有誰在", created_at: iso(9) }, { ...T.messages[1], id: "ask2", reply_to_id: "moved", created_at: iso(8) });
+  T.approvals = ["ask", "ask2"].map((id) => ({ id: `ap-${id}`, request_message_id: id, action_summary: "買雲端空間", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [] }));
   T.message_reactions = [{ message_id: "all", channel_id: CH, emoji: "👀", agent_id: "b4", user_id: null, created_at: iso(20) }, { message_id: "all", channel_id: CH, emoji: "👀", agent_id: null, user_id: "u2", created_at: iso(20) }];
   await enter(b); await settled($);
   const row = $('[data-id="all"]'), box = row.locator(":scope > .chain > details.box"), line = box.locator(":scope > summary"), rows = box.locator(".target"), add = row.locator(".adds button");
@@ -2216,6 +2221,16 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   await add.focus(); await page.keyboard.press("Enter");
   say("the button adds the bot", await until(() => p.calls.some((r) => r.method() === "POST" && r.url().includes("/rest/v1/channel_members") && r.postData().includes('"b2"'))), p.calls.map((r) => r.method()).join());
   say("two that wait: one sentence, and no heading says it again", await flat($('[data-id="two"] .box > summary')) === (zh ? "2 個 bot 正常等待" : "2 bots waiting as usual") && !await $('[data-id="two"] .group-head').count(), await flat($('[data-id="two"] .chain')));
+
+  const other = $('[data-id="moved"] .box'), sum = other.locator(":scope > summary"), gone = other.locator(".group.away"), all = zh ? "6 個 bot：1 個等你核准 · 1 個卡住 · 1 個失敗 · 1 個在別處使用 · 2 個不用處理" : "6 bots: 1 to approve · 1 stuck · 1 failed · 1 used elsewhere · 2 fine";
+  await sum.scrollIntoViewIfNeeded();
+  const high = await sum.locator("span:not(.icon)").evaluate((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
+  say("one that is used in another workspace is counted by itself, with those that need someone, and the line is no higher for it", await flat(sum) === all && high <= (phone ? 2 : 1), [await flat(sum), high]);
+  await shot(b, `several-${size}-${locale}-away`);
+  await sum[phone ? "tap" : "click"](); await gone.waitFor();
+  say("open, it is after the ones that failed, on their kind of tint, and says why", (await other.locator(".group").evaluateAll((l) => l.map((n) => n.classList[1]).join())) === "asks,stuck,fail,away,work,wait"
+    && await gone.evaluate((n) => getComputedStyle(n).backgroundColor === getComputedStyle(n.parentNode.querySelector(".group.stuck")).backgroundColor) && (await flat(gone)).endsWith(zh ? "在別處使用（1） @moved 已改到別的工作區使用，換回來才會收到" : "Used elsewhere (1) @moved now used in another workspace, gets this once switched back"), await flat(gone));
+  await shot(b, `several-${size}-${locale}-away-open`);
 });
 
 for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {
@@ -3948,15 +3963,16 @@ if (engine === "chromium") await part("pressed while it moves, a finger", PHONE,
   p.tables.messages.push({ ...p.tables.messages[0], id: "ask", type: "approval_request", body: "為什麼", created_at: iso(30) });
   p.tables.approvals.push({ id: "ap", request_message_id: "ask", action_summary: "訂票", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
   p.hub["/owner/approvals/ap/decide"] = () => ({ status: "approved" });
-  // One for two bots that are not here, each with a button that adds it, and an emoji a bot put there.
+  // One for two bots that are not here, each with a button that adds it, and one for a single bot, with an emoji a bot put there.
   p.tables.messages.push({ ...p.tables.messages[0], id: "mine", sender_kind: "human", sender_agent_id: null, sender_user_id: U, body: "你們看一下", created_at: iso(20) });
+  p.tables.messages.push({ ...p.tables.messages.at(-1), id: "solo", body: "你看一下", created_at: iso(18) });
   const step = (connector_id, state, more) => p.tables.message_state_log.push({ id: p.tables.message_state_log.length + 1, message_id: "mine", channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(15), ...more });
   p.tables.message_state_log = [];
   for (const [i, handle] of ["left", "right"].entries()) {
     p.tables.agents.push({ ...p.tables.agents[0], id: `out${i}`, handle, display_name: handle }); p.tables.connectors.push({ ...p.tables.connectors[0], id: `kout${i}`, agent_id: `out${i}` });
     step(`kout${i}`, "failed", { reason_code: "not_in_channel" });
   }
-  const emoji = (...all) => { p.tables.message_reactions = all.map((x) => ({ message_id: "m4", channel_id: CH, emoji: x, user_id: null, agent_id: "a2", created_at: iso() })).concat({ message_id: "mine", channel_id: CH, emoji: "👀", user_id: null, agent_id: "a2", created_at: iso() }); };
+  const emoji = (...all) => { p.tables.message_reactions = all.map((x) => ({ message_id: "m4", channel_id: CH, emoji: x, user_id: null, agent_id: "a2", created_at: iso() })).concat({ message_id: "solo", channel_id: CH, emoji: "👀", user_id: null, agent_id: "a2", created_at: iso() }); };
   emoji("🎉", "👍");
   await enter(b);
   await page.evaluate(() => { window.clicks = []; window.addEventListener("click", (e) => { if (window.letGo) Object.defineProperty(e, "clientX", { value: letGo }); const x = e.target.closest("#messages button"); clicks.push(x ? x.dataset.emoji ?? x.textContent : ""); }, true); });
@@ -4006,14 +4022,13 @@ if (engine === "chromium") await part("pressed while it moves, a finger", PHONE,
   check("pressed: a finger on an emoji, and another one is there instead: it is not pressed", to === "👍" && sent() === before, [to, sent() - before]);
   await sheet("");
   // 👀 that a bot put there, and one takes the message on: the button looks different, and is the same.
-  const mine = $('#messages [data-id="mine"]'), eyes = mine.locator('[data-emoji="👀"]'), into = async (id, x, at) => { const now = await middle(x); await shift(id, at.x - now.x, at.y - now.y); };
+  const mine = $('#messages [data-id="mine"]'), eyes = $('#messages [data-id="solo"]').locator('[data-emoji="👀"]'), into = async (id, x, at) => { const now = await middle(x); await shift(id, at.x - now.x, at.y - now.y); };
   await show(eyes);
   const seen = await middle(eyes), looks = await eyes.getAttribute("class"), had = sent();
-  to = await press(seen, async () => { step("k1", "processing"); await anew("mine", eyes); await into("mine", eyes, seen); });
+  to = await press(seen, async () => { step("k1", "processing", { message_id: "solo" }); await anew("solo", eyes); await into("solo", eyes, seen); });
   check("pressed: a finger on the eyes, and a bot takes it on meanwhile: they are", to === "👀" && await eyes.getAttribute("class") !== looks && await until(() => sent() === had + 1), [to, looks, sent() - had]);
   await sheet("");
-  const [left, right] = ["left", "right"].map((x) => mine.getByRole("button", { name: `把 @${x} 加進這個頻道`, exact: true })), added = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/channel_members")).length;
-  for (const x of await mine.locator(".chain .fail summary").all()) await x.click();
+  const [left, right] = ["left", "right"].map((x) => mine.locator(".adds").getByRole("button", { name: `把 @${x} 加進這個頻道`, exact: true })), added = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/channel_members")).length;
   await show(left);
   const add = await middle(left);
   to = await press(add, async () => { await anew("mine", left); await into("mine", right, add); }); await sheet(""); await page.waitForTimeout(100);

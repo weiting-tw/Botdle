@@ -254,6 +254,24 @@ await press(boxOf("two")); app.S.connectors[0].last_poll_at = iso(5); app.redraw
 check("the whole closed by hand stays closed too, with the keyboard on its line, which has the new counts", !boxOf("two").open && focused() === sum("two") && sum("two").textContent === "4 個 bot：2 個失敗 · 1 個正常等待 · 1 個看過或結束", sum("two").textContent);
 app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
 
+// Bots whose AI assistant now serves another workspace: nothing is broken, but nothing comes until someone switches it back.
+{
+  const before = { log: app.S.log, messages: app.S.messages, connectors: app.S.connectors };
+  const on = (c, ...states) => chain("gone", undefined, ...states).map((l) => ({ ...l, connector_id: c, detail: {} }));
+  const moved = (id, agent_id) => ({ id, agent_id, capabilities: ["mcp"], version: null, status: "offline", last_poll_at: iso(900), away_since: iso(600) });
+  app.S.messages = [...app.S.messages, { ...app.S.messages.find((m) => m.id === "two"), id: "gone", created_at: iso(0) }];
+  app.S.connectors = [moved("g1", "a1"), moved("g2", "a2"), { id: "g3", agent_id: "a3", status: "connected", version: "botdle-py/0.9.1", last_poll_at: iso(90000) }];
+  app.S.log = [...before.log, ...on("g1", "dispatched"), ...on("g2", "dispatched", "processing")]; app.redraw(); await wait(20);
+  const orca = () => lineOf("gone", "orca"), muse = () => lineOf("gone", "muse"), inAway = () => boxOf("gone").querySelectorAll(".group.away .target").length;
+  check("only away bots, one waiting and one that had taken it: counted as used elsewhere, each saying so", sum("gone")?.textContent === "2 個 bot 在別處使用" && inAway() === 2 && groupsOf("gone") === ": @orca,@muse" && says(orca()) === "@orca 已改到別的工作區使用，換回來才會收到" && says(muse()) === "@muse 收到了，但它已改到別的工作區使用", [sum("gone")?.textContent, ...rows("gone").map(says)]);
+  app.S.log = [...app.S.log, ...on("g3", "dispatched"), ...chain("gone", "a4", "dispatched", "replied")]; app.redraw(); await wait(20);
+  check("with a stuck one and one that is fine: away comes after stuck, neither stuck nor done", sum("gone").textContent === "4 個 bot：1 個卡住 · 2 個在別處使用 · 1 個看過或結束" && groupsOf("gone") === "卡住（1）: @boss | 在別處使用（2）: @orca,@muse | 看過或結束（1）: @away" && inAway() === 2 && adds("gone"), `${sum("gone").textContent} ${groupsOf("gone")}`);
+  await press(boxOf("gone")); await press(muse());
+  app.S.connectors = app.S.connectors.map((c) => c.away_since ? { ...c, away_since: null, status: "connected", last_poll_at: iso(5), last_heartbeat_at: iso(5) } : c); app.redraw(); await wait(20);
+  check("switched back: at work or waiting again, none left as away, and the opened row still open", sum("gone").textContent === "4 個 bot：1 個卡住 · 3 個不用處理" && groupsOf("gone") === "卡住（1）: @boss | 處理中（1）: @muse | 正常等待，不用處理（1）: @orca | 看過或結束（1）: @away" && !boxOf("gone").querySelector(".group.away, .target.away") && boxOf("gone").open && muse().querySelector("details").open && adds("gone"), `${sum("gone").textContent} ${groupsOf("gone")}`);
+  Object.assign(app.S, before); app.redraw(); await wait(20);
+}
+
 // ---- 👀: who has the message ----
 {
   const app0 = { log: app.S.log, messages: app.S.messages, connectors: app.S.connectors, reactions: app.S.reactions };
