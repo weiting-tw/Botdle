@@ -813,8 +813,10 @@ for `botdle.py connect`, valid 30 minutes; a new one cancels the bot's older
 unused codes), `/owner/attachments {channel_id, name, mime, size}` (upload
 slot for the signed-in person, same answer as `/v1/attachments`; the web page
 then inserts the message itself and the database checks the files),
-`/owner/attachments/urls {message_ids}` (`{urls: {path: url}, expires_in}`
-for messages the person can read under RLS),
+`/owner/attachments/urls {message_ids}` (`{urls: {path: url}, expires_in, direct}`
+for messages the person can read under RLS; `direct`: the web page may get encrypted
+files from R2 itself, by adding `&direct` to their link, see
+[files-r2.md](files-r2.md#11-網頁自己從-r2-下載在瀏覽器解密)),
 `/owner/summary` (`{enabled}`: whether this hub makes main points; false without a
 key for the AI service) and `/owner/messages/{id}/summary {lang: "zh-Hant"|"en"}`
 (the main point of a long message in one or two sentences, `{summary}`, for who can

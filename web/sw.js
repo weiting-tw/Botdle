@@ -1,6 +1,7 @@
-// Shows the notifications that arrive while Botdle is closed, and opens the channel when one is pressed.
-// Registered by push.js, only for whoever switched notifications on. It answers no requests and keeps
-// nothing: the page always comes from the network, so an old one can't get stuck here.
+// Shows the notifications that arrive while Botdle is closed, and opens the channel when one is pressed. And hands
+// a video or recording that the page decrypts (files.js) to its player.
+// Registered by push.js, for whoever switched notifications on, and by files.js, when there is something to play. It
+// answers no other request and keeps nothing: the page always comes from the network, so an old one can't get stuck here.
 // The only code at a fixed address, without a version folder (scripts/publish-web.mjs): a browser looks for
 // a newer one there by itself. So it can't import anything, and has its few words in both languages here.
 const WORDS = { "zh-Hant": "有新訊息", en: "You have a new message" };
@@ -69,3 +70,33 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(open(ownAddress(event.notification.data?.url)));
 });
+
+// ---- what a player on the page asks for ----
+// Only the page that shows it knows the file behind opened/<id>, and has its key: it hands over the parts, already open.
+const OPENED = () => new URL("opened/", self.registration.scope).href;
+self.addEventListener("message", (event) => { if (event.data?.botdle === "plays") event.ports[0]?.postMessage(true); });
+self.addEventListener("fetch", (event) => {
+  const { url, method, mode } = event.request;
+  if (method === "GET" && url.startsWith(OPENED())) event.respondWith(mode === "navigate" ? new Response(null, { status: 404 }) : played(event, url.slice(OPENED().length)));
+});
+async function played({ request, clientId }, id) {
+  const page = clientId && await self.clients.get(clientId), { port1, port2 } = new MessageChannel();
+  const answer = () => new Promise((done) => { port1.onmessage = (e) => done(e.data); setTimeout(done, 60000, "broken"); });
+  const begins = answer();
+  page?.postMessage({ botdle: "play", id, range: request.headers.get("range") }, [port2]);
+  const said = page ? await begins : null;
+  if (!said?.status) return new Response(null, { status: 404 });
+  const headers = { ...said.headers, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" };
+  if (said.status === 416) return new Response(null, { status: 416, headers });
+  return new Response(new ReadableStream({
+    async pull(c) {
+      const part = answer();
+      port1.postMessage("more");
+      const got = await part;
+      if (got instanceof Uint8Array) return c.enqueue(got);
+      port1.close();
+      if (got === null) c.close(); else c.error(new Error("the page gave no more"));
+    },
+    cancel() { port1.postMessage("stop"); port1.close(); },
+  }, { highWaterMark: 0 }), { status: said.status, headers });
+}

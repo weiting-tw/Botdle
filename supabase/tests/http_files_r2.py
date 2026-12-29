@@ -426,7 +426,20 @@ def run(r2):
     check("functions without the R2 settings refuse as well", *refused(OLD))
     r2.functions(R2_SECRET_ACCESS_KEY=None)
     check("and with one of the settings missing", *refused())
+
+    # ---- the page gets files from R2 itself ----
+    r2.functions(R2_DIRECT="on")
+    st, _, body = raw("GET", url + "&direct")
+    it = json.loads(body)
+    st2, _, sealed = raw("GET", it["url"], headers={"Range": "bytes=0-99999999"})
+    check("switched on: a link also gives where the ciphertext is, and the file's key", st == 200 and it["url"].startswith(f"{r2.s3}/botdle-files/") and it["size"] == len(PIC)
+          and st2 == 206 and sealed == stored(k1, s)[2] and PIC not in sealed, (st, st2, it["url"].split("?")[0]))
+    check("that address does nothing but read this one file", [raw("PUT", it["url"], b"evil")[0], raw("DELETE", it["url"])[0],
+          raw("GET", re.sub(r"[0-9a-f-]{36}\?", "00000000-0000-4000-8000-000000000000?", it["url"]))[0]] == [403, 403, 403] and stored(k1, s)[2] == sealed)
+    check("a link that the hub did not make gives nothing", raw("GET", re.sub(r"e=(\d+)", lambda m: f"e={int(m[1]) + 9999}", url) + "&direct")[0] == 403)
+    check("and the same link still gives the file itself, for bots", raw("GET", url)[2] == PIC)
     r2.functions()
+    check("switched off: only the file itself", raw("GET", url + "&direct")[0] == 409 and raw("GET", url)[2] == PIC)
 
     # ---- moving the files from before ----
     sql("select private.file_key_stop()")

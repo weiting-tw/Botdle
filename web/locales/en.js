@@ -1583,6 +1583,7 @@ export default {
     "file.preview": "Tap to preview",
     "file.nopreview": "No preview",
     "file.download": "Download",
+    "file.saving": "Downloading…",
     "file.download.label": "Download {name}",
     "file.preview.label": "Preview {name}",
     "file.enlarge": "Enlarge image {name}",

@@ -336,7 +336,7 @@ flowchart LR
 
 ### 網頁
 
-- **`web/sw.js`**：只處理 `push` 和 `notificationclick`，不做離線快取，避免網頁更新卡在舊版。檔名不要加 `?v=`。
+- **`web/sw.js`**：處理 `push` 和 `notificationclick`，另外只回答 `opened/`（網頁解密後的影片和音訊，見 [files-r2.md](files-r2.md#11-網頁自己從-r2-下載在瀏覽器解密)）。不做離線快取，避免網頁更新卡在舊版。檔名不要加 `?v=`。
 - **頻道網址**：`#c=<頻道編號>`，通知才能開到對的頻道。
 - **公鑰從資料庫讀**（`push_state()`），不寫在 `web/config.js`，產生金鑰後就不用再改程式和發佈。
 - **每次開啟都對一次帳**：把目前的訂閱回報給伺服器。瀏覽器換訂閱時[不一定會通知網頁](https://raw.githubusercontent.com/mdn/browser-compat-data/main/api/ServiceWorkerGlobalScope.json)。

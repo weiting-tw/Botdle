@@ -113,6 +113,7 @@
 //     POST /api/internal/push/keys           make the hub's key pair for them, once
 //   Links to files Botdle encrypts, made here and by the mcp function (the signature is the permission)
 //     GET, PUT /api/files/<bucket>/<path>?e=&s=
+//     GET ...&direct     {url, key, mime, size}  for the web page: the ciphertext's address in R2 and this one file's key
 //
 // Attachments: files go to the private Storage bucket `attachments` through
 // signed upload URLs; nothing reaches the bucket directly. SQL checks the
@@ -126,7 +127,7 @@
 // execute. This function holds the service role key; it never leaves here.
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
-import { hubFiles, NoFiles, ready } from "../_shared/files.ts";
+import { direct, hubFiles, NoFiles, ready } from "../_shared/files.ts";
 import { move } from "../_shared/move.ts";
 import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
 import { makeKeys, owner as ownerPush, PushError, sendDue } from "./push.ts";
@@ -830,7 +831,7 @@ async function route(req: Request): Promise<Response> {
         await signAttachments(lists);
         for (const l of lists) for (const a of l) if (a.url) urls[a.path] = a.url;
       }
-      return json({ urls, expires_in: URL_TTL });
+      return json({ urls, expires_in: URL_TTL, direct: direct() });
     }
     if (path === "/owner/hosted-echo") {
       return json(await rpc("hub_enable_hosted_echo", {

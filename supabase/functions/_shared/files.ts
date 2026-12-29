@@ -12,8 +12,14 @@
 // R2 has only ciphertext, and the keys are in Supabase Vault, so files come and go through
 // the hub: links are https://<hub>/functions/v1/api/files/<bucket>/<path>?e=<end>&s=<signature>.
 // Whoever makes one has checked that the person or bot may read the file, as before.
+//
+//   R2_DIRECT              "on": the web page gets files from R2 itself and decrypts them (web/files.js)
+//
+// Then a link with &direct answers with where the ciphertext is and the key of that one file. It is
+// the same permission: whoever has the link gets the file from it either way, and what it gives ends
+// when the link does. Everyone else goes on getting files through here.
 import { AwsV4Signer } from "npm:aws4fetch@1.0.20";
-import { fromHex, HEAD, open, type Part, seal, stored } from "./seal.ts";
+import { fromHex, HEAD, keyFor, open, type Part, seal, stored } from "./seal.ts";
 
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<any>;
 type Slot = { path: string; mime: string; size: number };
@@ -28,6 +34,7 @@ function settings() {
   return endpoint && bucket && id && secret ? { root: `${endpoint.replace(/\/+$/, "")}/${bucket}`, id, secret } : null;
 }
 export const ready = () => settings() !== null;
+export const direct = () => ready() && Deno.env.get("R2_DIRECT")?.trim() === "on";
 export class NoFiles extends Error {}
 
 async function r2(method: string, object: string, headers: Record<string, string> = {}, body?: Uint8Array): Promise<Response> {
@@ -59,6 +66,24 @@ export async function put(f: Sealed, place: string, parts: AsyncIterable<Uint8Ar
   if (!bytes) return "size";
   const r = await r2("PUT", f.object, { "Content-Type": "application/octet-stream", ...(over ? {} : { "If-None-Match": "*" }) }, bytes);
   return await done(r, "PUT", [412]) === 412 ? "taken" : "stored";
+}
+
+// For a page that opens this file itself, for so many seconds: an address in R2 that only reads this one
+// object, and the file's key. Null when it is not there.
+async function ticket(f: Sealed, place: string, seconds: number) {
+  const s = settings();
+  if (!s) throw new NoFiles("files_off: the R2 settings are missing");
+  const r = await r2("GET", f.object, { Range: `bytes=0-${HEAD - 1}` });
+  if ([404, 416].includes(r.status)) {
+    await r.body?.cancel();
+    return null;
+  }
+  if (r.status !== 206) throw new Error(`R2 GET: ${await done(r, "GET", [r.status])}`);
+  const key = await keyFor(new Uint8Array(await r.arrayBuffer()), f.size, fromHex(f.key), place);
+  const { url } = await new AwsV4Signer({
+    method: "GET", url: `${s.root}/${f.object}?X-Amz-Expires=${seconds}`, accessKeyId: s.id, secretAccessKey: s.secret, service: "s3", region: "auto", signQuery: true,
+  }).sign();
+  return { url: url.href, key: btoa(String.fromCharCode(...key)), mime: f.mime, size: f.size };
 }
 
 // Null when it is not there.
@@ -205,6 +230,11 @@ export function hubFiles(rpc: Rpc, api: string, secret: string) {
       }
 
       if (!f) return no(404, "there is no such file (any more)");
+      if (q.has("direct")) {
+        if (!direct()) return no(409, "direct_off: files come through the hub");
+        const it = await ticket(f, place, Math.max(1, Math.floor(end - Date.now() / 1000)));
+        return it ? new Response(JSON.stringify(it), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } }) : no(404, "there is no such file (any more)");
+      }
       const headers: Record<string, string> = {
         ...cors, "Content-Type": f.mime, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox", ...(q.has("download") ? { "Content-Disposition": saveAs(q.get("download")!) } : {}),

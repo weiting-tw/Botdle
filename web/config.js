@@ -6,3 +6,7 @@ export const HUB_API = `${SUPABASE_URL}/functions/v1/api`;
 // Where Cloudflare's check for robots runs (human.js): the page web/human-check/, at an address of its own, because the
 // keys of 🔒 channels are at this one. The CSP in index.html names it too.
 export const HUMAN_CHECK = "https://botdle.com/human-check/";
+// Where the page gets encrypted files itself (files.js, docs/files-r2.md): the address of R2 with the bucket, ending in /,
+// "https://<account id>.r2.cloudflarestorage.com/botdle-files/". Empty: files come through the hub. connect-src of the
+// CSP in index.html names it too.
+export const R2_FILES = "";

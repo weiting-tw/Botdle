@@ -1583,6 +1583,7 @@ export default {
     "file.preview": "點一下預覽",
     "file.nopreview": "不能預覽",
     "file.download": "下載",
+    "file.saving": "下載中…",
     "file.download.label": "下載 {name}",
     "file.preview.label": "預覽 {name}",
     "file.enlarge": "放大圖片 {name}",
