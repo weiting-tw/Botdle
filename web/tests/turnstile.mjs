@@ -30,6 +30,18 @@ function turnstile(how, first) {
 export async function standIn(context, parents, how = "pass") {
   const human = { how, asked: [], given: 0 }, id = randomUUID();
   const at = new URL(HUMAN_CHECK);
+  // The sign-in page asks for the check a moment after it is there. When it is let go right then, a frame that is added
+  // while the next page is on its way gets past context.route, out to the real address. So a page that is leaving starts
+  // no check any more. Only this one address: a frame from anywhere else still goes out, for the test to see.
+  await context.addInitScript((check) => {
+    const src = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "src");
+    let leaving = false;
+    addEventListener("beforeunload", () => { leaving = true; });
+    Object.defineProperty(HTMLIFrameElement.prototype, "src", { ...src, set(to) {
+      if (!leaving || !String(to).startsWith(check)) return src.set.call(this, to);
+      this.addEventListener("load", (e) => e.stopImmediatePropagation()); // it stays empty: there is nobody in it for the page to talk to
+    } });
+  }, HUMAN_CHECK);
   await context.route((url) => url.href.startsWith(HUMAN_CHECK), (route) => {
     const url = new URL(route.request().url()), name = url.pathname.slice(at.pathname.length);
     human.asked.push(url.href);
