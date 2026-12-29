@@ -3881,29 +3881,71 @@ await part("pressed while it moves, a request to approve", {}, async (b) => {
 
 // A finger is another matter: the browser gives its click to what is under it when it lets go, wherever it went down.
 if (engine === "chromium") await part("pressed while it moves, a finger", PHONE, async (b) => {
-  const { page, $, p } = b, row = $('#messages [data-id="m4"]'), reply = row.locator(".reply-btn"), cdp = await page.context().newCDPSession(page);
-  await enter(b); await reply.evaluate((x) => x.scrollIntoView({ block: "center" })); await page.waitForTimeout(300);
+  const { page, $, p } = b, cdp = await page.context().newCDPSession(page);
+  p.tables.messages.push({ ...p.tables.messages[0], id: "ask", type: "approval_request", body: "為什麼", created_at: iso(30) });
+  p.tables.approvals.push({ id: "ap", request_message_id: "ask", action_summary: "訂票", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
+  p.hub["/owner/approvals/ap/decide"] = () => ({ status: "approved" });
+  const emoji = (...all) => { p.tables.message_reactions = all.map((x) => ({ message_id: "m4", channel_id: CH, emoji: x, user_id: null, agent_id: "a2", created_at: iso() })); };
+  emoji("🎉", "👍");
+  await enter(b);
+  await page.evaluate(() => { window.clicks = []; window.addEventListener("click", (e) => { const x = e.target.closest("#messages button"); clicks.push(x ? x.dataset.emoji ?? x.textContent : ""); }, true); });
   const middle = async (x) => { const r = await x.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
-  const on = (at) => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest("#messages .reply-btn"), at);
-  const shift = (x, y) => page.evaluate(([x, y]) => { // in a sheet: drawn anew, the message would lose a style of its own
-    const sheet = new CSSStyleSheet(); sheet.replaceSync(`#messages [data-id="m4"] { position: relative; left: ${x}px; top: ${y}px; }`); document.adoptedStyleSheets = [sheet];
-  }, [x, y]);
-  const press = async (at, move) => {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] }); await move();
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await page.waitForTimeout(400); // for the click that comes of it
+  const sheet = (css) => page.evaluate((css) => { const x = new CSSStyleSheet(); x.replaceSync(css); document.adoptedStyleSheets = [x]; }, css); // drawn anew, a message would lose a style of its own
+  const shift = (id, x, y) => sheet(`#messages [data-id="${id}"] { position: relative; left: ${x}px; top: ${y}px; }`);
+  const show = async (x) => { await x.evaluate((n) => n.scrollIntoView({ block: "center" })); await page.waitForTimeout(300); };
+  // What the click went to, once it is there: what comes of it has begun by then.
+  const press = async (at, move = async () => {}) => {
+    await page.evaluate(() => { clicks.length = 0; });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] }); await move();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await until(() => page.evaluate(() => clicks.length)); return page.evaluate(() => clicks[0]);
   };
-  const text = await middle(row.locator(".text").first()), button = await middle(reply), before = await on(text);
-  let under;
-  await press(text, async () => { await shift(text.x - button.x, text.y - button.y); under = await on(text); });
-  check("pressed: a finger on the words, and a button comes under it: it is not pressed", !before && under && await $("#reply-to").isHidden(), [before, under]);
-  await press(text, async () => {});
-  check("pressed: a finger on the button, which stays: it is", await $("#reply-to").isVisible());
-  await $("#reply-to button").tap(); await shift(0, 0);
-  // Its message is drawn anew under the finger: another button, but the one they pressed.
-  await reply.evaluate((x) => { x.id = "old"; });
-  const said = p.tables.messages.find((m) => m.id === "m4"); said.body = said.body.slice(0, -1) + "。";
-  await press(await middle(reply), async () => { tell(p, "UPDATE", "m4"); await $("#old").waitFor({ state: "detached" }); });
-  check("pressed: a finger on the button, drawn anew meanwhile: it is", await $("#reply-to").isVisible());
+  const anew = async (id, button) => { // its message, and with it the button
+    const was = await button.elementHandle(), said = p.tables.messages.find((m) => m.id === id); said.body += "。"; tell(p, "UPDATE", id);
+    await until(() => was.evaluate((x) => !x.isConnected)); check(`pressed: ${id} is drawn anew`, await was.evaluate((x) => !x.isConnected));
+  };
+
+  const row = $('#messages [data-id="m4"]'), reply = row.locator(".reply-btn"), answering = () => $("#reply-to").isVisible();
+  await show(row.locator(".text").first());
+  const text = await middle(row.locator(".text").first()), button = await middle(reply);
+  let to = await press(text, () => shift("m4", text.x - button.x, text.y - button.y));
+  check("pressed: a finger on the words, and a button comes under it: it is not pressed", to === "回覆" && !await answering(), to);
+  await press(text);
+  check("pressed: a finger on the button, which stays: it is", await answering());
+  await $("#reply-to button").tap(); await sheet("");
+  await show(reply);
+  await press(await middle(reply), () => anew("m4", reply));
+  check("pressed: a finger on the button, drawn anew meanwhile: it is", await answering());
+  await $("#reply-to button").tap();
+  // Beside it, where a phone still gives it the tap:
+  await show(reply);
+  // this browser sees to that as it goes down already, another only when it is let go: as if it was not there at first.
+  await sheet('#messages [data-id="m4"] .reply-btn { pointer-events: none; }');
+  to = await press(await middle(reply), () => shift("m4", 0, 0.9));
+  check("pressed: a finger just beside the button, which moves by less than a pixel: it is", to === "回覆" && await answering(), to);
+  await $("#reply-to button").tap(); await sheet("");
+  // Another emoji of the same message.
+  const party = row.locator('[data-emoji="🎉"]'), sent = () => p.calls.filter((r) => r.method() !== "GET" && /react/.test(r.url())).length, before = sent();
+  await show(party);
+  const at = await middle(party);
+  to = await press(at, async () => { emoji("👍"); await anew("m4", party); const now = await middle(row.locator('[data-emoji="👍"]')); await shift("m4", at.x - now.x, at.y - now.y); });
+  await page.waitForTimeout(100);
+  check("pressed: a finger on an emoji, and another one is there instead: it is not pressed", to === "👍" && sent() === before, [to, sent() - before]);
+  await sheet("");
+
+  const ask = $('#messages [data-id="ask"]'), yes = ask.getByRole("button", { name: "核准", exact: true }), no = ask.getByRole("button", { name: "拒絕", exact: true });
+  const decided = async () => p.calls.filter((r) => r.url().endsWith("/decide")).length + (await yes.count() && await yes.isDisabled() ? 1 : 0); // they are off from the press on
+  await show(yes);
+  const under = async (at) => { const now = await middle(yes); await shift("ask", at.x - now.x, at.y - now.y); };
+  const words = await middle(ask.locator(".card-action")), other = await middle(no), first = await middle(yes);
+  to = await press(words, () => under(words)); await sheet("");
+  check("pressed: a finger on the words of a request, and its button comes under it: nothing is sent", to === "核准" && !await decided(), to);
+  to = await press(other, async () => { await anew("ask", no); await under(other); }); await sheet("");
+  check("pressed: a finger on one button, drawn anew, and the one beside it comes under it: nothing is sent", to === "核准" && !await decided(), to);
+  to = await press(first, () => sheet('#messages [data-id="ask"] .card-decide .primary { display: none; }')); await sheet("");
+  check("pressed: a finger on a button that is hidden, and the one beside it comes under it: nothing is sent", to === "拒絕" && !await decided(), to);
+  to = await press(await middle(yes));
+  check("pressed: a finger on the button, and nothing moves: it is sent", to === "核准" && await until(() => p.calls.some((r) => r.url().endsWith("/decide") && r.postData().includes("approved"))), to);
 });
 
 // A browser says "change" of a field that goes away while it is typed in.
