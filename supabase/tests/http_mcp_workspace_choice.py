@@ -88,9 +88,17 @@ def main():
                 st, r = (200, self.asked) if "redirect_url" in self.asked else call("POST", f"{url}/oauth/authorizations/{self.id}/consent", {"action": "approve"}, self.token, self.headers)
                 assert st == 200, (st, r)
                 code = urllib.parse.parse_qs(urllib.parse.urlparse(r["redirect_url"]).query)["code"][0]
-                form = {"client_id": self.client, "grant_type": "authorization_code", "code": code, "redirect_uri": BACK, "code_verifier": self.verifier}
-                with urllib.request.urlopen(urllib.request.Request(f"{url}/oauth/token", data=urllib.parse.urlencode(form).encode()), timeout=10) as x:
-                    return json.load(x)["access_token"]
+                return self.ask_token(grant_type="authorization_code", code=code, redirect_uri=BACK, code_verifier=self.verifier)
+
+            def renew(self):
+                return self.ask_token(grant_type="refresh_token", refresh_token=self.refresh)
+
+            def ask_token(self, **form):
+                form = urllib.parse.urlencode({"client_id": self.client, **form}).encode()
+                with urllib.request.urlopen(urllib.request.Request(f"{url}/oauth/token", data=form), timeout=10) as x:
+                    r = json.load(x)
+                self.refresh = r["refresh_token"]
+                return r["access_token"]
 
         def places(token, client=None, **more):
             return call("POST", API + "/owner/mcp/workspaces", {"client_id": client, **more} if client else more, token)
@@ -190,8 +198,20 @@ def main():
         check("someone else doesn't: 404", st == 404, (st, r))
         st, r = choose(ann_token, client, old)
         assert st == 200, (st, r)
-        st, r = first_call(again.allow())
+        token = again.allow()
+        st, r = first_call(token)
         check("another workspace is chosen now, and the bot is made there", st == 200 and len(bots(old, ann_token, "assistant")) == 1, (st, r))
+
+        # --- and once more, where it is: only the new sign-in counts from then on -----------------------
+        ended = lambda x: x[0] == 401 and not MOVED(x)
+        st, r = call("POST", f"{API}/owner/connectors/{state(old)[0]['id']}/revoke", {}, ann_token)
+        assert st == 200, (st, r)
+        check("ended: the sign-in is refused", ended(where(token)), where(token))
+        newer = SignIn(client, ann_token)
+        newest = newer.allow()
+        got = [where(newest), where(token), where(again.renew()), where(newest), where(newer.renew())]
+        check("signed in again: that one works, also renewed, and the one from before doesn't, renewed or not",
+              [got[0], got[3], got[4]] == [name] * 3 and ended(got[1]) and ended(got[2]) and len(bots(old, ann_token, "assistant")) == 1, got)
 
         # --- a choice that is gone, and nowhere to go ------------------------------------------------
         join(bob_token, theirs, ann_token, ann, role="admin")
