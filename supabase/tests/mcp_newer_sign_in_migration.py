@@ -1,4 +1,4 @@
-"""20261228060000_mcp_newer_sign_in on a database where assistants have signed in again already: section 3 of the file
+"""20261229030000_mcp_newer_sign_in on a database where assistants have signed in again already: section 3 of the file
 writes down since when their sign-ins count. Runs that section as it is in the file, on rows as they were left before
 it. One transaction, rolled back.
 
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
-migration = (Path(__file__).resolve().parents[1] / "migrations/20261228060000_mcp_newer_sign_in.sql").read_text()
+migration = (Path(__file__).resolve().parents[1] / "migrations/20261229030000_mcp_newer_sign_in.sql").read_text()
 found = re.findall(r"(?m)^-- 3\. .*\n-- -+\n((?:.*\n)+)\Z", migration)
 if len(found) != 1:
     sys.exit("the migration has no section 3 at its end")

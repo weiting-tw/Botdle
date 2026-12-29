@@ -11,6 +11,10 @@
   7. everything at once, on a few tasks: no deadlock, and every task as the rules have it
   8. a bot is revoked, a member removed, an account or channel deleted, a channel paused or
      archived, a hair before or after someone uses the bot's task: no deadlock, both are done
+  9. a person deletes a task while its bot reports on it or answers, while another person
+     deletes it, or while it is given to another bot: who comes second is told, no deadlock
+     ... while another bot of its message is replaced, or an account is deleted
+     (runs before 7)
 
 Two sessions need committed rows, so this makes a throwaway workspace and deletes it
 at the end. In 2 to 6 every step waits until the other session is seen waiting for a
@@ -44,12 +48,20 @@ def main():
             time.sleep(0.05)
         return False
 
+    started = {}
+
+    def send(s, sql):
+        """For went_on right after it: until its call begins, `s` is still idle from the one before."""
+        started[s.pid] = admin.run(f"select query_start from pg_stat_activity where pid = {s.pid}")
+        s.send(sql)
+
     def went_on(s, by):
         """After a lock that `s` waited for is free: "waits" once it waits for `by`, "through" once its call is done.
         pg_stat_activity won't do for the first: until `s` gets to run it still shows the wait that is over.
         Who blocks whom comes from the locks themselves, and there that wait ends with the other's commit."""
         for _ in range(200):
-            got = admin.run(f"select case when {by.pid} = any(pg_blocking_pids(pid)) then 'waits' when state = 'idle' then 'through' end "
+            got = admin.run(f"select case when {by.pid} = any(pg_blocking_pids(pid)) then 'waits' when state = 'idle' "
+                            f"and query_start::text <> '{started.get(s.pid, '')}' then 'through' end "
                             f"from pg_stat_activity where pid = {s.pid}")
             if got:
                 return got
@@ -584,14 +596,148 @@ def main():
             r1, r2 = first.answer(), second.answer()
             check(f"{name}: no deadlock", waited and (r1, r2) == ("false", "false"), (waited, r1, r2))
 
+        # 9. A person deletes it.
+        def delete(t, who=owner):
+            return f"select public.hub_task_delete('{who}', '{t}')->>'deleted'"
+
+        def gone(t):
+            return admin.run(f"select count(*) from public.tasks where id = '{t}'") == "0"
+
+        def held(t):  # the event of the message that gave it to the first bot
+            return admin.run(f"select id from public.delivery_events where agent_id = '{bot[0]}' and message_id = '{task(t)['message_id']}'")
+
+        def said(msg):
+            return admin.run(f"select count(*) from public.messages where reply_to_id = '{msg}'")
+
+        for what, to in (("claims it", None), ("reports progress", bot[0]), ("hands it in", bot[0])):
+            t = new(to)
+            sql = claim(t, 0) if to is None else report(t, 0, "progress" if "progress" in what else "review")
+            waited, r1, r2 = both(delete(t), sql)
+            check(f"deleted while a bot {what}: it waits, and is told", waited and r1 == "true" and r2.startswith("ERROR P0002 task_deleted: ")
+                  and gone(t), (waited, r1, r2))
+        t = new(bot[0])
+        waited, r1, r2 = both(report(t, 0, "progress"), delete(t))
+        check("a report, then deleted: it waits, and takes the report with it", waited and (r1, r2) == ("doing", "true") and gone(t), (waited, r1, r2))
+
+        # Its answer. Not received yet, received, and already holding its event when the delete comes.
+        for received in (False, True):
+            for early in (True, False):
+                t = new(bot[0])
+                if received:
+                    admin.run(f"select public.hub_ack('{token[0]}', array(select (x->>'event_id')::bigint "
+                              f"from jsonb_array_elements(public.hub_poll('{token[0]}', 0, 50, true)->'events') x))")
+                msg, sql = task(t)["message_id"], answer(t, 0, "task_result")
+                waited, r1, r2 = both(*((sql, delete(t)) if early else (delete(t), sql)))
+                check(f"{'it answers, then it is deleted' if early else 'deleted, then it answers'} ({'received' if received else 'not received'}): "
+                      "the answer is there, the task is not", waited and "ERROR" not in r1 + r2 and gone(t) and said(msg) == "1", (waited, r1, r2, said(msg)))
+        t = new(bot[0])
+        msg, answered = task(t)["message_id"], answer(t, 0, "task_result")
+        waited, r1, r2 = crossed(f"select 1 from public.delivery_events where id = {held(t)} for update", delete(t), answered)
+        check("deleted while the bot answers: no deadlock, both are through", waited and (r1, r2) == ("false", "true") and gone(t)
+              and said(msg) == "1", (waited, r1, r2, said(msg)))
+        # Another bot of the same message answers: the delete leaves its event alone, or waits for its assignment.
+        for early in (True, False):
+            msg = say("@b0 @b1 look", "task_request")
+            t = admin.run(f"select id from public.tasks where message_id = '{msg}'")
+            other = 1 - bot.index(task(t)["agent_id"])
+            e = admin.run(f"select id from public.delivery_events where message_id = '{msg}' and agent_id = '{bot[other]}'")
+            sql = f"select public.hub_send_message('{token[other]}', null, 'here', null, {e}, 'text')->>'duplicate'"
+            second.run("begin")
+            r1 = second.run(sql if early else delete(t))
+            send(first, delete(t) if early else sql)
+            then = went_on(first, second)
+            second.run("commit")
+            r2 = first.answer()
+            check(f"{'another bot of the message answers, then it is deleted' if early else 'deleted, then another bot of the message answers'}: both are through",
+                  then != "neither" and "ERROR" not in r1 + r2 and gone(t) and said(msg) == "1", (then, r1, r2, said(msg)))
+
+        # Two people.
+        who = person("admin")
+        t = new(bot[0])
+        waited, r1, r2 = both(delete(t), delete(t, who))
+        rows = admin.run(f"select count(*) from public.audit_log where action = 'task.deleted' and target_id = '{t}'")
+        check("two people delete it: the second is told that there is no such task", waited and r1 == "true"
+              and r2 == "ERROR P0002 task not found" and rows == "1", (waited, r1, r2, rows))
+
+        # Given to another bot, both ways round.
+        def reassign(t):
+            return f"select public.hub_reassign_task('{owner}', {assignment(t)}, '{bot[1]}', null)->>'agent_id'"
+
+        for what in ("give", "reassign"):
+            t = new(bot[0])
+            sql = give(t, 1) if what == "give" else reassign(t)
+            waited, r1, r2 = both(sql, delete(t))
+            check(f"{what}, then delete: it waits, and both are done", waited and r1 in ("b1", bot[1]) and r2 == "true" and gone(t), (waited, r1, r2))
+            t = new(bot[0])
+            sql = give(t, 1) if what == "give" else reassign(t)
+            waited, r1, r2 = both(delete(t), sql)
+            open_ = admin.run(f"select count(*) from public.delivery_events where agent_id = '{bot[1]}' and state = 'dispatched' and message_id in "
+                              f"(select message_id from public.task_assignments where task_id = '{t}')")
+            check(f"delete, then {what}: it waits, and gives nothing", waited and r1 == "true" and r2.startswith("ERROR") and "40P01" not in r2
+                  and gone(t) and open_ == "0", (waited, r1, r2, open_))
+            # The delete comes while the other call holds only what it takes first.
+            for first_lock in ("events", "channel"):
+                t = new(bot[0])
+                hold = (f"select 1 from public.delivery_events where id = {held(t)} for update" if first_lock == "events"
+                        else f"select 1 from public.channels where id = '{ch}' for share")
+                sql = give(t, 1) if what == "give" else reassign(t)
+                if first_lock == "events":
+                    waited, r1, r2 = crossed(hold, delete(t), sql)
+                    ok = waited and r1 in ("b1", bot[1]) and r2 == "true"
+                else:  # shared with the delete: it does not wait
+                    second.run("begin")
+                    second.run(hold)
+                    send(first, delete(t))
+                    then = went_on(first, second)
+                    r1 = second.run(sql)
+                    second.run("commit")
+                    r2 = first.answer()
+                    ok = then == "through" and r2 == "true" and r1.startswith("ERROR") and "40P01" not in r1
+                check(f"delete and {what} at once, {first_lock} taken first: no deadlock", ok and gone(t), (r1, r2))
+
+        # What another bot had of the same message goes to a third one. That does not lock the task, which b2 has by now.
+        for early in (True, False):
+            msg = say("@b0 @b1 look", "task_request")
+            t = admin.run(f"select id from public.tasks where message_id = '{msg}'")
+            other = 1 - bot.index(task(t)["agent_id"])
+            admin.run(give(t, 2))
+            mine = admin.run(f"select id from public.task_assignments where message_id = '{msg}' and agent_id = '{bot[other]}'")
+            sql = f"select public.hub_reassign_task('{owner}', {mine}, '{bot[3]}', null)->>'agent_id'"
+            waited, r1, r2 = both(*((sql, delete(t)) if early else (delete(t), sql)))
+            left = admin.run(f"select count(*) from public.task_assignments where message_id = '{msg}' and state in ('open', 'timeout', 'plan_paused')")
+            sent = admin.run(f"select count(*) from public.delivery_events where message_id = '{msg}' and state = 'dispatched'")
+            check(f"{'another bot of the message is replaced, then it is deleted' if early else 'deleted, then another bot of the message is replaced'}: "
+                  "nobody is left with it", waited and gone(t) and (left, sent) == ("0", "0")
+                  and ((r1, r2) == (bot[3], "true") if early else r1 == "true" and r2.startswith("ERROR 55000")), (waited, r1, r2, left, sent))
+
+        # The account of who added it goes: that has the person's row, and comes for the task next.
+        second.run("reset role")
+        for what in ("not taken yet", "at a bot"):
+            who = person()
+            t = json.loads(admin.run(add(say(), who=who, to=bot[0] if what == "at a bot" else None)))["task_id"]
+            if what == "not taken yet":
+                admin.run(claim(t, 0))
+            second.run("begin")
+            second.run(f"select 1 from auth.users where id = '{who}' for update")
+            send(first, delete(t))
+            then = went_on(first, second)
+            r1 = second.run(f"delete from auth.users where id = '{who}' returning id")
+            second.run("commit")
+            r2 = first.answer()
+            check(f"deleted while the account of who added it goes ({what}): it does not wait, both are through",
+                  then == "through" and (r1, r2) == (who, "true") and gone(t), (then, r1, r2))
+        second.run("set role service_role")
+
         # 7. What the api answers with a 4xx is fine; a deadlock (40P01) or a broken check is not.
         tasks = [new() for _ in range(4)]
+        before = admin.run("select coalesce(max(id), 0) from public.task_assignments")
         unknown, counts, lock = [], {}, threading.Lock()
 
         def anything(s, seed):
             rnd = random.Random(seed)
             for _ in range(100):
-                t, j = rnd.choice(tasks), rnd.randrange(BOTS)
+                k, j = rnd.randrange(len(tasks)), rnd.randrange(BOTS)
+                t = tasks[k]
                 # Mostly the bot that has it, or had it a moment ago.
                 has = s.run(f"select agent_id from public.tasks where id = '{t}'")
                 i = bot.index(has) if has in bot and rnd.random() < 0.9 else rnd.randrange(BOTS)
@@ -615,12 +761,20 @@ def main():
                     ("done", f"select public.hub_task_decide('{owner}', '{t}', 'done', null)->>'state'"),
                     ("pause", f"update public.channels set paused_at = now() where id = '{ch}'"),
                     ("leave", f"delete from public.channel_members where channel_id = '{ch}' and agent_id = '{bot[i]}'"),
+                    ("delete", delete(t)),
                 ))
                 r = s.run(sql)
                 if name == "pause":
                     s.run(f"update public.channels set paused_at = null where id = '{ch}'")
                 elif name == "leave":
                     s.run(f"insert into public.channel_members (workspace_id, channel_id, kind, agent_id) values ('{ws}', '{ch}', 'agent', '{bot[i]}') on conflict do nothing")
+                elif name == "delete" and r == "true":
+                    # Another in its place, given to two bots, so that the others go on having something to do.
+                    msg = s.run("insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, type, body) "
+                                f"values ('{ws}', '{ch}', 'human', '{owner}', 'task_request', '@b{i} @b{j} go on') returning id")
+                    then = s.run(f"select id from public.tasks where source_message_id = '{msg}'") if not msg.startswith("ERROR") else ""
+                    if then:
+                        tasks[k] = then
                 with lock:
                     good = not r.startswith("ERROR")
                     counts[name] = counts.get(name, 0) + good
@@ -636,7 +790,7 @@ def main():
             x.join()
         check("1000 changes at once: no deadlock, nothing unexpected", not unknown, unknown[:5])
         moved = sum(n for name, n in counts.items() if name not in ("edit", "new", "sweep", "pause", "leave"))
-        check("... and they were not just refused", moved > 50, counts)
+        check("... and they were not just refused", moved > 50 and counts.get("delete", 0) > 5, counts)
         admin.run(f"update public.channels set paused_at = null where id = '{ch}'")
         admin.run("select public.hub_task_sweep()")
         bad = admin.run(f"""select string_agg(t.id || ' ' || t.state, ', ') from public.tasks t
@@ -649,6 +803,11 @@ def main():
         bad = admin.run(f"""select count(*) from (select e.from_state, lag(e.to_state) over (partition by e.task_id order by e.id) as was
             from public.task_events e join public.tasks t on t.id = e.task_id where t.channel_id = '{ch}') x where from_state is distinct from was""")
         check("... and each record begins where the one before ended", bad == "0", bad)
+
+        bad = admin.run(f"""select count(*) from public.task_assignments a join private.deleted_tasks d on d.source_message_id = a.message_id
+            where a.id > {before} and a.state in ('open', 'timeout', 'plan_paused')
+              and not exists (select 1 from public.tasks t where t.source_message_id = a.message_id)""")
+        check("... and nobody is left with a deleted one", bad == "0", bad)
 
         # 8. Real calls, up to 10 ms apart: what each locks, and when, is its own affair.
         def round_(leave, use, seed):
@@ -687,6 +846,7 @@ def main():
             }[leave]
             using = {
                 "done": f"select public.hub_task_decide('{owner}', '{has['task_id']}', 'done', null)->>'state'",
+                "delete": delete(has["task_id"]),
                 "return": f"select public.hub_task_decide('{owner}', '{has['task_id']}', 'return', 'again')->>'state'",
                 "report": f"select public.hub_task_report('{key}', '{has['task_id']}', 'review', 'x', null)->>'state'",
                 "claim": f"select public.hub_task_claim('{key}', '{open_['task_id']}')->>'state'",
@@ -716,13 +876,13 @@ def main():
 
         for s in sessions[:2]:
             s.run("set role service_role")
-        for leave, uses in (("revoke", ("done", "return", "report", "claim", "answer", "give", "sweep")),
-                            ("remove member", ("done", "return", "report", "claim", "answer", "give")),
-                            ("delete account", ("done", "report", "claim", "give")),
-                            ("delete channel", ("done", "return", "report", "claim", "answer", "give", "sweep")),
-                            ("pause", ("return", "report", "claim", "answer", "give")),
-                            ("archive", ("return", "report", "claim", "answer", "give")),
-                            ("leave", ("done", "return", "report", "claim", "give"))):
+        for leave, uses in (("revoke", ("done", "delete", "return", "report", "claim", "answer", "give", "sweep")),
+                            ("remove member", ("done", "delete", "return", "report", "claim", "answer", "give")),
+                            ("delete account", ("done", "delete", "report", "claim", "give")),
+                            ("delete channel", ("done", "delete", "return", "report", "claim", "answer", "give", "sweep")),
+                            ("pause", ("delete", "return", "report", "claim", "answer", "give")),
+                            ("archive", ("delete", "return", "report", "claim", "answer", "give")),
+                            ("leave", ("done", "delete", "return", "report", "claim", "give"))):
             bad = [(use, x) for use in uses for n in range(12) for x in [round_(leave, use, f"{leave} {use} {n}")] if x]
             check(f"{leave}, as someone uses the task ({', '.join(uses)}): both go through", not bad, (len(bad), bad[:2]))
     finally:
