@@ -5517,7 +5517,7 @@ await Promise.all([
   }),
   aside("a 🔒 channel", { ...LOCK, reducedMotion: "no-preference" }, async (b, hand, say) => {
     const { $, p, page } = b;
-    lockable(p); await lockedChannel(b); await $("#channel-sheet .sheet-close").click();
+    lockable(p); await lockedChannel(b); await $("#channel-sheet .sheet-close:visible").click();
     await $("#body").fill("鑰匙放在老地方"); await $("#send-btn").click();
     await until(() => p.tables.messages.some((m) => m.e2e)); await page.waitForLoadState("networkidle");
     const row = $("#messages .msg", { hasText: "鑰匙放在老地方" }); await row.locator(".more-btn").waitFor(); await settled($); await watchSwipes(page);
