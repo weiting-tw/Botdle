@@ -4230,16 +4230,17 @@ async function saveHere(e, a) {
   if (S.saving.has(a.path)) return;
   const said = () => { renderMessages(); if (opened?.att?.path === a.path) $("viewer-download").textContent = saveText(a); };
   S.saving.add(a.path); said();
-  let href, blob;
-  try { href = URL.createObjectURL(blob = await opener.fileBlob(await freshUrl(a))); }
-  catch (err) {
+  const file = await freshUrl(a).then((url) => opener.fileBlob(url)).catch(async (err) => {
     console.warn(err); S.viaHub.add(a.path);
-    href = await freshUrl(a, true).then((url) => downloadUrl(url, a.name), () => null);
-  }
+    const r = await fetch(await freshUrl(a, true), { referrerPolicy: "no-referrer" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.blob();
+  }).catch((err) => { console.error(err); return null; });
   S.saving.delete(a.path); said();
-  if (!href) return toast(t("file.failed", { name: a.name }));
-  el("a", { href, download: a.name, rel: "noopener noreferrer" }).click();
-  if (blob) setTimeout(() => URL.revokeObjectURL(href), 60000);
+  if (!file) return toast(t("file.failed", { name: a.name }));
+  const href = URL.createObjectURL(file);
+  el("a", { href, download: a.name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
 }
 const saveText = (a) => t(S.saving.has(a.path) ? "file.saving" : "file.download");
 // `broken`: this browser can't show the file, though it is a picture or a recording.
@@ -4315,9 +4316,9 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
       if (id !== viewing) return;
       dl.href = downloadUrl(url, name);
       dl.hidden = false;
-      source = opensHere(att, url) ? await opener.fetchFile(url).catch((e) => { console.warn(e); return null; }) : null;
+      source = opensHere(att, url) ? await opener.fileBlob(url, kind === "text" ? TEXT_PREVIEW : undefined).catch((e) => { console.warn(e); return null; }) : null;
       source ??= await fetch(url, { referrerPolicy: "no-referrer" });
-      if (!source.ok) throw new Error(`HTTP ${source.status}`);
+      if (source.ok === false) throw new Error(`HTTP ${source.status}`);
     }
     if (PLAYABLE.includes(kind)) { // a picked file; those on messages show in the message
       const onerror = () => { if (id === viewing) note(t("viewer.cannot")); };

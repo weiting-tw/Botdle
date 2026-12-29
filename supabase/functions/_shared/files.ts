@@ -68,9 +68,9 @@ export async function put(f: Sealed, place: string, parts: AsyncIterable<Uint8Ar
   return await done(r, "PUT", [412]) === 412 ? "taken" : "stored";
 }
 
-// For a page that opens this file itself, for so many seconds: an address in R2 that only reads this one
-// object, and the file's key. Null when it is not there.
-async function ticket(f: Sealed, place: string, seconds: number) {
+// For a page that opens this file itself: an address in R2 that only reads this one object, until `end` (seconds
+// since 1970), and the file's key. Null when it is not there.
+async function ticket(f: Sealed, place: string, end: number) {
   const s = settings();
   if (!s) throw new NoFiles("files_off: the R2 settings are missing");
   const r = await r2("GET", f.object, { Range: `bytes=0-${HEAD - 1}` });
@@ -80,6 +80,7 @@ async function ticket(f: Sealed, place: string, seconds: number) {
   }
   if (r.status !== 206) throw new Error(`R2 GET: ${await done(r, "GET", [r.status])}`);
   const key = await keyFor(new Uint8Array(await r.arrayBuffer()), f.size, fromHex(f.key), place);
+  const seconds = Math.max(1, Math.floor(end - Date.now() / 1000)); // it counts from the signing
   const { url } = await new AwsV4Signer({
     method: "GET", url: `${s.root}/${f.object}?X-Amz-Expires=${seconds}`, accessKeyId: s.id, secretAccessKey: s.secret, service: "s3", region: "auto", signQuery: true,
   }).sign();
@@ -232,7 +233,7 @@ export function hubFiles(rpc: Rpc, api: string, secret: string) {
       if (!f) return no(404, "there is no such file (any more)");
       if (q.has("direct")) {
         if (!direct()) return no(409, "direct_off: files come through the hub");
-        const it = await ticket(f, place, Math.max(1, Math.floor(end - Date.now() / 1000)));
+        const it = await ticket(f, place, end);
         return it ? new Response(JSON.stringify(it), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } }) : no(404, "there is no such file (any more)");
       }
       const headers: Record<string, string> = {

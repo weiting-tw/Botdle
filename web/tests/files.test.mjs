@@ -66,11 +66,8 @@ const random = (n) => randomFillSync(new Uint8Array(n));
   check("R2 learns nothing about the page", r2[0].startsWith(R2) && r2[1].credentials === "omit" && r2[1].referrerPolicy === "no-referrer" && Object.keys(r2[1].headers).join() === "Range", r2);
   check("and is never given the key", asked.filter(([u]) => u.startsWith(R2)).every((x) => ![...store.values()].some((f) => JSON.stringify(x).includes(f.ticket.key))));
 
-  const link = await add("long.txt", random(5 << 20), "text/plain"), before = sent;
-  const r = await files.fetchFile(link), body = r.body.getReader();
-  await body.read(); await body.cancel();
-  await new Promise((ok) => setTimeout(ok, 20));
-  check("a preview that wants the beginning does not get the rest", sent - before < 400000, sent - before);
+  const long = random(5 << 20), before = sent, start = await files.fileBlob(await add("long.txt", long, "text/plain"), 100000);
+  check("a preview that wants the beginning does not get the rest, and knows that there is more", start.size === 100001 && same(await start.arrayBuffer(), long.subarray(0, 100001)) && sent - before < 200000, [start.size, sent - before]);
 
   asked.length = 0;
   const pic = await add("pic.png", random(1000), "image/png");
@@ -103,6 +100,17 @@ const random = (n) => randomFillSync(new Uint8Array(n));
   const still = files.works();
   await fails(files.fileBlob(none));
   check("after three misses in a row the page stops trying", still && !files.works());
+  // The hub answers, R2 doesn't: silent, or not let through.
+  const link = await add("film", bytes, "video/mp4"), later = globalThis.setTimeout, real = globalThis.fetch;
+  for (const [what, r2] of [["says nothing", (init) => new Promise((_, no) => init.signal.addEventListener("abort", () => no(init.signal.reason)))], ["can't be reached", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["stops in the middle", (init) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(store.get("film").sealed.slice(HEAD, HEAD + 70000))); init.signal.addEventListener("abort", () => c.error(init.signal.reason)); } }), { status: 206 })]]) {
+    const cut = await page(), signals = [];
+    globalThis.fetch = (url, init) => url.startsWith(R2) ? (signals.push(init.signal), r2(init)) : real(url, init);
+    globalThis.setTimeout = (f, ms, ...x) => later(f, ms / 200, ...x);
+    for (let i = 0; i < 3; i++) await fails(cut.fileBlob(link));
+    globalThis.fetch = real; globalThis.setTimeout = later;
+    check(`where R2 ${what} it gives up, and after three files for good`, !cut.works() && signals.length === 3 && signals.every((x) => x.aborted), [cut.works(), signals.length]);
+  }
   check("without an address of R2 it never tries", !(await page("")).works());
 }
 
@@ -148,6 +156,23 @@ const random = (n) => randomFillSync(new Uint8Array(n));
   const paused = sent - before;
   await r.cancel(); await new Promise((ok) => setTimeout(ok, 30));
   check("a player that takes no more does not have the rest downloaded", paused < 400000 && sent - before < 400000, [paused, sent - before]);
+  // R2 falls silent while it plays, and the player gives up: the download ends at once.
+  const real = globalThis.fetch;
+  let signal = null;
+  globalThis.fetch = async (url, init) => {
+    if (!url.startsWith(R2)) return real(url, init);
+    signal = init.signal;
+    return new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(store.get("film.mp4").sealed.slice(HEAD, HEAD + 70000))); signal.addEventListener("abort", () => c.error(signal.reason)); } }), { status: 206 });
+  };
+  const stuck = (await get(at, "bytes=0-")).body.getReader();
+  await stuck.read(); await stuck.cancel(); await new Promise((ok) => setTimeout(ok, 30));
+  check("a player that gives up while R2 is silent ends the download", signal.aborted);
+  globalThis.fetch = (url, init) => url.startsWith(R2) ? Promise.reject(new TypeError("Failed to fetch")) : real(url, init);
+  const cut = await page(), there = await cut.playable(async () => link);
+  for (let i = 0; i < 3; i++) await get(there, "bytes=0-");
+  globalThis.fetch = real;
+  check("videos that can't come from R2 count as misses too", !cut.works());
+  listeners.pop(); // that page is closed again
   const film = store.get("film.mp4");
   film.sealed[HEAD + 5 * (65536 + TAG)] ^= 1;
   const broken = await get(at, "bytes=0-");

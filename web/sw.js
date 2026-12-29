@@ -85,18 +85,19 @@ async function played({ request, clientId }, id) {
   const begins = answer();
   page?.postMessage({ botdle: "play", id, range: request.headers.get("range") }, [port2]);
   const said = page ? await begins : null;
-  if (!said?.status) return new Response(null, { status: 404 });
+  const leave = () => { port1.postMessage("stop"); port1.close(); };
+  if (!said?.status) { leave(); return new Response(null, { status: 404 }); }
   const headers = { ...said.headers, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" };
-  if (said.status === 416) return new Response(null, { status: 416, headers });
+  if (said.status === 416) { leave(); return new Response(null, { status: 416, headers }); }
   return new Response(new ReadableStream({
     async pull(c) {
       const part = answer();
       port1.postMessage("more");
       const got = await part;
       if (got instanceof Uint8Array) return c.enqueue(got);
-      port1.close();
+      leave();
       if (got === null) c.close(); else c.error(new Error("the page gave no more"));
     },
-    cancel() { port1.postMessage("stop"); port1.close(); },
+    cancel: leave,
   }, { highWaterMark: 0 }), { status: said.status, headers });
 }
