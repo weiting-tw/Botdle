@@ -67,6 +67,16 @@ site.change = (path, body) => {
   if (path === "config.js") return all(all(String(body), HOSTED, hub, path), HOSTED_KEY, KEY, path);
   return body;
 };
+// For a page with this cookie: it gets files from R2 itself (files.js), as config.js and the CSP say it. By the server and not
+// by the browser's routing: Chromium lets a page that it was handed that way reach no address of this machine.
+site.answer = (path, req, res) => {
+  const file = path.slice("/Botdle/".length);
+  if (!/\bdirect=1\b/.test(req.headers.cookie ?? "") || !["index.html", "config.js"].includes(file)) return false;
+  const body = site.change(file, readFileSync(join(site.root, file)));
+  res.writeHead(200, { "Content-Type": file === "index.html" ? "text/html" : "text/javascript", "Cache-Control": "no-store" })
+    .end(file === "index.html" ? all(body, "connect-src 'self'", `connect-src 'self' ${bucket}`, file) : all(body, 'R2_FILES = ""', `R2_FILES = "${bucket}"`, file));
+  return true;
+};
 for (const path of ["index.html", "config.js"]) site.change(path, readFileSync(join(site.root, path)));
 
 // ---- people, and the public API as they use it ----
@@ -99,10 +109,10 @@ const NOISE = /^error: Viewport argument key "interactive-widget" not recognized
 
 // The page of a signed-in person, in a browser of its own, at the entrance that `hub` names.
 const pages = [];
-// direct: it gets files from R2 itself (files.js), as config.js and the CSP say it. cut: and can't reach R2.
+// direct: it gets files from R2 itself. cut: and can't reach R2.
 async function open(name, who, ws, locale, { direct = false, cut = false } = {}) {
   const log = [], got = [], saved = [], kept = { [`sb-${new URL(hub).hostname.split(".")[0]}-auth-token`]: JSON.stringify(who), [`botdle.workspace.${who.user.id}`]: ws, [`botdle.guide.${who.user.id}`]: "off" };
-  const context = await browser.newContext({ locale, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, storageState: { cookies: [], origins: [{ origin, localStorage: Object.entries(kept).map(([name, value]) => ({ name, value })) }] } });
+  const context = await browser.newContext({ locale, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, storageState: { cookies: direct ? [{ name: "direct", value: "1", domain: "127.0.0.1", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }] : [], origins: [{ origin, localStorage: Object.entries(kept).map(([name, value]) => ({ name, value })) }] } });
   context.setDefaultTimeout(15000);
   const note = (text) => { if (!NOISE.test(text)) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()} ${m.location().url}`); });
@@ -120,10 +130,6 @@ async function open(name, who, ws, locale, { direct = false, cut = false } = {})
     if (route.request().method() !== "POST") return route.continue();
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
-  });
-  if (direct) await context.route((url) => url.href === home || url.pathname.endsWith("/config.js"), async (route) => {
-    const response = await route.fetch(), body = await response.text(), page = route.request().url() === home;
-    return route.fulfill({ response, body: page ? all(body, "connect-src 'self'", `connect-src 'self' ${bucket}`, "the CSP") : all(body, 'R2_FILES = ""', `R2_FILES = "${bucket}"`, "config.js") });
   });
   if (cut) await context.route(`${bucket}**`, (route) => route.abort());
   context.on("response", (r) => got.push(r));
