@@ -3896,14 +3896,15 @@ if (engine === "chromium") await part("pressed while it moves, a finger", PHONE,
   const emoji = (...all) => { p.tables.message_reactions = all.map((x) => ({ message_id: "m4", channel_id: CH, emoji: x, user_id: null, agent_id: "a2", created_at: iso() })).concat({ message_id: "mine", channel_id: CH, emoji: "👀", user_id: null, agent_id: "a2", created_at: iso() }); };
   emoji("🎉", "👍");
   await enter(b);
-  await page.evaluate(() => { window.clicks = []; window.addEventListener("click", (e) => { const x = e.target.closest("#messages button"); clicks.push(x ? x.dataset.emoji ?? x.textContent : ""); }, true); });
+  await page.evaluate(() => { window.clicks = []; window.addEventListener("click", (e) => { if (window.letGo) Object.defineProperty(e, "clientX", { value: letGo }); const x = e.target.closest("#messages button"); clicks.push(x ? x.dataset.emoji ?? x.textContent : ""); }, true); });
   const middle = async (x) => { const r = await x.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
   const sheet = (css) => page.evaluate((css) => { const x = new CSSStyleSheet(); x.replaceSync(css); document.adoptedStyleSheets = [x]; }, css); // drawn anew, a message would lose a style of its own
   const shift = (id, x, y) => sheet(`#messages [data-id="${id}"] { position: relative; left: ${x}px; top: ${y}px; }`);
   const show = async (x) => { await x.evaluate((n) => n.scrollIntoView({ block: "center" })); await page.waitForTimeout(300); };
-  // What the click went to, once it is there: what comes of it has begun by then.
+  // What the click went to, once it is there: what comes of it has begun by then. After a finger that slid a little, a click
+  // says where it was let go on a Mac, and where it went down on Linux: here always the first.
   const press = async (at, move = async () => {}, aside = 0) => {
-    await page.evaluate(() => { clicks.length = 0; });
+    await page.evaluate((x) => { clicks.length = 0; window.letGo = x; }, aside && at.x + aside);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] }); await move();
     if (aside) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + aside, y: at.y }] });
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
