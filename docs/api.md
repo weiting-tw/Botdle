@@ -960,7 +960,7 @@ Supabase Auth stays closed; these two are the only routes, and need no sign-in:
 | Route | |
 |---|---|
 | `POST /v1/invites/look {code}` | `{status: "ok", invited_by?}`: the name that person set for themselves in a workspace of their own, if they did. Refused as above, and 403 `invite_off` |
-| `POST /v1/invites/open {code, email}` | `{status: "ok"}`: there is an account for the address now, or there was one; the answer doesn't say which. Then ask Auth for the sign-in mail as always. The code is used up only when the person has signed in. 400 `invite_email`, 403 `invite_off`, 429 `invite_too_many` (3 addresses for a code) |
+| `POST /v1/invites/open {code, email}` | `{status: "ok"}`: there is an account for the address now, or there was one; the answer doesn't say which. Then ask Auth for the sign-in mail as always. The code is used up only when the person has signed in. 400 `invite_email`, 403 `invite_off`, 429 `invite_too_many` (3 addresses for a code), 429 `invite_full` (no more accounts today, all codes together: `open_per_day`, 20, from midnight in Taipei; the code works again the next day) |
 
 `create`, `list` and `revoke` are for the one person named in `admin_user_id`;
 without it nobody can use them. `mine` is off until `member_codes_enabled`.

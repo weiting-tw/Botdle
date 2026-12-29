@@ -61,11 +61,13 @@ do $test$
 declare
   boss uuid := pg_temp.person('boss@example.test', now() - interval '1 day');
   ann uuid := pg_temp.person('ann@example.test', now() - interval '1 day');
-  p uuid; q uuid; con uuid; c text; c2 text; got text; r jsonb; n int;
+  p uuid; q uuid; con uuid; c text; c2 text; got text; r jsonb; n int; codes text[];
   checks int := 0; failures text[] := '{}';
 begin
   perform public.hub_bootstrap(boss), public.hub_bootstrap(ann);
-  update private.invite_settings set required_from = now() - interval '1 hour', admin_user_id = boss, member_codes_enabled = true, attempts_per_10_minutes = 3;
+  checks := checks + 1;
+  if (select open_per_day from private.invite_settings) <> 20 then failures := failures || '20 accounts a day until somebody changes it'::text; end if;
+  update private.invite_settings set required_from = now() - interval '1 hour', admin_user_id = boss, member_codes_enabled = true, attempts_per_10_minutes = 3, open_per_day = 1000;
 
   -- 1. Who has codes to give away ------------------------------------------------
   con := pg_temp.bot(ann);
@@ -336,6 +338,69 @@ begin
   reset role;
   checks := checks + 1;
   if got <> 'ok/ok/ok/ok' or exists (select 1 from private.invite_openings where user_id is null) then failures := failures || format('service_role can run them, and an account that could not be made leaves nothing (%s)', got); end if;
+
+  -- 10. All codes together, in a day ------------------------------------------------------------
+  delete from private.invite_open_days;
+  update private.invite_settings set open_per_day = 2;
+  select array_agg(x->>'code') into codes from jsonb_array_elements(public.hub_invite_create(boss, 'free', 9, 'day', 1, null)->'codes') x;
+  got := concat_ws('/', pg_temp.open(codes[1], 'd1@example.test'), pg_temp.open('nope', 'd0@example.test'), pg_temp.open(codes[1], 'd1@example.test'),
+    pg_temp.open(codes[2], 'd2@example.test'), pg_temp.open(codes[3], 'd3@example.test'), pg_temp.open(codes[3], 'boss@example.test'), pg_temp.open(codes[1], 'd1@example.test'));
+  checks := checks + 1;
+  if got <> 'ok+/invalid/ok/ok+/full/full/ok' or pg_temp.who('d3@example.test') is not null
+     or exists (select 1 from private.invite_openings o join private.invite_codes x on x.id = o.code_id where x.code_hash = private.hub_sha256(private.hub_norm_code(codes[3]))) then
+    failures := failures || format('the third account of a day with 2 is not opened, whatever the code; who was opened can ask again (%s)', got); end if;
+  -- What is refused for another reason takes none.
+  update private.invite_settings set open_per_day = 1000;
+  perform pg_temp.open(codes[2], 'e1@example.test'), pg_temp.open(codes[2], 'e2@example.test');
+  n := (select opened from private.invite_open_days);
+  got := concat_ws('/', pg_temp.open(codes[2], 'e3@example.test'), pg_temp.open('nope', 'e3@example.test'));
+  got := concat_ws('/', got, (select opened from private.invite_open_days) - n);
+  checks := checks + 1;
+  if got <> 'too_many/invalid/0' then failures := failures || format('a refused address takes no place (%s)', got); end if;
+  update private.invite_open_days set opened = 2;
+  update private.invite_settings set open_per_day = 2;
+  delete from auth.users where email = 'd1@example.test';
+  got := pg_temp.open(codes[3], 'd3@example.test');
+  update private.invite_settings set open_per_day = 3;
+  got := concat_ws('/', got, pg_temp.open(codes[3], 'd3@example.test'), pg_temp.open(codes[4], 'd4@example.test'));
+  checks := checks + 1;
+  if got <> 'full/ok+/full' then failures := failures || format('deleting an account makes no room, and the code is still good (%s)', got); end if;
+  update private.invite_settings set open_per_day = 4;
+  p := (public.hub_invite_open(codes[4], 'd4@example.test')->>'opening')::uuid;
+  got := public.hub_invite_open(codes[5], 'd5@example.test')->>'status';
+  perform public.hub_invite_opened(p, null);
+  perform public.hub_invite_opened(p, null);
+  got := concat_ws('/', got, pg_temp.open(codes[5], 'd5@example.test'), pg_temp.open(codes[6], 'd6@example.test'));
+  checks := checks + 1;
+  if got <> 'full/ok+/full' then failures := failures || format('an account that could not be made gives its place back, once (%s)', got); end if;
+  update private.invite_open_days set day = day - 1;
+  got := pg_temp.open(codes[6], 'd6@example.test');
+  got := concat_ws('/', got, (select string_agg(d.opened::text, ',' order by d.day) from private.invite_open_days d));
+  p := (public.hub_invite_open(codes[7], 'd7@example.test')->>'opening')::uuid;
+  update private.invite_openings set opened_at = opened_at - interval '1 day' where id = p;
+  perform public.hub_invite_opened(p, null);
+  got := concat_ws('/', got, (select string_agg(d.opened::text, ',' order by d.day) from private.invite_open_days d));
+  checks := checks + 1;
+  if got <> 'ok+/4,1/3,2' then failures := failures || format('the next day starts from 0, and a place goes back to its own day (%s)', got); end if;
+  -- Auth made the account and its answer was lost: it counts.
+  n := (select opened from private.invite_open_days where day = private.invite_day());
+  p := (public.hub_invite_open(codes[9], 'd9@example.test')->>'opening')::uuid;
+  perform pg_temp.person('d9@example.test', p_opening => p::text);
+  perform public.hub_invite_opened(p, null);
+  checks := checks + 1;
+  if (select opened from private.invite_open_days where day = private.invite_day()) <> n + 1 then failures := failures || 'an account that was made after all keeps its place'::text; end if;
+  update private.invite_settings set open_per_day = 0;
+  delete from private.invite_open_days;
+  got := concat_ws('/', pg_temp.open(codes[8], 'd8@example.test'), left(pg_temp.outcome('update private.invite_settings set open_per_day = -1'), 5), left(pg_temp.outcome('update private.invite_settings set open_per_day = null'), 5));
+  checks := checks + 1;
+  if got <> 'full/23514/23502' then failures := failures || format('0 opens nothing, and there is always a limit (%s)', got); end if;
+  checks := checks + 1;
+  if (private.invite_day('2026-12-29 15:59:59+00'), private.invite_day('2026-12-29 16:00:00+00')) <> ('2026-12-29'::date, '2026-12-30'::date) then failures := failures || 'a day begins at midnight in Taipei'::text; end if;
+  checks := checks + 1;
+  set local role authenticated;
+  got := concat_ws('/', left(pg_temp.outcome('select * from private.invite_open_days'), 5), left(pg_temp.outcome('select private.invite_day()'), 5));
+  reset role;
+  if got <> '42501/42501' then failures := failures || format('nobody reads or changes the count (%s)', got); end if;
 
   if cardinality(failures) > 0 then
     raise exception 'invite_friends: % of % checks FAILED: %', cardinality(failures), checks, array_to_string(failures, ' | ');
