@@ -2,15 +2,15 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:e96fc0dd-942e-80f7-9f11-54038f65ed86",
+  "serialNumber": "urn:uuid:49a464fd-7724-849c-ba41-6d40931b74df",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-29T08:15:17.000Z",
+    "timestamp": "2026-12-29T13:59:01.000Z",
     "component": {
       "type": "application",
       "bom-ref": "botdle",
       "name": "Botdle",
-      "version": "104"
+      "version": "105"
     }
   },
   "components": [
