@@ -86,6 +86,8 @@ project's migration history.
 | `20261227075000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Needs `20261227040000_tasks` and `20261227070000_e2e_pro`. Stops after 0.8 seconds without its locks, as that one does: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
 | `20261227110000_mcp_pick_workspace` | An AI assistant can be moved to another workspace by signing in again and picking it: one bot in use at a time for each person and assistant. `private.mcp_token_for` moves it at the first call of the new sign-in; the bot it leaves stays, with `connectors.away_since` set, its name, settings, channels and what waits for it, and is taken up again when that workspace is picked again. Sign-ins from before the move get `28000` `mcp_moved: …`. `hub_mcp_choose_workspace` no longer refuses with `mcp_connected`, `hub_mcp_workspaces` says the `handle` it left in each, `hub_bot_channels` the workspace's name, and the roster shows a bot left behind as not connected. When what was chosen is no good and the person has no other workspace, the bot goes into one of their own, as before, and the choice now says so. Changes one thing in the data: choices from before that say another workspace than the one the bot in use is in are set to that one. Apply it before deploying `mcp` and `api`, and those before publishing the web page, which reads `away_since` |
 | `20261228090000_task_delete` | `hub_task_delete`: who may end a task can delete it. The row and its `task_events` go; its message, the answers and `task_assignments` stay, and the message can be added again. `private.deleted_tasks` and `private.deleted_task_people` keep that there was one and whose work it was, without its texts: the people for a day, the rest for 30, cleaned up by the nightly job of `20261224062629_idle_load`. See "Tasks". Replaces `private.task_lock`, `task_for_bot`, `task_work_people` and `waiting_on_me`. Changes no data. Needs `20261227041000_waiting_on_me`. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and before publishing the web page that has the button |
+| `20261229030000_mcp_newer_sign_in` | Once an AI assistant has signed in again after its connection was ended (by hand, with a deleted bot, or because its person left the workspace), only the sign-ins from after that count: `private.mcp_token_for` keeps the time in `private.mcp_connectors.signed_in_after`, also when the bot goes to another workspace. The others get `28000`. When a connection goes with its workspace, the sign-ins that don't count any more are deleted (trigger `mcp_ended_sign_ins` on `connectors`), and a session that is gone gets `28000` too. Sets the time once for assistants that have signed in again already, told by their name; a sign-in from after the last end goes on. Needs `20261227110000_mcp_pick_workspace`. No edge function and no web page needs an update |
+| `20261229060000_invite_friends` | A person's own invite code opens the account of the friend who got it, **off** until `private.invite_settings.open_accounts`, and while nobody needs a code (`required_from`): `hub_invite_look`, `hub_invite_open`, `hub_invite_opened` for the `api` function before there is an account, `private.invite_openings` (3 addresses for a code at most, no address kept). Sign-up in Auth stays closed. After signing in `hub_invite_redeem` without a code takes the one that opened the account. `hub_invite_mine` gives codes only to people whose own bot has answered, and says what became of each; `hub_invite_take_back`. An account that a code made joins somebody's workspace only with a code that still counts, which that uses up (`workspace_members_need_invite`); when its code was taken back, give the person another one. Such an account has `invite_opening` in its app metadata. The job `botdle-invites` keeps when an invite worked (`invite_redemptions.first_reply_at`) and deletes accounts nobody signed in to within 7 days. Apply it before deploying the `api` function, and that before the page |
 
 ## Signing out at once
 
@@ -1016,8 +1018,15 @@ update private.workspace_settings set max_owned = 5;
 -- who manages codes (one person; a role in a workspace gives nobody this), then codes needed from now on
 update private.invite_settings set admin_user_id = '<user uuid>';
 update private.invite_settings set required_from = now();   -- null = off
--- everyone who is in may give away this many free codes; off by default
+-- everyone who is in and whose own bot has answered may give away this many free codes; off by default
 update private.invite_settings set member_codes_enabled = true, member_codes = 3;
+-- such a code opens the friend's account too, so nobody has to add it by hand; off by default, and
+-- only while codes are needed (required_from): else nothing would use a code up. There is no limit
+-- yet on how many accounts all codes together open in a day: decide on one first (SECURITY.md, D10).
+-- false again stops it at once: links that are out open nothing, and the accounts they opened that
+-- are not in yet stay out, also with another code that works once. Don't stop it with required_from:
+-- null, or a later time, lets in every account from before it. member_codes_enabled = false does the same for people's own codes
+update private.invite_settings set open_accounts = true;
 ```
 
 When a plan ends, the bot messages are the next plan's at once, counted from 0.
@@ -1180,6 +1189,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_archive.py     # the owner routes, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_friends.sql              # rolled back; accounts that a code opens, and that nothing else does
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_speed.sql                  # rolled back; the minute check with 1,200 bots, fails over 10 seconds
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_permissions.sql             # rolled back
@@ -1208,6 +1218,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/w
 python3 supabase/tests/wake_block_race.py          # a bot or the budget changes while a message is on its way; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/echo_language.sql               # rolled back; the language of the built-in bot's answers
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_summaries.sql           # rolled back; who gets a main point, limits, encryption, edits
+python3 supabase/tests/invite_friends_race.py       # one invite code in several hands at once; switches invite codes on while it runs, so run it alone; set PSQL to change the connection
 python3 supabase/tests/workspace_invite_race.py     # joining while something else happens to the link; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_channels.sql  # rolled back; what a 🔒 channel takes and from whom
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/e2e_passkeys.sql  # rolled back; who may keep a copy of their 🔒 keys for a passkey, how many, and what makes them go
@@ -1266,6 +1277,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
+  python3 supabase/tests/http_invite_friends.py      # an invite code opens an account, with sign-up closed for that moment; switches invite codes on while it runs, so run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 python3 supabase/tests/http_message_summaries.py       # main points against a stand-in for Workers AI; needs the same `setup` first

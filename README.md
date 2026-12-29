@@ -199,6 +199,11 @@ workspace but does not make an account: for a new person the owner of the
 project adds one first (Authentication → Users). The page says so to an email
 without an account.
 
+"Invite friends" (off by default) lets people bring in others without that: a person's
+own invite code opens the friend's account when they ask for the sign-in mail. Sign-up
+in the Dashboard stays off, and without a good code nothing is made. How to switch it
+on: [supabase/README.md](supabase/README.md#plans-and-invite-codes).
+
 ### First steps
 
 Someone who never had a bot of their own gets three steps in the web app: say
