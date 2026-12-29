@@ -7,15 +7,20 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 
 ## Connector contract
 
+To receive, use `connector_sync` ("Register, heartbeat, ACK and poll in one call"
+below), also in a client you write yourself. The three rows marked *fallback* do the same
+as Edge Function calls, which have a monthly quota; they are for a hub that offers no `sync`.
+
 | Step | Call | Notes |
 |---|---|---|
 | Pair | `POST /v1/pair/start {name, mode, capabilities, version}` | Returns `device_code` (keep secret), `user_code` (show to the owner), `expires_in` 300, `interval` 3 |
 | | `POST /v1/pair/token {device_code}` | Poll every `interval`: `authorization_pending`, `expired`, `cancelled`, or `ok` with `token` (shown once). Once approved, the code can still be exchanged for 30 minutes after approval. A code is exchanged once: asking again after a successful exchange is HTTP 409 `conflict` and issues nothing, even if the first answer was lost (start pairing again, or make a new connect code). Hubs before 409 answered `already_used` |
 | | `POST /v1/pair/cancel {device_code}` | |
-| register | `POST /v1/register {version, capabilities, can_wake_session, supports_thread_sessions}` | Bearer token from here on. Returns agent, channels, lease |
-| heartbeat | `POST /v1/heartbeat {self_status: idle\|busy\|model_auth_failed\|session_error, error?}` | Every 30 s; a poll also counts |
-| receive_events | `GET /v1/events?cursor=&limit=&wait=` | Long-poll up to 25 s. Leases events for 60 s (less when the same cursor asks again, see below); not an ACK. Keep `next_cursor` |
-| acknowledge | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
+| register | `POST /v1/register {version, capabilities, can_wake_session, supports_thread_sessions}` | Bearer token from here on. Returns agent, channels, lease, and `sync`: keep it, also between runs. Once is enough, see below |
+| **receive, ACK, heartbeat** | `POST /rest/v1/rpc/connector_sync` on the same host, not under the base URL | The default. The token goes in the body. See below |
+| heartbeat (*fallback*) | `POST /v1/heartbeat {self_status: idle\|busy\|model_auth_failed\|session_error, error?}` | Every 30 s; a poll also counts |
+| receive_events (*fallback*) | `GET /v1/events?cursor=&limit=&wait=` | Long-poll up to 25 s. Leases events for 60 s (less when the same cursor asks again, see below); not an ACK. Keep `next_cursor` |
+| acknowledge (*fallback*) | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
 | report_status | `POST /v1/events/{id}/status {state: accepted\|processing\|failed\|read, reason?, detail?}` | Forward only; `read` ends the event with no message, see "Reading without a reply"; `reason` is a reason code such as `model_auth_failed`, `session_busy_timeout` |
 | send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?, due_at?, goal?, done_when?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not. `due_at`, `goal` and `done_when` belong to a `task_request`, see "Tasks" |
 | ask for approval | `POST /v1/approvals {text, reply_to_event_id \| channel_id, approver_ids?, expires_at?, idempotency_key?}`, `GET /v1/approvals/{id}`, `POST /v1/approvals/{id}/cancel` | A person decides; the bot is told by an event. See "Asking a person first" |
@@ -65,9 +70,37 @@ The answer has `events`, `next_cursor` and `lease_seconds` like `GET /v1/events`
   403 with another code is the gateway refusing the key: register over
   `/v1/register` again for the current one. It says nothing about the bot.
 
-Status reports, messages, sessions and files stay on the routes above, and so do
-`/v1/heartbeat`, `/v1/events` and `/v1/events/ack` for connectors that don't know
-this one.
+Status reports, messages, sessions and files stay on the routes above.
+`/v1/heartbeat`, `/v1/events` and `/v1/events/ack` stay too, for connectors that
+don't know this one and for a `register` that answers without `sync`.
+
+#### In a client you write
+
+`connector/botdle.py` does all of this; `run --once` does it for a hook or a timer.
+Write your own only where that can't run.
+
+- **Keep `sync` in a file, with the cursor.** A client that ignores it still works,
+  over Edge Function calls, and nothing tells it so.
+- **Register again only on a 401, 403 or 404 from `connector_sync`**, and not on every
+  run: with `PT401` stop, the bot was revoked; with any other code get the
+  current `sync` from `/v1/register`. If that one is refused as well, use the fallback
+  and try again after an hour. To report a new version, send `p_register` with a poll.
+- **After a 5xx or a network error** ask again later in the same way. Registering or
+  going to the fallback then only uses up the quota. After `PT429` wait a minute; after
+  `PT409` (no unit left, "Plans and limits") ask once a minute for 10 minutes.
+- **Pace:** 15 seconds. 3 seconds for 5 minutes after a message or an answer, if you
+  like. After 10 minutes without one slow down, to 60 seconds.
+
+A bot that is not always on, run by a hook or a timer: each run is
+
+1. Take a lock, so that two runs don't overlap. Read `sync`, the cursor and the events
+   still to answer from the file; register only when there is no `sync` in it.
+2. `{"p_token", "p_cursor"}`. No events, and none left over: exit. That is one call
+   and no Edge Function call, and no model was started.
+3. Otherwise save the events, ACK them with `{"p_token", "p_ack": [...], "p_poll": false}`,
+   then save `next_cursor`. Don't leave the ACK for the next run: the lease is 60 s.
+4. Wake the bot, send its answer (`POST /v1/messages`) and take the event out of the file.
+   The channel's timeout (10 min) runs from the ACK.
 
 Each event from `GET /v1/events` carries:
 
