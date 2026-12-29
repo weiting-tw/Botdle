@@ -265,7 +265,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   const orca = () => lineOf("gone", "orca"), muse = () => lineOf("gone", "muse"), inAway = () => boxOf("gone").querySelectorAll(".group.away .target").length;
   check("only away bots, one waiting and one that had taken it: counted as used elsewhere, each saying so", sum("gone")?.textContent === "2 個 bot 在別處使用" && inAway() === 2 && groupsOf("gone") === ": @orca,@muse" && says(orca()) === "@orca 已改到別的工作區使用，換回來才會收到" && says(muse()) === "@muse 收到了，但它已改到別的工作區使用", [sum("gone")?.textContent, ...rows("gone").map(says)]);
   app.S.log = [...app.S.log, ...on("g3", "dispatched"), ...chain("gone", "a4", "dispatched", "replied")]; app.redraw(); await wait(20);
-  check("with a stuck one and one that is fine: away comes after stuck, neither stuck nor done", sum("gone").textContent === "4 個 bot：1 個卡住 · 2 個在別處使用 · 1 個看過或結束" && groupsOf("gone") === "卡住（1）: @boss | 在別處使用（2）: @orca,@muse | 看過或結束（1）: @away" && inAway() === 2 && adds("gone"), `${sum("gone").textContent} ${groupsOf("gone")}`);
+  check("with a stuck one and one that is fine: away comes after stuck, neither stuck nor done", sum("gone").textContent === "4 個 bot：1 個卡住 · 2 個在別處 · 1 個看過或結束" && groupsOf("gone") === "卡住（1）: @boss | 在別處使用（2）: @orca,@muse | 看過或結束（1）: @away" && inAway() === 2 && adds("gone"), `${sum("gone").textContent} ${groupsOf("gone")}`);
   await press(boxOf("gone")); await press(muse());
   app.S.connectors = app.S.connectors.map((c) => c.away_since ? { ...c, away_since: null, status: "connected", last_poll_at: iso(5), last_heartbeat_at: iso(5) } : c); app.redraw(); await wait(20);
   check("switched back: at work or waiting again, none left as away, and the opened row still open", sum("gone").textContent === "4 個 bot：1 個卡住 · 3 個不用處理" && groupsOf("gone") === "卡住（1）: @boss | 處理中（1）: @muse | 正常等待，不用處理（1）: @orca | 看過或結束（1）: @away" && !boxOf("gone").querySelector(".group.away, .target.away") && boxOf("gone").open && muse().querySelector("details").open && adds("gone"), `${sum("gone").textContent} ${groupsOf("gone")}`);
@@ -529,12 +529,78 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("a bot on two computers, one stopped and one at work: one bot, at work, and inside the other one", line("s1") === "2 個 bot：1 個處理中 · 1 個正常等待" && adds("s1") && lineOf("s1", "bot0").querySelector(".body").textContent.includes("它的另一台電腦：沒在線上") , [line("s1"), lineOf("s1", "bot0").textContent]);
   // A failure the hub wrote down without naming a computer, and then the bot read it all the same.
   await show([...state(1, ...chain("s1", "b1", "dispatched", "failed")), read("s1", "b1")]);
-  check("one bot that failed and then has seen it: one 👀, and inside also why it failed, without a second computer", !sum("s1") && said("s1") === "👀：@bot1 看過了" && about("s1").textContent.includes("失敗：") && !about("s1").textContent.includes("另一台電腦"), said("s1"));
+  check("one bot that failed and then has seen it: the 👀, and a line that says why it failed", !sum("s1") && said("s1") === "👀：@bot1 看過了 | ✗@bot1 失敗：這個 bot 的連線已經中斷" && !about("s1").textContent.includes("另一台電腦"), said("s1"));
   // There was one, open, and then there are two.
   await show(state(1, ...chain("s1", "b1", "dispatched")), { connectors: [k(0), k(1)] });
   await press(li("s1").querySelector(".chain"));
   app.S.log = [...app.S.log, ...state(0, ...chain("s1", "b0", "dispatched"))]; app.redraw(); await wait(20);
   check("one bot's line was open and another joins: still open and in sight, the keyboard on it", boxOf("s1").open && lineOf("s1", "bot1").querySelector("details").open && w.document.activeElement === lineOf("s1", "bot1").querySelector("summary"), boxOf("s1").outerHTML.slice(0, 200));
+  // Its time ran out: the hub writes that down without naming a computer.
+  const hubRow = (n, state, reason_code, detail) => ({ id: ++logId, workspace_id: WS, channel_id: "ch1", message_id: "s1", connector_id: null, state, reason_code, at: iso(30), detail: { agent_id: `b${n}`, ...detail } });
+  const overdue = (n) => hubRow(n, "timeout", "task_overdue", { due_at: iso(30) });
+  const two = [k(0), k(0, { id: "k0b" }), k(1)], there = { connectors: two, members: joined, approvals };
+  const fresh = async (log, more = there) => { app.S.openSteps.clear(); await show(log, more); };
+  const atIt = (n) => state(n, ...chain("s1", `b${n}`, "dispatched", "processing")), sentTo = (n) => state(n, ...chain("s1", `b${n}`, "dispatched"));
+  const late = "✗@bot0 逾時：到期限時還沒交回結果";
+  const timedOut = [["after it got it", () => atIt(0), "👀：@bot0 處理中"],
+    ["after only a status", () => [...sentTo(0), ...state(0, read("s1", "b0"))], "👀：@bot0 看過了"],
+    ["before it came to get it", () => sentTo(0), null]];
+  for (const [when, log, had] of timedOut) {
+    await fresh([...log(), overdue(0)]);
+    const x = text("s1");
+    check(`one bot, time ran out ${when}: what it had, and a line that its time ran out`, x.length === 2 && x[1] === late && (had ? x[0] === had : x[0].startsWith("@bot0 ") && !arrow("s1")), said("s1"));
+    await fresh([...log(), overdue(0), ...atIt(1)]);
+    check(`several, time ran out ${when}: counted as failed, nowhere else`, line("s1") === "2 個 bot：1 個失敗 · 1 個處理中" && whoIn("s1") === "失敗（1）: @bot0 | 處理中（1）: @bot1" && adds("s1"), [line("s1"), whoIn("s1")]);
+  }
+  await fresh([...atIt(0), overdue(0), ...state(0, ...chain("s1", "b0", "replied")), ...atIt(1)]);
+  check("it answered after its time ran out: not failed", line("s1") === "2 個 bot：1 個處理中 · 1 個看過或結束" && adds("s1"), line("s1"));
+  await fresh([...sentTo(0), ...state(0, read("s1", "b0")), overdue(0), ...atIt(1)]);
+  app.S.messages = [...app.S.messages, { ...mine, id: "after", sender_kind: "agent", sender_user_id: null, sender_agent_id: "b0", reply_to_id: "s1", body: "done", created_at: iso(10) }]; app.redraw(); await wait(20);
+  check("a status, time ran out, then its answer in words, which the log has no line for: not failed", line("s1") === "2 個 bot：1 個處理中 · 1 個看過或結束" && adds("s1"), line("s1"));
+
+  // One bot, and more than one thing to say of it.
+  await fresh([...atIt(0), hubRow(0, "failed", "plan_paused", { plan: "quota" })], { ...there, agents: [...few, ...crowd.map((a) => a.id === "b0" ? { ...a, plan_pause: "quota" } : a)] });
+  check("one bot paused by its plan while at work: 👀, and a line that says it is paused", said("s1") === "👀：@bot0 處理中 | ✗@bot0 失敗：這個 bot 到了上限，已暫停", said("s1"));
+  app.S.agents = [...few, ...crowd];
+  const onB = (...states) => chain("s1", "b0", ...states).map((l) => ({ ...l, connector_id: "k0b", detail: {} }));
+  for (const [what, end, says0] of [["failed", () => state(0, ...chain("s1", "b0", "dispatched", "failed")), "✗@bot0 失敗："],
+    ["timed out", () => state(0, ...chain("s1", "b0", "dispatched", "timeout")).map((l) => l.state === "timeout" ? { ...l, reason_code: "processing_timeout" } : l), "✗@bot0 逾時："]]) {
+    await fresh([...end(), ...onB("dispatched", "processing")]);
+    check(`one bot on two computers, one ${what} and one at work: 👀 and a line`, text("s1").length === 2 && text("s1")[0] === "👀：@bot0 處理中" && text("s1")[1].startsWith(says0), said("s1"));
+    await fresh([...end(), ...onB("dispatched")]);
+    check(`one bot on two computers, one ${what} and one waiting: two lines`, !arrow("s1") && text("s1").length === 2 && text("s1")[0].startsWith("@bot0 ") && text("s1")[1].startsWith(says0), said("s1"));
+  }
+  await fresh([...atIt(0), ...onB("dispatched", "processing")]);
+  check("one bot at work on two computers: one 👀, and inside a part for each", said("s1") === "👀：@bot0 處理中" && about("s1").children.length === 2 && [...about("s1").children].every((x) => x.textContent.startsWith("@bot0 處理中") && x.querySelector(".steps")), about("s1")?.textContent);
+
+  // Approval: over, or turned down.
+  const beside = [...promised, ...chain("s1", "a1", "dispatched", "processing")];
+  await asks([req], [row("r1", "pending", { expires_at: iso(5) })], { log: beside });
+  check("several, its request expired: counted as failed", line("s1") === "2 個 bot：1 個失敗 · 1 個處理中" && whoIn("s1") === "失敗（1）: @away | 處理中（1）: @orca" && adds("s1"), [line("s1"), whoIn("s1")]);
+  await asks([req], [row("r1", "rejected")], { log: beside });
+  check("several, its request rejected: seen or over, not failed", line("s1") === "2 個 bot：1 個處理中 · 1 個看過或結束" && adds("s1"), line("s1"));
+  // "Waiting for you" is about the request under this message, not another one of the same bot.
+  for (const [here, elsewhere, words] of [["u9", U, "1 個等核准"], [U, "u9", "1 個等你核准"]]) {
+    await asks([req, ask("s2"), request("r2", "s2", 30)], [row("r1", "pending", { approver_ids: [here] }), row("r2", "pending", { approver_ids: [elsewhere] })], { log: beside, decides: false });
+    check(`${here === U ? "this request is mine to decide, the one under another message is not" : "this request is someone else's, the one under another message is mine"}: ${words}`, line("s1") === `2 個 bot：${words} · 1 個處理中`, line("s1"));
+  }
+
+  // Among several, the computer that counts changes: the bot's row is still the same one.
+  await fresh([...atIt(0), ...onB("dispatched"), ...atIt(1)]);
+  const bot0 = () => lineOf("s1", "bot0"), row0 = () => bot0().querySelector("details");
+  await press(boxOf("s1")); await press(bot0());
+  app.S.log = [...app.S.log, ...onB("replied")]; app.redraw(); await wait(20);
+  check("its other computer answers: the opened row stays open, with the keyboard on it", says(bot0()).includes("已回覆") && boxOf("s1").open && row0().open && w.document.activeElement === bot0().querySelector("summary"), [says(bot0()), row0().open, w.document.activeElement?.outerHTML.slice(0, 80)]);
+  await press(bot0()); app.redraw(); await wait(20);
+  check("... closed by hand, it stays closed when drawn anew", !row0().open && boxOf("s1").open, boxOf("s1").outerHTML.slice(0, 200));
+
+  // Switched to another workspace on one computer: waiting as usual comes before that, and that before stuck.
+  const away = k(0, { away_since: iso(60) }), sentTwice = () => [...sentTo(0), ...onB("dispatched"), ...atIt(1)];
+  await fresh(sentTwice(), { ...there, connectors: [away, k(0, { id: "k0b" }), k(1)] });
+  check("one computer used elsewhere, the other waiting: waiting as usual", line("s1") === "2 個 bot：1 個處理中 · 1 個正常等待" && adds("s1"), line("s1"));
+  await fresh(sentTwice(), { ...there, connectors: [away, k(0, { id: "k0b", last_poll_at: iso(90000) }), k(1)] });
+  check("one computer used elsewhere, the other not online: used elsewhere", line("s1") === "2 個 bot：1 個在別處 · 1 個處理中" && whoIn("s1") === "在別處使用（1）: @bot0 | 處理中（1）: @bot1" && adds("s1"), [line("s1"), whoIn("s1")]);
+  app.S.openSteps.clear();
   Object.assign(app.S, { approvals, decides: true });
   Object.assign(app.S, app0, { agents: few, members }); app.redraw(); await wait(20);
 }

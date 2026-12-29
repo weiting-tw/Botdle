@@ -26,6 +26,7 @@ export default {
     "what.url": "Address",
     "what.channel": "Channel name",
     "list.comma": ", ",
+    "list.semi": "; ",
     "retry": "Try again",
 
     // ---- sign in ----
@@ -1180,9 +1181,11 @@ export default {
     "box.count": "{n} {state}",
     "box.head": "{state} ({n})",
     "box.asks.you": "to approve",
-    "box.asks": "awaiting approval",
+    "box.asks": "to be approved",
     "box.stuck": "stuck",
     "box.fail": "failed",
+    "box.away": "used elsewhere",
+    "box.away.short": "elsewhere",
     "box.work": "working on it",
     "box.wait": "waiting as usual",
     "box.wait.head": "waiting as usual, nothing to do",

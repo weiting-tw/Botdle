@@ -476,7 +476,7 @@ function cameBack(msg, agentId, since) {
     else if (m.type === "approval_request") { about.add(m.id); ask = m; }
     else if (m.created_at > since) { answer ??= m; ask = null; }
   }
-  return { answer, asked: ask && approvalStatus(S.approvals.find((a) => a.request_message_id === ask.id)) };
+  return { answer, ask: ask?.id, asked: ask && approvalStatus(S.approvals.find((a) => a.request_message_id === ask.id)) };
 }
 // Why no answer comes now from a bot that has the message, and what to do; null while one still can.
 // owes: it was handed the message and has not answered yet. The hub lets that first answer through
@@ -496,7 +496,14 @@ const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), .
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
 const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
   : el("span", {}, t("chain.addit"), addItButton(agent));
-const addItButton = (agent, more) => el("button", { type: "button", class: "small-btn", ...more, onclick: () => addBot(agent.id) }, t("members.add.label", { handle: agent.handle }));
+// Once a bot is in, the button of the next one moves to where its own was: a second press so soon was not meant for that one.
+let addNext = 0; // no other until then
+const addItButton = (agent, more) => el("button", { type: "button", class: "small-btn", ...more, onclick: async () => {
+  if (Date.now() < addNext) return;
+  addNext = Infinity;
+  await addBot(agent.id);
+  addNext = Date.now() + 1000;
+} }, t("members.add.label", { handle: agent.handle }));
 
 // Why it ended with a bot without an answer: under the message, and in the list of work. sealed: what the bot's own computer said of a 🔒 one.
 function failure(state, reason, sealed) {
@@ -508,8 +515,9 @@ function failure(state, reason, sealed) {
 // A person deleted the task: what said it was over says that instead. By the latest note, as the message can be a task again.
 const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.detail?.task_deleted)?.detail.task_deleted;
 // Where the message is with each @mentioned bot. With one, `eyes` is for the 👀 when it has the message (see eyesOf),
-// and `chain` its line otherwise, which says why if it is stuck or has failed. With several, `chain` is one line that
-// counts them (see boxOf). Tapping a line shows what to do about that bot, and every step with its time. `agents`: the several.
+// and `chain` its line otherwise, which says why if it is stuck or has failed: a line for each of its computers, and
+// for what the hub wrote down of it. With several, `chain` is one line that counts them (see boxOf). Tapping a line
+// shows what to do about that bot, and every step with its time. `agents`: the several.
 function chainFor(msg) {
   const entries = S.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
   if (!entries.length) return null;
@@ -593,26 +601,35 @@ function chainFor(msg) {
     for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t(over) : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
     else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
-    const group = asks ? "asks" : cls === "now away" ? "away" : left || cls === "now stuck" ? "stuck" : cls === "fail" ? "fail" : ["work", "later"].includes(seen) ? "work" : cls === "now" ? "wait" : "done";
-    found.push({ key: `${msg.id}|${g.connectorId ?? g.agentId}`, agentId: g.agentId, conn: g.connectorId, agent, who, group, cls, icon, seen: SEEN.includes(seen) && !left ? seen : null, summary: summary ?? t(`seen.${seen}`), short,
+    const group = asks ? "asks" : cls === "now away" ? "away" : left || cls === "now stuck" ? "stuck" : ["fail", "expired"].includes(cls) ? "fail" : ["work", "later"].includes(seen) ? "work" : cls === "now" ? "wait" : "done";
+    found.push({ key: `${msg.id}|${g.agentId && !found.some((b) => b.agentId === g.agentId) ? g.agentId : g.connectorId ?? `hub:${g.agentId}`}`, agentId: g.agentId, conn: g.connectorId, agent, who, group, cls, ask: after?.ask, answered: after?.answer?.created_at, last: g.entries.at(-1), overdue: !g.connectorId && terminal?.reason_code === "task_overdue", icon, seen: SEEN.includes(seen) && !left ? seen : null, summary: summary ?? t(`seen.${seen}`), short,
       body: [hint ? el("div", { class: "hint" }, hint) : null, steps], steps, add: out && managesChannel() && !isArchived() });
   }
-  // A bot with several computers gets the message on each. It is one bot all the same: what is furthest on counts, and
-  // the others are told of inside.
-  const bots = [], ofBot = new Map(), on = (b) => FURTHEST.indexOf(b.cls === "ok" ? "ok" : b.group);
+  const ofBot = new Map();
   for (const b of found) { const id = b.agentId ?? b.key; ofBot.set(id, [...ofBot.get(id) ?? [], b]); }
-  for (const same of ofBot.values()) {
-    const [first, ...others] = same.sort((a, b) => on(a) - on(b));
-    for (const b of others) for (const at of ["body", "steps"]) first[at] = [first[at], el("div", { class: "hint" }, b.conn && first.conn ? t("chain.other", { what: b.summary }) : b.summary), b[at]].flat();
-    bots.push(first);
+  if (ofBot.size > 1) {
+    const bots = [...ofBot.values()].map((same) => asOne(same));
+    return { chain: el("div", { class: "chain" }, boxOf(msg, bots)), agents: bots.map((b) => b.agentId) };
   }
-  if (bots.length > 1) return { chain: el("div", { class: "chain" }, boxOf(msg, bots)), agents: bots.map((b) => b.agentId) };
-  const [bot] = bots;
-  if (bot.seen) return { eyes: eyesOf(msg, bot) };
-  S.openSteps.delete(`${msg.id}|eyes`); // what it had open is over with it
-  return { chain: el("div", { class: "chain" }, lineOf(bot)) };
+  const eyes = found.filter((b) => b.seen).sort((a, b) => SEEN.indexOf(a.seen) - SEEN.indexOf(b.seen)), own = (b) => HELP.includes(b.group) || b.cls in ASKED;
+  const lines = found.filter((b) => !b.seen).sort((a, b) => own(a) - own(b)); // those that are fine first
+  if (!eyes.length) S.openSteps.delete(`${msg.id}|eyes`); // what it had open is over with it
+  return { eyes: eyes.length ? eyesOf(msg, eyes) : null, chain: lines.length ? el("div", { class: "chain" }, lines.map((b) => lineOf(b))) : null };
 }
+// Among several, a bot with several computers, which gets the message on each, is one bot all the same: what is furthest
+// on counts, and the others are told of inside. When its time ran out the hub names no computer, and that counts unless
+// something came after it.
 const FURTHEST = ["ok", "asks", "work", "done", "wait", "away", "stuck", "fail"];
+function asOne(same) {
+  const was = same.map((b) => b.key), [key] = was;
+  const on = (b) => FURTHEST.indexOf(b.cls === "ok" ? "ok" : b.cls === "expired" ? "done" : b.group);
+  const late = same.find((b) => b.overdue && same.every((x) => x === b || (x.last.id < b.last.id && !(x.answered > b.last.at))));
+  const [first, ...others] = same.sort((a, b) => (b === late) - (a === late) || on(a) - on(b));
+  for (const b of others) for (const at of ["body", "steps"]) first[at] = [first[at], el("div", { class: "hint" }, b.conn && first.conn ? t("chain.other", { what: b.summary }) : b.summary), b[at]].flat();
+  // Its row is the same one whichever computer counts, so that it stays open and keeps the keyboard.
+  for (const k of was) if (k !== key && S.openSteps.delete(k)) S.openSteps.add(key);
+  return { ...first, key, was };
+}
 // A line about one bot, which opens what is known of it.
 // among: it is in the box for several, under a heading that says already whether it failed.
 function lineOf(bot, among) {
@@ -633,14 +650,13 @@ const ADDS = 2; // so many buttons at most under a closed box: with more, it say
 function boxOf(msg, bots) {
   const key = stillOpen(msg, bots), rank = (b) => b.add ? -2 : WITHIN.indexOf(b.seen ?? b.cls);
   const groups = GROUPS.map((name) => ({ name, bots: bots.filter((b) => b.group === name).sort((a, b) => rank(a) - rank(b)) })).filter((g) => g.bots.length);
-  const forMe = (b) => S.approvals.some((a) => a.status === "pending" && S.messages.some((m) => m.id === a.request_message_id && m.sender_agent_id === b.agentId)
-    && (S.decides || a.approver_ids?.includes(S.session.user.id)));
-  const says = (g) => g.name === "away" ? t("health.away").toLowerCase() : t(`box.${g.name === "asks" && g.bots.every(forMe) ? "asks.you" : g.name}`), many = t("box.bots", { n: bots.length }), [first] = groups, only = groups.length === 1;
+  const forMe = (b) => S.approvals.some((a) => a.request_message_id === b.ask && (S.decides || a.approver_ids?.includes(S.session.user.id)));
+  const says = (g) => t(`box.${g.name === "asks" && g.bots.every(forMe) ? "asks.you" : g.name}`), many = t("box.bots", { n: bots.length }), [first] = groups, only = groups.length === 1;
   const words = (g, text) => HELP.includes(g.name) ? el("b", { class: g.name }, text) : text;
   // More than three would take a third line on a phone. Closed or open, it says the same.
-  const quiet = groups.filter((g) => !HELP.includes(g.name)), counted = groups.length < 4 || quiet.length < 2 ? groups : [...groups.filter((g) => HELP.includes(g.name)), { name: "rest", bots: quiet.flatMap((g) => g.bots) }];
+  const quiet = groups.filter((g) => !HELP.includes(g.name)), counted = groups.length < 4 || !quiet.length ? groups : [...groups.filter((g) => HELP.includes(g.name)), { name: "rest", bots: quiet.flatMap((g) => g.bots) }];
   const total = only ? [el("b", {}, many), " ", words(first, says(first))]
-    : [el("b", {}, many, t("box.colon")), counted.map((g, i) => [i ? " · " : null, words(g, t("box.count", { n: g.bots.length, state: says(g) }))])];
+    : [el("b", {}, many, t("box.colon")), counted.map((g, i) => [i ? " · " : null, words(g, t("box.count", { n: g.bots.length, state: g.name === "away" ? t("box.away.short") : says(g) }))])];
   const mark = first.name === "asks" ? "asks i i-user" : HELP.includes(first.name) ? `${first.name} i i-alert` : groups.some((g) => ["work", "wait"].includes(g.name)) ? "busy" : null;
   const inside = groups.map((g) => {
     const lines = g.bots.map((b) => lineOf(b, true)), state = g.name === "wait" ? t("box.wait.head") : says(g);
@@ -661,27 +677,28 @@ function boxOf(msg, bots) {
 }
 // What was open when there was one bot is still in sight when there are several.
 function stillOpen(msg, bots) {
-  const key = `${msg.id}|box`, was = [`${msg.id}|eyes`, ...bots.map((b) => `${b.key}|alone`)];
+  const key = `${msg.id}|box`, was = [`${msg.id}|eyes`, ...bots.flatMap((b) => b.was.map((k) => `${k}|alone`))];
   if (was.some((k) => S.openSteps.has(k))) S.openSteps.add(key);
   for (const k of was) S.openSteps.delete(k);
   return key;
 }
 // What the 👀 under a message has more than another emoji while the one bot it calls has it: `badge`, at its corner, says
 // what a picture can (three dots while it is at work, a clock while it answers later, nothing once it has only seen it),
-// and `button`, a button of its own beside the names, shows in `all` how it is doing.
-function eyesOf(msg, bot) {
-  const key = `${msg.id}|eyes`, id = `eyes-${msg.id}`, state = t(`seen.${bot.seen}`), own = [bot.key, `${bot.key}|alone`];
-  if (S.openSteps.has(own[1])) S.openSteps.add(key); // it was open as a line
-  const open = S.openSteps.has(key), name = botName(bot.agentId);
-  const all = el("div", { class: "eyes-all", id, hidden: !open }, el("div", {}, el("b", {}, name), " ", state, bot.body));
-  const button = el("button", { type: "button", class: "eyes-open", "data-key": key, "aria-expanded": String(open), "aria-controls": id, "aria-label": t("seen.show", { who: `${name} ${state}` }), title: t("steps.show"), onclick: () => {
+// and `button`, a button of its own beside the names, shows in `all` how it is doing. seen: that, for each of its computers.
+function eyesOf(msg, seen) {
+  const key = `${msg.id}|eyes`, id = `eyes-${msg.id}`, own = seen.flatMap((b) => [b.key, `${b.key}|alone`]), has = (x) => seen.some((b) => b.seen === x);
+  if (seen.some((b) => S.openSteps.has(`${b.key}|alone`))) S.openSteps.add(key); // it was open as a line
+  const open = S.openSteps.has(key), name = botName(seen[0].agentId);
+  const all = el("div", { class: "eyes-all", id, hidden: !open }, seen.map((b) => el("div", {}, el("b", {}, name), " ", t(`seen.${b.seen}`), b.body)));
+  const who = SEEN.filter(has).map((x) => `${name} ${t(`seen.${x}`)}`).join(t("list.semi"));
+  const button = el("button", { type: "button", class: "eyes-open", "data-key": key, "aria-expanded": String(open), "aria-controls": id, "aria-label": t("seen.show", { who }), title: t("steps.show"), onclick: () => {
     const opens = all.hidden;
     all.hidden = !opens; button.setAttribute("aria-expanded", String(opens));
     if (opens) return S.openSteps.add(key);
     for (const k of [key, ...own]) S.openSteps.delete(k);
   } });
-  const badge = bot.seen === "work" ? el("span", { class: "badge busy" }, el("span"), el("span"), el("span")) : bot.seen === "later" ? el("span", { class: "badge later" }) : null;
-  return { all, badge, button, agents: [bot.agentId] };
+  const badge = has("work") ? el("span", { class: "badge busy" }, el("span"), el("span"), el("span")) : has("later") ? el("span", { class: "badge later" }) : null;
+  return { all, badge, button, agents: [seen[0].agentId] };
 }
 
 // The bots at work on an answer right now, the first to start first. Only what

@@ -2222,7 +2222,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   say("the button adds the bot", await until(() => p.calls.some((r) => r.method() === "POST" && r.url().includes("/rest/v1/channel_members") && r.postData().includes('"b2"'))), p.calls.map((r) => r.method()).join());
   say("two that wait: one sentence, and no heading says it again", await flat($('[data-id="two"] .box > summary')) === (zh ? "2 個 bot 正常等待" : "2 bots waiting as usual") && !await $('[data-id="two"] .group-head').count(), await flat($('[data-id="two"] .chain')));
 
-  const other = $('[data-id="moved"] .box'), sum = other.locator(":scope > summary"), gone = other.locator(".group.away"), all = zh ? "6 個 bot：1 個等你核准 · 1 個卡住 · 1 個失敗 · 1 個在別處使用 · 2 個不用處理" : "6 bots: 1 to approve · 1 stuck · 1 failed · 1 used elsewhere · 2 fine";
+  const other = $('[data-id="moved"] .box'), sum = other.locator(":scope > summary"), gone = other.locator(".group.away"), all = zh ? "6 個 bot：1 個等你核准 · 1 個卡住 · 1 個失敗 · 1 個在別處 · 2 個不用處理" : "6 bots: 1 to approve · 1 stuck · 1 failed · 1 elsewhere · 2 fine";
   await sum.scrollIntoViewIfNeeded();
   const high = await sum.locator("span:not(.icon)").evaluate((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
   say("one that is used in another workspace is counted by itself, with those that need someone, and the line is no higher for it", await flat(sum) === all && high <= (phone ? 2 : 1), [await flat(sum), high]);
@@ -2231,6 +2231,68 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   say("open, it is after the ones that failed, on their kind of tint, and says why", (await other.locator(".group").evaluateAll((l) => l.map((n) => n.classList[1]).join())) === "asks,stuck,fail,away,work,wait"
     && await gone.evaluate((n) => getComputedStyle(n).backgroundColor === getComputedStyle(n.parentNode.querySelector(".group.stuck")).backgroundColor) && (await flat(gone)).endsWith(zh ? "在別處使用（1） @moved 已改到別的工作區使用，換回來才會收到" : "Used elsewhere (1) @moved now used in another workspace, gets this once switched back"), await flat(gone));
   await shot(b, `several-${size}-${locale}-away-open`);
+});
+
+// The longest a closed one gets on a phone: every three ways of doing, which are all named, and all seven. Any other mix says less.
+for (const width of [320, 390]) for (const locale of ["zh-TW", "en-US"]) await part(`several bots, ${width} wide, ${locale}`, { ...PHONE, viewport: { width, height: 740 }, locale }, async (b) => {
+  const { $, p } = b, T = p.tables, zh = locale === "zh-TW", say = (what, ...rest) => check(`several bots, ${width} wide, ${locale}: ${what}`, ...rest), KINDS = ["asks", "stuck", "fail", "away", "work", "wait", "done"];
+  const [agent, conn, member] = [T.agents[1], T.connectors[1], T.channel_members[1]], base = { ...T.messages[0], attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 };
+  for (const x of ["agents", "connectors", "channel_members", "message_reactions", "approvals", "message_state_log", "messages"]) T[x] = [];
+  T.workspace_members[0].role = "member"; p.hub = { "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: "u2" } }) }; // an owner decides on every request
+  const many = (kind) => ["work", "wait", "done"].includes(kind) ? 10 : 1, old = { capabilities: ["mcp"], version: null, status: "offline", last_heartbeat_at: iso(900), last_poll_at: iso(900), away_since: iso(600) };
+  const step = (message_id, id, state, x) => T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: CH, connector_id: `k-${id}`, state, reason_code: null, detail: {}, at: iso(30), ...x });
+  for (const kind of KINDS) for (let n = 0; n < many(kind); n++) {
+    const id = `${kind}${n}`, at = iso(kind === "stuck" ? 9000 : 3);
+    T.agents.push({ ...agent, id, handle: id, display_name: id }); T.channel_members.push({ ...member, id: `g-${id}`, agent_id: id });
+    T.connectors.push({ ...conn, id: `k-${id}`, agent_id: id, last_heartbeat_at: at, last_poll_at: at, ...kind === "away" && old });
+  }
+  const threes = KINDS.flatMap((x, i) => KINDS.slice(i + 1).flatMap((y, j) => KINDS.slice(i + j + 2).map((z) => [x, y, z])));
+  const mixes = [...threes, KINDS].flatMap((kinds) => kinds.includes("asks") ? [[kinds, U], [kinds, "u2"]] : [[kinds]]);
+  for (const [i, [kinds, who]] of mixes.entries()) {
+    const m = `mix${i}`;
+    T.messages.push({ ...base, id: m, body: "@all", created_at: iso(900 - i) });
+    for (const kind of kinds) for (let n = 0; n < many(kind); n++) {
+      const id = `${kind}${n}`; step(m, id, "dispatched");
+      if (kind === "fail") step(m, id, "failed", { reason_code: "hop_limit" });
+      if (kind === "work") step(m, id, "processing");
+      if (kind === "done") step(m, id, "replied");
+      if (kind === "asks") step(m, id, "replied", { detail: { no_reply: true } });
+    }
+    if (!who) continue;
+    T.messages.push({ ...base, id: `ask${i}`, type: "approval_request", sender_kind: "agent", sender_agent_id: "asks0", sender_user_id: null, body: "?", reply_to_id: m, created_at: iso(300 - i) });
+    T.approvals.push({ id: `ap${i}`, request_message_id: `ask${i}`, action_summary: "?", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [who] });
+  }
+  await enter(b); await settled($);
+  const seen = await $("#messages").evaluate((box) => [...box.querySelectorAll("details.box > summary > span:not(.icon)")].map((n) => ({ says: n.textContent, lines: Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)) })));
+  const longest = zh ? ["34 個 bot：1 個等你核准 · 1 個卡住 · 1 個失敗 · 1 個在別處 · 30 個不用處理", "34 個 bot：1 個等核准 · 1 個卡住 · 1 個失敗 · 1 個在別處 · 30 個不用處理"]
+    : ["34 bots: 1 to approve · 1 stuck · 1 failed · 1 elsewhere · 30 fine", "34 bots: 1 to be approved · 1 stuck · 1 failed · 1 elsewhere · 30 fine"];
+  say("all seven ways at once: each that needs someone is named", seen.slice(-2).map((x) => x.says).join("|") === longest.join("|"), seen.slice(-2));
+  say("whatever they are doing, two lines at most", seen.length === mixes.length && seen.every((x) => x.lines <= 2), [seen.length, mixes.length, seen.filter((x) => x.lines > 2)]);
+  const last = $(`[data-id="mix${mixes.length - 2}"]`); await last.evaluate((n) => n.scrollIntoView({ block: "center" }));
+  say("nothing sticks out", !(await misplaced($)).length, await misplaced($));
+  await shot(b, `several-${width}-${locale}-longest`);
+});
+
+// Two that one press adds: once the first is in, the button of the second stands where its own was.
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`several bots, two to add, ${size}`, options, async (b) => {
+  const { page, $, p } = b, T = p.tables, say = (what, ...rest) => check(`several bots, two to add, ${size}: ${what}`, ...rest), ids = T.channel_members.filter((m) => m.agent_id).map((m) => m.agent_id).slice(0, 2);
+  T.messages = [{ ...T.messages[0], id: "two", attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: "u2", hop: 0, body: "@all", created_at: iso(5) }];
+  T.message_state_log = ids.map((agent_id, i) => ({ id: i + 1, message_id: "two", channel_id: CH, connector_id: null, state: "failed", reason_code: "not_in_channel", detail: { agent_id }, at: iso(4) }));
+  const gone = T.channel_members.filter((m) => ids.includes(m.agent_id)); T.channel_members = T.channel_members.filter((m) => !gone.includes(m));
+  await enter(b); await settled($);
+  const adds = $('[data-id="two"] .adds button'), sent = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/rest/v1/channel_members")).map((r) => r.postDataJSON().agent_id).join(), at = (n) => n.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  const [x, y] = await at(adds.first()), press = () => size === "phone" ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+  await page.clock.setFixedTime(Date.now()); // the second press comes right after, however slow this computer is
+  await press();
+  say("the first one is added", await until(() => sent() === ids[0]), sent());
+  T.channel_members.push(gone.find((m) => m.agent_id === ids[0])); tell(p, "UPDATE", "two");
+  await until(async () => await adds.count() === 1);
+  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".adds button")?.dataset.key, [x, y]);
+  say("then the button of the other stands there", under?.includes(ids[1]), under);
+  await press(); await page.waitForTimeout(300);
+  say("a second press right away adds no other", sent() === ids[0], sent());
+  await page.clock.setFixedTime(Date.now() + 2000); await press();
+  say("and one a little later does", await until(() => sent() === ids.join()), sent());
 });
 
 for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {

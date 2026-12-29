@@ -26,6 +26,7 @@ export default {
     "what.url": "網址",
     "what.channel": "頻道名稱",
     "list.comma": "、",
+    "list.semi": "；",
     "retry": "再試一次",
 
     // ---- sign in ----
@@ -1183,6 +1184,8 @@ export default {
     "box.asks": "等核准",
     "box.stuck": "卡住",
     "box.fail": "失敗",
+    "box.away": "在別處使用",
+    "box.away.short": "在別處",
     "box.work": "處理中",
     "box.wait": "正常等待",
     "box.wait.head": "正常等待，不用處理",
