@@ -234,7 +234,7 @@ T.channels[0].archived_at = null; await reread();
 check("also when someone else restores the last one: it says that there are none", $("settings-sheet").open && !rows().length && !$("archived-none").hidden && $("archived-open").hidden, rows());
 
 // ---- reading an archived one ----
-await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = [{ id: 1, message_id: "t1", connector_id: "k1", state: "failed", reason_code: "channel_archived", detail: { agent_id: "a1" }, at: iso(500) }, { id: 2, message_id: "t1", connector_id: null, state: "replied", detail: { agent_id: "a1", no_reply: true }, at: iso(490) }]; });
+await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = [{ id: 1, message_id: "t2", connector_id: "k1", state: "failed", reason_code: "channel_archived", detail: { agent_id: "a1" }, at: iso(500) }, { id: 2, message_id: "t1", connector_id: null, state: "replied", detail: { agent_id: "a1", no_reply: true }, at: iso(490) }]; });
 await openArchived(); $("archived-list").querySelector("button").click(); await wait(100);
 check("pressing its name opens it", title() === "# trip" && !$("settings-sheet").open && $("messages").textContent.includes("t1 說的話"), title());
 check("it says that it can only be read, in place of the message box", $("composer").hidden && !$("archived-note").hidden && $("archived-note").textContent.includes("這個頻道已封存，只能看") && $("channel-sub").textContent === "已封存", $("archived-note").textContent);
