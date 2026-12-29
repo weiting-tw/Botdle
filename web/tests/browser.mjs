@@ -1752,7 +1752,7 @@ function busy(p) {
   for (const k of ["k1", "k2"]) for (const s of ["dispatched", "replied"]) step("m7", k, s);
   step("m7", "k5", "failed", { reason_code: "not_in_channel" }); // a button that adds it
   step("m7", "k3", "dispatched"); // a command to copy
-  step("m13", "k2", "dispatched"); step("m10", "k1", "replied");
+  step("m13", "k2", "dispatched"); step("m10", "k1", "replied", { detail: { no_reply: true, reaction: "👀" } }); // one bot: 👀 with an arrow
   step("m5", "k1", "replied", { detail: { no_reply: true } }); step("m5", "k2", "replied", { detail: { no_reply: true, reaction: "👀" } }); // seen, and "I answer later"
   message_reactions.push({ message_id: "m5", channel_id: CH, emoji: "👀", agent_id: "a2", user_id: null, created_at: iso() });
   for (let i = 0; i < 51; i++) audit_log.push({ id: i + 1, workspace_id: WS, at: iso(i * 60), actor_kind: "user", actor_user_id: U, action: "channel.paused", target_type: "channel", target_id: CH, detail: {} });
@@ -2061,20 +2061,16 @@ const misplaced = ($) => $("#messages").evaluate((box) => {
     return [buttons.some((r) => r.left < room.left || r.right > room.right || r.width < 30 || r.height < 30) && "off the screen, or squeezed", buttons.some((r, i) => buttons.some((o, j) => j > i && on(r, o))) && "on each other", buttons.some((r) => rest.some((o) => on(r, o))) && "on something else"].filter(Boolean).map((x) => `${li.dataset.id}: ${x}`);
   })];
 });
-// ---- 👀: one for the bots that have a message and the people who pressed it ----
+// ---- 👀: one for the bot that has a message and the people who pressed it ----
 for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) await part(`👀, ${size}, ${locale}`, { ...options, locale, reducedMotion: "no-preference" }, async (b) => {
   const { page, $, p } = b, say = (what, ...rest) => check(`👀, ${size}, ${locale}: ${what}`, ...rest), zh = locale === "zh-TW", T = p.tables;
-  T.agents.push({ ...T.agents[1], id: "a3", handle: "writer", display_name: "Writer" });
-  T.connectors.push({ ...T.connectors[1], id: "k3", agent_id: "a3", last_heartbeat_at: iso(9000), last_poll_at: iso(9000) });
-  T.channel_members.push({ ...T.channel_members[1], id: "g-a3", agent_id: "a3" });
-  const base = { ...T.messages[0], attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 }, more = (id, ago, x) => T.messages.push({ ...base, id, body: "@scout @coder @writer 看一下", created_at: iso(ago), ...x });
+  const base = { ...T.messages[0], attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 }, more = (id, ago, x) => T.messages.push({ ...base, id, body: "@scout 看一下", created_at: iso(ago), ...x });
   T.messages = T.messages.filter((m) => m.id === "m1");
   more("mine", 60); more("theirs", 50, { sender_user_id: "u2" }); more("still", 40);
   T.message_state_log = [];
   const step = (message_id, connector_id, state, x) => T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(30), ...x });
   for (const id of ["mine", "theirs"]) {
-    for (const k of ["k1", "k2"]) step(id, k, "dispatched");
-    step(id, "k1", "processing"); step(id, "k2", "replied", { detail: { no_reply: true } }); step(id, "k3", "failed", { reason_code: "model_auth_failed" });
+    step(id, "k1", "dispatched"); step(id, "k1", "processing");
     for (const [emoji, agent_id] of [["🎉", "a1"], ["👌", "a2"], ["👍", "a1"], ["👍", "a2"]]) T.message_reactions.push({ message_id: id, channel_id: CH, emoji, agent_id, user_id: null, created_at: iso() });
   }
   step("still", "k1", "dispatched");
@@ -2083,12 +2079,11 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   const looks = (id) => row(id).locator(":scope > .acts").evaluate((n) => [...n.querySelectorAll(".reaction")].map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return { eyes: x.matches(".eyes"), top: r.top, high: r.height, same: [c.fontSize, c.fontWeight, c.color, c.backgroundColor, c.border, c.borderRadius].join(), name: (x.querySelector("[data-emoji]") ?? x).lastElementChild.getBoundingClientRect().left - r.left }; }));
   for (const id of ["mine", "theirs"]) {
     const [first, second, ...others] = await looks(id);
-    say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && Math.abs(second.top - first.top - (size === "wide" ? 0 : first.high + 10)) < .1 && Math.abs(first.high - second.high) < .1 && first.same === second.same && Math.abs(first.name - second.name) < .1, [first, second]);
+    say(`${id}: it is the first of the emoji and wraps with them, as high as the others and like them`, first.eyes && !second.eyes && others.length === 2 && [0, ...size === "wide" ? [] : [first.high + 10]].some((x) => Math.abs(second.top - first.top - x) < .1) && Math.abs(first.high - second.high) < .1 && first.same === second.same && Math.abs(first.name - second.name) < .1, [first, second]);
   }
   say("nothing is off the screen or lies on something", !(await misplaced($)).length, await misplaced($));
-  say("the one that failed keeps its line, with the reason", /@writer .*(登入不了它用的 AI|sign in to its AI)/.test(await row("mine").locator(".chain > .fail summary").innerText()) && !(await eyes("mine").innerText()).includes("@writer"), await row("mine").innerText());
-  const [hears, does] = zh ? ["👀：@scout、@coder", "看細節：@scout 處理中；@coder 看過了"] : ["👀: @scout, @coder", "Show details: @scout working on it; @coder read it"];
-  say("two buttons, and a screen reader hears which is which: who is in it, and how each one is doing", await row("mine").getByRole("button", { name: hears, exact: true, pressed: false }).count() === 1 && await row("mine").getByRole("button", { name: does, exact: true, expanded: false }).count() === 1, await eyes("mine").innerHTML());
+  const [hears, does] = zh ? ["👀：@scout", "看細節：@scout 處理中"] : ["👀: @scout", "Show details: @scout working on it"];
+  say("two buttons, and a screen reader hears which is which: who is in it, and how it is doing", await row("mine").getByRole("button", { name: hears, exact: true, pressed: false }).count() === 1 && await row("mine").getByRole("button", { name: does, exact: true, expanded: false }).count() === 1, await eyes("mine").innerHTML());
   // Side by side in one frame: neither takes a press that is meant for the other, and the ring of each is all in sight.
   const parts = () => eyes("mine").evaluate((n) => {
     n.scrollIntoView({ block: "center" });
@@ -2110,14 +2105,14 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   const sent = () => p.calls.filter((r) => r.method() !== "GET" && r.url().includes("/rest/v1/message_reactions"));
   await arrow("mine").click();
   const says = (await about("mine").innerText()).replace(/\s+/g, " ");
-  say("the arrow shows each bot, its state and its steps, under the row and above the line of the one that failed", (zh ? /^@scout 處理中 已送出 [\d:]+ 處理中 [\d:]+ @coder 看過了 已送出 [\d:]+ 看過了，沒有回覆 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.* @coder read it Sent [\d:]+.* Read, no reply [\d:]+/).test(says)
-    && await row("mine").evaluate((n) => { const [acts, all, chain] = [":scope > .acts", ".eyes-all", ".chain"].map((s) => n.querySelector(s).getBoundingClientRect()); return acts.bottom <= all.top && all.bottom <= chain.top && all.left >= 0 && all.right <= innerWidth; }), says);
+  say("the arrow shows the bot, its state and its steps, under the row", (zh ? /^@scout 處理中 已送出 [\d:]+ 處理中 [\d:]+$/ : /^@scout working on it Sent [\d:]+.* Working [\d:]+.*$/).test(says)
+    && await row("mine").evaluate((n) => { const [acts, all] = [":scope > .acts", ".eyes-all"].map((s) => n.querySelector(s).getBoundingClientRect()); return acts.bottom <= all.top && all.left >= 0 && all.right <= innerWidth; }), says);
   await shot(b, `eyes-${size}-${locale}-open`);
   await page.waitForTimeout(500);
   say("and sends nothing", !sent().length, sent().map((r) => r.method()));
   // The names add one's own to the same 👀, as in any other emoji, and nobody else's is touched.
   const us = (id) => names(id).locator("> :last-child").innerText(), ones = async (id) => (await row(id).locator(".acts .emoji").allInnerTexts()).filter((x) => x.startsWith("👀")).length, you = zh ? "你、" : "You, ", others = () => T.message_reactions.filter((r) => r.user_id !== U).length, had = others();
-  const pressed = async (id) => [await us(id), await names(id).getAttribute("aria-pressed"), await ones(id)].join("|"), pair = zh ? "@scout、@coder" : "@scout, @coder", on = `${you}${pair}|true|1`, off = `${pair}|false|1`;
+  const pressed = async (id) => [await us(id), await names(id).getAttribute("aria-pressed"), await ones(id)].join("|"), pair = "@scout", on = `${you}${pair}|true|1`, off = `${pair}|false|1`;
   await names("mine").click();
   say("the names add one's own to it", await until(async () => await pressed("mine") === on) && await until(() => sent().length === 1) && sent()[0].method() === "POST" && await about("mine").isVisible(), [await pressed("mine"), sent().length]);
   const blue = (id) => row(id).locator(":scope > .acts").evaluate((n, id) => { const like = n.appendChild(document.createElement("button")); like.className = "reaction"; like.ariaPressed = "true"; const [a, b] = [like, n.querySelector(".eyes")].map((x) => { const c = getComputedStyle(x); return [c.borderColor, c.backgroundColor, c.color].join(); }); like.remove(); return [a, b]; });
@@ -2135,11 +2130,11 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   await page.keyboard.press("Space"); const shut = await about("mine").isHidden(); await page.keyboard.press("Enter"); await page.waitForTimeout(300);
   say("Tab leads on to the arrow, which has a ring and closes and opens with the keyboard, and sends nothing", next && ring && shut && await about("mine").isVisible() && sent().length === 4, [next, ring, shut, sent().length]);
 
-  // Drawn anew: it stays open, and the keyboard stays on it. All have seen it: no badge, and nothing in it moves.
+  // Drawn anew: it stays open, and the keyboard stays on it. It has only seen it: no badge, and nothing in it moves.
   await arrow("mine").focus(); const [was] = await looks("mine");
   step("mine", "k1", "replied", { detail: { no_reply: true } }); tell(p, "UPDATE", "mine");
   const calmed = await until(async () => !await eyes("mine").locator(".badge").count()), [now] = await looks("mine");
-  say("seen by all: the badge is gone, and the names and the height stay", calmed && now.high === was.high && now.name === was.name, [was, now]);
+  say("only seen: the badge is gone, and the names and the height stay", calmed && now.high === was.high && now.name === was.name, [was, now]);
   say("drawn anew, it is still open, with the keyboard on it", await about("mine").isVisible() && await arrow("mine").evaluate((n) => n === document.activeElement && n.getAttribute("aria-expanded") === "true"));
   await page.keyboard.press("Enter"); say("the keyboard closes it", await about("mine").isHidden());
   // A line gives way to it, and it gives way to a line.
@@ -2148,14 +2143,165 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   await arrow("still").focus(); step("still", "k1", "replied"); tell(p, "UPDATE", "still"); await row("still").locator(".chain .ok").waitFor();
   say("when it comes and goes, the message grows by a few pixels at most", chip - line <= 8 && !await eyes("still").count(), [line, chip, await high()]);
   say("once it is gone, the keyboard is at what came in its place", await row("still").locator(".chain summary").evaluate((n) => n === document.activeElement));
-  // The bots answer: their names go, and one's own stays, a 👀 like any other emoji, in its place.
+  // The bot answers: its name goes, and one's own stays, a 👀 like any other emoji, in its place.
   await names("mine").click(); await until(async () => await pressed("mine") === on); await arrow("mine").focus();
   const left = async () => (await looks("mine"))[0], placed = await left();
-  for (const k of ["k1", "k2"]) step("mine", k, "replied", { detail: {}, at: iso(-5) }); T.message_state_log = T.message_state_log.filter((l) => l.message_id !== "mine" || !l.detail.no_reply); tell(p, "UPDATE", "mine");
+  step("mine", "k1", "replied", { detail: {}, at: iso(-5) }); T.message_state_log = T.message_state_log.filter((l) => l.message_id !== "mine" || !l.detail.no_reply); tell(p, "UPDATE", "mine");
   const alone = await until(async () => !await arrow("mine").count()), plain = await left();
-  say("the bots have answered: one's own 👀 stays, without an arrow, a badge or anything open", alone && await pressed("mine") === `${zh ? "你" : "You"}|true|1` && !await row("mine").locator(".badge, .eyes-all").count() && await names("mine").evaluate((n) => n.matches(".reaction")), await row("mine").innerText());
+  say("the bot has answered: one's own 👀 stays, without an arrow, a badge or anything open", alone && await pressed("mine") === `${zh ? "你" : "You"}|true|1` && !await row("mine").locator(".badge, .eyes-all").count() && await names("mine").evaluate((n) => n.matches(".reaction")), await row("mine").innerText());
   say("it looks as before and did not move up or down, and the keyboard is on it", plain.same === placed.same && Math.abs(plain.high - placed.high) < .1 && Math.abs(plain.name - placed.name) < .1 && await at(names("mine")), [placed, plain]);
   await names("mine").click(); say("taken back, it is gone", await until(async () => !await ones("mine")), await row("mine").innerText());
+});
+
+// ---- several bots: one line under the message, which opens a group for each way they are doing ----
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const locale of ["zh-TW", "en-US"]) await part(`several bots, ${size}, ${locale}`, { ...options, locale, reducedMotion: "reduce" }, async (b) => {
+  const { page, $, p } = b, say = (what, ...rest) => check(`several bots, ${size}, ${locale}: ${what}`, ...rest), zh = locale === "zh-TW", phone = size === "phone", T = p.tables;
+  const [agent, conn, member] = [T.agents[1], T.connectors[1], T.channel_members[1]], base = { ...T.messages[0], attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 };
+  for (const x of ["agents", "connectors", "channel_members", "message_reactions", "approvals", "message_state_log"]) T[x] = [];
+  const step = (message_id, n, state, x) => T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: CH, connector_id: `k${n}`, state, reason_code: null, detail: {}, at: iso(30), ...x });
+  // 24 bots, some of each kind: 12 for its approval, 1 and 2 stuck, 3 failed, 4 to 6 at work, 7 to 17 waiting, the rest done.
+  const handle = (n) => n === 9 ? "a-bot-with-quite-a-long-name-32ch" : `helper-${n}`, away = { last_heartbeat_at: iso(9000), last_poll_at: iso(9000) };
+  for (let n = 0; n < 24; n++) {
+    T.agents.push({ ...agent, id: `b${n}`, handle: handle(n), display_name: handle(n) }); T.connectors.push({ ...conn, id: `k${n}`, agent_id: `b${n}`, last_heartbeat_at: iso(3), last_poll_at: iso(3), ...n === 1 && away });
+    if (n !== 2) T.channel_members.push({ ...member, id: `g${n}`, agent_id: `b${n}` });
+    step("all", n, "dispatched");
+  }
+  step("all", 0, "replied", { detail: { no_reply: true } }); step("all", 2, "accepted"); step("all", 3, "failed", { reason_code: "hop_limit" });
+  for (const n of [4, 5, 6]) step("all", n, "processing");
+  for (let n = 18; n < 24; n++) step("all", n, "replied", { at: iso(20) });
+  for (const n of [4, 5]) step("two", n, "dispatched");
+  // One of every kind that needs someone, with one whose assistant is used in another workspace now.
+  T.agents.push({ ...agent, id: "b24", handle: "moved", display_name: "moved" }); T.channel_members.push({ ...member, id: "g24", agent_id: "b24" });
+  T.connectors.push({ ...conn, id: "k24", agent_id: "b24", capabilities: ["mcp"], version: null, status: "offline", last_heartbeat_at: iso(900), last_poll_at: iso(900), away_since: iso(600) });
+  step("moved", 0, "replied", { detail: { no_reply: true } }); step("moved", 3, "failed", { reason_code: "hop_limit" }); step("moved", 4, "processing"); for (const n of [1, 5, 24]) step("moved", n, "dispatched");
+  T.messages = [{ ...base, id: "all", body: "@all 大家好", created_at: iso(60) }, { ...base, id: "ask", type: "approval_request", sender_kind: "agent", sender_agent_id: "b0", sender_user_id: null, body: "買雲端空間", reply_to_id: "all", created_at: iso(25) }, { ...base, id: "two", body: "@helper-4 @helper-5", created_at: iso(10) }];
+  T.messages.push({ ...base, id: "moved", body: "@all 還有誰在", created_at: iso(9) }, { ...T.messages[1], id: "ask2", reply_to_id: "moved", created_at: iso(8) });
+  T.approvals = ["ask", "ask2"].map((id) => ({ id: `ap-${id}`, request_message_id: id, action_summary: "買雲端空間", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [] }));
+  T.message_reactions = [{ message_id: "all", channel_id: CH, emoji: "👀", agent_id: "b4", user_id: null, created_at: iso(20) }, { message_id: "all", channel_id: CH, emoji: "👀", agent_id: null, user_id: "u2", created_at: iso(20) }];
+  await enter(b); await settled($);
+  const row = $('[data-id="all"]'), box = row.locator(":scope > .chain > details.box"), line = box.locator(":scope > summary"), rows = box.locator(".target"), add = row.locator(".adds button");
+  const flat = async (n) => (await n.innerText()).replace(/\s+/g, " ").trim(), says = zh ? "24 個 bot：1 個等你核准 · 2 個卡住 · 1 個失敗 · 20 個不用處理" : "24 bots: 1 to approve · 2 stuck · 1 failed · 20 fine";
+  say("one line says how many there are, and how many of them need someone", await flat(line) === says, await flat(line));
+  const lines = () => line.evaluate((n) => { const text = n.querySelector("span:not(.icon)"), c = getComputedStyle(text); return Math.round(text.getBoundingClientRect().height / parseFloat(c.lineHeight)); });
+  say("... two lines of it at most, though there are 24", await lines() <= (phone ? 2 : 1), await lines());
+  say("closed, it is as wide as what it says, and nothing of it is off the screen", !await rows.filter({ visible: true }).count() && !(await misplaced($)).length && await box.evaluate((n) => { const a = n.getBoundingClientRect(), m = n.closest(".msg").getBoundingClientRect(); return a.left >= m.left - .5 && a.right <= m.right + .5; }), await misplaced($));
+  say("a person's 👀 stays an emoji like any other, without the bots and without an arrow", (await row.locator(":scope > .acts [data-emoji]").allInnerTexts()).length === 1 && !(await flat(row.locator(":scope > .acts"))).includes("@") && !await row.locator(".eyes, .badge").count(), await flat(row.locator(":scope > .acts")));
+  say("what one press solves is in sight", await add.isVisible() && await flat(add) === (zh ? "把 @helper-2 加進這個頻道" : "Add @helper-2 to this channel"), await add.allInnerTexts());
+  await shot(b, `several-${size}-${locale}`);
+  const told = async () => { const { nodes } = await (await page.context().newCDPSession(page)).send("Accessibility.getFullAXTree"); return nodes.filter((n) => n.properties?.some((x) => x.name === "expanded")).map((n) => [n.name?.value.replace(/\s+/g, " ").trim(), n.properties.find((x) => x.name === "expanded").value.value]).find(([name]) => name?.startsWith("24 "))?.join("|"); };
+  if (engine === "chromium") say("a screen reader hears the same numbers, and that it is closed", await told() === `${says}|false`, await told());
+
+  await line.focus(); await page.keyboard.press("Enter"); await rows.first().waitFor();
+  if (engine === "chromium") say("opened with the keyboard: a screen reader hears that, and the same numbers", await told() === `${says}|true`, await told());
+  const heads = async () => (await box.locator(".group-head").allInnerTexts()).join(" | "), wanted = zh ? "等你核准（1） | 卡住（2） | 失敗（1） | 處理中（3） | 正常等待，不用處理（11） | 看過或結束（6）" : "To approve (1) | Stuck (2) | Failed (1) | Working on it (3) | Waiting as usual, nothing to do (11) | Read or done (6)";
+  say("the groups come in order with their numbers, and every bot is in one of them", await heads() === wanted && await rows.count() === 24, await heads());
+  say("the button is in the bot's row now, once", await add.isHidden() && await box.locator(".add-it button").filter({ visible: true }).count() === 1);
+  const tints = await box.locator(".group").evaluateAll((all) => all.map((n) => [n.className.match(/asks|stuck|fail|work|wait|done/)[0], getComputedStyle(n).backgroundColor])), plain = tints.at(-1)[1];
+  say("those that need someone stand on a tint, the others don't", tints.every(([g, c]) => ["asks", "stuck", "fail"].includes(g) === (c !== plain)), tints);
+  const waiting = box.locator(".group.wait"), names = waiting.locator(".names");
+  if (phone) {
+    say("on a phone those that wait are only names, until they are opened", await names.isVisible() && !await waiting.locator(".target").filter({ visible: true }).count() && (await flat(names)).includes(`@${handle(9)}`), await flat(waiting));
+    await waiting.locator(":scope > summary").tap(); await waiting.locator(".target").first().waitFor();
+  }
+  if (phone) { const low = await box.locator("summary").filter({ visible: true }).evaluateAll((all) => all.map((n) => n.getBoundingClientRect().height).filter((h) => h < 44)); say("every line can be pressed with a finger", !low.length, low); }
+  say("each that waits has a row, which says what it waits for", await waiting.locator(".target").filter({ visible: true }).count() === 11 && await names.filter({ visible: true }).count() === 0, await flat(waiting));
+  const target = rows.filter({ hasText: /@helper-1(?!\d)/ }), body = target.locator(".body");
+  await target.locator("summary").first()[phone ? "tap" : "click"]();
+  say("a row opens the reason, the command and the steps", await body.isVisible() && (await body.innerText()).includes("sh ~/.botdle/run-helper-1.sh") && await body.locator(".step").first().isVisible(), await body.innerText());
+  const over = await box.evaluate((n) => [n, ...n.querySelectorAll("*")].filter((x) => x.checkVisibility() && !x.closest("code, pre") && (x.getBoundingClientRect().right > n.getBoundingClientRect().right + .5 || x.getBoundingClientRect().left < n.getBoundingClientRect().left - .5)).map((x) => `${x.localName}.${x.className}`));
+  say("open, all of it is inside its frame, and that inside the message", !over.length && !(await misplaced($)).length && await box.evaluate((n) => n.getBoundingClientRect().width <= 560.5), [over, await misplaced($)]);
+  await shot(b, `several-${size}-${locale}-open`);
+
+  // Drawn anew: what is open stays open, and so does the keyboard, also when a bot goes to another group.
+  const now = target.locator("summary").first(); await now.focus();
+  step("all", 1, "replied", { at: iso(5) }); step("all", 4, "replied", { at: iso(5) }); tell(p, "UPDATE", "all");
+  const moved = await until(async () => /(處理中（2）|Working on it \(2\))/.test(await heads()) && /(卡住（1）|Stuck \(1\))/.test(await heads()) && /(看過或結束（8）|Read or done \(8\))/.test(await heads()));
+  say("one that was stuck has answered: the numbers follow, its row is still open, and the keyboard is on it", moved && await rows.count() === 24 && await body.isVisible() && await now.evaluate((n) => n === document.activeElement), await heads());
+  await line.click(); say("closed again, the button is back under it", !await rows.filter({ visible: true }).count() && await add.isVisible());
+  await add.focus(); await page.keyboard.press("Enter");
+  say("the button adds the bot", await until(() => p.calls.some((r) => r.method() === "POST" && r.url().includes("/rest/v1/channel_members") && r.postData().includes('"b2"'))), p.calls.map((r) => r.method()).join());
+  say("two that wait: one sentence, and no heading says it again", await flat($('[data-id="two"] .box > summary')) === (zh ? "2 個 bot 正常等待" : "2 bots waiting as usual") && !await $('[data-id="two"] .group-head').count(), await flat($('[data-id="two"] .chain')));
+
+  const other = $('[data-id="moved"] .box'), sum = other.locator(":scope > summary"), gone = other.locator(".group.away"), all = zh ? "6 個 bot：1 個等你核准 · 1 個卡住 · 1 個失敗 · 1 個在別處 · 2 個不用處理" : "6 bots: 1 to approve · 1 stuck · 1 failed · 1 elsewhere · 2 fine";
+  await sum.scrollIntoViewIfNeeded();
+  const high = await sum.locator("span:not(.icon)").evaluate((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
+  say("one that is used in another workspace is counted by itself, with those that need someone, and the line is no higher for it", await flat(sum) === all && high <= (phone ? 2 : 1), [await flat(sum), high]);
+  await shot(b, `several-${size}-${locale}-away`);
+  await sum[phone ? "tap" : "click"](); await gone.waitFor();
+  say("open, it is after the ones that failed, on their kind of tint, and says why", (await other.locator(".group").evaluateAll((l) => l.map((n) => n.classList[1]).join())) === "asks,stuck,fail,away,work,wait"
+    && await gone.evaluate((n) => getComputedStyle(n).backgroundColor === getComputedStyle(n.parentNode.querySelector(".group.stuck")).backgroundColor) && (await flat(gone)).endsWith(zh ? "在別處使用（1） @moved 已改到別的工作區使用，換回來才會收到" : "Used elsewhere (1) @moved now used in another workspace, gets this once switched back"), await flat(gone));
+  await shot(b, `several-${size}-${locale}-away-open`);
+});
+
+// The longest a closed one gets on a phone: every three ways of doing, which are all named, and all seven. Any other mix says less.
+for (const width of [320, 390]) for (const locale of ["zh-TW", "en-US"]) await part(`several bots, ${width} wide, ${locale}`, { ...PHONE, viewport: { width, height: 740 }, locale }, async (b) => {
+  const { $, p } = b, T = p.tables, zh = locale === "zh-TW", say = (what, ...rest) => check(`several bots, ${width} wide, ${locale}: ${what}`, ...rest), KINDS = ["asks", "stuck", "fail", "away", "work", "wait", "done"];
+  const [agent, conn, member] = [T.agents[1], T.connectors[1], T.channel_members[1]], base = { ...T.messages[0], attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 };
+  for (const x of ["agents", "connectors", "channel_members", "message_reactions", "approvals", "message_state_log", "messages"]) T[x] = [];
+  T.workspace_members[0].role = "member"; p.hub = { "/owner/bootstrap": () => ({ workspace: { id: WS, name: "我的工作區", owner_id: "u2" } }) }; // an owner decides on every request
+  const many = (kind) => ["work", "wait", "done"].includes(kind) ? 10 : 1, old = { capabilities: ["mcp"], version: null, status: "offline", last_heartbeat_at: iso(900), last_poll_at: iso(900), away_since: iso(600) };
+  const step = (message_id, id, state, x) => T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: CH, connector_id: `k-${id}`, state, reason_code: null, detail: {}, at: iso(30), ...x });
+  for (const kind of KINDS) for (let n = 0; n < many(kind); n++) {
+    const id = `${kind}${n}`, at = iso(kind === "stuck" ? 9000 : 3);
+    T.agents.push({ ...agent, id, handle: id, display_name: id }); T.channel_members.push({ ...member, id: `g-${id}`, agent_id: id });
+    T.connectors.push({ ...conn, id: `k-${id}`, agent_id: id, last_heartbeat_at: at, last_poll_at: at, ...kind === "away" && old });
+  }
+  const threes = KINDS.flatMap((x, i) => KINDS.slice(i + 1).flatMap((y, j) => KINDS.slice(i + j + 2).map((z) => [x, y, z])));
+  const mixes = [...threes, KINDS].flatMap((kinds) => kinds.includes("asks") ? [[kinds, U], [kinds, "u2"]] : [[kinds]]);
+  for (const [i, [kinds, who]] of mixes.entries()) {
+    const m = `mix${i}`;
+    T.messages.push({ ...base, id: m, body: "@all", created_at: iso(900 - i) });
+    for (const kind of kinds) for (let n = 0; n < many(kind); n++) {
+      const id = `${kind}${n}`; step(m, id, "dispatched");
+      if (kind === "fail") step(m, id, "failed", { reason_code: "hop_limit" });
+      if (kind === "work") step(m, id, "processing");
+      if (kind === "done") step(m, id, "replied");
+      if (kind === "asks") step(m, id, "replied", { detail: { no_reply: true } });
+    }
+    if (!who) continue;
+    T.messages.push({ ...base, id: `ask${i}`, type: "approval_request", sender_kind: "agent", sender_agent_id: "asks0", sender_user_id: null, body: "?", reply_to_id: m, created_at: iso(300 - i) });
+    T.approvals.push({ id: `ap${i}`, request_message_id: `ask${i}`, action_summary: "?", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [who] });
+  }
+  await enter(b); await settled($);
+  const seen = await $("#messages").evaluate((box) => [...box.querySelectorAll("details.box > summary > span:not(.icon)")].map((n) => ({ says: n.textContent, lines: Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)) })));
+  const longest = zh ? ["34 個 bot：1 個等你核准 · 1 個卡住 · 1 個失敗 · 1 個在別處 · 30 個不用處理", "34 個 bot：1 個等核准 · 1 個卡住 · 1 個失敗 · 1 個在別處 · 30 個不用處理"]
+    : ["34 bots: 1 to approve · 1 stuck · 1 failed · 1 elsewhere · 30 fine", "34 bots: 1 for approval · 1 stuck · 1 failed · 1 elsewhere · 30 fine"];
+  say("all seven ways at once: each that needs someone is named", seen.slice(-2).map((x) => x.says).join("|") === longest.join("|"), seen.slice(-2));
+  say("whatever they are doing, two lines at most", seen.length === mixes.length && seen.every((x) => x.lines <= 2), [seen.length, mixes.length, seen.filter((x) => x.lines > 2)]);
+  const last = $(`[data-id="mix${mixes.length - 2}"]`); await last.evaluate((n) => n.scrollIntoView({ block: "center" }));
+  say("nothing sticks out", !(await misplaced($)).length, await misplaced($));
+  await shot(b, `several-${width}-${locale}-longest`);
+});
+
+// Two that one press adds: once the first is in, the button of the second stands where its own was.
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`several bots, two to add, ${size}`, { ...options, fine: /status of 503|^error: no words for this error: +down$/ }, async (b) => {
+  const { page, $, p } = b, T = p.tables, say = (what, ...rest) => check(`several bots, two to add, ${size}: ${what}`, ...rest), ids = T.channel_members.filter((m) => m.agent_id).map((m) => m.agent_id).slice(0, 2);
+  T.messages = [{ ...T.messages[0], id: "two", attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: "u2", hop: 0, body: "@all", created_at: iso(5) }];
+  T.message_state_log = ids.map((agent_id, i) => ({ id: i + 1, message_id: "two", channel_id: CH, connector_id: null, state: "failed", reason_code: "not_in_channel", detail: { agent_id }, at: iso(4) }));
+  const gone = T.channel_members.filter((m) => ids.includes(m.agent_id)); T.channel_members = T.channel_members.filter((m) => !gone.includes(m));
+  await enter(b); await settled($);
+  const adds = $('[data-id="two"] .adds button'), sent = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/rest/v1/channel_members")).map((r) => r.postDataJSON().agent_id).join(), at = (n) => n.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  const [x, y] = await at(adds.first()), press = () => size === "phone" ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+  await page.clock.setFixedTime(Date.now()); // the second press comes right after, however slow this computer is
+  // On its way none can be pressed, which a screen reader hears; the keyboard stays where it is.
+  let answer, tries = 0; const held = new Promise((r) => { answer = r; });
+  await page.route(/rest\/v1\/channel_members/, async (route) => { if (route.request().method() !== "POST") return route.fallback(); tries++; await held; await route.fulfill({ status: 503, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"message":"down"}' }); });
+  const off = () => adds.evaluateAll((all) => all.map((n) => n.getAttribute("aria-disabled")).join());
+  await adds.first().focus(); await page.keyboard.press("Enter");
+  say("while the first is on its way, both are off, and the keyboard is still on it", await until(() => tries === 1) && await off() === "true,true" && await adds.first().evaluate((n) => n === document.activeElement), await off());
+  await page.keyboard.press("Enter"); await adds.nth(1).click({ force: true }); await page.waitForTimeout(200);
+  say("and pressing them sends nothing", tries === 1, tries);
+  answer(); await until(async () => await off() === "false,false"); await page.unroute(/rest\/v1\/channel_members/);
+  await press();
+  say("refused: it can be pressed again at once", await until(() => sent() === ids[0]), sent());
+  T.channel_members.push(gone.find((m) => m.agent_id === ids[0])); tell(p, "UPDATE", "two");
+  await until(async () => await adds.count() === 1);
+  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".adds button")?.dataset.key, [x, y]);
+  say("then the button of the other stands there", under?.includes(ids[1]), under);
+  await press(); await page.waitForTimeout(300);
+  say("a second press right away adds no other", sent() === ids[0], sent());
+  await adds.first().focus(); await page.keyboard.press("Enter");
+  say("the keyboard does, as it stands on that one", await until(() => sent() === ids.join()), sent());
 });
 
 for (const [size, third, options] of [["wide", false, {}], ["wide", true, {}], ["a narrow window, English", true, { viewport: { width: 390, height: 800 }, locale: "en-US" }]]) await part(`message buttons stay put, ${size}${third ? ", a third one" : ""}`, options, async (b) => {
@@ -2609,18 +2755,19 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   await $("#body").fill("送不出去的"); await $("#send-btn").click();
   await $(".out-failed").waitFor();
   await $("#toast").evaluate((n) => { n.hidden = true; }); // it goes by itself, and lies over what is measured here
-  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction:not(.eyes)", ".eyes > [data-emoji]", ".eyes-open", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .all > summary", ".chain > .stuck > .more > summary", ".chain > .fail > .more > summary", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#paste-btn", "#at-btn");
+  await fits(b, "the conversation", "#channel", ".reply-btn", ".react-btn", ".reaction:not(.eyes)", ".eyes > [data-emoji]", ".eyes-open", ".quote", ".fold-btn", ".point .small-btn", ".msg:not(.cont) .face-btn", ".msg .name-btn", ".chain .box > summary", ".adds button", ".file-main", ".file-dl", ".photo", ".card summary", ".card-decide button", ".out-failed .link-btn", "#paste-btn", "#at-btn");
   await $(".fold-btn").first().click(); while (await $(".quote-fold[aria-expanded=false]").count()) await $(".quote-fold[aria-expanded=false]").first().click();
   // What holds a bot up is one line, until a tap or the keyboard opens it.
-  const held = $("#messages [data-id=m7] .chain > .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
+  const several = $("#messages [data-id=m7] .chain > .box"), held = several.locator(".group:is(.stuck, .fail) .target"), first = held.filter({ hasText: "沒在線上" }), inner = first.locator(".body");
   const told = async () => (await page.context().newCDPSession(page).then((c) => c.send("Accessibility.getFullAXTree"))).nodes.find((n) => n.name?.value?.includes("沒在線上") && n.properties.some((x) => x.name === "expanded"))?.properties.find((x) => x.name === "expanded").value.value;
   const chromium = page.context().browser().browserType().name() === "chromium";
   const seen = $("#messages [data-id=m5]");
-  check("touch: the bots that have the message are one 👀 chip, a bot's own 👀 is not there twice, and nothing is left as a line", (await seen.locator(".acts > .reaction").allInnerTexts()).map((x) => x.replace(/\s+/g, "")).join() === "👀@coder、@scout,👍@scout" && !await seen.locator(".chain").count(), await seen.innerText());
-  check("touch: a screen reader hears who has it, what they do, and that it opens", await seen.getByRole("button", { name: "看細節：@coder 在做了，晚點回覆；@scout 看過了", exact: true, expanded: false }).count() === 1, await seen.locator(".eyes").getAttribute("aria-label"));
+  check("touch: what several bots do is one line, their own 👀 is in it and not among the emoji", (await seen.locator(".acts > .reaction").allInnerTexts()).map((x) => x.replace(/\s+/g, "")).join() === "👍@scout" && await seen.locator(".chain").innerText() === "2 個 bot：1 個處理中 · 1 個看過或結束", await seen.innerText());
+  check("touch: with one it is a 👀, and a screen reader hears who has it, what it does, and that it opens", await $("#messages [data-id=m10]").getByRole("button", { name: "看細節：@scout 在做了，晚點回覆", exact: true, expanded: false }).count() === 1, await $("#messages [data-id=m10]").innerHTML());
+  await several.locator(":scope > summary").tap();
   // A long reason may take two lines, by the width of the letters: what counts is that the line is all there is.
   const high = async () => (await held.evaluateAll((all) => all.map((n) => [n, n.querySelector("summary")].map((x) => x.getBoundingClientRect().height))));
-  check("touch: bots that are held up are a line each, with nothing under it", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1) && !await held.locator(".body").filter({ visible: true }).count(), await high());
+  check("touch: bots that are held up are a line each, with nothing under it but the button that adds one", await held.count() > 1 && (await high()).every(([all, line]) => line > 0 && all - line < 1 || all - line > 44) && !await held.locator(".body").filter({ visible: true }).count(), await high());
   if (chromium) check("touch: a screen reader hears that it is collapsed", await told() === false, await told());
   const arrow = () => first.locator("summary").first().evaluate((n) => getComputedStyle(n, "::after").transform), down = await arrow();
   // At the lower edge, where it would open out of sight.
@@ -2635,9 +2782,9 @@ await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const near = await overlaps(page, "#messages", ".point button");
   check("touch: the button for the main point takes none of a neighbour's", !near.length, near.join("\n  "));
   await $('[data-id="m16"] .point button').click(); await $(".point.failed").waitFor();
-  await open($(".chain details")); await open($(".card details")); await seen.locator(".eyes-open").tap();
+  await open($(".chain details")); await open($(".card details")); await $("#messages .eyes-open").first().tap();
   await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await $("#to-latest").waitFor({ state: "hidden" }); // it lies over the last ones until the page hears that it is at the end
-  await fits(b, "the conversation, opened up", "#messages", ".chain .all[open] .more > summary", ".chain .fail button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]", ".point.failed button");
+  await fits(b, "the conversation, opened up", "#messages", ".chain .box[open] > summary", ".chain .box .more > summary", ".chain .add-it button", ".chain .cmd button", ".quote-go", ".fold-btn[aria-expanded=true]", ".point.failed button");
   await until(async () => { await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await page.waitForTimeout(100); return $("#to-latest").isVisible(); });
   await fits(b, "the way down", "#way-down", "#to-latest");
   await $("#toast").waitFor({ state: "hidden" }); // it lies over the notes for a moment
@@ -3471,7 +3618,7 @@ async function tour({ page, $, p }, sweep) {
   p.down = false;
   await $("#attach-input").setInputFiles(pick("photo.png", "paper.pdf")); await $("#messages .msg:has(.reply-btn)").last().hover(); await $("#messages .reply-btn").last().click(); await $("#body").fill("@"); await $("#mention-list [role=option]").first().waitFor();
   await unfold("#messages"); await $(".eyes-open").evaluateAll((all) => all.forEach((n) => n.click()));
-  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".chain .fail", ".eyes", ".eyes .badge", ".eyes-all .step", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-list .person", ".msg:not(.me) .at-me", ".msg:not(.me) .at-person:not(.at-me)", ".msg.me .at-me", ".msg.me .at-person:not(.at-me)"]);
+  await sweep("the conversation", "#channel", [".msg.me .text", ".msg:not(.me) .text", ".msg .text code", ".msg .text table", ".point .small-btn", ".point.done", ".point.failed", ".name-btn", ".quote", ".reaction", ".box > summary", ".box .group.stuck", ".box .group.fail", ".box .group.done", ".box .group-head", ".eyes", ".eyes .badge", ".eyes-all .step", ".card", ".file-main", ".notice-line", ".out-failed", "#reply-to", "#attach-list .tile", "#mention-list [role=option]", "#mention-list .person", ".msg:not(.me) .at-me", ".msg:not(.me) .at-person:not(.at-me)", ".msg.me .at-me", ".msg.me .at-person:not(.at-me)"]);
   await $("#body").fill(""); await holdUndo(page); await $("#attach-list .x").last().click(); await page.mouse.move(0, 0);
   await sweep("a file taken out", "#undo", ["#undo-said", "#undo-btn"], undefined, "button"); await $("#undo-btn").hover(); await sweep("a file taken out, the mouse on undo", "#undo", ["#undo-btn"]); await $("#undo-btn").click(); await page.evaluate(() => window.runUndo());
   await drawer();
@@ -3887,15 +4034,16 @@ if (engine === "chromium") await part("pressed while it moves, a finger", PHONE,
   p.tables.messages.push({ ...p.tables.messages[0], id: "ask", type: "approval_request", body: "為什麼", created_at: iso(30) });
   p.tables.approvals.push({ id: "ap", request_message_id: "ask", action_summary: "訂票", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
   p.hub["/owner/approvals/ap/decide"] = () => ({ status: "approved" });
-  // One for two bots that are not here, each with a button that adds it, and an emoji a bot put there.
+  // One for two bots that are not here, each with a button that adds it, and one for a single bot, with an emoji a bot put there.
   p.tables.messages.push({ ...p.tables.messages[0], id: "mine", sender_kind: "human", sender_agent_id: null, sender_user_id: U, body: "你們看一下", created_at: iso(20) });
+  p.tables.messages.push({ ...p.tables.messages.at(-1), id: "solo", body: "你看一下", created_at: iso(18) });
   const step = (connector_id, state, more) => p.tables.message_state_log.push({ id: p.tables.message_state_log.length + 1, message_id: "mine", channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(15), ...more });
   p.tables.message_state_log = [];
   for (const [i, handle] of ["left", "right"].entries()) {
     p.tables.agents.push({ ...p.tables.agents[0], id: `out${i}`, handle, display_name: handle }); p.tables.connectors.push({ ...p.tables.connectors[0], id: `kout${i}`, agent_id: `out${i}` });
     step(`kout${i}`, "failed", { reason_code: "not_in_channel" });
   }
-  const emoji = (...all) => { p.tables.message_reactions = all.map((x) => ({ message_id: "m4", channel_id: CH, emoji: x, user_id: null, agent_id: "a2", created_at: iso() })).concat({ message_id: "mine", channel_id: CH, emoji: "👀", user_id: null, agent_id: "a2", created_at: iso() }); };
+  const emoji = (...all) => { p.tables.message_reactions = all.map((x) => ({ message_id: "m4", channel_id: CH, emoji: x, user_id: null, agent_id: "a2", created_at: iso() })).concat({ message_id: "solo", channel_id: CH, emoji: "👀", user_id: null, agent_id: "a2", created_at: iso() }); };
   emoji("🎉", "👍");
   await enter(b);
   await page.evaluate(() => { window.clicks = []; window.addEventListener("click", (e) => { if (window.letGo) Object.defineProperty(e, "clientX", { value: letGo }); const x = e.target.closest("#messages button"); clicks.push(x ? x.dataset.emoji ?? x.textContent : ""); }, true); });
@@ -3945,14 +4093,13 @@ if (engine === "chromium") await part("pressed while it moves, a finger", PHONE,
   check("pressed: a finger on an emoji, and another one is there instead: it is not pressed", to === "👍" && sent() === before, [to, sent() - before]);
   await sheet("");
   // 👀 that a bot put there, and one takes the message on: the button looks different, and is the same.
-  const mine = $('#messages [data-id="mine"]'), eyes = mine.locator('[data-emoji="👀"]'), into = async (id, x, at) => { const now = await middle(x); await shift(id, at.x - now.x, at.y - now.y); };
+  const mine = $('#messages [data-id="mine"]'), eyes = $('#messages [data-id="solo"]').locator('[data-emoji="👀"]'), into = async (id, x, at) => { const now = await middle(x); await shift(id, at.x - now.x, at.y - now.y); };
   await show(eyes);
   const seen = await middle(eyes), looks = await eyes.getAttribute("class"), had = sent();
-  to = await press(seen, async () => { step("k1", "processing"); await anew("mine", eyes); await into("mine", eyes, seen); });
+  to = await press(seen, async () => { step("k1", "processing", { message_id: "solo" }); await anew("solo", eyes); await into("solo", eyes, seen); });
   check("pressed: a finger on the eyes, and a bot takes it on meanwhile: they are", to === "👀" && await eyes.getAttribute("class") !== looks && await until(() => sent() === had + 1), [to, looks, sent() - had]);
   await sheet("");
-  const [left, right] = ["left", "right"].map((x) => mine.getByRole("button", { name: `把 @${x} 加進這個頻道`, exact: true })), added = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/channel_members")).length;
-  for (const x of await mine.locator(".chain .fail summary").all()) await x.click();
+  const [left, right] = ["left", "right"].map((x) => mine.locator(".adds").getByRole("button", { name: `把 @${x} 加進這個頻道`, exact: true })), added = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/channel_members")).length;
   await show(left);
   const add = await middle(left);
   to = await press(add, async () => { await anew("mine", left); await into("mine", right, add); }); await sheet(""); await page.waitForTimeout(100);

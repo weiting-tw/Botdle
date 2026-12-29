@@ -95,7 +95,7 @@ const submit = async () => { $("composer").dispatchEvent(new w.Event("submit", {
 const open = async (name) => { [...$("channels").children].find((x) => x.textContent.includes(name)).click(); await wait(); };
 
 // ---- the last step ----
-const steps = [...li("said").querySelectorAll(".steps")].map((x) => x.textContent);
+const steps = [...li("said").querySelectorAll(".steps")].map((x) => x.textContent).sort((a, b) => a.includes("已回覆") - b.includes("已回覆")); // in the order of what each bot did
 check("read without a reply: the last step says so", steps[0].includes("看過了，沒有回覆") && !steps[0].includes("已回覆"), steps[0]);
 check("a real reply is still called one", steps[1].includes("已回覆") && !steps[1].includes("看過了"), steps[1]);
 
