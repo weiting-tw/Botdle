@@ -349,6 +349,16 @@ begin
   if got <> 'ok+/invalid/ok/ok+/full/full/ok' or pg_temp.who('d3@example.test') is not null
      or exists (select 1 from private.invite_openings o join private.invite_codes x on x.id = o.code_id where x.code_hash = private.hub_sha256(private.hub_norm_code(codes[3]))) then
     failures := failures || format('the third account of a day with 2 is not opened, whatever the code; who was opened can ask again (%s)', got); end if;
+  -- What is refused for another reason takes none.
+  update private.invite_settings set open_per_day = 1000;
+  perform pg_temp.open(codes[2], 'e1@example.test'), pg_temp.open(codes[2], 'e2@example.test');
+  n := (select opened from private.invite_open_days);
+  got := concat_ws('/', pg_temp.open(codes[2], 'e3@example.test'), pg_temp.open('nope', 'e3@example.test'));
+  got := concat_ws('/', got, (select opened from private.invite_open_days) - n);
+  checks := checks + 1;
+  if got <> 'too_many/invalid/0' then failures := failures || format('a refused address takes no place (%s)', got); end if;
+  update private.invite_open_days set opened = 2;
+  update private.invite_settings set open_per_day = 2;
   delete from auth.users where email = 'd1@example.test';
   got := pg_temp.open(codes[3], 'd3@example.test');
   update private.invite_settings set open_per_day = 3;

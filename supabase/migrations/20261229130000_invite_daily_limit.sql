@@ -6,7 +6,7 @@
 --   Counted    when hub_invite_open says yes, in a row of its own: deleting an account or a
 --              code makes no room. An address that has an account counts as well, as it does
 --              for the 3 addresses of a code, or the count would tell which ones have one.
---              Only when Auth did not make the account is its place given back.
+--              Only when Auth says that it did not make the account is its place given back.
 --   Full       the code is not used up and works again the next day. Who was opened already
 --              can ask again and sign in.
 --

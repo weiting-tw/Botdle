@@ -149,7 +149,7 @@ function newcomer(T, B, { opened = true, code = null } = {}) {
   T.otp = { message: "Signups not allowed for otp" }; await asks(T, "fourth@example.com");
   check("too many addresses, and no account: it says so, and the link is kept", /3 email addresses/.test(says(T)) && !!T.w.localStorage.getItem("botdle.code"), says(T));
   T.hub[OPEN] = refuse("invite_full: no more accounts are opened today, try again tomorrow"); await asks(T, "fifth@example.com");
-  check("no more accounts today: it says when, and the link is kept", /tomorrow/.test(says(T)) && !!T.w.localStorage.getItem("botdle.code"), says(T));
+  check("no more accounts today: it says when to open the link again", /Open the invite link again tomorrow/.test(says(T)) && !!T.w.localStorage.getItem("botdle.code"), says(T));
   T.otp = null; T.mails.length = 0; await asks(T, "old@example.com");
   check("who has an account gets the mail all the same", T.mails.join() === "old@example.com" && /old@example.com/.test(says(T)), `${T.mails} ${says(T)}`);
   T.mails.length = 0;
