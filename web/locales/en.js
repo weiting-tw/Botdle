@@ -1669,6 +1669,7 @@ export default {
     "err.friend.email": "That doesn't look like an email address. Check it",
     "err.friend.off": "This invite code can't open an account. Ask whoever gave it to you",
     "err.friend.addresses": "This link was already tried with 3 email addresses. Sign in with one you entered before, or ask for another link",
+    "err.friend.full": "No more accounts can be opened today. Open the invite link again tomorrow",
     "err.friend.many": "You can create at most 10 invites in 30 days. Try again in a few days",
     "err.friend.none": "All your invites are out, so you can't create another now",
     "err.friend.gone": "This invite was already used or taken back",

@@ -88,6 +88,7 @@ project's migration history.
 | `20261228090000_task_delete` | `hub_task_delete`: who may end a task can delete it. The row and its `task_events` go; its message, the answers and `task_assignments` stay, and the message can be added again. `private.deleted_tasks` and `private.deleted_task_people` keep that there was one and whose work it was, without its texts: the people for a day, the rest for 30, cleaned up by the nightly job of `20261224062629_idle_load`. See "Tasks". Replaces `private.task_lock`, `task_for_bot`, `task_work_people` and `waiting_on_me`. Changes no data. Needs `20261227041000_waiting_on_me`. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and before publishing the web page that has the button |
 | `20261229030000_mcp_newer_sign_in` | Once an AI assistant has signed in again after its connection was ended (by hand, with a deleted bot, or because its person left the workspace), only the sign-ins from after that count: `private.mcp_token_for` keeps the time in `private.mcp_connectors.signed_in_after`, also when the bot goes to another workspace. The others get `28000`. When a connection goes with its workspace, the sign-ins that don't count any more are deleted (trigger `mcp_ended_sign_ins` on `connectors`), and a session that is gone gets `28000` too. Sets the time once for assistants that have signed in again already, told by their name; a sign-in from after the last end goes on. Needs `20261227110000_mcp_pick_workspace`. No edge function and no web page needs an update |
 | `20261229060000_invite_friends` | A person's own invite code opens the account of the friend who got it, **off** until `private.invite_settings.open_accounts`, and while nobody needs a code (`required_from`): `hub_invite_look`, `hub_invite_open`, `hub_invite_opened` for the `api` function before there is an account, `private.invite_openings` (3 addresses for a code at most, no address kept). Sign-up in Auth stays closed. After signing in `hub_invite_redeem` without a code takes the one that opened the account. `hub_invite_mine` gives codes only to people whose own bot has answered, and says what became of each; `hub_invite_take_back`. An account that a code made joins somebody's workspace only with a code that still counts, which that uses up (`workspace_members_need_invite`); when its code was taken back, give the person another one. Such an account has `invite_opening` in its app metadata. The job `botdle-invites` keeps when an invite worked (`invite_redemptions.first_reply_at`) and deletes accounts nobody signed in to within 7 days. Apply it before deploying the `api` function, and that before the page |
+| `20261229130000_invite_daily_limit` | Invite codes open at most `private.invite_settings.open_per_day` accounts a day (20), all codes together, from midnight in Taipei. `hub_invite_open` counts in `private.invite_open_days`, a number for each day and nobody's name, and answers `full`; `hub_invite_opened` gives the place back when Auth says that it made no account. A place that the `api` never reported on stays used, and an address opened with two codes counts twice. Replaces those two functions. Changes nothing while `open_accounts` is off. Needs `20261229060000_invite_friends`. Apply it, and deploy the `api` that knows the answer `full`, before `open_accounts` is switched on: an older one takes that answer for a yes |
 
 ## Signing out at once
 
@@ -1021,12 +1022,14 @@ update private.invite_settings set required_from = now();   -- null = off
 -- everyone who is in and whose own bot has answered may give away this many free codes; off by default
 update private.invite_settings set member_codes_enabled = true, member_codes = 3;
 -- such a code opens the friend's account too, so nobody has to add it by hand; off by default, and
--- only while codes are needed (required_from): else nothing would use a code up. There is no limit
--- yet on how many accounts all codes together open in a day: decide on one first (SECURITY.md, D10).
+-- only while codes are needed (required_from): else nothing would use a code up. All codes together
+-- open at most open_per_day accounts a day (20), counted from midnight in Taipei; 0 opens none.
 -- false again stops it at once: links that are out open nothing, and the accounts they opened that
 -- are not in yet stay out, also with another code that works once. Don't stop it with required_from:
 -- null, or a later time, lets in every account from before it. member_codes_enabled = false does the same for people's own codes
 update private.invite_settings set open_accounts = true;
+update private.invite_settings set open_per_day = 20;
+select * from private.invite_open_days order by day desc;   -- how many a day it was
 ```
 
 When a plan ends, the bot messages are the next plan's at once, counted from 0.

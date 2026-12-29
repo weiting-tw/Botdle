@@ -1669,6 +1669,7 @@ export default {
     "err.friend.email": "這個 email 的格式不對，檢查一下",
     "err.friend.off": "這組邀請碼不能用來開帳號，請聯絡給你的人",
     "err.friend.addresses": "這個連結已經試過 3 個 email 了。請用先前輸入的 email 登入，或請對方再給你一個連結",
+    "err.friend.full": "今天能開的帳號滿了，明天再打開這個邀請連結試一次",
     "err.friend.many": "30 天內最多建立 10 個邀請，過幾天再試",
     "err.friend.none": "邀請都送出去了，現在不能再建立",
     "err.friend.gone": "這個邀請已經有人用過，或已經收回了",
