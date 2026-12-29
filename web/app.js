@@ -1990,7 +1990,7 @@ async function offerPasskey() {
   if (!m || S.session || $("login").hidden) return;
   await loadCheck();
   if (S.session || $("login").hidden) return;
-  passkeyLogin ??= m.openLogin({ sb, friendly, asPerson, unseen: async () => check?.take(), tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); seeMsg(); } });
+  passkeyLogin ??= m.openLogin({ sb, friendly, asPerson, unseen: async (signal) => check?.take(signal), tell: (words, bad) => { $("login-msg").className = bad ? "error" : "muted"; say($("login-msg"), words); seeMsg(); } });
   passkeyLogin.show();
 }
 async function openKeys() {

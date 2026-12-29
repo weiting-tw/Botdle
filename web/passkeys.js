@@ -67,9 +67,12 @@ export function openLogin({ sb, friendly, tell, asPerson = (run) => run(), unsee
     const mine = offer = new AbortController();
     asked = Date.now(); lost = false;
     if (!await globalThis.PublicKeyCredential?.isConditionalMediationAvailable?.().catch(() => false) || mine.signal.aborted) return;
-    const captchaToken = await unseen?.() || undefined; // nobody is asked to do anything for this
-    if (mine.signal.aborted) return;
-    const { error } = await signIn(sb, { mediation: "conditional", signal: mine.signal, captchaToken });
+    const go = (captchaToken) => signIn(sb, { mediation: "conditional", signal: mine.signal, captchaToken });
+    let { error } = await go();
+    if (error?.code === "captcha_failed" && !mine.signal.aborted) { // only then it waits for the check; nobody is asked to do anything for this
+      const captchaToken = await unseen?.(mine.signal);
+      if (captchaToken) ({ error } = await go(captchaToken));
+    }
     if (mine !== offer) return;
     offer = null;
     if (!error || $("login").hidden) return;

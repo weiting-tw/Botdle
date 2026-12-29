@@ -102,9 +102,16 @@ document.dispatchEvent(new w.Event("visibilitychange")); await wait();
 check("and only one", logins.length === 1); Date.now = real;
 login.stop();
 // With the check for robots (human.js), as app.js gives it: what it has goes to Auth, from the button and for the suggestion.
-{ const checked = openLogin({ sb: { auth }, friendly, tell: () => {}, asPerson: (run) => run("of the button"), unseen: async () => "of the suggestion" });
+{ const checked = openLogin({ sb: { auth }, friendly, tell: () => {}, asPerson: (run) => run("of the button"), unseen: (signal) => { waited = signal; return new Promise((ok) => { give = ok; }); } });
+  let waited = null, give = null; const robots = () => fail("captcha_failed", { status: 400 });
   tokens.length = 0; logins = []; checked.show(); await wait();
-  check("the one the browser suggests brings the token of the check", tokens.join() === "of the suggestion", tokens);
+  check("a check that never ends: the browser may suggest one at once all the same", tokens.length === 1 && tokens[0] === undefined && logins[0].mediation === "conditional" && !waited, [tokens, logins]);
+  checked.stop(); suggested = [robots()]; tokens.length = 0; logins = []; checked.show(); await wait();
+  const before = tokens.length; give?.("of the suggestion"); await wait();
+  check("Auth wants the check: it waits for that, and then goes again with its token", before === 1 && tokens.length === 2 && tokens[0] === undefined && tokens[1] === "of the suggestion" && logins[1].mediation === "conditional", tokens);
+  checked.stop(); suggested = [robots()]; waited = null; tokens.length = 0; checked.show(); await wait(); checked.stop();
+  check("let go while it waits: it takes no token from what comes next", waited?.aborted && tokens.length === 1, tokens);
+  give?.(""); await wait();
   tokens.length = 0; checked.stop(); suggests = false; answers.push(denied()); $("login-passkey").click(); await wait();
   check("so does the button", tokens.includes("of the button"), tokens);
   suggests = true; checked.stop(); }
