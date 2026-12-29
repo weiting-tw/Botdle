@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
-import { standIn } from "./turnstile.mjs";
+import { CHECK_HOSTS, standIn } from "./turnstile.mjs";
 import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
@@ -1979,8 +1979,9 @@ for (const [width, height, touch] of [[390, 844, true], [1440, 900, false]]) {
 
 await browser.close(); server.close(); proxy.close();
 // The page asks this one for the connector's version. The answer above is missed now and then, when the page is loaded
-// again at that moment; any other address there still ends up in strays.
-const out = tried.filter((host) => host !== "raw.githubusercontent.com:443");
+// again at that moment; any other address there still ends up in strays. So
+// is one of the check for robots when its page is let go: the proxy sees only the host, any other address there is in strays too.
+const out = tried.filter((host) => !["raw.githubusercontent.com:443", ...CHECK_HOSTS].includes(host));
 check("nothing tried to leave this computer", !out.length, out);
 if (captcha) check("Auth wanted a token of the check, and got one", wanted.refused > 0 && wanted.passed > 0, wanted);
 check("every file the pages ask for is there", !site.missing.length, site.missing);

@@ -804,7 +804,7 @@ python3 connector/tests/test_release.py                   # 59 checks, offline (
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
-node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
+node vendor.test.mjs                                            # 16 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 71 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
@@ -839,7 +839,7 @@ node account.test.mjs                                          # 56 checks: the 
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
 node passkeys.test.mjs                                         # 132 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
-node prf.test.mjs                                             # 108 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
+node prf.test.mjs                                             # 109 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
 node e2e-passkey.test.mjs                                     # 201 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
 node human.test.mjs                                            # the human check, on the side of the sign-in page: whose messages count, a new token each time, and what is said when it fails (offline)
 node human-check.test.mjs                                      # the human check, on the side of its own page: who may start it, and what it reports (offline, Turnstile is a stand-in)

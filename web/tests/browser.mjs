@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
-import { standIn } from "./turnstile.mjs";
+import { CHECK_HOSTS, standIn } from "./turnstile.mjs";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
 import zhHant from "../locales/zh-Hant.js";
@@ -4281,6 +4281,31 @@ for (const [how, key] of [["block", "human.blocked"], ["gone", "human.failed"], 
     check(`${what}: tried again, the mail goes by itself`, sentMail(b).filter(tokenOf).length === 1);
   });
 }
+// Come with the invite of a friend: what it says stands above the form, and the check below it.
+for (const [size, options] of [["390 by 664", LOW], ["390 by 664, English, dark", { ...LOW, locale: "en-US", colorScheme: "dark" }], ["320", NARROW], ["320, English", { ...NARROW, locale: "en-US" }]]) {
+  const what = `human check, a friend's invite, ${size}`, by = "a-friend-with-quite-a-long-name-that-has-to-break";
+  await part(what, { ...options, signedIn: false, answers: guarded(), fine: REFUSALS, reducedMotion: "reduce" }, async (b) => {
+    const { page, $, human, p, call } = b;
+    p.hub = { "/v1/invites/look": () => ({ invited_by: by }), "/v1/invites/open": () => ({}) }; human.how = "ask";
+    if (/664/.test(size)) { await b.context.addInitScript(knowsPasskeys, [true]); p.passkeys = []; }
+    await page.goto(`${home}#code=friend-code`); await $("#login-friend", { hasText: by }).waitFor(); if (/664/.test(size)) await $("#login-passkey").waitFor();
+    await $("#email").fill("demo@example.com");
+    const before = await layout(b);
+    await shot(b, `human-friend-before-${size.replace(/\W+/g, "-")}`);
+    await $("#login-send").click(); await $("#login-check iframe").waitFor();
+    const now = await layout(b), box = await $("#login-friend").evaluate((n) => ({ cut: n.scrollWidth > n.clientWidth, there: n.checkVisibility() }));
+    await shot(b, `human-friend-${size.replace(/\W+/g, "-")}`);
+    check(`${what}: all of the check is in sight, and the button for the mail with it, where it was`, now.within && now.sight && now.send === before.send && box.there && !box.cut, [before, now, box]);
+    await page.frameLocator("#login-check iframe").locator("input").click(); await $("#login-digits").waitFor();
+    check(`${what}: the account is opened once, and the mail goes with the token`, call("POST", "/functions/v1/api/v1/invites/open").length === 1 && sentMail(b).length === 2 && /^sample-/.test(tokenOf(sentMail(b)[1])), sentMail(b).map(tokenOf));
+  });
+}
+await part("human check, a friend's invite, switched off, it never ends", { signedIn: false, fine: REFUSALS }, async (b) => {
+  b.p.hub = { "/v1/invites/look": () => ({ invited_by: "demo" }), "/v1/invites/open": () => ({}) }; b.human.how = "silent";
+  await b.page.goto(`${home}#code=friend-code`); await b.$("#login-friend").waitFor(); await b.$("#email").fill("demo@example.com");
+  const from = Date.now(); await b.$("#login-send").click(); await b.$("#login-digits").waitFor();
+  check("human check, a friend's invite, switched off, it never ends: the mail doesn't wait for it", sentMail(b).length === 1 && tokenOf(sentMail(b)[0]) === undefined && Date.now() - from < 10000, `${Date.now() - from} ms`);
+});
 await part("human check, always refused", { signedIn: false, fine: REFUSALS, answers: (p, req) => new URL(req.url()).pathname === "/auth/v1/otp" ? [400, { code: 400, error_code: "captcha_failed", msg: "captcha protection: request disallowed (invalid-input-secret)" }] : answer(p, req) }, async (b) => {
   await send(b); await b.$("#login-check button").waitFor();
   const n = sentMail(b).length; await b.page.waitForTimeout(600);
@@ -6327,7 +6352,9 @@ if (engine === "chromium" && walks("side bar, rows of channels")) {
 }
 await browser.close(); server.close(); proxy.close();
 check(`there are parts to walk${ONLY ? ` with "${ONLY}" in their name` : ""}${of > 1 ? `, in share ${PART}` : ""}`, walked > 0);
-const strange = tried.filter((h) => h !== `${new URL(SUPABASE_URL).host}:443`);
+// Those of the check for robots: a request of it can get past context.route when its page is let go, and the proxy sees only
+// the host. Any other address there is refused in context.route, and fails the test.
+const strange = tried.filter((h) => ![`${new URL(SUPABASE_URL).host}:443`, ...CHECK_HOSTS].includes(h));
 check("nothing else tried to leave this computer", !strange.length, strange);
 site.root = built;
 check("every file the pages ask for is there", !site.missing.length, site.missing);
