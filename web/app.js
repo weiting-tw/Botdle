@@ -8192,7 +8192,7 @@ $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "
 // The other way round, a finger that went down on none presses none that came under it: a mouse does not, but a finger's click
 // goes to what is there when it is let go. One that did not move counts, as a phone gives it the taps just beside it. And one
 // that went down on a button presses no other: only the same one, when its message was drawn anew meanwhile.
-const whichButton = (x) => [x.closest("[data-id]")?.dataset.id, x.className, x.dataset.emoji, x.dataset.file].join();
+const whichButton = (x) => [x.closest("[data-id]")?.dataset.id, x.dataset.emoji ?? x.dataset.file ?? x.className + x.textContent].join();
 let stood = null; // where each of them stood then
 let pressOn = null; // the button, where it stood, and where it was pressed: some can be a little beside what is seen of them
 document.addEventListener("pointerdown", (e) => {
@@ -8200,7 +8200,7 @@ document.addEventListener("pointerdown", (e) => {
   pressOn = btn && { btn, box: btn.getBoundingClientRect(), x: e.clientX, y: e.clientY };
   stood = !btn && e.pointerType === "touch" ? new Map([...$("messages").querySelectorAll("button")].map((x) => [x, x.getBoundingClientRect()])) : null;
 }, { capture: true, passive: true });
-document.addEventListener("pointercancel", () => { stood = null; }, { capture: true, passive: true }); // no click comes of it
+document.addEventListener("pointercancel", () => { pressOn = stood = null; }, { capture: true, passive: true }); // no click comes of it
 document.addEventListener("wheel", () => { pressOn = null; }, { capture: true, passive: true }); // they moved it themselves
 document.addEventListener("click", (e) => {
   if (!e.isTrusted) return;
@@ -8213,7 +8213,7 @@ document.addEventListener("click", (e) => {
   }
   if (!was || !e.detail || was.btn.contains(e.target) || document.querySelector(MODAL)) return; // no detail: with a key
   const { btn, box, x, y } = was, now = btn.getBoundingClientRect(), { clientX, clientY } = e;
-  if (!now.width) { if (btn.isConnected || (into && whichButton(into) !== whichButton(btn))) drop(); return; } // out of sight, or drawn anew
+  if (!now.width) { if (into && whichButton(into) !== whichButton(btn)) drop(); return; } // out of sight, or drawn anew
   if (now.left === box.left && now.top === box.top) return; // where it stood: they let go beside it
   const within = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
   if (!within(clientX, clientY) && (within(x, y) || Math.hypot(clientX - x, clientY - y) > 10)) return drop();
