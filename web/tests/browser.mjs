@@ -3879,6 +3879,106 @@ await part("pressed while it moves, a request to approve", {}, async (b) => {
   }
 });
 
+// A finger is another matter: the browser gives its click to what is under it when it lets go, wherever it went down.
+if (engine === "chromium") await part("pressed while it moves, a finger", PHONE, async (b) => {
+  const { page, $, p } = b, cdp = await page.context().newCDPSession(page);
+  p.tables.messages.push({ ...p.tables.messages[0], id: "ask", type: "approval_request", body: "為什麼", created_at: iso(30) });
+  p.tables.approvals.push({ id: "ap", request_message_id: "ask", action_summary: "訂票", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
+  p.hub["/owner/approvals/ap/decide"] = () => ({ status: "approved" });
+  // One for two bots that are not here, each with a button that adds it, and an emoji a bot put there.
+  p.tables.messages.push({ ...p.tables.messages[0], id: "mine", sender_kind: "human", sender_agent_id: null, sender_user_id: U, body: "你們看一下", created_at: iso(20) });
+  const step = (connector_id, state, more) => p.tables.message_state_log.push({ id: p.tables.message_state_log.length + 1, message_id: "mine", channel_id: CH, connector_id, state, reason_code: null, detail: {}, at: iso(15), ...more });
+  p.tables.message_state_log = [];
+  for (const [i, handle] of ["left", "right"].entries()) {
+    p.tables.agents.push({ ...p.tables.agents[0], id: `out${i}`, handle, display_name: handle }); p.tables.connectors.push({ ...p.tables.connectors[0], id: `kout${i}`, agent_id: `out${i}` });
+    step(`kout${i}`, "failed", { reason_code: "not_in_channel" });
+  }
+  const emoji = (...all) => { p.tables.message_reactions = all.map((x) => ({ message_id: "m4", channel_id: CH, emoji: x, user_id: null, agent_id: "a2", created_at: iso() })).concat({ message_id: "mine", channel_id: CH, emoji: "👀", user_id: null, agent_id: "a2", created_at: iso() }); };
+  emoji("🎉", "👍");
+  await enter(b);
+  await page.evaluate(() => { window.clicks = []; window.addEventListener("click", (e) => { if (window.letGo) Object.defineProperty(e, "clientX", { value: letGo }); const x = e.target.closest("#messages button"); clicks.push(x ? x.dataset.emoji ?? x.textContent : ""); }, true); });
+  const middle = async (x) => { const r = await x.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+  const sheet = (css) => page.evaluate((css) => { const x = new CSSStyleSheet(); x.replaceSync(css); document.adoptedStyleSheets = [x]; }, css); // drawn anew, a message would lose a style of its own
+  const shift = (id, x, y) => sheet(`#messages [data-id="${id}"] { position: relative; left: ${x}px; top: ${y}px; }`);
+  const show = async (x) => { await x.evaluate((n) => n.scrollIntoView({ block: "center" })); await page.waitForTimeout(300); };
+  // What the click went to, once it is there: what comes of it has begun by then. After a finger that slid a little, a click
+  // says where it was let go on a Mac, and where it went down on Linux: here always the first.
+  const press = async (at, move = async () => {}, aside = 0) => {
+    await page.evaluate((x) => { clicks.length = 0; window.letGo = x; }, aside && at.x + aside);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] }); await move();
+    if (aside) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + aside, y: at.y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await until(() => page.evaluate(() => clicks.length)); return page.evaluate(() => clicks[0]);
+  };
+  const anew = async (id, button) => { // its message, and with it the button
+    const was = await button.elementHandle(), said = p.tables.messages.find((m) => m.id === id); said.body += "。"; tell(p, "UPDATE", id);
+    await until(() => was.evaluate((x) => !x.isConnected)); check(`pressed: ${id} is drawn anew`, await was.evaluate((x) => !x.isConnected));
+  };
+
+  const row = $('#messages [data-id="m4"]'), reply = row.locator(".reply-btn"), answering = () => $("#reply-to").isVisible();
+  await show(row.locator(".text").first());
+  const text = await middle(row.locator(".text").first()), button = await middle(reply);
+  let to = await press(text, () => shift("m4", text.x - button.x, text.y - button.y));
+  check("pressed: a finger on the words, and a button comes under it: it is not pressed", to === "回覆" && !await answering(), to);
+  await press(text);
+  check("pressed: a finger on the button, which stays: it is", await answering());
+  await $("#reply-to button").tap(); await sheet("");
+  await show(reply);
+  await press(await middle(reply), () => anew("m4", reply));
+  check("pressed: a finger on the button, drawn anew meanwhile: it is", await answering());
+  await $("#reply-to button").tap();
+  // Beside it, where a phone still gives it the tap:
+  await show(reply);
+  // this browser sees to that as it goes down already, another only when it is let go: as if it was not there at first.
+  await sheet('#messages [data-id="m4"] .reply-btn { pointer-events: none; }');
+  to = await press(await middle(reply), () => shift("m4", 0, 0.9));
+  check("pressed: a finger just beside the button, which moves by less than a pixel: it is", to === "回覆" && await answering(), to);
+  await $("#reply-to button").tap(); await sheet("");
+  // Another emoji of the same message.
+  const party = row.locator('[data-emoji="🎉"]'), sent = () => p.calls.filter((r) => r.method() !== "GET" && /react/.test(r.url())).length, before = sent();
+  await show(party);
+  const at = await middle(party);
+  to = await press(at, async () => { emoji("👍"); await anew("m4", party); const now = await middle(row.locator('[data-emoji="👍"]')); await shift("m4", at.x - now.x, at.y - now.y); });
+  await page.waitForTimeout(100);
+  check("pressed: a finger on an emoji, and another one is there instead: it is not pressed", to === "👍" && sent() === before, [to, sent() - before]);
+  await sheet("");
+  // 👀 that a bot put there, and one takes the message on: the button looks different, and is the same.
+  const mine = $('#messages [data-id="mine"]'), eyes = mine.locator('[data-emoji="👀"]'), into = async (id, x, at) => { const now = await middle(x); await shift(id, at.x - now.x, at.y - now.y); };
+  await show(eyes);
+  const seen = await middle(eyes), looks = await eyes.getAttribute("class"), had = sent();
+  to = await press(seen, async () => { step("k1", "processing"); await anew("mine", eyes); await into("mine", eyes, seen); });
+  check("pressed: a finger on the eyes, and a bot takes it on meanwhile: they are", to === "👀" && await eyes.getAttribute("class") !== looks && await until(() => sent() === had + 1), [to, looks, sent() - had]);
+  await sheet("");
+  const [left, right] = ["left", "right"].map((x) => mine.getByRole("button", { name: `把 @${x} 加進這個頻道`, exact: true })), added = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/channel_members")).length;
+  for (const x of await mine.locator(".chain .fail summary").all()) await x.click();
+  await show(left);
+  const add = await middle(left);
+  to = await press(add, async () => { await anew("mine", left); await into("mine", right, add); }); await sheet(""); await page.waitForTimeout(100);
+  check("pressed: a finger on the button that adds a bot, and the one for another is there instead: it is not", to.includes("@right") && !added(), [to, added()]);
+  const files = $('#messages [data-id="m2"]'), pdf = files.locator('[data-file$="paper.pdf"]');
+  await show(pdf);
+  const file = await middle(pdf);
+  to = await press(file, async () => { await anew("m2", pdf); await into("m2", files.locator('[data-file$="a.docx"]'), file); }); await sheet("");
+  check("pressed: a finger on a file, and another one is there instead: it does not open", to.includes("a.docx") && !await $("#viewer").isVisible(), to);
+
+  const ask = $('#messages [data-id="ask"]'), yes = ask.getByRole("button", { name: "核准", exact: true }), no = ask.getByRole("button", { name: "拒絕", exact: true });
+  const decided = async () => p.calls.filter((r) => r.url().endsWith("/decide")).length + (await yes.count() && await yes.isDisabled() ? 1 : 0); // they are off from the press on
+  await show(yes);
+  const under = async (at) => { const now = await middle(yes); await shift("ask", at.x - now.x, at.y - now.y); };
+  const words = await middle(ask.locator(".card-action")), other = await middle(no), first = await middle(yes);
+  to = await press(words, () => under(words)); await sheet("");
+  check("pressed: a finger on the words of a request, and its button comes under it: nothing is sent", to === "核准" && !await decided(), to);
+  to = await press(other, async () => { await anew("ask", no); await under(other); }); await sheet("");
+  check("pressed: a finger on one button, drawn anew, and the one beside it comes under it: nothing is sent", to === "核准" && !await decided(), to);
+  to = await press(first, () => sheet('#messages [data-id="ask"] .card-decide .primary { display: none; }')); await sheet("");
+  check("pressed: a finger on a button that is hidden, and the one beside it comes under it: nothing is sent", to === "拒絕" && !await decided(), to);
+  const edge = await no.boundingBox(), rim = { x: edge.x + 1, y: other.y };
+  to = await press(rim, () => under({ x: rim.x - 3, y: rim.y }), -3); await sheet("");
+  check("pressed: a finger that slides off a button's edge, and the one beside it comes there: nothing is sent", to === "核准" && !await decided(), to);
+  to = await press(await middle(yes));
+  check("pressed: a finger on the button, and nothing moves: it is sent", to === "核准" && await until(() => p.calls.some((r) => r.url().endsWith("/decide") && r.postData().includes("approved"))), to);
+});
+
 // A browser says "change" of a field that goes away while it is typed in.
 await part("a bot taken out while its duty is typed", {}, async (b) => {
   const { page, $, p } = b;
