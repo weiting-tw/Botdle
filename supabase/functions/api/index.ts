@@ -482,6 +482,7 @@ const INVITE_REFUSED: Record<string, [number, string, string]> = {
   already_on_plan: [409, "conflict", "your account is already on a plan"],
   off: [403, "forbidden", "this invite code does not open accounts"],
   too_many: [429, "rate_limited", "this invite code was used with 3 email addresses already"],
+  full: [429, "rate_limited", "no more accounts are opened today, try again tomorrow"],
 };
 function invited(res: { status: string }) {
   const no = INVITE_REFUSED[res.status];

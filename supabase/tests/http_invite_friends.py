@@ -20,8 +20,8 @@ from http_confirm_first import PSQL, sql  # noqa: E402
 from http_connect_and_revoke import API, BASE, KEY, call, check, exchange, results  # noqa: E402
 
 RUN = f"{int(time.time())}-{os.getpid()}"
-ON = "update private.invite_settings set required_from = now(), member_codes_enabled = true, open_accounts = true"
-OFF = "update private.invite_settings set required_from = null, member_codes_enabled = false, open_accounts = false"
+ON = "update private.invite_settings set required_from = now(), member_codes_enabled = true, open_accounts = true, open_per_day = 100000"
+OFF = "update private.invite_settings set required_from = null, member_codes_enabled = false, open_accounts = false, open_per_day = 20"
 
 
 def address(name):
@@ -127,6 +127,12 @@ def main():
         st, r = first.mail_sign_in(dora)
         st, r = owner("invites/redeem", {}, r["access_token"])
         check("an account it opened doesn't get in any more", st == 409 and r["message"].startswith("invite_revoked"), (st, r))
+
+        # --- the day is full
+        code = owner("invites/mine/create", {}, ann)[1]["code"]
+        sql("update private.invite_settings set open_per_day = (select sum(opened) from private.invite_open_days where day = private.invite_day())")
+        st, r = invites("open", code=code, email=address("eve"))
+        check("no account is left for today: 429, and none is made", st == 429 and r["message"].startswith("invite_full") and accounts(address("eve")) == 0, (st, r))
         check("no account was opened that nobody asked for", int(sql("select count(*) from auth.users")) == before + 2)
 
     failed = [n for n, ok in results if not ok]

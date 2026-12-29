@@ -225,6 +225,7 @@ const ERRORS = [
   [/^invite_off/, "err.friend.off"],
   [/^invite_too_many: this invite code/, "err.friend.addresses"],
   [/^invite_too_many/, "err.friend.many"],
+  [/^invite_full/, "err.friend.full"],
   [/^invite_none_left/, "err.friend.none"],
   [/^invite_not_ready/, "friends.wait"],
   [/^invite_gone/, "err.friend.gone"],
