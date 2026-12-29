@@ -23,7 +23,7 @@ const own = [{ id: WS, name: en ? "Ann's workspace" : "小安的工作區", owne
 const rpc = async (n) => n === "my_workspaces" ? { data: { max_owned: 5, owned: 1, workspaces: own }, error: null } : ["task_list"].includes(n) ? { data: null, error: { code: "PGRST202" } } : { data: null, error: null };
 export const createClient = () => ({ from, rpc, removeChannel() {}, realtime: { setAuth: async () => {} }, storage: { from: () => ({}) },
   channel: () => { const c = { on: (kind, f, cb) => { if (kind === "system") setTimeout(() => cb({ extension: "postgres_changes", status: "ok" }), 10); return c; }, subscribe: (f) => { setTimeout(() => f?.("SUBSCRIBED"), 10); return c; }, unsubscribe() {} }; return c; },
-  auth: { onAuthStateChange: (f) => { setTimeout(() => f("INITIAL_SESSION", session)); return { data: { subscription: { unsubscribe() {} } } }; }, getSession: async () => ({ data: { session } }), getUser: async () => ({ data: { user: session?.user }, error: null }), initialize: async () => ({ error: null }), signOut: async () => ({ error: null }), signInWithOtp: async () => ({ error: null }) } });
+  auth: { onAuthStateChange: (f) => { setTimeout(() => f("INITIAL_SESSION", session)); return { data: { subscription: { unsubscribe() {} } } }; }, getSession: async () => ({ data: { session } }), getUser: async () => ({ data: { user: session?.user }, error: null }), initialize: async () => ({ error: null }), signOut: async () => ({ error: null }), signInWithOtp: async () => ({ error: scene === "loginfull" ? { message: "Signups not allowed for otp" } : null }) } });
 const it = (id, state, made, ends) => ({ id, state, created_at: at(made * 1440), ...(state === "open" ? { expires_at: days(ends) } : {}) });
 let mine = { enabled: true, left: 3, ready: scene !== "wait", invites: [] };
 if (scene === "list") mine = { ...mine, left: 0, invites: [it("3", "open", 1, 29), it("2", "joined", 4), it("1", "connected", 9)] };
@@ -34,12 +34,13 @@ const real = globalThis.fetch;
 globalThis.fetch = async (url, o) => {
   if (!String(url).startsWith("https://sample.invalid")) return String(url).startsWith(location.origin) ? real(url, o) : new Response("", { status: 404 });
   const p = String(url).split("/api")[1] ?? "";
+  if (scene === "loginfull" && p === "/v1/invites/open") return new Response(JSON.stringify({ message: "invite_full: no more accounts are opened today, try again tomorrow" }), { status: 429, headers: { "content-type": "application/json" } });
   if (scene === "loginused" && p.startsWith("/v1/invites")) return new Response(JSON.stringify({ message: "invite_used_up: this invite code was already used" }), { status: 409, headers: { "content-type": "application/json" } });
   return new Response(JSON.stringify(answer(p)), { headers: { "content-type": "application/json" } });
 };
 const $ = (id) => document.getElementById(id), nap = (ms) => new Promise((r) => setTimeout(r, ms)), till = async (f) => { for (let i = 0; i < 300; i++) { if (f()) return; await nap(30); } throw new Error("waited for " + f); };
 (async () => {
-  if (scene === "loginsent") { await till(() => !$("login").hidden); $("email").value = "friend@example.com"; $("login-form").requestSubmit(); return; }
+  if (scene === "loginsent" || scene === "loginfull") { await till(() => !$("login").hidden); $("email").value = "friend@example.com"; $("login-form").requestSubmit(); return; }
   if (out) return;
   await till(() => !$("app").hidden); await nap(400);
   if (scene === "menu") { $("set-open").click(); return; }
