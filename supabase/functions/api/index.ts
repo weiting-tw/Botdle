@@ -56,6 +56,7 @@
 //     POST /api/owner/tasks/:id/edit     {title?, goal_id?}     goal_id null: in no goal
 //     POST /api/owner/tasks/:id/give     {agent_id, note?, due_at?}  to a bot, or from one bot to another
 //     POST /api/owner/tasks/:id/decide   {decision: done|return, note?}  only a person ends a task
+//     POST /api/owner/tasks/:id/delete   {}  off the list for good; its message and the answers stay
 //     POST /api/owner/goals              {channel_id, name, goal_id?}  a new goal, or another name for one
 //     POST /api/owner/approvals          {channel_id, text, approver_ids?, expires_at?, idempotency_key?}  a person asks
 //     POST /api/owner/approvals/:id      how a request stands
@@ -96,8 +97,9 @@
 //     POST /api/owner/workspaces/create  {name, request_id}  one more of your own; the same request_id again: the same one
 //     POST /api/owner/workspaces/rename  {workspace_id, name}  workspace owner only
 //     POST /api/owner/mcp/workspaces     {client_id | authorization_id}  where an AI assistant may get its bot: your workspaces,
-//                                        the one chosen earlier, the bot it has already
-//     POST /api/owner/mcp/workspace      {client_id, workspace_id}  choose it, before you allow the assistant; owner/admin there
+//                                        the one chosen earlier, the bot it uses now, and the one it left in each
+//     POST /api/owner/mcp/workspace      {client_id, workspace_id}  choose it, before you allow the assistant; owner/admin there. Its next
+//                                        sign-in moves it; the bot it had stays for when you choose that one again
 //     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
 //     POST /api/owner/workspace-invites/list    {workspace_id}
 //     POST /api/owner/workspace-invites/:id/revoke
@@ -965,7 +967,7 @@ async function route(req: Request): Promise<Response> {
         p_goal_id: maybeUuid(b.goal_id, "goal_id"), p_agent_id: maybeUuid(b.agent_id, "agent_id"), p_due_at: dueAt(b.due_at),
       }));
     }
-    const tk = path.match(/^\/owner\/tasks\/([^/]+)\/(edit|give|decide)$/);
+    const tk = path.match(/^\/owner\/tasks\/([^/]+)\/(edit|give|decide|delete)$/);
     if (tk) {
       const task = { p_user_id: uid, p_task_id: uuid(tk[1], "task id") };
       if (tk[2] === "edit") {
@@ -978,6 +980,7 @@ async function route(req: Request): Promise<Response> {
           ...task, p_agent_id: uuid(b.agent_id, "agent_id"), p_note: text(b, "note"), p_due_at: dueAt(b.due_at),
         }));
       }
+      if (tk[2] === "delete") return json(await rpc("hub_task_delete", task));
       return json(await rpc("hub_task_decide", { ...task, p_decision: text(b, "decision"), p_note: text(b, "note") }));
     }
     if (path === "/owner/goals") {

@@ -84,7 +84,9 @@ project's migration history.
 | `20261227061000_mcp_workspace_choice` | The person picks the workspace an AI assistant's bot goes into, on the page where they allow it: `private.mcp_workspace_choices`, written by `hub_mcp_choose_workspace` (owner or admin there), read with the rest the page shows by `hub_mcp_workspaces`. `private.mcp_token_for` makes the bot there; without a choice, where the assistant's revoked bot was, else as before. A choice that is no longer good is refused with `workspace_choose` while there is any other, also a single one. A connected bot stays where it is. Changes no data. Apply it before deploying `api` and `mcp`, and those before publishing the web page |
 | `20261227070000_e2e_pro` | 🔒 channels come with a plan: `private.plans.e2e_channels` (Pro), and every account that is there when it is applied goes on `private.e2e_people` for good. Nobody else can open a 🔒 channel, be let into one or register keys. `private.e2e_may_open`, `private.e2e_may_join` and `private.e2e_may_have_keys` are the rules, `private.plan_settings.e2e_guests` (false) opens joining to every plan, `e2e_access()` and `e2e_joinable()` tell the page. When a plan ends nothing changes in the channels the person is in. Does not look at `enforce`. Edits `hub_plan_status`. Apply it before publishing the web page that calls `e2e_access()`; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and plans" |
 | `20261227075000_task_limit` | How many unfinished tasks an account may have at a time: `private.plans.tasks_at_once` (free 2, null = no limit), only while limits are on. A person who adds one more gets `task_limit`; a `task_request` is sent all the same and only stays off the list (`messages.task_listed`). `task_quota` for the signed-in page. See "Plans and invite codes". Needs `20261227040000_tasks` and `20261227070000_e2e_pro`. Stops after 0.8 seconds without its locks, as that one does: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and before publishing the web page that reads `task_listed` |
-| `20261227120000_invite_friends` | A person's own invite code opens the account of the friend who got it, **off** until `private.invite_settings.open_accounts`, and while nobody needs a code (`required_from`): `hub_invite_look`, `hub_invite_open`, `hub_invite_opened` for the `api` function before there is an account, `private.invite_openings` (3 addresses for a code at most, no address kept). Sign-up in Auth stays closed. After signing in `hub_invite_redeem` without a code takes the one that opened the account. `hub_invite_mine` gives codes only to people whose own bot has answered, and says what became of each; `hub_invite_take_back`. An account that a code made joins somebody's workspace only with a code that still counts, which that uses up (`workspace_members_need_invite`); when its code was taken back, give the person another one. Such an account has `invite_opening` in its app metadata. The job `botdle-invites` keeps when an invite worked (`invite_redemptions.first_reply_at`) and deletes accounts nobody signed in to within 7 days. Apply it before deploying the `api` function, and that before the page |
+| `20261227110000_mcp_pick_workspace` | An AI assistant can be moved to another workspace by signing in again and picking it: one bot in use at a time for each person and assistant. `private.mcp_token_for` moves it at the first call of the new sign-in; the bot it leaves stays, with `connectors.away_since` set, its name, settings, channels and what waits for it, and is taken up again when that workspace is picked again. Sign-ins from before the move get `28000` `mcp_moved: …`. `hub_mcp_choose_workspace` no longer refuses with `mcp_connected`, `hub_mcp_workspaces` says the `handle` it left in each, `hub_bot_channels` the workspace's name, and the roster shows a bot left behind as not connected. When what was chosen is no good and the person has no other workspace, the bot goes into one of their own, as before, and the choice now says so. Changes one thing in the data: choices from before that say another workspace than the one the bot in use is in are set to that one. Apply it before deploying `mcp` and `api`, and those before publishing the web page, which reads `away_since` |
+| `20261228090000_task_delete` | `hub_task_delete`: who may end a task can delete it. The row and its `task_events` go; its message, the answers and `task_assignments` stay, and the message can be added again. `private.deleted_tasks` and `private.deleted_task_people` keep that there was one and whose work it was, without its texts: the people for a day, the rest for 30, cleaned up by the nightly job of `20261224062629_idle_load`. See "Tasks". Replaces `private.task_lock`, `task_for_bot`, `task_work_people` and `waiting_on_me`. Changes no data. Needs `20261227041000_waiting_on_me`. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and before publishing the web page that has the button |
+| `20261229060000_invite_friends` | A person's own invite code opens the account of the friend who got it, **off** until `private.invite_settings.open_accounts`, and while nobody needs a code (`required_from`): `hub_invite_look`, `hub_invite_open`, `hub_invite_opened` for the `api` function before there is an account, `private.invite_openings` (3 addresses for a code at most, no address kept). Sign-up in Auth stays closed. After signing in `hub_invite_redeem` without a code takes the one that opened the account. `hub_invite_mine` gives codes only to people whose own bot has answered, and says what became of each; `hub_invite_take_back`. An account that a code made joins somebody's workspace only with a code that still counts, which that uses up (`workspace_members_need_invite`); when its code was taken back, give the person another one. Such an account has `invite_opening` in its app metadata. The job `botdle-invites` keeps when an invite worked (`invite_redemptions.first_reply_at`) and deletes accounts nobody signed in to within 7 days. Apply it before deploying the `api` function, and that before the page |
 
 ## Signing out at once
 
@@ -349,7 +351,7 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | `channel_briefs` | What a channel is for: goal, scope, when it is done, notes, with author and version. Read with the channel, written only by `hub_set_channel_brief` (workspace owner or admin); every version is in `audit_log` |
 | `goals` | What tasks are for: a name per channel, stored as message text is |
 | `tasks` | One per message at most. Where it stands (`open` / `doing` / `blocked` / `review` / `done`), which one bot has it and until when, why it is blocked and on whom, who checks it. Read with the channel, its texts only through `task_list`; written only by hub functions and triggers |
-| `task_events` | Append-only: every change of a task, who, when, from what to what |
+| `task_events` | Append-only: every change of a task, who, when, from what to what. Goes with its task |
 | `task_assignments` | Whom a message gave a task to, one per (task_request, bot); not where the task stands: `open` / `done` / `timeout` / `reassigned` / `plan_paused`, deadline, result, who it went to |
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter; handed out again after 3 s when the one program with that cursor asks again |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
@@ -849,6 +851,7 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
 | `review`, `blocked`, `done` | `doing` | the same people send it back (`hub_task_decide`); `open` when its bot can't take it |
 | `open` | `review` | its bot's time was over, or the message to it seemed lost, nobody has it since, and now that bot answers (`text`, `task_result`) |
 | any | `done` | the same people, and nobody else |
+| any | (gone) | the same people delete it (`hub_task_delete`) |
 
 - One bot has a task: `tasks` has one `agent_id`, and everything that changes it locks
   the row first (`private.task_lock`). Who comes too late gets `task_taken` and who has it.
@@ -860,6 +863,11 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   task stays `done`. Unless the bot had handed it in, the log gets a `published` row with
   `task_done`: only that says that a person ended the task without a result. Other
   bots of the same message keep theirs. Sent back, the bot gets a new message.
+- Deleting a task (`private.task_delete`) takes the row and its `task_events`. What no program has
+  received ends as for `done`, here for every bot it was given to, with `task_deleted` in the log too. A
+  bot that asks for it gets `task_deleted` (404); its answer is a message like any other and brings no task
+  back. The page hears of it by the `published` row on the message the task came from: Realtime sends no
+  deletes to who asks for one workspace. `audit_log` has `task.deleted`.
 - Giving and sending back is a `task_request` in the person's name, checked by
   `private.wake_block`. A bot that takes a task itself passes the same rules in
   `private.task_claim_block`: a new rule goes into both.
@@ -879,7 +887,7 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
   it. Of everyone behind it: who added it, who wrote its title, each person who gave it to
   this bot. Whose a task is says `private.task_whose`; when nobody is known any more (the
   account is gone), only a bot that listens to all members takes it, and it can name no
-  member as approver.
+  member as approver. Of a deleted task `private.deleted_task_people` says it, for a day.
 - Adding a `task_request` from before the list, while a bot is still at it, makes it that
   bot's task (`private.task_of_request`); its answer hands it in.
 - No time passes while the channel is paused or archived. Progress gives at least the
@@ -1159,6 +1167,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/p
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/human_only_bots.sql             # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_deadlines.sql              # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/tasks.sql                       # rolled back; the task list: every change, who may, who sees it
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/task_delete.sql                 # rolled back; who may delete a task, what goes, what stays, and what its bots are told
 python3 supabase/tests/migration_locks.py           # reads the files only: a migration that sets lock_timeout does it for its own transaction
 python3 supabase/tests/task_claim_race.py           # many bots take one task, and what else meets at the same moment; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/reply_and_all.sql               # rolled back
@@ -1198,6 +1207,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/m
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_access.sql              # rolled back; what a member sees
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_workspace_choice.sql        # rolled back; which workspace an AI assistant's bot goes into, and when it is refused
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_pick_workspace.sql          # rolled back; an assistant moves to another workspace and back: which bot, what waits, and sign-ins from before
+python3 supabase/tests/mcp_pick_workspace_migration.py   # rolled back; choices from before that migration: an assistant that works goes on
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_rename.sql            # rolled back; only the owner, only through the hub, always logged
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_default_name.sql      # rolled back; what a new workspace is called, in which language
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/many_workspaces.sql             # rolled back; how many, one more, what is new and for whom, and that a plan holds the same with four
@@ -1274,13 +1285,15 @@ deno test --allow-net supabase/functions/api/summary_test.ts   # what Workers AI
 deno test --allow-env --allow-net supabase/functions/mcp/webhook_test.ts   # callback URL checks, signature, response limits
 deno test --no-lock --allow-env supabase/functions/mcp/get_attachment_test.ts   # what get_attachment returns for an image, a text file and a PDF; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/people_test.ts   # calling a person with <@USER_ID>: what the tools pass on and say; no stack needed
+deno test --no-lock --allow-env supabase/functions/mcp/identity_test.ts   # what a new connection is told: its bot, its workspace, its duty, and that people's words stay in quotes; no stack needed
+deno test --no-lock --allow-env supabase/functions/mcp/signed_in_test.ts   # what a sign-in is told that has ended, also one from before the assistant moved; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/skills_test.ts   # skills as tools and as MCP extension, unknown ones, digests; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/tools_test.ts   # every tool has a title and all four hints, names and arguments stay, texts give no orders; no stack needed
 node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
-  python3 supabase/tests/http_mcp_workspace_choice.py  # an assistant signs in with OAuth and its bot goes where the person chose; needs Docker
+  python3 supabase/tests/http_mcp_workspace_choice.py  # an assistant signs in with OAuth, its bot goes where the person chose, and moves when they choose another; needs Docker
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

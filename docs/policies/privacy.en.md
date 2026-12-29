@@ -114,6 +114,7 @@ You can connect to Botdle from AI assistants such as Claude and ChatGPT. Once co
 
 **The assistant receives:**
 
+- the name of the workspace it is in
 - the name, topic and brief of the channels it is in
 - messages, attachments, reactions, tasks and approval results, and their times
 - each sender's name, role and **user ID**

@@ -240,6 +240,7 @@ const ERRORS = [
   [/^too many open invite links/i, "err.links"],
   [/^task_e2e/, "err.task.e2e"],
   [/^task_not_yours/, "err.task.notyours"],
+  [/^(task not found|task_deleted)/, "work.gone"],
   [/^task_state: this bot has/, "err.task.has"],
   [/^task_state: only/, "err.task.return"],
   [/^task_state/, "err.task.done"],
@@ -271,7 +272,7 @@ const ERRORS = [
   [/default duty/i, "err.duty"],
   [/only the owner of the bot/i, "err.botowner"],
   [/^(bot|connector) not found/i, "err.botgone"],
-  [/^(approval request|invite link|member|message|task|goal) not found|violates foreign key/i, "err.gone"],
+  [/^(approval request|invite link|member|message|goal) not found|violates foreign key/i, "err.gone"],
   [/(not a member of|not in|no longer in) this workspace/i, "err.left"],
   [/workspace owner required|only an owner can/i, "err.owner"],
   [/at least one owner/i, "err.lastowner"],
@@ -363,6 +364,9 @@ const isVisitor = (c) => !isHosted(c) && !isMcp(c) && !isProgram(c);
 const hasStarted = (c) => !!(c.last_heartbeat_at || c.last_poll_at);
 function health(c) {
   if (c.status === "revoked") return { label: t("health.revoked"), cls: "bad", online: false };
+  // Its assistant was signed in to use another workspace. Someone did that on purpose, so nothing
+  // is wrong here; which workspace that is, is not known here.
+  if (c.away_since) return { label: t("health.away"), cls: "", online: false, away: true };
   if (!hasStarted(c)) return { label: t("health.idle"), cls: "warn", online: false, notStarted: true };
   const seen = [c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((t) => new Date(t).getTime());
   const age = (Date.now() - Math.max(...seen)) / 1000;
@@ -427,6 +431,11 @@ function kindPick(run, handle) {
 // one line under a message says it.
 function fixFor(c, handle) {
   const h = health(c);
+  if (h.away) {
+    // Only who connected it can switch it back, and only while they run this workspace.
+    const a = S.agents.find((x) => x.id === c.agent_id), mine = !!a && botOwner(a) === S.session.user.id && !onlyMember();
+    return { away: true, mine, wait: "chain.wait.away", text: t(mine ? "fix.away" : "fix.away.other") };
+  }
   if (h.overdue) return { wait: "chain.wait.overdue", text: t("fix.overdue", { ago: lastSeen(c) }) };
   if (h.offline && isHosted(c)) return { wait: "chain.wait.hosted", text: t("fix.hosted") };
   if (h.notStarted && !isProgram(c)) return { wait: "chain.wait.idle", text: t("fix.idle.visitor") };
@@ -478,6 +487,7 @@ function leftOff(conn, agent, owes) {
   if (!S.members.some((m) => m.agent_id === agent.id)) return because("not_in_channel", addItHint(agent));
   if (agent.plan_pause && !owes) return because("plan_paused");
   const fix = c && fixFor(c, agent.handle);
+  if (fix?.away) return { away: true, says: t("chain.left.away"), hint: t("chain.away.again") };
   return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
 }
 const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), ...fix.start?.() ?? []);
@@ -491,6 +501,8 @@ function failure(state, reason, sealed) {
   return { code, summary: t("chain.failed", { state: stepLabel(state), why: t(`why.${code}`) }) };
 }
 
+// A person deleted the task: what said it was over says that instead. By the latest note, as the message can be a task again.
+const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.detail?.task_deleted)?.detail.task_deleted;
 // Where the message is with each @mentioned bot: `eyes` is for the 👀 of those that have it (see
 // eyesOf), and `chain` a line for each of the others, which says why if it is stuck or has failed. Tapping
 // a line shows what to do about it, and every step with its time.
@@ -506,6 +518,7 @@ function chainFor(msg) {
     groups.get(key).entries.push(l);
   }
   if (!groups.size) return null;
+  const deleted = taskDeleted(entries), over = deleted ? "step.deleted" : "step.over";
   const bots = []; // one for each: its line, and the words that count it
   for (const g of groups.values()) {
     const agent = S.agents.find((a) => a.id === g.agentId);
@@ -529,6 +542,7 @@ function chainFor(msg) {
     if (after?.answer && !asks) reached.set("replied", { state: "replied", at: after.answer.created_at });
     // A person sent the task back, or gave it to the same bot once more: a new message has it now, and nothing failed.
     const again = terminal?.reason_code === "reassigned" && !!terminal.detail?.agent_id && terminal.detail.agent_id === terminal.detail.to_agent_id;
+    let away = false; // neither stuck nor failed, and still a line of its own, which says why
     let cls, icon, summary, hint = "", seen = null; // seen: one of SEEN or ASKED, for a bot that has the message and has not answered it in words
     if (again) { cls = "ok"; icon = "↻"; summary = t("chain.again"); }
     else if (terminal) {
@@ -538,6 +552,7 @@ function chainFor(msg) {
       if (terminal.reason_code === "not_in_channel" && agent && S.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) hint = addItHint(agent) ?? hint;
+      else if (code === "processing_timeout" && conn && health(conn).away) hint = t("chain.away.again"); // nothing comes late from there
     } else if (current === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
       const how = reached.get("replied").detail;
@@ -547,7 +562,7 @@ function chainFor(msg) {
         seen = asks ? "asks" : ["rejected", "expired"].includes(after.asked) ? after.asked : isEyes(how.reaction) && sure ? "later" : "done";
         if (how.reaction && seen === "done" && !isEyes(how.reaction)) hint = t("chain.reacted", { emoji: how.reaction });
         // A person ended the task before the bot got it.
-        if (how.task_done && !asks) { seen = null; cls = "ok"; icon = "✓"; summary = t("chain.over"); }
+        if (how.task_done && !asks) { seen = null; cls = "ok"; icon = "✓"; summary = t(deleted ? "chain.deleted" : "chain.over"); }
       } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
     } else if (TAKEN.includes(current)) seen = "work";
     else {
@@ -555,7 +570,10 @@ function chainFor(msg) {
       if (current === "dispatched") {
         const fix = conn && agent ? fixFor(conn, agent.handle) : null;
         const every = conn?.observed_poll_interval_seconds;
-        if (fix) {
+        if (fix?.away) {
+          away = true; cls = "now away"; summary = t(fix.wait);
+          hint = fix.mine ? t("chain.away.mine") : "";
+        } else if (fix) {
           cls = "now stuck"; summary = t(fix.wait);
           hint = stuckHint(fix);
         } else if (conn && isMcp(conn)) { summary = t("chain.wait.mcp"); hint = t("chain.mcp", { ago: lastSeen(conn) }); }
@@ -565,11 +583,11 @@ function chainFor(msg) {
     }
     // It has the message and still owes an answer, and none comes while it is away: that is no 👀.
     const left = ["work", "asks", "later"].includes(seen) && !(asks && S.at) ? leftOff(conn, agent, seen === "work") : null;
-    if (left) { cls = "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
+    if (left) { away = !!left.away; cls = away ? "now away" : "now stuck"; icon = ""; summary = asks ? `${t("seen.asks")} · ${left.says}` : left.says; hint = left.hint ?? ""; }
     else if (ASKED[seen]) { cls = seen; summary = t(`seen.${seen}`); }
     if (redeliveries && typeof hint === "string") hint += t("chain.resent", { n: redeliveries });
     const steps = el("div", { class: "steps" });
-    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t("step.over") : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
+    for (const s of STEPS) { const hit = reached.get(s); if (hit) steps.append(el("span", { class: "step done" }, `${hit.detail?.task_done ? t(over) : hit.detail?.no_reply ? t(seen === "done" && !S.at && !isEyes(hit.detail.reaction) ? "step.read" : "seen.done") : stepLabel(s)} ${fmtTime(hit.at)}`)); }
     if (again) steps.append(el("span", { class: "step done" }, `${t("step.again")} ${fmtTime(terminal.at)}`));
     else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
     const body = [hint ? el("div", { class: "hint" }, hint) : null, steps], key = `${msg.id}|${g.connectorId ?? g.agentId}`;
@@ -582,9 +600,9 @@ function chainFor(msg) {
       el("summary", { class: "line", title: t("steps.show") }, el("span", { class: ASKED[cls] ? `icon i i-${ASKED[cls]}` : "icon", "aria-hidden": "true" }, icon), el("span", {}, el("b", {}, who), " ", summary)),
       el("div", { class: "body" }, body));
     if (S.openSteps.has(key)) more.open = true;
-    const own = cls === "fail" || cls === "now stuck" || cls in ASKED;
+    const own = away || cls === "fail" || cls === "now stuck" || cls in ASKED;
     const state = cls === "now stuck" ? t("chain.held") : again ? t("step.again") : terminal ? stepLabel(terminal.state)
-      : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? "step.over" : "step.read") : stepLabel(current ?? "dispatched");
+      : reached.get("replied")?.detail?.no_reply ? t(reached.get("replied").detail.task_done ? over : "step.read") : stepLabel(current ?? "dispatched");
     bots.push({ key, own, state: state.toLowerCase(), line: el("div", { class: `target ${cls}` }, more) });
   }
   const eyes = bots.filter((b) => b.seen).sort((a, b) => SEEN.indexOf(a.seen) - SEEN.indexOf(b.seen));
@@ -1355,7 +1373,7 @@ function renderBots() {
     const handle = `@${a.handle}`, [name, at] = headOf(a);
     // What is wrong comes first, and what only is so (busy, waiting, an update) after it.
     const pause = planPill(a), only = a.human_only ? el("span", { class: "pill only", title: t("bot.humanonly.title") }, t("bot.humanonly")) : null;
-    const wrong = !fine && !h.busy && (!h.online || !!h.cls), label = [fine ? null : h.label, wrong];
+    const wrong = !fine && !h.busy && !h.away && (!h.online || !!h.cls), label = [fine ? null : h.label, wrong];
     const under = fitLine([[pause, true], wrong ? label : [], [only, true], wrong ? [] : label, ...says.slice(fine ? 0 : 1).map((x) => [x, false])].filter(([x]) => x));
     const li = el("li", { class: h.online ? "bot" : "bot off", "data-id": a.id, title: [`${a.display_name} ${handle}`, pause?.textContent, fine ? h.label : null, ...says, only?.textContent].filter(Boolean).join(" · "), onclick: () => openBot(a.id) },
       el("button", { type: "button", "aria-haspopup": "dialog" }, face(a.handle, h),
@@ -1613,17 +1631,18 @@ function dutyHere(a) {
 function factsOf(a, h, main) {
   const list = [], r = seatHere(a) && aboutHere()?.roster.find((x) => x.agent_id === a.id);
   if (main) {
-    if (isHosted(main)) list.push(t("bot.hosted"));
+    if (h.away) { /* how it answers and when it was last here do not apply */ }
+    else if (isHosted(main)) list.push(t("bot.hosted"));
     else if (isMcp(main)) list.push(t("bot.mcp"));
     else if (isVisitor(main)) list.push(t("bot.visits"));
-    if (!h.notStarted && !isHosted(main)) list.push(t(isVisitor(main) ? "bot.last.visit" : "bot.last.seen", { ago: lastSeen(main) }));
+    if (!h.notStarted && !h.away && !isHosted(main)) list.push(t(isVisitor(main) ? "bot.last.visit" : "bot.last.seen", { ago: lastSeen(main) }));
     if (main.observed_poll_interval_seconds != null && isProgram(main) && h.online) list.push(t("bot.every", { every: everyText(main.observed_poll_interval_seconds) }));
     if (waitingFor(main)) list.push(t("bot.has.waiting", { n: waitingFor(main) }));
   }
   // The pills say that it takes people only, and that it is offline: then "answers when
   // mentioned" would mislead, as it would someone it doesn't listen to. When it was last seen is said once.
   const deaf = hearsSome(a) && a.audience !== "members" && botOwner(a) !== S.session.user.id;
-  if (r && !cardWhy) list.push(...rosterLines({ ...r, human_only: false, last_seen_at: main && !h.notStarted && !isHosted(main) ? null : r.last_seen_at }).filter((x) => (h.online && !deaf) || x !== t("roster.at_once")));
+  if (r && !cardWhy) list.push(...rosterLines({ ...r, human_only: false, last_seen_at: main && !h.notStarted && !isHosted(main) ? null : r.last_seen_at }).filter((x) => ((h.online && !deaf) || x !== t("roster.at_once")) && !(h.away && x === t("bot.away")))); // the box above says it
   else if (seatHere(a)) list.push(cardWhy ? t("botcard.failed", { why: friendly(cardWhy) }) : t("loading"));
   if (hearsSome(a) && botOwner(a) !== S.session.user.id) list.push(audienceText(a));
   return el("ul", { class: "facts", "data-id": "facts" }, list.map((x) => el("li", {}, x)));
@@ -2483,10 +2502,11 @@ function editBrief(ch, b) {
 // What the hub knows of a bot, and apart from that what a person says of it.
 function rosterLines(r) {
   const { replies, checks_every_seconds: secs } = r.connection;
+  const away = !!liveConnector(r.agent_id)?.away_since; // the roster only says it is not connected
   return [
     t("roster.owner", { who: personName(r.owner?.user_id) }),
-    replies === "when_it_checks" && secs ? t("roster.checks", { every: everyText(secs) }) : t(`roster.${replies}`),
-    r.last_seen_at && t("bot.last.seen", { ago: ago(r.last_seen_at) }),
+    away ? t("bot.away") : replies === "when_it_checks" && secs ? t("roster.checks", { every: everyText(secs) }) : t(`roster.${replies}`),
+    !away && r.last_seen_at && t("bot.last.seen", { ago: ago(r.last_seen_at) }),
     r.human_only && t("bot.humanonly"),
     r.open_task_count > 0 && t("roster.tasks", { n: r.open_task_count, titles: r.open_tasks.map((x) => t(x.state === "timeout" ? "roster.late" : "roster.title", { title: x.title })).join(t("list.comma")) }),
   ].filter(Boolean);
@@ -2909,7 +2929,7 @@ async function saveBudget(ch, inp) {
 const CARDS = ["task_request", "task_result", "approval_request"];
 // The pill class of each status; the words are "task.<status>" and "approval.<status>".
 // stalled: the bot stopped answering, but the task's deadline has not passed.
-const TASK_CLASS = { result: "ok", over: "ok", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
+const TASK_CLASS = { result: "ok", over: "ok", deleted: "", replied: "ok", working: "warn", waiting: "", failed: "bad", timeout: "bad", stalled: "bad", plan_paused: "warn" };
 const APPROVAL_CLASS = { pending: "warn", approved: "ok", rejected: "bad", expired: "bad", cancelled: "" };
 // Nothing marks an approval expired when its time passes, so check the time too.
 const approvalStatus = (a) => a?.status === "pending" && a.expires_at && new Date(a.expires_at) <= new Date() ? "expired" : a?.status;
@@ -3057,7 +3077,7 @@ function taskStatus(m, agentId) {
   if (a?.state === "done") {
     // A person may end a task without a result: then the log says so. Handed in with the tools there is no message either, and no such note.
     const over = S.log.some((l) => l.message_id === m.id && l.detail?.task_done && l.detail.agent_id === agentId);
-    return taskPill(over && !a.result_message_id ? "over" : "result");
+    return taskPill(!over || a.result_message_id ? "result" : taskDeleted(S.log.filter((l) => l.message_id === m.id).sort((x, y) => x.id - y.id)) ? "deleted" : "over");
   }
   if (a?.state === "timeout" || a?.state === "plan_paused") return taskPill(a.state);
   if (a?.state === "reassigned") {
@@ -4668,7 +4688,7 @@ async function loadAgents(ws) {
   const r = await read("*,icon");
   return must(r.error?.code === "42703" ? await read("*") : r);
 }
-const CONNECTOR = "id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at";
+const CONNECTOR = "id,agent_id,mode,status,self_status,last_heartbeat_at,last_poll_at,observed_poll_interval_seconds,last_error_code,version,can_wake_session,capabilities,paired_at,revoked_at,away_since";
 // Whoever made a channel is its admin, until they leave it: then they come back as a plain member.
 // Without them only the buttons to archive and restore are missing.
 const readManages = () => sb.from("channel_members").select("channel_id").eq("kind", "human").eq("user_id", S.session.user.id).eq("permission", "admin").then(must).catch((e) => { console.error(e); return []; });
@@ -4870,7 +4890,7 @@ const AUDIT_KINDS = {
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
   channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed", "channel.archived", "channel.restored", "channel.deleted"],
-  tasks: ["task.reassigned"],
+  tasks: ["task.reassigned", "task.deleted"],
   approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
   e2e: ["e2e.channel_created", "e2e.rekeyed", "e2e.identity_changed", "e2e.bot_key"],
 };
@@ -4943,6 +4963,7 @@ const AUDIT_SAYS = {
   "channel.restored": (e, x) => ["audit.is.restored", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
   "channel.deleted": (e, x) => ["audit.is.deleted.channel", { channel: x.name ? `#${x.name}` : auditTarget(e), n: x.messages ?? 0, files: x.files ?? 0 }],
   "task.reassigned": (e, x) => ["audit.is.reassigned", { from: botName(x.from_agent_id), to: botName(x.to_agent_id) }],
+  "task.deleted": (e, x) => ["audit.is.deleted.task", { channel: auditChannel(x.channel_id) }],
   "approval.requested": (e, x) => ["audit.is.asked", { channel: auditChannel(x.channel_id) }],
   "approval.cancelled": (e, x) => ["audit.is.withdrawn", { channel: auditChannel(x.channel_id) }],
   "approval.approved": (e, x) => ["audit.is.agreed", auditAsked(x)],
@@ -5360,6 +5381,8 @@ function hearWork() {
   const down = (why) => { if (work.sub !== sub) return; work.sub = null; console.warn("realtime, work:", why); sb.removeChannel(sub); };
   sub.on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `workspace_id=eq.${ws}` }, () => workSoon())
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_state_log", filter: "state=in.(failed,timeout)" }, ({ new: row }) => { if (!row?.workspace_id || row.workspace_id === ws) workSoon(); })
+    // A deleted task is told by its note in the log: deletes don't pass a filter.
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "message_state_log", filter: "component=eq.owner" }, ({ new: row }) => { if (!row?.workspace_id || row.workspace_id === ws) workSoon(); })
     // Only now changes are told: what happened since the list was read is in the next one.
     .on("system", {}, ({ extension, status, message }) => { if (extension === "postgres_changes" && work.sub === sub) { if (status === "error") down(message); else workSoon(); } });
   Promise.resolve().then(() => sb.realtime.setAuth()).catch((e) => console.warn("realtime:", e)).then(() => {
@@ -5518,11 +5541,11 @@ async function changeTask(x, what, body) {
   renderWork(); drawTask(); readWorkAgain();
   return now;
 }
-// was: how it stood before, null when it is new. The owner's number of the plan follows at once, the next read says it again.
+// was: how it stood before, null when it is new. x: null when it is deleted. The owner's number of the plan follows at once, the next read says it again.
 function putTask(x, was) {
-  const more = (x.state !== "done") - (!!was && was.state !== "done"), quota = S.work?.quota;
-  if (S.work) S.work = { ...S.work, quota: quota?.limit === undefined ? quota : quotaOf({ ...quota, full: undefined, used: quota.used + more }), tasks: [x, ...S.work.tasks.filter((y) => y.task_id !== x.task_id)] };
-  if (task.x?.task_id === x.task_id) task.x = x;
+  const more = (!!x && x.state !== "done") - (!!was && was.state !== "done"), quota = S.work?.quota;
+  if (S.work) S.work = { ...S.work, quota: quota?.limit === undefined ? quota : quotaOf({ ...quota, full: undefined, used: quota.used + more }), tasks: [...(x ? [x] : []), ...S.work.tasks.filter((y) => y.task_id !== (x ?? was).task_id)] };
+  if (x && task.x?.task_id === x.task_id) task.x = x;
 }
 // ---- drawing it ----
 function countWork(n) {
@@ -5695,7 +5718,7 @@ async function addTask(e) {
 }
 // ---- one task ----
 // x: how it stands. log: what happened to it, null until it is read. bots: whom it can go to.
-const task = { x: null, log: null, why: null, bots: [], saving: new Set() };
+const task = { x: null, log: null, why: null, bots: [], saving: new Set(), deleting: new Set() };
 function openTask(x, focus = null) {
   Object.assign(task, { x, log: null, why: null, bots: [] });
   $("task-note").value = "";
@@ -5715,7 +5738,7 @@ async function refreshTask() {
   const turn = refreshTask.turn = (refreshTask.turn ?? 0) + 1;
   let log = null, why = null;
   try { log = must(await sb.rpc("task_history", { p_task_id: id })) ?? []; } catch (e) { why = e; }
-  if (turn !== refreshTask.turn || task.x?.task_id !== id) return;
+  if (turn !== refreshTask.turn || task.x?.task_id !== id || task.deleting.has(id)) return; // deleted from here: that it is not found is no news
   if (/^task not found/.test(why?.message)) { closeSheet("task-sheet"); toast(t("work.gone")); return; } // the channel, or the person's place in it, is gone
   Object.assign(task, log ? { log, why: null } : { why });
   drawTask();
@@ -5748,7 +5771,7 @@ function drawTask() {
   const back = ["review", "blocked", "done"].includes(x.state);
   $("task-note-row").hidden = !(mine && back) && !gives;
   const act = (what, words, cls = "") => el("button", { type: "button", class: cls, "data-do": what, "aria-disabled": going && "true" }, words);
-  putIn("task-acts", mine ? [x.state !== "done" ? act("done", t("work.do.done"), x.state === "review" ? "primary" : "") : null, back ? act("return", t(x.state === "blocked" ? "work.do.answered" : "work.do.return")) : null].filter(Boolean) : null);
+  putIn("task-acts", mine ? [x.state !== "done" ? act("done", t("work.do.done"), x.state === "review" ? "primary" : "") : null, back ? act("return", t(x.state === "blocked" ? "work.do.answered" : "work.do.return")) : null, act("delete", t("work.do.delete"), "danger")].filter(Boolean) : null);
   putIn("task-only", mine ? null : [answersThere(x) ? [t("work.reply"), el("br")] : null, t("err.task.notyours")]);
   const others = task.bots.filter((a) => a.id !== x.agent_id), says = JSON.stringify([lang, others.map((a) => [a.id, botHealth(a).label])]);
   $("task-give").hidden = !gives;
@@ -5783,8 +5806,30 @@ async function taskPressed(e) {
   const button = e.target.closest("[data-do]"), what = button?.dataset.do, { x } = task;
   if (!what || !x || button.getAttribute("aria-disabled") === "true") return;
   if (what === "go") { goToWork({ kind: "task", x }); return; }
+  if (what === "delete") { deleteTask(x); return; }
   const note = $("task-note").value.trim() || null, give = /^give:(.+)$/.exec(what)?.[1];
   taskChanged(await changeTask(x, give ? "give" : "decide", give ? { agent_id: give, note } : { decision: what, note }));
+}
+// Nothing comes back to put in its place: the row is gone from the database.
+async function deleteTask(x) {
+  const id = x.task_id, me = S.session.user.id;
+  if (work.going.has(id) || !await ask(t("work.delete.title"), t("work.delete.text"), t("work.do.delete"))) return;
+  // While it asked, someone else may have deleted it, and its window is gone.
+  if (S.session?.user.id !== me || !$("task-sheet").open || task.x?.task_id !== id) return;
+  work.going.add(id); task.deleting.add(id); renderWork(); drawTask();
+  try {
+    await hub(`/owner/tasks/${id}/delete`, {});
+    if (S.session?.user.id !== me) return;
+    const was = S.work?.tasks.find((y) => y.task_id === id);
+    if (was) putTask(null, was);
+    renderWork(); // before the window closes: the keyboard is not to go to the row that leaves
+    if (task.x?.task_id === id) { refreshTask.turn++; closeSheet("task-sheet"); }
+    toast(t("work.deleted"));
+  } catch (err) {
+    if (S.session?.user.id !== me) return;
+    toast(t("work.failed", { why: friendly(err) }));
+  } finally { work.going.delete(id); task.deleting.delete(id); }
+  renderWork(); drawTask(); readWorkAgain();
 }
 // It went through: what was written with it is used up, and the record has a new line.
 function taskChanged(now) {
@@ -6907,7 +6952,7 @@ function guideAt() {
   const here = botsHere(), echo = here.find(isBuiltin), own = S.agents.filter((a) => !isBuiltin(a));
   const said = (a) => S.messages.some((m) => m.sender_agent_id === a.id);
   // The one that is here first, then the one connected last.
-  const running = own.filter((a) => { const c = liveConnector(a.id); return c && hasStarted(c); })
+  const running = own.filter((a) => { const c = liveConnector(a.id); return c && hasStarted(c) && !c.away_since; })
     .sort((x, y) => here.includes(y) - here.includes(x) || new Date(liveConnector(y.id).paired_at) - new Date(liveConnector(x.id).paired_at));
   // Asking a bot: written, sent, or stuck because the bot isn't running.
   const asking = (a) => {
@@ -6921,7 +6966,7 @@ function guideAt() {
   guide.by ??= own.find(said)?.id ?? null;
   if (guide.by) return { step: 3, bot: [...S.agents, ...S.goneAgents].find((a) => a.id === guide.by) };
   if (running.length) return { step: 2, bot: running[0], how: asking(running[0]), when: pace(liveConnector(running[0].id)) };
-  const idle = own.find((a) => liveConnector(a.id)); // has its credential, was never started
+  const idle = own.find((a) => liveConnector(a.id) && !liveConnector(a.id).away_since); // has its credential, was never started
   const left = own.find((a) => !liveConnector(a.id) && !wasRevoked(a)); // named once, and the code is gone
   guide.hello ||= !!echo && said(echo);
   if (echo && !guide.hello && !idle && !left && !S.connect) return { step: 0, bot: echo, how: asking(echo) };
@@ -6938,7 +6983,7 @@ function memberAt() {
   const answers = (a) => { const c = liveConnector(a.id); return !!c && !a.plan_pause && !isMcp(c) && health(c).online && !fixFor(c, a.handle); };
   const slow = (a) => pace(liveConnector(a.id)) !== "";
   const can = here.filter((a) => hears(a) && answers(a)).sort((x, y) => slow(x) - slow(y) || readiness(botHealth(x)) - readiness(botHealth(y)));
-  const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) ? t("health.mcp") : botHealth(a).label }));
+  const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) && !botHealth(a).away ? t("health.mcp") : botHealth(a).label }));
   const mine = S.messages.filter((m) => fromMe(m) && sentAt(m) > guide.since);
   const stepOf = (m, a) => S.log.findLast((l) => l.message_id === m.id && (S.connectors.find((c) => c.id === l.connector_id)?.agent_id ?? l.detail?.agent_id) === a.id)?.state;
   const everyone = [...S.agents, ...S.goneAgents];
@@ -8276,6 +8321,25 @@ let downOn = null, unseen = false; // what was pressed, and whether the buttons 
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
 $("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
+// What comes above or among the messages moves their buttons, also the one that is being pressed. Let go where it stood, it
+// is pressed all the same: the browser would give the click to what is there by now, or to nothing.
+let pressOn = null; // the button, where it stood, and where it was pressed: some can be a little beside what is seen of them
+document.addEventListener("pointerdown", (e) => {
+  const btn = e.button === 0 ? e.target.closest?.("#messages button") : null;
+  pressOn = btn && { btn, box: btn.getBoundingClientRect(), x: e.clientX, y: e.clientY };
+}, { capture: true, passive: true });
+document.addEventListener("wheel", () => { pressOn = null; }, { capture: true, passive: true }); // they moved it themselves
+document.addEventListener("click", (e) => {
+  if (!e.isTrusted) return;
+  const was = pressOn; pressOn = null;
+  if (!was?.btn.isConnected || !e.detail || was.btn.contains(e.target) || document.querySelector(MODAL)) return; // no detail: with a key
+  const { btn, box, x, y } = was, now = btn.getBoundingClientRect(), { clientX, clientY } = e;
+  if (!now.width || (now.left === box.left && now.top === box.top)) return; // out of sight, or where it stood: they let go beside it
+  const within = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  if (!within(clientX, clientY) && (within(x, y) || Math.hypot(clientX - x, clientY - y) > 10)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  btn.click();
+}, true);
 $("messages").addEventListener("touchstart", swipeStart, { passive: true });
 $("messages").addEventListener("click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Zoomed in, a finger moves the page over the messages too (style.css).

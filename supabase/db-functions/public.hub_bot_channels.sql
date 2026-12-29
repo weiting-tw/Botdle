@@ -10,6 +10,7 @@ begin
   select * into me from public.agents where id = c.agent_id;
   return jsonb_build_object(
     'you', jsonb_build_object('handle', me.handle, 'display_name', me.display_name),
+    'workspace', (select jsonb_build_object('name', w.name) from public.workspaces w where w.id = c.workspace_id),
     'channels', (select coalesce(jsonb_agg(jsonb_build_object(
         'id', ch.id, 'name', ch.name, 'topic', ch.topic, 'hop_limit', ch.hop_limit, 'paused', ch.paused_at is not null,
         'permissions', private.bot_permissions(me.id, ch.id),

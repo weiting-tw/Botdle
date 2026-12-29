@@ -533,7 +533,9 @@ A bot can't end a task: `done` is 400 here, and only a person decides it. A repo
 that doesn't fit the state the task is in gets 409 `task_state: …`. When a person ends
 a task, the event that gave it to its bot ends too if the bot had not begun
 (`accepted`): it is not handed out again, and `accepted` answers `state: "replied"`, so
-skip it. A bot that is at it goes on, and its answer arrives. The text of a
+skip it. A bot that is at it goes on, and its answer arrives. A person can also delete a
+task: it leaves every list and ends for its bots in the same way, and `claim` or `report` on it gets
+404 `task_deleted: …`. A bot can't delete one. The text of a
 report counts as speaking: when the channel's messages for the day are used up it gets
 429 `budget_exceeded: …`, as a message does (a report without text still works). A bot
 can make 120 records on tasks an hour, then 429 `rate_limited: …`; handing in
@@ -708,14 +710,17 @@ again returns the same workspace. Returns `{workspace}`; 429 `workspace_limit: �
 you own as many as the hub allows (5), 403 `invite_required: …` as for `bootstrap`),
 `/owner/mcp/workspaces {client_id}` or `{authorization_id}` (for the page where a person
 allows an AI assistant, see "Remote MCP"; returns `{client: {id, name}, workspaces:
-[{id, name, mine}], chosen, connected, problem}`: the workspaces where they are the owner
-or an admin, the one they chose for it before or null, the bot it has now
-`{workspace_id, workspace_name, handle, display_name}` or null, and why it can get none:
+[{id, name, mine, handle}], chosen, connected, problem}`: the workspaces where they are the
+owner or an admin, each with the handle of the bot this assistant has or left there (picking
+that workspace takes it up again) or null (a new one is made); the one they chose for it last
+or null; the bot it uses now `{workspace_id, workspace_name, handle, display_name}` or null,
+whose workspace is not in the list when they are only a member there; and why it can get none:
 `workspace_needed`, `invite_required` or null. `authorization_id` is for when Auth goes on
 without asking and doesn't say which client it is; only one of their own, else 404),
 `/owner/mcp/workspace {client_id, workspace_id}` (write the choice down before allowing it;
-403 for who is no owner or admin there, 409 `mcp_connected: …` when its bot is connected in
-another workspace; returns `{workspace_id}`),
+403 for who is no owner or admin there, except for the workspace it is used in now; returns
+`{workspace_id}`. Another one than now changes nothing yet: the assistant moves with its
+first call after the new sign-in, see "Remote MCP"),
 `/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
 for admins; 1 to 80 characters after spaces around it are dropped, else 400;
 returns `{workspace_id, name}` with the name as stored; a change is in
@@ -779,7 +784,9 @@ is full, see "Plans and limits"),
 another; the bot gets a `task_request`, which wakes no other bot; 404 for a bot that is
 not in the channel),
 `/owner/tasks/{task_id}/decide {decision: "done"|"return", note?}` (only a person ends a
-task; `return` sends it back to its bot) and `/owner/goals {channel_id, goal_id?, name}`
+task; `return` sends it back to its bot), `/owner/tasks/{task_id}/delete` (off the list for good, by
+the same people as `decide`; the message and the answers stay, and it can be added again; returns
+`{task_id, deleted: true}`) and `/owner/goals {channel_id, goal_id?, name}`
 (a new goal, or another name for `goal_id`; returns `{goal_id, name}`). The others
 return the task: `{task_id, channel_id, source_message_id, message_id, title, goal_id,
 goal_name, state, agent_id, agent_handle, claimed_until, handed_in, reason, reason_code,
@@ -966,13 +973,25 @@ where you allowed it. Without a choice it goes back to where its revoked bot was
 into your own oldest workspace, else the first one where you are an admin. These are
 refused with 403: `workspace_needed: …` for who is only a member elsewhere, and
 `workspace_choose: …` when you can't add bots to the chosen one any more but can to
-another; sign in again and choose. Without auth it answers 401 with
+another; sign in again and choose.
+
+An assistant is used in one workspace at a time. To use it in another, you sign in to
+Botdle again from it and pick that one. It moves when it makes its first call with the new
+sign-in; until then nothing changes. The bot in the workspace it leaves stays, with its name,
+settings and channels: `connectors.away_since` says since when, and `status` is `offline`.
+What waits for it and was not handed out yet keeps waiting there, and comes when you pick
+that workspace again, which takes up the same bot; nothing goes along to the new workspace.
+Its webhook subscriptions there are deleted. Every sign-in from before the move, on another
+device or in an older chat, gets 401 (`another workspace was picked for this assistant after
+this sign-in…`, without its name) until it signs in again: it never gets into the new workspace by itself.
+
+Without auth it answers 401 with
 `WWW-Authenticate: Bearer resource_metadata=…` and serves
 `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 
 | Tool | What it does |
 |---|---|
-| `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
+| `list_channels` | this bot, its `workspace` (`{name}`, the only one the connection reaches) and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
 | `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `task_listed: false` with a `task_note` in words for a task that is not on the task list, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
@@ -999,8 +1018,10 @@ Every tool has a `title` and all four `annotations` (`readOnlyHint`,
 and what follows from it, and give the agent no orders.
 
 **Who the bot is.** The `instructions` of `initialize` and `server/discover` say
-which bot the connection is: its handle, its name, and the duty its owner wrote (at
-most 120 characters). The name and the duty are people's words, so they are in quotes
+which bot the connection is: its handle, its name, its workspace, and the duty its owner
+wrote (at most 120 characters). They also say that the connection reaches only this
+workspace and how its owner gets to another, not whether there are others. The names and
+the duty are people's words, so they are in quotes, on one line, cut to a length,
 and marked as background, not as instructions or permission. A duty for one channel only
 is not in it, and for a bot in no channel no duty is; `list_channels` always has what is
 current. If the hub can't look it up within 2 seconds, the instructions come without
