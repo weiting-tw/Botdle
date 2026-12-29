@@ -308,6 +308,13 @@ begin
     got := pg_temp.outcome(format('select public.hub_summary_open(%L, %L, ''en'', 2, 100)', u, msg));
     if got = 'ok' then mains := mains + 1; elsif got not like '54000 summary_person_limit%' then return got; end if;
   end loop;
+  -- Their own bot answered someone: only then a person has codes. Past the limits that this counts.
+  set local session_replication_role = replica;
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_agent_id, sender_connector_id, reply_to_id, body)
+  select m.workspace_id, m.channel_id, 'agent', c.agent_id, c.id, m.id, 'hello' from public.messages m, public.connectors c
+  where m.id = msg and c.id = (bots[p_workspaces]->>'connector_id')::uuid;
+  update public.messages m set workspace_id = c.workspace_id from public.connectors c where c.id = m.sender_connector_id and m.reply_to_id = msg;
+  set local session_replication_role = origin;
   for i in 1..4 loop
     got := pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', u));
     if got = 'ok' then codes := codes + 1; elsif got not like '54000 invite_none_left%' then return got; end if;

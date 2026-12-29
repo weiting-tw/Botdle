@@ -344,7 +344,7 @@ for (const locked of [false, true]) {
   const row = () => one.d.querySelector(`#channels [data-id="${GENERAL}"]`)?.innerHTML, open = row();
   if (locked) { W.B.channels.find((c) => c.id === GENERAL).e2e = true; one.w.dispatchEvent(new one.w.Event("online")); } // as if written there: without keys nothing can be sent in one
   const going = !locked || await until(() => row() !== open);
-  let code = false; one.hub["/owner/invites/redeem"] = () => { code = true; return {}; };
+  let code = false; one.hub["/owner/invites/redeem"] = (b) => { if (b.code) code = true; return {}; };
   one.hub["/owner/workspaces/create"] = () => { if (!code) throw new Error("invite_required: enter an invite code"); return { workspace: { id: "wc", name: "The club" } }; };
   const submit = (n) => one.$(n).dispatchEvent(new one.w.Event("submit", { cancelable: true }));
   one.$("ws-name").click(); one.$("ws-menu").querySelector('[data-key="add"]').click(); one.$("ws-new-name").value = "New"; submit("ws-new");

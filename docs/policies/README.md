@@ -88,7 +88,7 @@ node scripts/policies.mjs
 |---|---|---|---|---|
 | 1 | 備份和紀錄 | Supabase Pro，[每天備份、保留 7 天](https://supabase.com/docs/guides/platform/backups)。沒有開 PITR 的紀錄可查，照 7 天寫。檔案不在備份裡 | 各種紀錄保留幾天，裡面有沒有 email | Supabase 的 Logs |
 | 2 | 伺服器端訊息加密 | 已開啟 | 開啟前的舊訊息有沒有補跑加密 | [supabase/README.md](../../supabase/README.md#message-encryption) |
-| 3 | 額度和註冊邀請碼 | 額度沒有啟用，沒有開始收費的日期。新帳號建立工作區時需要註冊邀請碼，成員不能發碼 | | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) |
+| 3 | 額度和註冊邀請碼 | 額度沒有啟用，沒有開始收費的日期。新帳號建立工作區時需要註冊邀請碼，成員不能發碼。「邀請朋友」（成員發邀請、對方自己開帳號）做好了但預設關閉，打開時政策草稿裡「功能開放後」的字要拿掉 | | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) |
 | 4 | **信件的收發** | 登入信由 SMTP2GO 寄出，支援信箱收得到信（經營者提供，2026-12-27） | 支援回信是不是也由 SMTP2GO 寄出；SMTP2GO 後台頁尾寫的資料地點；開信和點擊追蹤、信件封存都關閉；方案的紀錄保留幾天；要不要申請關閉千分之一的留存（L4） | Supabase 的 Authentication → Emails；SMTP2GO 和 Cloudflare 後台 |
 | 5 | 「看重點」 | 已開啟。按了才會把那則長訊息的文字交給 Cloudflare Workers AI（經營者提供，2026-12-27） | | [supabase/README.md](../../supabase/README.md#main-points-of-long-messages) |
 | 6 | 檔案放 Cloudflare R2 | 已改放。新檔案由後端加密後存到 R2，舊檔案也已經加密搬過去。鑰匙在 Supabase Vault，Cloudflare 沒有。搬移前的原檔還暫時留在 Supabase Storage（經營者提供，2026-12-27） | bucket 在哪個地區、有沒有關閉公開存取；舊的 bot 圖示有沒有搬完；原檔什麼時候刪，刪完要改隱私權政策和 `web/llms.txt` | [files-r2.md](../files-r2.md) |
