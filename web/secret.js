@@ -298,7 +298,10 @@ class Secret {
     const { el } = this, msg = el("p", { class: "error", role: "alert" }), none = el("div", { class: "e2e-none", role: "status" });
     // To Auth this is a sign-in too, and it may want to know that a person is here (human.js).
     const slot = el("div", { class: "human-check shut" }, el("p", { role: "status" }), el("div"), el("button", { type: "button", hidden: true, "data-i18n": "human.retry" }, t("human.retry")));
-    let human = null;
+    // Loaded with the button and not at the press: Safari wants the passkey right after that. Nothing of Cloudflare's comes with it.
+    let human = null, openCheck = null;
+    const load = () => import("./human.js").then((m) => { openCheck = m.openCheck; }).catch(() => {});
+    load();
     const go = el("button", { type: "button", class: look, onclick: async () => {
       if (this.busy) return;
       this.asking?.abort(); // it waited for the person
@@ -306,8 +309,8 @@ class Secret {
       mine.signal.addEventListener("abort", () => human?.cancel(), { once: true });
       go.disabled = true; say(msg, () => ""); none.replaceChildren();
       try {
-        const { openCheck } = human ? {} : await import("./human.js").catch(() => ({}));
-        if (openCheck && here() && slot.isConnected) this.checks.push(human = openCheck(slot));
+        if (!openCheck) await load(); // not there yet, or it could not be loaded then
+        if (!human && openCheck && here() && slot.isConnected) this.checks.push(human = openCheck(slot));
         const run = (captchaToken) => askPasskey(this.sb, { signal: mine.signal, captchaToken }).then((got) => ({ got }), (error) => ({ error }));
         const { got, error, stopped } = human ? await human.pass(run, (yes) => { go.disabled = !yes; }) : await run();
         if (stopped) return;

@@ -4466,7 +4466,9 @@ for (const [size, options] of [["desktop", {}], ["phone", LOCK]]) for (const loc
     });
     // Signed in by mail: a button, and what it says when it is cancelled.
     await there("desk", true, async (b) => {
-      await b.settings(); await b.see("locked-row", "#me-e2e", "button"); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead");
+      const before = site.seen.length, ours = () => site.seen.slice(before).filter((x) => x.endsWith("/human.js")).length;
+      await b.settings(); await b.see("locked-row", "#me-e2e", "button"); const early = ours(); await b.$("#me-e2e button").click(); await b.at("e2e.locked.passkey.lead");
+      check(`${what}: our part of the check for robots comes with the window, so that a press has nothing to wait for`, !early && await until(() => ours() === 1), [early, ours()]);
       await b.see("locked", "#e2e-body", ".e2e-way .primary", "form button", "form input");
       await b.page.evaluate(() => { window.device.says = "NotAllowedError"; }); await b.go("e2e.passkey.open"); await b.$("#e2e-body .e2e-way .error", { hasText: /./ }).waitFor();
       check(`${what}: cancelled: words, and the button is there again with the keyboard on it`, (await b.$("#e2e-body .e2e-way .error").innerText()) === text["e2e.passkey.stopped"] && await b.$("#e2e-body .e2e-way .primary").isEnabled() && await b.page.evaluate(() => document.activeElement.closest(".e2e-way") !== null));
