@@ -498,11 +498,13 @@ const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), .
 const addItHint = (agent) => isArchived() ? undefined : !managesChannel() ? t("chain.addit.ask")
   : el("span", {}, t("chain.addit"), addItButton(agent));
 let joining = false, joinedAt = 0;
-const addItButton = (agent, more) => el("button", { type: "button", class: "small-btn add-now", "aria-disabled": String(joining), ...more, onclick: async (e) => {
+const added = new Set(); // "channel bot": it is in, and no read has shown it there yet, so its button is still up
+const cantAdd = (agentId) => joining || added.has(`${S.channelId} ${agentId}`);
+const addItButton = (agent, more) => el("button", { type: "button", class: "small-btn add-now", "data-add": agent.id, "aria-disabled": String(cantAdd(agent.id)), ...more, onclick: async (e) => {
   // Once a bot is in, the button of the next one moves to where its own was: a second press there so soon was not meant
   // for that one. The keyboard (detail 0) stays on the button it is on.
-  if (joining || (e.detail && Date.now() - joinedAt < 1000)) return;
-  const now = (on) => { joining = on; for (const b of document.querySelectorAll(".add-now")) b.setAttribute("aria-disabled", String(on)); };
+  if (cantAdd(agent.id) || (e.detail && Date.now() - joinedAt < 1000)) return;
+  const now = (on) => { joining = on; for (const b of document.querySelectorAll(".add-now")) b.setAttribute("aria-disabled", String(cantAdd(b.dataset.add))); };
   now(true);
   if (await addBot(agent.id)) joinedAt = Date.now();
   now(false);
@@ -5015,6 +5017,7 @@ async function readChannel() {
   if (gone()) return;
   noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin });
   readChannel.done = turn;
+  for (const m of members) added.delete(`${ch} ${m.agent_id}`); // a read without it may have begun before it got in
   Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
   if (turn > unread.turn) { findUnread(); unread.looking = false; } // what comes from now on comes while they are here
   // One that was sent before this read and is not in it was deleted again.
@@ -6648,13 +6651,16 @@ async function newChannel(e) {
   finally { btn.disabled = false; say(btn, () => t("new.submit")); }
 }
 async function addBot(agentId) {
+  const channel = S.channelId; // another may be open by the time it answers
   try {
-    must(await sb.from("channel_members").insert({ workspace_id: S.workspace.id, channel_id: S.channelId, kind: "agent", agent_id: agentId, permission: "post", added_by: S.session.user.id }));
+    const { error } = await within(15000, sb.from("channel_members").insert({ workspace_id: S.workspace.id, channel_id: channel, kind: "agent", agent_id: agentId, permission: "post", added_by: S.session.user.id }));
+    if (error && error.code !== "23505") throw error; // 23505: it is in already, as after an answer that came too late
+    added.add(`${channel} ${agentId}`);
     const a = S.agents.find((x) => x.id === agentId);
     if (a) toast(t("members.added", { handle: a.handle }));
     refreshSoon();
     return true;
-  } catch (err) { toast(t("members.add.failed", { why: friendly(err) })); }
+  } catch (err) { toast(t("members.add.failed", { why: friendly(err) })); refreshSoon(); } // it may have got in all the same
 }
 async function removeBot(m, a) {
   if (!m || !await ask(t("members.remove.ask", { who: a ? `@${a.handle}` : t("members.remove.this") }), t("members.remove.text"), t("members.remove"), false)) return;

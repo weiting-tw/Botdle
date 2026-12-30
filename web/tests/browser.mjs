@@ -904,6 +904,32 @@ await part("consent, nowhere to go", { answers: allowed }, async (b) => {
   await at(b, { "/owner/mcp/workspaces": places([]) }); await $("#details").waitFor();
   check("consent, no workspace yet: says that one will be made", (await $("#info dd").last().innerText()).includes("會幫你建一個") && await $("#approve").isEnabled());
 });
+// The language menu under the card, on a phone.
+for (const width of [320, 360, 390]) for (const locale of ["zh-TW", "en-US"]) {
+  const name = `consent, language menu, ${width} ${locale}`;
+  await part(name, { viewport: { width, height: 740 }, hasTouch: true, locale, ...(engine !== "firefox" && { isMobile: true }) }, async (b) => {
+    const { page, $ } = b, select = $(".lang select"), arrow = $(".lang .i-fold");
+    await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await $("#details").waitFor();
+    const measure = () => page.evaluate(() => {
+      const box = (q) => document.querySelector(q)?.getBoundingClientRect().toJSON();
+      return { height: box(".lang select").height, scroll: document.documentElement.scrollWidth, width: innerWidth, card: box("main"), select: box(".lang select"), arrow: box(".lang .i-fold") };
+    });
+    const inside = ({ card }, r) => r && r.width > 0 && r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom;
+    const seen = await measure();
+    check(`${name}: high enough for a finger`, seen.height >= 44, seen.height);
+    // Chromium and Firefox take min-height on a select as the system draws it, WebKit does not: this is red in them too.
+    check(`${name}: not drawn by the system, which in WebKit ignores the height, so it has an arrow of its own`, await select.evaluate((n) => getComputedStyle(n).appearance) === "none" && await arrow.isVisible());
+    check(`${name}: the menu and its arrow are in the card, and the page does not scroll sideways`, inside(seen, seen.select) && inside(seen, seen.arrow) && seen.scroll <= seen.width, seen);
+    // elementFromPoint sees only what is on the screen: scrolled to first.
+    check(`${name}: a press on the arrow reaches the menu`, !!seen.arrow && await arrow.evaluate((n) => { n.scrollIntoView({ block: "center" }); const r = n.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.matches(".lang select"); }));
+    const [other, words] = locale === "zh-TW" ? ["en", en] : ["zh-Hant", zhHant];
+    await select.selectOption(other);
+    check(`${name}: another language is taken up`, await until(async () => await $("#approve").innerText() === words.text["oauth.allow"]), await $("#approve").innerText());
+    const after = await measure();
+    check(`${name}: and still fits`, after.height >= 44 && inside(after, after.select) && inside(after, after.arrow) && after.scroll <= after.width, after);
+    await shot(b, `consent-language-${width}-${locale}`);
+  });
+}
 await part("consent, allowed before", { answers: auto }, async (b) => {
   const { page, $, p, call } = b;
   await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1", connected: inPlace(1, "Home") }) }); await page.waitForURL(BACK);

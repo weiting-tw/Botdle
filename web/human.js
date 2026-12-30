@@ -25,7 +25,7 @@ export function openCheck(slot) {
     draw();
     for (const f of listeners.splice(0)) f();
   }
-  const change = (signal) => new Promise((done) => { listeners.push(done); signal?.addEventListener("abort", done, { once: true }); });
+  const change = (signal, first) => new Promise((done) => { listeners[first ? "unshift" : "push"](done); signal?.addEventListener("abort", done, { once: true }); });
   const tell = (what) => frame?.contentWindow?.postMessage({ botdle: BOTDLE, do: what }, ORIGIN);
   function hear(e) {
     if (e.origin !== ORIGIN || !frame || e.source !== frame.contentWindow) return;
@@ -58,9 +58,10 @@ export function openCheck(slot) {
   function again() { token = ""; tell("again"); turn("working", RUNS); }
 
   // What goes along with one request, "" when there is nothing in time. It is good for one: the next is on its way then.
-  async function take(signal) {
+  // first: somebody waits at a button for it, so it goes ahead of who asked behind their back.
+  async function take(signal, first = false) {
     if (state === "token" && Date.now() - since > LIVES) again();
-    while (!ENDS.includes(state) && !signal?.aborted) await change(signal);
+    while (!ENDS.includes(state) && !signal?.aborted) await change(signal, first);
     if (state !== "token" || signal?.aborted) return "";
     const mine = token;
     again();
@@ -113,7 +114,7 @@ export function openCheck(slot) {
       if (signal.aborted) return { stopped: true };
       if (state === "off") start();
       let next = "";
-      if (!sent || spare) { spare = false; next = await take(signal); if (signal.aborted) return { stopped: true }; } // none yet, or too old by its clock, perhaps: the next one, once
+      if (!sent || spare) { spare = false; next = await take(signal, true); if (signal.aborted) return { stopped: true }; } // none yet, or too old by its clock, perhaps: the next one, once
       else { frame?.remove(); frame = null; turn("blocked"); } // not again by itself, or it would never end
       if (!next) {
         mine.shown = true; waits?.(true);
