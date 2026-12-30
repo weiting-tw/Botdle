@@ -4165,7 +4165,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`chan
 
 // Led elsewhere with the settings open: their steps in the history are neither to hold that up nor to bring the old channel back.
 for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const [what, file] of [["a notification from another workspace"], ["taken out of the workspace"], ["signed out elsewhere"], ["a link"], ["a link, with a window on top"],
-  ...size === "wide" ? [["archived", true], ["deleted", true]] : []]) await part(`led elsewhere from the settings, ${size}, ${what}`, { ...options, fine: /ERR_ABORTED|Failed to (fetch|load resource)|no longer in this workspace/ }, async (b) => {
+  ...size === "wide" ? [["archived", true], ["deleted", true], ["deleted by someone else", true], ["taken out of the channel", true]] : []]) await part(`led elsewhere from the settings, ${size}, ${what}`, { ...options, fine: /ERR_ABORTED|Failed to (fetch|load resource)|no longer in this workspace/ }, async (b) => {
   const { page, $, p } = b, [X, Y, CLUB] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`), at = (id) => `${home}#c=${id}`, [usual] = p.tables.channels, [m4] = p.tables.messages.filter((m) => m.id === "m4");
   p.tables.channel_briefs = [];
   p.tables.channels = deletable([{ ...usual, id: X, is_default: true }, { ...usual, id: Y, name: "plans" }, { ...usual, id: CLUB, workspace_id: "ws2", name: "club" }]);
@@ -4179,8 +4179,8 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const [what
   p.hub[`/owner/channels/${Y}/delete`] = () => { p.tables.channels = p.tables.channels.filter((c) => c.id !== Y); return {}; };
   await page.goto(at(Y)); await $("#messages .msg").first().waitFor(); await $("#channel-push").waitFor({ state: "attached" });
   if (file) { await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor(); }
-  await $("#channel-gear").click(); await page.waitForLoadState("networkidle"); await toRoom(b, file ? "manage" : "bots");
-  if (!file) { await $("#channel-bots .rows > button").first().click(); await $("#channel-bot [data-duty]").waitFor(); await page.waitForTimeout(300); }
+  await $("#channel-gear").click(); await page.waitForLoadState("networkidle"); const here = what === "archived" || what === "deleted"; await toRoom(b, here ? "manage" : "bots");
+  if (!here) { await $("#channel-bots .rows > button").first().click(); await $("#channel-bot [data-duty]").waitFor(); await page.waitForTimeout(300); }
   // Where it ends, and that it stays there.
   const ends = async (name, id) => {
     const there = async () => await $("#app").isVisible() && (await $("#channel-title").innerText()).includes(name) && await $("#channel-sheet").isHidden() && page.url() === at(id);
@@ -4188,7 +4188,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const [what
     check(`led elsewhere from the settings, ${size}: ${what}: it gets there, and stays`, came && await there(), [await $("#channel-title").innerText(), page.url(), await $("#app").isVisible()]);
   };
   if (what.startsWith("a notification")) { await page.evaluate((id) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { botdle: "open", channel: id }, ports: [] })), CLUB); await ends("club", CLUB); }
-  else if (what.startsWith("taken")) {
+  else if (what === "taken out of the workspace") {
     p.tables.workspace_members = p.tables.workspace_members.filter((m) => m.workspace_id !== WS); p.hub["/owner/bootstrap"] = () => ({ workspace: { id: "ws2", name: "Club", owner_id: U } });
     await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await ends("club", CLUB);
   } else if (what.startsWith("signed out")) {
@@ -4198,6 +4198,12 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const [what
     if (what.endsWith("on top")) { await $("#channel-bot [data-duty]").click(); await $("#bot-sheet").waitFor(); }
     await page.evaluate((id) => { location.hash = `c=${id}`; }, X); await ends("general", X);
     await page.goBack(); await ends("plans", Y);
+  } else if (!here) {
+    // Two steps of the settings and one of the file go at once: not one more, which would be out of Botdle.
+    if (what.startsWith("taken")) p.tables.channel_members = p.tables.channel_members.filter((m) => m.channel_id !== Y); // and the channel can't be read any more
+    p.tables.channels = p.tables.channels.filter((c) => c.id !== Y);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await ends("general", X);
+    check(`led elsewhere from the settings: ${what}, a file beside: the file is closed`, await $("#viewer").isHidden());
   } else {
     if (what === "archived") { await $("#channel-archive").click(); await $("#ask-yes").click(); } else { await $("#channel-delete").click(); await $("#delete-name").fill("plans"); await $("#delete-yes").click(); }
     await ends("general", X);

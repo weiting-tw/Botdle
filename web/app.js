@@ -2705,6 +2705,7 @@ function keepSteps() {
 function dropSteps() { if (history.state) history.replaceState(null, ""); roomSteps = 0; }
 function roomPopped() {
   const at = history.state?.room ?? 0, sheet = $("channel-sheet");
+  if (roomLeaving && stepLeaving && at > roomSteps) return; // only the step of a file beside it is out yet: ours are still on their way
   if (roomLeaving && S.session) setAddress(S.channelId); // the step may be from before another channel was opened
   roomLeaving = false;
   const back = at < roomSteps;
