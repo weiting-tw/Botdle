@@ -81,13 +81,28 @@ begin
                          'sender', private.hub_sender(r.workspace_id, r.sender_kind, r.sender_user_id,
                                                       ra.handle, ra.display_name)) || private.e2e_message(r.m)
                        order by r.created_at), '[]'::jsonb)
-                      from (select rm as m, rm.* from public.messages rm
-                            where rm.channel_id = m.channel_id and rm.created_at < m.created_at and rm.sender_kind <> 'system'
+                      -- In the channel: what was said there since the bot's last message there, not in threads.
+                      from (select x.* from (select rm as m, rm.* from public.messages rm
+                            where m.thread_root_id is null and rm.thread_root_id is null
+                              and rm.channel_id = m.channel_id and rm.created_at < m.created_at and rm.sender_kind <> 'system'
                               and rm.created_at > coalesce((select max(om.created_at) from public.messages om
-                                                            where om.channel_id = m.channel_id
+                                                            where om.channel_id = m.channel_id and om.thread_root_id is null
                                                               and om.sender_agent_id = l.agent_id
                                                               and om.created_at < m.created_at), '-infinity')
-                            order by rm.created_at desc limit 8) r
+                            order by rm.created_at desc limit 8) x
+                            -- In a thread: the message it hangs from, always, and the same from that thread only.
+                            union all
+                            select rt as m, rt.* from public.messages rt
+                            where rt.channel_id = m.channel_id and rt.id = m.thread_root_id
+                            union all
+                            select x.* from (select rm as m, rm.* from public.messages rm
+                            where rm.channel_id = m.channel_id and rm.thread_root_id = m.thread_root_id
+                              and rm.created_at < m.created_at and rm.sender_kind <> 'system'
+                              and rm.created_at > coalesce((select max(om.created_at) from public.messages om
+                                                            where om.channel_id = m.channel_id and om.thread_root_id = m.thread_root_id
+                                                              and om.sender_agent_id = l.agent_id
+                                                              and om.created_at < m.created_at), '-infinity')
+                            order by rm.created_at desc limit 7) x) r
                       left join public.agents ra on ra.id = r.sender_agent_id),
            'session_id', sm.session_id, 'reactions', private.reactions_to(l.agent_id, l.channel_id),
            -- Beside the message, never in its text: see private.channel_context.
