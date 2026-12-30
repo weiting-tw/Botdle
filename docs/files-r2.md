@@ -296,7 +296,7 @@ R2 裡的密文會留著。確定不再用之後：
 
 **順序不能換。** 每一步做完，檔案都和以前一樣走 hub，直到最後一步。
 
-1. **知道 bucket 的網址。** Cloudflare Dashboard → R2 → `botdle-files` → **Settings** → **S3 API**，長得像 `https://<帳號 ID>.r2.cloudflarestorage.com/botdle-files`。它不是密碼，每個下載檔案的人都會看到。填進 `web/config.js` 的 `R2_FILES`，最後加一個 `/`，同一個網址也加到 `web/index.html` 裡 CSP 的 `connect-src` 最後。`web/tests/vendor.test.mjs` 會核對兩邊相同。
+1. **核對 bucket 的網址。** 已經填在 `web/config.js` 的 `R2_FILES` 和 `web/index.html` 裡 CSP 的 `connect-src` 最後，`web/tests/vendor.test.mjs` 會核對兩邊相同。它要等於 `R2_ENDPOINT` 加上 `/`、`R2_BUCKET` 和最後一個 `/`，也就是 Cloudflare Dashboard → R2 → `botdle-files` → **Settings** → **S3 API** 顯示的網址再加 `/`。對不上時檔案照樣打得開，只是全部走 hub。這個網址不是密碼，每個下載檔案的人都會看到。換 bucket 時，兩個地方一起改。
 2. **設 CORS。** 同一個 bucket → **Settings** → **CORS Policy** → **Add CORS policy** → JSON，貼上後按 Save：
 
    ```json

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
-import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
+import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY, R2_FILES as HOSTED_R2 } from "../config.js";
 
 const engine = process.argv[2] ?? "chromium", PROJECT = process.env.PROJECT ?? "botdle-flows", KEY = process.env.SUPABASE_ANON_KEY, SHOTS = process.env.SHOTS;
 const stop = (why) => { console.log(why); process.exit(2); };
@@ -64,7 +64,7 @@ let hub = stack;
 const all = (text, find, replace, what) => { if (!text.includes(find)) throw new Error(`${what}: ${find} is not there`); return text.replaceAll(find, () => replace); };
 site.change = (path, body) => {
   if (path === "index.html") return all(all(String(body), HOSTED, hub, path), HOSTED.replace("https:", "wss:"), hub.replace("http:", "ws:"), path);
-  if (path === "config.js") return all(all(String(body), HOSTED, hub, path), HOSTED_KEY, KEY, path);
+  if (path === "config.js") return all(all(all(String(body), HOSTED, hub, path), HOSTED_KEY, KEY, path), `R2_FILES = "${HOSTED_R2}"`, 'R2_FILES = ""', path); // through the hub
   return body;
 };
 // For a page with this cookie: it gets files from R2 itself (files.js), as config.js and the CSP say it. By the server and not
