@@ -74,7 +74,7 @@ async function open(T, { tab = [], lang = "zh-Hant", user = ME } = {}) {
     let columns = null;
     const cut = (r) => (columns ? Object.fromEntries(columns.filter((c) => c in r).map((c) => [c, r[c]])) : r);
     const test = [], q = { then: (ok, no) => { const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))).map(cut); return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no); } };
-    for (const m of ["order", "limit", "gte", "gt", "lte", "neq"]) q[m] = () => q;
+    for (const m of ["order", "limit", "gte", "is", "gt", "lte", "neq"]) q[m] = () => q;
     q.select = (what = "*") => { columns = /[*(]/.test(what) ? null : what.split(",").map((c) => c.trim().split(":")[0]); return q; };
     q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
     q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };

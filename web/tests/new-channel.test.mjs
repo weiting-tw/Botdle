@@ -30,7 +30,7 @@ function from(t) {
   const test = [];
   let made = null;
   const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(made ?? (T[t] ?? []).filter((r) => test.every((f) => f(r)))), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "gt", "lte", "order", "limit", "neq"]) q[k] = () => q;
+  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit", "neq"]) q[k] = () => q;
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
   q.insert = (rows) => { made = [rows].flat().map((r, i) => ({ id: `${t}-${T[t].length + i}`, hop_limit: 10, ...r })); T[t].push(...made); return q; };

@@ -101,7 +101,7 @@ function from(t) {
     const answer = t === "audit_log" && logError ? { data: null, error: { message: logError } } : { data: rows.slice(0, max), error: null };
     return wait(late).then(() => answer).then(ok, no);
   };
-  for (const m of ["select", "in", "gte", "lt", "not", "or"]) q[m] = (...a) => { q.log.push([m, ...a]); return q; };
+  for (const m of ["select", "in", "gte", "is", "lt", "not", "or"]) q[m] = (...a) => { q.log.push([m, ...a]); return q; };
   q.eq = (k, v) => { q.log.push(["eq", k, v]); tests.push((r) => !(k in r) || r[k] === v); return q; };
   q.order = (k, o) => { desc = o?.ascending === false; return q; };
   q.limit = (n) => { max = n; return q; };

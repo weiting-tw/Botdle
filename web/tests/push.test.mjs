@@ -141,7 +141,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   P.said = said;
   const from = (t) => {
     const eq = [], q = { then: (ok, no) => { const rows = structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v)); return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no); } };
-    for (const m of ["select", "order", "limit", "gte", "gt", "lte"]) q[m] = () => q;
+    for (const m of ["select", "order", "limit", "gte", "is", "gt", "lte"]) q[m] = () => q;
     q.in = (k, v) => { eq.length || (q.then = (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => v.includes(r[k])), error: null }).then(ok, no)); return q; };
     q.eq = (k, v) => { eq.push([k, v]); return q; };
     return q;

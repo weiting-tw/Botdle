@@ -75,7 +75,7 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
         return { data: rows, error: null };
       }).then(ok, no) };
       q.select = (c) => { columns = c; return q; };
-      for (const m of ["order", "limit", "gte", "lte", "gt", "insert"]) q[m] = () => q;
+      for (const m of ["order", "limit", "gte", "is", "lte", "gt", "insert"]) q[m] = () => q;
       q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
       q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
       return q;

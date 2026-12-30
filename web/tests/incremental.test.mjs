@@ -45,6 +45,7 @@ function from(t) {
   q.limit = (n) => { most = n; return q; };
   for (const [m, ok] of [["gte", (x) => x >= 0], ["gt", (x) => x > 0], ["lte", (x) => x <= 0]]) q[m] = (k, v) => { test.push((r) => !(k in r) || ok(less(r[k], v))); return q; };
   q.order = (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; };
+  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { ids = v; test.push((r) => v.includes(r[k])); return q; };
   return q;

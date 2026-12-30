@@ -37,7 +37,7 @@ function from(t) {
   reads.push(t);
   const eq = [];
   const q = { then: async (ok, no) => Promise.resolve({ data: structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v)), error: null }).then(ok, no) };
-  for (const m of ["order", "limit", "gte", "in", "select"]) q[m] = () => q;
+  for (const m of ["order", "limit", "gte", "is", "in", "select"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
 }

@@ -72,7 +72,7 @@ const S = {
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
   outbox: [], // what was sent and is not among the messages yet, see send()
-  drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that was taken back, while another one was open
+  drafts: new Map(), // by place (keyOf): { body, files, replyTo } left in the box, or that was taken back, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
   deciding: new Set(), // approval ids whose answer is on its way: a row drawn again stays locked
   work: null, // { tasks, waits } of all channels, as task_list() and waiting_on_me() give them; null: not read yet
@@ -89,18 +89,26 @@ const S = {
 // All that are on the page. S is there for as long as the page is; one beside it has its parts in its `root`.
 const panes = new Set([S]);
 const paneOf = (node) => [...panes].find((p) => p.root?.contains(node)) ?? S;
-const paneWith = (channel) => [...panes].find((p) => p.channelId === channel);
+// Where a text belongs: a channel, or a thread in it. A channel is its own id, so what was kept before threads still fits.
+const keyOf = (channel, thread) => thread ? `${channel}/${thread}` : channel;
+const channelOf = (key) => String(key ?? "").split("/")[0];
+const placeOf = (pane) => keyOf(pane.channelId, pane.thread);
+const paneWith = (key) => [...panes].find((p) => placeOf(p) === key);
 // What one list of messages and the box under it know, so that there can be two of them. The one of the open channel is S.
 function newPane() {
   return {
     $, root: null, // $: finds the parts of it, by the ids of index.html
     ids: "", // what its own ids begin with, so that a message can be in both
     channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
+    threads: new Map(), // of the shown messages: id -> how many answers are under it, see readThreads
+    thread: null, // the message whose thread this is, by its id; null: the channel itself
+    decides: false, // may this person decide a request that waits here
     quoted: new Map(), // messages that shown ones answer and that are not loaded themselves; null: asked for and not there
     at: null, // reading around this time instead of the latest messages
     shown: null, // the channel these messages are of; not the open one while its first read runs
     stale: false, // the open channel could not be read since it was opened: what is shown may be old
     filling: false, // the messages are here, how far they are and their emoji not yet
+    swiped: 0, // when the last swipe in it ended: the click that may still come of it presses nothing
     found: null, // the message a quote or a search hit led to, marked until it was seen
     reactions: null, // emoji on the shown messages; null: the database doesn't have them yet
     unfolded: new Set(), // the long messages that were opened
@@ -757,7 +765,9 @@ const TAKEN = ["delivered", "accepted", "processing"], ENDED = ["replied", "fail
 function botsAtWork(pane = S) {
   if (pane.at) return []; // looking at old messages
   const work = new Map();
+  const here = new Set(pane.messages.map((m) => m.id)); // the rest works in a thread, which says so itself
   for (const l of pane.log) {
+    if (!here.has(l.message_id)) continue;
     const key = `${l.message_id}|${l.connector_id}`;
     if (ENDED.includes(l.state)) work.set(key, null);
     else if (TAKEN.includes(l.state) && work.get(key) !== null) work.set(key, l);
@@ -880,7 +890,7 @@ const pausedPill = (c) => isPaused(c) ? [" ", el("span", { class: "pill paused" 
 function setChannels(all) {
   S.channels = all.filter((c) => !c.archived_at);
   S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
-  if (removed.length) { removed = removed.filter((x) => S.channels.some((c) => c.id === x.channel)); offerUndo(); } // nowhere to put it back
+  if (removed.length) { removed = removed.filter((x) => S.channels.some((c) => c.id === channelOf(x.key))); offerUndo(); } // nowhere to put it back
 }
 const homeChannel = () => S.channels.find((c) => c.is_default) ?? S.channels.find((c) => c.name === "general") ?? S.channels[0];
 // The channel just made here: its row slides in, and its empty conversation
@@ -1093,7 +1103,7 @@ async function deleteChannel(e) {
     await hub(`/owner/channels/${now.c.id}/delete`, { name: now.c.name });
     if (deleting === now) closeSheet("delete-sheet");
     await channelChanged(now.c, null);
-    S.drafts.delete(now.c.id);
+    for (const key of [...S.drafts.keys()]) if (channelOf(key) === now.c.id) S.drafts.delete(key);
     toast(t("option.delete.done", { channel: now.c.name }));
   } catch (err) {
     now.busy = false;
@@ -3799,7 +3809,7 @@ function waitView(pane = S) {
 function unreadView(pane = S) {
   const again = async () => {
     const at = pane.at; pane.stale = false; pane.retried = true; startWait(0, pane); redraw();
-    await openChannel(pane.channelId, at).catch((e) => toast(t("load.failed", { why: friendly(e) })));
+    await (pane === S ? openChannel(pane.channelId, at) : readAgain(pane)).catch((e) => toast(t("load.failed", { why: friendly(e) })));
   };
   return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("unread.title")), el("p", {}, t("unread.help")), el("button", { type: "button", class: "primary", onclick: again }, t("retry")));
 }
@@ -3846,7 +3856,7 @@ function noteArrivals(ch, at, messages, began, up, known, pane = S) {
   const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
   if (!heard.length) return;
   pleased(heard, pane);
-  if (!S.push?.arrived(heard.map((m) => notified(m, messages, known)), ch)) window.dispatchEvent(new Event("botdle:message"));
+  if (!S.push?.arrived(heard.map((m) => notified(m, messages, known)), ch, pane.thread)) window.dispatchEvent(new Event("botdle:message"));
   // For a screen reader. Not the list itself: it is drawn again at every new status.
   pane.$("arrived").textContent = heard.length > 1 ? t("arrived.many", { n: heard.length }) : t("arrived.one", { who: senderName(heard[0]), text: gist(heard[0]) });
 }
@@ -3859,8 +3869,11 @@ function notified(m, messages, { quoted, approvals, admin }) {
   }
   if (m.mentioned_people?.some((p) => p.id === me && !p.quiet)) return true;
   const to = m.reply_to_id && (messages.find((x) => x.id === m.reply_to_id) ?? quoted.get(m.reply_to_id));
-  return to?.sender_kind === "human" && to.sender_user_id === me;
+  if (to?.sender_kind === "human" && to.sender_user_id === me) return true;
+  return !!m.thread_root_id && m.type !== "status" && !m.meta?.event && inThread(messages, me);
 }
+// The thread is this person's: they wrote the message it is about, or an answer in it. A decision is not one.
+const inThread = (messages, me) => messages.some((x) => x.sender_kind === "human" && x.sender_user_id === me && x.type !== "status");
 // A bot is pleased when it has answered: it smiles, and hops once its message is there.
 function pleased(heard, pane = S) {
   const bots = new Set(heard.map((m) => S.agents.find((a) => a.id === m.sender_agent_id)?.handle).filter(Boolean));
@@ -4031,15 +4044,15 @@ function toMiddle(li, pane = S) {
 }
 async function toLatest(pane = S) {
   pane.unread.on = pane.unread.go = false;
-  if (pane.at) { pane.at = pane.found = null; pane.first = true; await loadChannel(); renderAll(); ensureUrls(); }
+  if (pane.at) { pane.at = pane.found = null; pane.first = true; await readAgain(pane); renderAll(); ensureUrls(); }
   toBottom(true, pane);
 }
 // ---- back in a channel: what others said meanwhile ----
 // Until where someone has seen each channel: its newest message once the end of the conversation was in sight, else the
 // last one that was. In memory only, so a channel that is opened for the first time has nothing unread.
-const seenTo = new Map(); // channel id -> { id, created_at }
+const seenTo = new Map(); // place (keyOf) -> { id, created_at }
 function noteSeen(pane = S) {
-  const newest = pane.messages.at(-1), was = seenTo.get(pane.channelId);
+  const newest = pane.messages.at(-1), was = seenTo.get(placeOf(pane));
   if (!newest || document.hidden || work.open || pane.at || pane.shown !== pane.channelId) return;
   if (pane.follow.channel !== pane.shown || !pane.follow.latest || (pane.found && !pane.foundAt)) return; // the latest ones may not be here yet, or it is on the way to a message
   let m = newest;
@@ -4049,7 +4062,7 @@ function noteSeen(pane = S) {
     m = pane.messages.find((x) => x.id === id);
     if (!m || (was && !later(m, was))) return;
   }
-  seenTo.set(pane.shown, { id: m.id, created_at: m.created_at });
+  seenTo.set(placeOf(pane), { id: m.id, created_at: m.created_at });
 }
 const later = (m, than) => m.created_at > than.created_at || (m.created_at === than.created_at && m.id > than.id);
 function lookUnread(from, pane = S) { Object.assign(pane.unread, { from, id: null, looking: !!from, go: true, on: false, turn: readChannel.turn ?? 0 }); }
@@ -4159,7 +4172,7 @@ function renderMessages(pane = S) {
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && pane.arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
-  const all = pane.at ? pane.messages : [...pane.messages, ...S.outbox.filter((o) => o.channel_id === pane.channelId).map(outMessage)];
+  const all = pane.at ? pane.messages : [...pane.messages, ...S.outbox.filter((o) => keyOf(o.channel_id, o.thread) === placeOf(pane)).map(outMessage)];
   const here = pane.shown === pane.channelId, empty = here && all.every((m) => m.sender_kind === "system") ? welcome(emptyView(pane), pane) : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of all) {
@@ -4662,7 +4675,7 @@ function rest(what, on) {
 }
 function takeOut(f, byKey, pane = S) {
   const i = pane.files.indexOf(f);
-  removedIn = pane; removed.push({ f, channel: pane.channelId, before: pane.files.slice(0, i), after: pane.files.slice(i + 1) });
+  removedIn = pane; removed.push({ f, key: placeOf(pane), before: pane.files.slice(0, i), after: pane.files.slice(i + 1) });
   pane.files = pane.files.filter((x) => x !== f); renderFiles(pane);
   left = 5000; countDown();
   offerUndo();
@@ -4686,12 +4699,12 @@ function offerUndo() {
 function putBack() {
   const back = new Map(); // pane -> the names
   let over = 0;
-  for (const { f, channel, before, after } of [...removed].reverse()) { // the last one first: then its neighbours are there
-    const here = paneWith(channel), draft = S.drafts.get(channel), files = here ? here.files : draft?.files ?? [];
+  for (const { f, key, before, after } of [...removed].reverse()) { // the last one first: then its neighbours are there
+    const here = paneWith(key), draft = S.drafts.get(key), files = here ? here.files : draft?.files ?? [];
     if (files.length >= 10) { over++; continue; }
     const next = files.findIndex((x) => after.includes(x)), at = next < 0 ? Math.max(-1, ...before.map((x) => files.indexOf(x))) + 1 : next;
     const all = [...files.slice(0, at), f, ...files.slice(at)];
-    if (here) { here.files = all; back.set(here, [f.name, ...back.get(here) ?? []]); } else S.drafts.set(channel, { body: "", replyTo: null, ...draft, files: all });
+    if (here) { here.files = all; back.set(here, [f.name, ...back.get(here) ?? []]); } else S.drafts.set(key, { body: "", replyTo: null, ...draft, files: all });
   }
   forgetRemoved(); for (const pane of panes) renderFiles(pane);
   for (const [pane, names] of back) { const n = pane.files.length; say(pane.$("attach-said"), () => t("attach.said", { names: names.join(t("list.comma")), n })); }
@@ -4940,21 +4953,22 @@ async function askMessages(which) {
 }
 // Those written in one transaction have the same time: by id too, or two reads could give them in two orders and move
 // what is being read.
-async function readMessages(ch, at, from) {
+async function readMessages(ch, at, from, root = null) { // root: of the thread under this message; else what is in the channel itself
+  const of = (q) => root ? q.eq("channel_id", ch).eq("thread_root_id", root) : q.eq("channel_id", ch).is("thread_root_id", null);
   const sorted = (q, ascending) => q.order("created_at", { ascending }).order("id", { ascending });
   if (at) {
     const [before, after] = await Promise.all([
-      askMessages((q) => sorted(q.eq("channel_id", ch).lte("created_at", at), false).limit(50)),
-      askMessages((q) => sorted(q.eq("channel_id", ch).gt("created_at", at), true).limit(50)),
+      askMessages((q) => sorted(of(q).lte("created_at", at), false).limit(50)),
+      askMessages((q) => sorted(of(q).gt("created_at", at), true).limit(50)),
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
-  const latest = (q) => from ? q.gte("created_at", from).limit(200) : q.limit(100);
-  return { at: null, messages: (await askMessages((q) => sorted(latest(q.eq("channel_id", ch)), false))).reverse() };
+  const latest = (q) => from ? q.gte("created_at", from).limit(200) : q.limit(root ? 200 : 100);
+  return { at: null, messages: (await askMessages((q) => sorted(latest(of(q)), false))).reverse() };
 }
 // Messages that loaded ones answer, from further back.
-async function readQuoted(messages) {
-  const have = new Set(messages.map((m) => m.id)), had = S.quoted; // the same one throughout: another read may put a new one in place
+async function readQuoted(messages, pane = S) {
+  const have = new Set(messages.map((m) => m.id)), had = pane.quoted; // the same one throughout: another read may put a new one in place
   const ids = [...new Set(messages.map((m) => m.reply_to_id).filter((id) => id && !have.has(id)))];
   const missing = ids.filter((id) => !had.has(id));
   const rows = missing.length ? await askMessages((q) => q.in("id", missing)) : [];
@@ -4963,20 +4977,28 @@ async function readQuoted(messages) {
 }
 // Emoji on these messages, oldest first. null: a database from before them. If
 // they can't be read just now, the messages still show, with what was known.
-async function readReactions(ch, messages) {
+async function readReactions(ch, messages, pane = S) {
   if (isLocked(ch)) return null; // none there yet: the server would see them
-  if (!messages.length) return S.reactions;
+  if (!messages.length) return pane.reactions;
   try {
+    if (pane.thread) return (await inParts(messages, (ids) => sb.from("message_reactions").select("message_id,emoji,user_id,agent_id,created_at").in("message_id", ids).order("created_at").limit(1000)))
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
     const { data, error } = await sb.from("message_reactions").select("message_id,emoji,user_id,agent_id")
       .eq("channel_id", ch).gte("created_at", messages[0].created_at).order("created_at", { ascending: false }).limit(1000);
     if (["PGRST205", "42P01"].includes(error?.code)) return null;
     if (error) throw error;
     return data.reverse();
-  } catch (e) { console.error(e); return S.reactions; }
+  } catch (e) { console.error(e); return pane.reactions; }
+}
+// What belongs to these messages, asked for by their ids: a hundred at a time, or the address gets too long.
+async function inParts(messages, ask) {
+  const ids = messages.map((m) => m.id), parts = [];
+  for (let i = 0; i < ids.length; i += 100) parts.push(ask(ids.slice(i, i + 100)).then(must));
+  return (await Promise.all(parts)).flat();
 }
 // ---- the channels that were open stay in memory ----
 // Going back to one shows it at once, as it was left, and it is read again meanwhile.
-const NOTHING = () => ({ members: [], messages: [], quoted: new Map(), log: [], approvals: [], decides: false, assignments: [], reactions: S.reactions && [] });
+const NOTHING = () => ({ members: [], messages: [], quoted: new Map(), log: [], approvals: [], decides: false, assignments: [], reactions: S.reactions && [], threads: new Map() });
 const kept = new Map(); // channel id -> what NOTHING() lists, of its latest messages
 function keepChannel() {
   if (!S.channelId || S.shown !== S.channelId || S.at || S.filling || S.follow.channel !== S.shown || !S.follow.latest) return; // the latest ones may not be here yet
@@ -4990,6 +5012,76 @@ function takeChannel() {
   if (!had) startWait(SOON);
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
+// ---- threads ----
+// How many answers there are under these messages, who wrote them, and how many are new to this person. Null: threads are not
+// offered here, because the channel is locked or the database is from before them (S.threadsOn, which the first answer tells).
+async function readThreads(ch, ids) {
+  if (S.threadsOn === false || isLocked(ch)) return null;
+  const { data, error } = await sb.rpc("channel_threads", { p_channel_id: ch, p_root_ids: ids });
+  if (NO_FUNCTION.includes(error?.code) || (!error && !Array.isArray(data))) { S.threadsOn = false; return null; }
+  if (error) throw error;
+  S.threadsOn = true;
+  return new Map(data.map((x) => [x.root_id, x]));
+}
+const threadsHere = (ch = S.channelId) => !!S.threadsOn && !!ch && !isLocked(ch);
+const channelThreads = (ch, messages) => readThreads(ch, messages.filter((m) => m.sender_kind !== "system").map((m) => m.id))
+  .catch((e) => { console.error(e); return S.shown === ch ? S.threads : null; }); // the messages show without it, with what was known
+const isAnswer = (m) => m.sender_kind !== "system"; // what the database counts
+// One place read again, whichever it is.
+const readAgain = (pane) => pane.thread ? readThread(pane) : loadChannel();
+// The message it is about, then the answers: the latest 200, or those around pane.at.
+async function readThread(pane) {
+  const ch = pane.channelId, root = pane.thread, began = Date.now(), up = !S.downSince, turn = pane.turn = (pane.turn ?? 0) + 1;
+  let wanted = pane.at;
+  const gone = () => !panes.has(pane) || pane.at !== wanted || turn < (pane.done ?? 0);
+  try {
+    const [[start], { at, messages: answers }, about] = await Promise.all([
+      askMessages((q) => q.eq("channel_id", ch).eq("id", root).is("thread_root_id", null)),
+      readMessages(ch, wanted, null, root),
+      readThreads(ch, [root]).catch((e) => { console.error(e); }),
+    ]);
+    if (gone()) return;
+    const messages = [...(start ? [start] : []), ...answers], told = about?.get(root);
+    const first = pane.shown !== ch;
+    if (first) await waitSeen(pane);
+    if (gone()) return;
+    if (first) {
+      const seen = [seenTo.get(placeOf(pane)), told?.seen_at && { created_at: told.seen_at, id: "\uffff" }].filter(Boolean).reduce((a, b) => (a && later(a, b) ? a : b), null);
+      lookUnread(seen, pane);
+      pane.told = told?.seen_at ?? null;
+      Object.assign(pane, { shown: ch, filling: true, stale: false, at, messages, rootGone: !start, total: told?.replies ?? answers.filter(isAnswer).length });
+      wanted = at; pane.first = !at;
+      findUnread(pane); emptyOutbox(); redraw(); ensureUrls();
+    }
+    const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
+    const [quoted, log, reactions, approvals, admin] = await Promise.all([
+      readQuoted(messages, pane),
+      inParts(messages, (ids) => sb.from("message_state_log").select(LOG).in("message_id", ids).order("id", { ascending: false }).limit(1000)),
+      readReactions(ch, messages, pane),
+      readApprovals(asks),
+      asks.length > 0 && mayDecide(),
+    ]);
+    if (gone()) return;
+    noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin }, pane);
+    pane.done = turn;
+    const all = !at && answers.length < 200, n = answers.filter(isAnswer).length;
+    Object.assign(pane, { at, messages, quoted, log: log.sort((a, b) => a.id - b.id), approvals, decides: admin && approvals.some((a) => a.status === "pending"), reactions,
+      rootGone: !start, total: all ? n : told?.replies ?? pane.total, filling: false, stale: false });
+    findUnread(pane); pane.unread.looking = false;
+    S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.thread === root && !at && o.sentAt < began));
+    emptyOutbox();
+    if (S.shown === ch && about) { // the row in the channel says the same number
+      const threads = new Map(S.threads), row = told && { ...told, ...(all ? { replies: n } : {}) };
+      if (row?.replies) threads.set(root, row); else threads.delete(root);
+      S.threads = threads;
+    }
+  } catch (e) {
+    if (gone()) return;
+    pane.unread.go = false;
+    pane.stale = pane.shown !== ch;
+    throw e;
+  }
+}
 // A read failed. If the open channel was not read since it was opened, what is shown may be old.
 function readFailed() { if (!S.opening) S.unread.go = false; /* they read on in what is there */ S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
 let loads = 0; // how many reads of a channel are running
@@ -4997,6 +5089,8 @@ async function loadChannel() {
   loads++;
   try { await readChannel(); } finally { loads--; }
 }
+const readApprovals = async (asks) => asks.length ? must(await sb.from("approvals")
+  .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids").in("request_message_id", asks)) : [];
 const LOG = "id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at", DELIVERY = "id,message_id,connector_id,state,attempt";
 async function readChannel() {
   if (!S.channelId) { Object.assign(S, NOTHING(), { at: null, shown: null, deliveries: [] }); return; }
@@ -5029,7 +5123,7 @@ async function readChannel() {
   }
   const since = messages[0]?.created_at ?? new Date().toISOString();
   const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
-  const [quoted, log, deliveries, assignments, reactions, approvals, admin] = await Promise.all([
+  const [quoted, log, deliveries, assignments, reactions, approvals, admin, threads] = await Promise.all([
     readQuoted(messages),
     sb.from("message_state_log").select(LOG)
       .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
@@ -5037,25 +5131,24 @@ async function readChannel() {
     sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to,result_message_id")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
     readReactions(ch, messages),
-    asks.length ? sb.from("approvals")
-      .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids")
-      .in("request_message_id", asks).then(must) : [],
+    readApprovals(asks),
     asks.length > 0 && mayDecide(),
+    channelThreads(ch, messages),
   ]);
   const decides = admin && approvals.some((a) => a.status === "pending");
   if (gone()) return;
   noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin });
   readChannel.done = turn;
   for (const m of members) added.delete(`${ch} ${m.agent_id}`); // a read without it may have begun before it got in
-  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, threads: threads ?? new Map(), filling: false, stale: false });
   if (turn > S.unread.turn) { findUnread(); S.unread.looking = false; } // what comes from now on comes while they are here
   // One that was sent before this read and is not in it was deleted again.
-  S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
+  S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !o.thread && !at && o.sentAt < began));
   emptyOutbox();
 }
 // The real one is here, whether this or the answer to sending it came first.
 function emptyOutbox() {
-  const keys = new Set(S.messages.map((m) => m.idempotency_key));
+  const keys = new Set([...panes].flatMap((p) => p.messages.map((m) => m.idempotency_key)));
   S.outbox = S.outbox.filter((o) => !keys.has(o.key));
   sweepThumbs();
 }
@@ -5272,12 +5365,13 @@ function clearAudit() {
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
   if (!S.session) return; // signed out: whatever still ends, well or not, has nothing to draw
+  for (const p of panes) if (p.thread && S.shown === p.channelId) Object.assign(p, { members: S.members, deliveries: S.deliveries, assignments: S.assignments }); // read once, for the whole channel
   // A bot that has gone quiet leaves the row of dots without anything new to read.
   const atWork = [...panes].flatMap((p) => botsAtWork(p)).map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.decides, S.about,
-    [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.assignments, p.reactions, S.secret?.status(p.channelId)])]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.about,
+    [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.decides, p.assignments, p.reactions, [...p.threads], p.rootGone, p.total, S.secret?.status(p.channelId)])]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -5301,7 +5395,10 @@ async function readNow() {
       S.refreshedAt = Date.now(); await loadWorkspace();
       if (!was && S.channelId) subscribe(); // this is the first; loadWorkspace does it when the open one is gone
     }
+    // The open thread too. When only that one fails, the channel still shows.
+    const threads = [...panes].filter((p) => p.thread).map((p) => readThread(p).catch((e) => { if (S.session) console.error(e); S.refreshedAt = Date.now() - 45000; }));
     await loadChannel();
+    await Promise.all(threads);
     redraw();
     ensureUrls();
   } catch (e) {
@@ -6107,12 +6204,11 @@ const SWIPES = {
     go: (li) => { closeMsgMenu(); msgMenuIn = paneOf(li); li.querySelector(".more-btn").focus({ preventScroll: true }); openAddTask(rowMessage(li, paneOf(li))); } },
 };
 let swipe = null; // the finger that is down: pane, li, on (what it went down on), x and y, dx, sideways once that is clear
-let swiped = 0; // when the last one ended: the click that may still come of it presses nothing
 const picksIn = (li) => { const s = getSelection(); return !!s?.rangeCount && !s.isCollapsed && s.getRangeAt(0).intersectsNode(li); };
 const scrollsIn = (n, li) => { for (; n && n !== li; n = n.parentElement) if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; };
 const swipeTo = ({ li, dx }) => { const act = dx < 0 ? "reply" : "task"; return dx && SWIPES[act].can(li) ? act : null; };
 function swipeStart(e, pane = S) {
-  stopSwipe(); swiped = 0;
+  stopSwipe(); pane.swiped = 0;
   const on = e.target, li = on.closest?.(".msg"), { clientX: x, clientY: y } = e.touches[0];
   if (!li || e.touches.length > 1 || x < SWIPE_EDGE || x > innerWidth - SWIPE_EDGE || globalThis.visualViewport?.scale > 1.01
     || on.closest("audio, video, input, textarea, select") || scrollsIn(on, li)) return;
@@ -6131,10 +6227,10 @@ function swipeMove(e) {
   swipe.dx = dx; drawSwipe();
 }
 function swipeEnd(e) {
-  const { li, dx, sideways } = swipe, act = sideways && !e.touches.length && Math.abs(dx) >= SWIPE && li.isConnected && swipeTo(swipe);
+  const { pane, li, dx, sideways } = swipe, act = sideways && !e.touches.length && Math.abs(dx) >= SWIPE && li.isConnected && swipeTo(swipe);
   stopSwipe();
   if (act) SWIPES[act].go(li);
-  if (sideways) swiped = Date.now();
+  if (sideways) pane.swiped = Date.now();
 }
 const SWIPING = [["touchmove", swipeMove], ["touchend", swipeEnd], ["touchcancel", stopSwipe]];
 function drawSwipe() {
@@ -6438,16 +6534,16 @@ const joined = (...texts) => texts.filter((x) => x.trim()).join("\n");
 const joinedWith = ({ body, people = [] }, text, more) => [joined(body, text), [...(body.trim() ? people : []), ...(text.trim() ? shifted(more, body.trim() ? body.length + 1 : 0) : [])]];
 function keepDraft(pane = S) {
   const body = pane.$("body").value, { files, replyTo } = pane;
-  if (body.trim() || files.length || replyTo) S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });
+  if (body.trim() || files.length || replyTo) S.drafts.set(placeOf(pane), { body, people: pane.inBox.people, files, replyTo });
   fillBox("", undefined, pane); pane.replyTo = null; pane.files = [];
   renderReplyTo(pane); bodyChanged(pane); renderFiles(pane);
 }
 // Puts the draft of this channel back in the box, before what was typed and added
 // since. That can be too many files: send() waits until some are out.
 function bringBack(pane = S) {
-  const was = S.drafts.get(pane.channelId), box = pane.$("body");
+  const was = S.drafts.get(placeOf(pane)), box = pane.$("body");
   if (!was) return;
-  S.drafts.delete(pane.channelId);
+  S.drafts.delete(placeOf(pane));
   endReply(pane); // one message answers one: the one that failed keeps its own
   fillBox(...joinedWith(was, box.value, pane.inBox.people), pane);
   pane.replyTo = was.replyTo;
@@ -6458,18 +6554,18 @@ function bringBack(pane = S) {
 function send(e, pane = S) {
   e.preventDefault();
   const typed = pane.$("body").value, body = halfWidthAt(typed, pane).trim(), people = shifted(pane.inBox.people, typed.trimStart().length - typed.length);
-  const files = pane.files.slice(), { replyTo, channelId: channel_id } = pane; // it goes here, whatever is opened meanwhile
+  const files = pane.files.slice(), { replyTo, channelId: channel_id, thread } = pane; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || isArchived(channel_id)) return;
   if (files.length > 10) { toast(tooMany(pane)); return; }
   const locked = isLocked(channel_id);
   if (locked && !maySay(channel_id)) { toast(t("err.e2e.stopped")); S.secret?.openRoom(channel_id); return; } // the text stays in the box
   if (locked && files.length) { toast(t("err.e2e.notyet")); return; }
   guide.sent = cutPlaces(body, people);
-  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(pane.channelId), body, people, files, replyTo, locked, at: new Date().toISOString(),
+  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, thread, channel: channelName(pane.channelId), body, people, files, replyTo, locked, at: new Date().toISOString(),
     workspace_id: S.workspace.id, uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
   S.outbox.push(out);
   fillBox("", undefined, pane); pane.replyTo = null; renderReplyTo(pane); bodyChanged(pane); pane.files = []; renderFiles(pane);
-  if (pane.at) { pane.at = null; refreshSoon(); } // the new message is among the latest
+  if (pane.at) { pane.at = null; if (pane === S) refreshSoon(); else readAgain(pane).then(redraw, readFailed); } // the new message is among the latest
   pane.arriving.set(outId(out), { start: 0, li: null, moves: [] });
   pane.unread.on = pane.unread.go = false;
   pane.first = true; // your own message: always scroll down to it
@@ -6504,10 +6600,11 @@ const uploadTime = (f) => 60000 + f.size / 100;
 // Safari ends what is on its way as soon as the page is to be loaded again, and says "pagehide" only later. That is no failure:
 // the next page sends it on. So without an answer it is still "sending" for this long; a refusal is said at once.
 const MAY_GO = 3000;
-const queues = new Map(); // by channel: one after the other, so they arrive in the order they were sent
+const queues = new Map(); // by place (keyOf): one after the other, so they arrive in the order they were sent
 function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
-  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
+  const key = keyOf(out.channel_id, out.thread);
+  queues.set(key, (queues.get(key) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
 // A slot without a token is for the hub, which encrypts the file.
 async function uploadToHub(slot, f) {
@@ -6538,7 +6635,7 @@ async function carry(out) {
     const insert = async () => {
       const locked = out.locked || isLocked(out.channel_id);
       if (!locked) await onlyReaders(out);
-      const text = locked ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
+      const text = locked ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}), ...(out.thread ? { thread_root_id: out.thread } : {}) };
       if (!waits(out)) return {};
       out.tried = true;
       return within(30000, sb.from("messages").insert({ workspace_id: out.workspace_id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
@@ -6554,14 +6651,14 @@ async function carry(out) {
       if (there === false && err.code) Object.assign(out, { tried: false, uploaded: out.again ? out.uploaded : [] }); // refused, maybe for its files
       Object.assign(out, { state: "failed", doing: null, why: err });
       guide.sent = ""; renderGuide(); renderLists();
-      const here = paneWith(out.channel_id);
+      const here = paneWith(keyOf(out.channel_id, out.thread));
       toast(t(here ? "send.failed" : "send.failed.there", { channel: out.channel, why: friendly(err) }), here ? 3500 : 8000);
       return;
     }
   }
   if (!waits(out)) return;
   Object.assign(out, { state: "sent", doing: null, sentAt: Date.now() });
-  if (!paneWith(out.channel_id)) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
+  if (!paneWith(keyOf(out.channel_id, out.thread))) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
   renderLists();
   // While the connection is up its event brings the real one; if not, a read does.
   if (S.downSince) refreshSoon(); else setTimeout(() => { if (S.outbox.includes(out)) refreshSoon(); }, 1500);
@@ -6591,10 +6688,10 @@ async function takeBack(out, pane = S) {
     out.state = there ? "sent" : "failed"; out.sentAt = Date.now();
     if (there) { toast(t("out.arrived")); refreshSoon(); }
     renderLists(); // its channel may be in another one by now
-    if (there !== false || pane.channelId !== out.channel_id) return;
+    if (there !== false || placeOf(pane) !== keyOf(out.channel_id, out.thread)) return;
   }
   S.outbox = S.outbox.filter((o) => o !== out);
-  S.drafts.set(out.channel_id, out.again ? { ...out, replyTo: null } : out);
+  S.drafts.set(placeOf(pane), out.again ? { ...out, replyTo: null } : out);
   bringBack(pane); renderMessages(pane); pane.$("body").focus();
   if (out.again && out.uploaded.length) toast(t("out.files.again"), 6000);
 }
@@ -7349,15 +7446,15 @@ async function pickWorkspace(id) {
 // written down, ever. Files can't be kept, only what the hub has of them.
 // (The box has autocomplete="off": else, on Back, the browser puts its text there too, in whatever channel is open.)
 let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
-const lockedText = (ch, x) => !!x.locked || isLocked(ch);
+const lockedText = (key, x) => !!x.locked || isLocked(channelOf(key));
 const goesAlong = (o, all) => (o.state === "sending" || (o.state === "failed" && (!all || o.tried))) && !lockedText(o.channel_id, o) && o.uploaded.length >= o.files.length;
 // What is in each box, as a draft would be.
-const inBoxes = () => [...panes].map((p) => [p.channelId, { body: p.$("body").value, people: p.inBox.people, replyTo: p.replyTo }]);
+const inBoxes = () => [...panes].map((p) => [placeOf(p), { body: p.$("body").value, people: p.inBox.people, replyTo: p.replyTo }]);
 function leaveTexts(all) {
   for (const p of panes) followPeople(p);
   const may = ([ch, x]) => !lockedText(ch, x);
   const out = S.outbox.filter((o) => goesAlong(o, all));
-  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
+  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [keyOf(o.channel_id, o.thread), o]).filter(may);
   const drafts = [...S.drafts, ...back, ...inBoxes().filter(([, x], i) => x.body !== (i ? "" : resuming))].filter(may); // S is the first
   const texts = drafts.map(([ch, x]) => { const body = withoutAt(x); return [ch, body, shifted(x.people ?? [], body.length - x.body.length)]; }).filter(([, body]) => body.trim());
   leftMark = null;
@@ -7419,8 +7516,8 @@ function takeAlong() {
 }
 // What isn't sent in a 🔒 channel goes with the page (leaveTexts), so that is said first. False: they stay.
 async function leavesLocked() {
-  const unsent = [...inBoxes(), ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [o.channel_id, o])];
-  const channels = new Set(unsent.filter(([ch, x]) => (x.locked || isLocked(ch)) && withoutAt(x).trim()).map(([ch]) => `#${channelName(ch)}`));
+  const unsent = [...inBoxes(), ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [keyOf(o.channel_id, o.thread), o])];
+  const channels = new Set(unsent.filter(([key, x]) => lockedText(key, x) && withoutAt(x).trim()).map(([key]) => `#${channelName(channelOf(key))}`));
   return !channels.size || ask(t("ws.unsent", { channels: [...channels].join(t("ws.unsent.and")) }), t("ws.unsent.text"), t("ws.go"), true, t("ws.stay"));
 }
 let going = 0;
@@ -8700,7 +8797,7 @@ function wire(pane) {
   on("messages", "scroll", () => { if (emojiFor && emojiIn === pane) closeEmoji(); if (msgMenuIn === pane) closeMsgMenu(); }, { passive: true });
   on("messages", "click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, { capture: true });
   on("messages", "touchstart", (e) => swipeStart(e, pane), { passive: true });
-  on("messages", "click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
+  on("messages", "click", (e) => { if (Date.now() - pane.swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
   for (const id of ["to-latest", "old-latest"]) on(id, "click", () => toLatest(pane));
   on("messages", "scroll", () => scrolled(pane));
   // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
