@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v105/theme.js">
-<link rel="preload" as="script" href="v105/early.js">
-<link rel="modulepreload" href="v105/config.js">
-<link rel="preload" as="style" href="v105/style.css">
-<link rel="preload" as="script" href="v105/boot.js">
-<link rel="modulepreload" href="v105/i18n.js">
-<link rel="modulepreload" href="v105/locales/zh-Hant.js">
-<link rel="modulepreload" href="v105/locales/en.js">
-<link rel="modulepreload" href="v105/phone.js">
-<link rel="modulepreload" href="v105/sound.js">
-<link rel="modulepreload" href="v105/faces.js">
-<link rel="modulepreload" href="v105/supabase.js">
-<link rel="preload" as="script" href="v105/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v105/app.js?v=105">
-<script src="v105/theme.js"></script>
+<link rel="preload" as="script" href="v106/theme.js">
+<link rel="preload" as="script" href="v106/early.js">
+<link rel="modulepreload" href="v106/config.js">
+<link rel="preload" as="style" href="v106/style.css">
+<link rel="preload" as="script" href="v106/boot.js">
+<link rel="modulepreload" href="v106/i18n.js">
+<link rel="modulepreload" href="v106/locales/zh-Hant.js">
+<link rel="modulepreload" href="v106/locales/en.js">
+<link rel="modulepreload" href="v106/phone.js">
+<link rel="modulepreload" href="v106/sound.js">
+<link rel="modulepreload" href="v106/faces.js">
+<link rel="modulepreload" href="v106/supabase.js">
+<link rel="preload" as="script" href="v106/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v106/app.js?v=106">
+<script src="v106/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v105/early.js"></script>
-<link rel="stylesheet" href="v105/style.css">
-<meta name="botdle-news" content="%40%20%E5%A5%BD%E5%B9%BE%E5%80%8B%20bot%20%E6%99%82%EF%BC%8C%E6%9C%83%E5%85%88%E7%94%A8%E4%B8%80%E8%A1%8C%E5%91%8A%E8%A8%B4%E4%BD%A0%E8%AA%B0%E5%8D%A1%E4%BD%8F%E3%80%81%E8%AA%B0%E5%9C%A8%E7%AD%89"></head>
+<script src="v106/early.js"></script>
+<link rel="stylesheet" href="v106/style.css">
+<meta name="botdle-news" content="%E9%A0%BB%E9%81%93%E8%A8%AD%E5%AE%9A%E6%94%B9%E7%89%88%EF%BC%9A%E5%85%88%E7%9C%8B%E5%B9%BE%E5%88%97%E6%91%98%E8%A6%81%EF%BC%8C%E9%BB%9E%E4%B8%80%E5%88%97%E5%86%8D%E7%9C%8B%E7%B4%B0%E7%AF%80"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v105/boot.js"></script>
+<script src="v106/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -496,19 +496,27 @@
   </div>
 </dialog>
 
-<!-- 頻道設定 -->
+<!-- 頻道設定：和「設定」同一種排法，左邊（手機是第一頁）是幾列摘要，按一列看那一頁（app.js, showRoom） -->
 <dialog id="channel-sheet" class="sheet" aria-labelledby="channel-sheet-title">
-  <div class="sheet-head"><h2 id="channel-sheet-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="channel-panel" class="sheet-body">
-    <div id="channel-state"></div>
-    <div id="channel-bots"></div>
-    <div id="channel-guard"></div>
-    <div id="channel-brief"></div>
-    <div id="channel-settings"></div>
-    <div id="channel-people"></div>
-    <div id="channel-push"></div>
-    <div id="channel-options"></div>
-    <div id="channel-end"></div>
+  <div id="channel-side">
+    <div class="sheet-head"><h2 id="channel-sheet-title" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div id="channel-side-body">
+      <div id="channel-state"></div>
+      <nav id="channel-nav" data-i18n-label="channel.settings"></nav>
+    </div>
+  </div>
+  <div id="channel-main">
+    <div class="sheet-head"><button id="channel-back" type="button" class="icon-btn" data-i18n-label="e2e.back" data-i18n-title="e2e.back"><span class="i i-back"></span></button><div class="head-words"><p id="channel-crumb"></p><h2 id="channel-heading" tabindex="-1"></h2></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div id="channel-panel" class="sheet-body">
+      <div id="channel-bots" data-page="bots"></div>
+      <div id="channel-add" data-page="add"></div>
+      <div id="channel-bot" data-page="bot"></div>
+      <div id="channel-people" data-page="people"></div>
+      <div id="channel-brief" data-page="brief"></div>
+      <div id="channel-settings" data-page="limits"></div>
+      <div id="channel-options" data-page="manage"></div>
+      <div id="channel-end" data-page="manage"></div>
+    </div>
   </div>
 </dialog>
 
@@ -625,11 +633,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v105/i18n.js"></script>
-<script type="module" src="v105/phone.js"></script>
-<script type="module" src="v105/sound.js"></script>
+<script type="module" src="v106/i18n.js"></script>
+<script type="module" src="v106/phone.js"></script>
+<script type="module" src="v106/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v105/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v105/app.js?v=105"></script>
+<script defer src="v106/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v106/app.js?v=106"></script>
 </body>
 </html>
