@@ -168,6 +168,13 @@ begin
   perform pg_temp.asks(root, 'dan');
   perform pg_temp.want('an approval request in a thread: only who decides', pg_temp.takes(), 'dan:approval:1');
   perform pg_temp.clear();
+  m := pg_temp.asks(root, 'dan');
+  perform pg_temp.clear();
+  perform public.hub_decide_approval(dan, id, 'approved', null) from public.approvals where request_message_id = m;
+  perform pg_temp.want('a decision in a thread: written there, tells nobody', (select string_agg(thread_root_id::text, ' ') from public.messages where reply_to_id = m) || pg_temp.takes(), root::text);
+  perform pg_temp.says('codex', root);
+  perform pg_temp.want('... and who decided has not written in the thread', pg_temp.takes(), 'ann:reply:1 ben:reply:1');
+  perform pg_temp.clear();
   perform pg_temp.says('codex');
   perform pg_temp.want('neither thread nor reply: nobody', pg_temp.takes(), '');
   perform pg_temp.says('codex', null, quoted);

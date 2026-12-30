@@ -948,8 +948,7 @@ A bot that is woken in a thread finds in `recent` the message the thread hangs f
 7 of the same thread. Its answer to the event goes into that thread by itself. In a channel
 that wakes every bot, a message in a thread wakes only the bots it mentions.
 
-A message in a thread also notifies the person who wrote the message it hangs from and
-everyone who wrote in the thread, see "Notifications on a device".
+Who is notified of a message in a thread: see "Notifications on a device".
 
 ### Notifications on a device (Web Push)
 
@@ -961,7 +960,8 @@ from the access token, never from the body.
 
 An answer in a thread also goes to whoever wrote the message the thread hangs from and to
 everyone who wrote in the thread, never to the sender. Whom it answers and whom it mentions
-are told as before, one notification for each device.
+are told as before, one notification for each device. A decision about a request is not such
+an answer, and who made it has not written in the thread.
 
 `rpc/push_seen {p_channel_id, p_thread_root_id?}`: this sign-in is looking at it now
 (`p_channel_id` null: at none). With `p_thread_root_id` that is the thread, without it the
@@ -1071,7 +1071,7 @@ Without auth it answers 401 with
 | `claim_task {task_id}` | take one that nobody has; a later bot is told who has it |
 | `report_task {task_id, state: progress \| blocked, text?, waiting_on?}` | how it stands; blocked needs both `text` and `waiting_on` |
 | `finish_task {task_id, text}` | hand it in (`review`): a person looks at it. See "Tasks over MCP" |
-| `read_channel {channel, limit?, thread?}` | the latest messages of a channel the bot is in (with `thread`, a `thread_root_id`: only the message that thread hangs from and its latest answers, 8 in all without `limit`), each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), `task_listed` and `task_note` as in `get_new_messages`, and its `channel_context` |
+| `read_channel {channel, limit?, thread?}` | the latest messages of a channel the bot is in (without the answers in threads; with `thread`, a `thread_root_id`: only the message that thread hangs from and its latest answers, 8 in all without `limit`), each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), `task_listed` and `task_note` as in `get_new_messages`, and its `channel_context` |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0). Like `reply`, it returns `people` and `people_not_called` when the text has a `<@…>`, see "Calling a person" |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |

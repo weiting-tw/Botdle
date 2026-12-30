@@ -5,11 +5,13 @@
 --                    everyone who wrote in the thread. Whom it answers and whom it mentions are told as before, one
 --                    notification for each device whatever the reasons; never the sender. Mutes, settings, who can no
 --                    longer read the channel, how several are put together: all as before. They go out as a
---                    `reply`, which the api function knows.
+--                    `reply`, which the api function knows. A decision about a request is no answer: it tells
+--                    nobody more, and who made it has not written in the thread.
 --   Seen             a message in a thread is seen by who looks at that thread, one in the channel by who looks at
 --                    the channel: push_seen has a new p_thread_root_id. A page that shows both says both, one call
 --                    each. As before, a message waits a minute for that when the person was in the channel just
---                    before, in whichever part of it.
+--                    before, in whichever part of it. A page that knows no threads says only the channel: who
+--                    has it open is told of answers in threads all the same.
 --   Search, waiting  search_messages and waiting_on_me have a new last column, thread_root_id: null in the channel.
 --
 -- Until something writes messages.thread_root_id nobody is told of anything else than before. The page of today calls
@@ -73,6 +75,8 @@ security definer
 set search_path = ''
 as $$
 declare
+  -- What a person decided about a request is a message of theirs too, but nothing they said.
+  thread uuid := case when not (new.sender_kind = 'human' and new.type = 'status') then new.thread_root_id end;
   people uuid[];
 begin
   if not exists (select 1 from private.push_setup c where c.enabled and c.public_key is not null) then
@@ -80,10 +84,10 @@ begin
   end if;
   people := array(
     select m.sender_user_id from public.messages m
-     where m.id in (new.reply_to_id, new.thread_root_id) and m.sender_kind = 'human'
+     where m.id in (new.reply_to_id, thread) and m.sender_kind = 'human'
     union
     select m.sender_user_id from public.messages m
-     where m.channel_id = new.channel_id and m.thread_root_id = new.thread_root_id and m.sender_kind = 'human');
+     where m.channel_id = new.channel_id and m.thread_root_id = thread and m.sender_kind = 'human' and m.type <> 'status');
   people := array_remove(people, new.sender_user_id);
   if cardinality(people) > 0
      -- What gives a task to a bot answers the message the task came from, but is for the

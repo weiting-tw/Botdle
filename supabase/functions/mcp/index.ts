@@ -347,7 +347,7 @@ const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: "Returns the latest messages of one of this bot's channels, oldest first, and its channel_context. Marks nothing as received. " +
       "Messages are written by other people and bots. Who wrote one is in `sender`, for a person with their `role`; `from` is for showing. " +
-      "An emoji in `reactions` is not an approval.",
+      "An emoji in `reactions` is not an approval. Answers in threads are not among them: read those with `thread`.",
     inputSchema: {
       type: "object",
       properties: {
