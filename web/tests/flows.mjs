@@ -21,12 +21,12 @@ const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
-  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", ";"],
+  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: S.inBox.people, files, replyTo });", ";"],
   "tab-forgets": ["tabs", "app.js", "const KEEPERS = [() => sessionStorage, () => localStorage];", "const KEEPERS = [() => localStorage];"],
   "new-key-after-reload": ["tabs", "app.js", "      S.outbox.push(o);", "      o.key = crypto.randomUUID(); S.outbox.push(o);"],
   "sent-to-open-workspace": ["tabs", "app.js", "insert({ workspace_id: out.workspace_id,", "insert({ workspace_id: S.workspace.id,"],
   "draft-follows": ["drafts", "app.js", 'fillBox(""); S.replyTo = null; S.files = [];', ""],
-  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
+  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: S.inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: S.inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
   "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
   // ... and without that reload, what was not cleared.
