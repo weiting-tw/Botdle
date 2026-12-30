@@ -265,8 +265,8 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   check("a member isn't offered to connect a bot; the guide is about calling one", await until(() => !T.$("guide").hidden) && T.$("add-open").hidden && !T.$("guide-open").hidden && /Welcome to “Ann's lab”/.test(T.$("guide").textContent) && !/connect/i.test(T.$("guide").textContent), T.$("guide").textContent);
   [...T.$("bots").querySelectorAll("button")][0].click(); await until(() => T.$("bot-body").textContent);
   check("a bot's sheet: no revoking or deleting; it says whom the bot listens to", !T.$("bot-body").querySelector(".manage") && /listens only to Ann/.test(T.$("bot-body").textContent) && !T.$("bot-body").querySelector("input.audience"), T.$("bot-body").textContent);
-  T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait();
-  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
+  T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait(); T.$("channel-bots").querySelector("button[data-row]").click();
+  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-bot").hidden && T.$("channel-bot").textContent && !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
   T.$("channel-sheet").close(); T.$("ws-open").click(); await until(() => T.$("ws-people"));
   check("the members, but no links and no managing", /Ann/.test(T.$("ws-people").textContent) && !T.$("ws-links") && !T.$("ws-rename") && T.$("ws-people").querySelectorAll("details").length === 1 && !T.did("/owner/workspace-invites/list").length, T.$("ws-people").textContent);
   T.hub["/owner/members/u-ben/remove"] = () => { B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === "u-ben")); return {}; };

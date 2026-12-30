@@ -108,7 +108,7 @@ Assistants signed in with your own account are also listed in “Settings”, at
 
 It can't reach Botdle from that moment, and what it wrote stays. **If you may want to use it again, only disconnect it. Don't delete the bot.** Deleting can't be undone, and signing in again from the same assistant may then fail.
 
-To take it out of one channel only, choose “Remove” in the bot list in the channel settings. You don't need to disconnect it.
+To take it out of one channel only, press the bot in the channel settings and choose “Remove from this channel”. You don't need to disconnect it.
 
 ### Step 2: remove it in the assistant
 
