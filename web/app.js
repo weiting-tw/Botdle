@@ -88,10 +88,15 @@ const S = {
   urls: new Map(), mediaErrors: new Map(), broken: new Set(),
   ...newPane(),
 };
+// All that are on the page. S is there for as long as the page is; one beside it has its parts in its `root`.
+const panes = new Set([S]);
+const paneOf = (node) => [...panes].find((p) => p.root?.contains(node)) ?? S;
+const paneWith = (channel) => [...panes].find((p) => p.channelId === channel);
 // What one list of messages and the box under it know, so that there can be two of them. The one of the open channel is S.
 function newPane() {
   return {
-    $, // finds the parts of it, by the ids of index.html
+    $, root: null, // $: finds the parts of it, by the ids of index.html
+    ids: "", // what its own ids begin with, so that a message can be in both
     channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
     quoted: new Map(), // messages that shown ones answer and that are not loaded themselves; null: asked for and not there
     at: null, // reading around this time instead of the latest messages
@@ -538,9 +543,9 @@ const addItButton = (agent, more, pane = S) => el("button", { type: "button", cl
   // Once a bot is in, the button of the next one moves to where its own was: a second press there so soon was not meant
   // for that one. The keyboard (detail 0) stays on the button it is on.
   if (cantAdd(agent.id, pane) || (e.detail && Date.now() - joinedAt < 1000)) return;
-  const now = (on) => { joining = on; for (const b of document.querySelectorAll(".add-now")) b.setAttribute("aria-disabled", String(cantAdd(b.dataset.add, pane))); };
+  const now = (on) => { joining = on; for (const b of document.querySelectorAll(".add-now")) b.setAttribute("aria-disabled", String(cantAdd(b.dataset.add, paneOf(b)))); };
   now(true);
-  if (await addBot(agent.id)) joinedAt = Date.now();
+  if (await addBot(agent.id, pane.channelId)) joinedAt = Date.now();
   now(false);
 } }, t("members.add.label", { handle: agent.handle }));
 
@@ -726,7 +731,7 @@ function stillOpen(msg, bots) {
 // what a picture can (three dots while it is at work, a clock while it answers later, nothing once it has only seen it),
 // and `button`, a button of its own beside the names, shows in `all` how it is doing. seen: that, for each of its computers.
 function eyesOf(msg, seen, pane = S) {
-  const key = `${msg.id}|eyes`, id = `eyes-${msg.id}`, own = seen.flatMap((b) => [b.key, `${b.key}|alone`]), has = (x) => seen.some((b) => b.seen === x);
+  const key = `${msg.id}|eyes`, id = `${pane.ids}eyes-${msg.id}`, own = seen.flatMap((b) => [b.key, `${b.key}|alone`]), has = (x) => seen.some((b) => b.seen === x);
   if (seen.some((b) => S.openSteps.has(`${b.key}|alone`))) S.openSteps.add(key); // it was open as a line
   const open = S.openSteps.has(key), name = botName(seen[0].agentId);
   const all = el("div", { class: "eyes-all", id, hidden: !open }, seen.map((b) => el("div", {}, el("b", {}, name), " ", t(`seen.${b.seen}`), b.body)));
@@ -2544,7 +2549,7 @@ function renderChannelHead() {
   $("channel-gear").hidden = !ch || work.open;
   renderReadOnly(ch); renderPaused(ch);
   renderChannelPanel(ch);
-  renderAtBtn(); renderAllNote(); renderPicker();
+  for (const p of panes) { renderAtBtn(p); renderAllNote(p); renderPicker(p); }
   renderLocked();
 }
 // What the hub answered about this channel's brief and roster, or null.
@@ -3055,7 +3060,7 @@ function renderPicker(pane = S) {
   Object.assign(pane.picker, { half, found, on: Math.max(0, found.findIndex((c) => key(c) === was)) });
   // A row stays the same element while it says the same, so that a refresh can't take it away as it is being tapped.
   const list = pane.$("mention-list"), here = botsHere(pane), came = found.some((c) => c.user) ? sinceWhen() : null, named = [...here.map((a) => a.display_name), ...found.filter((c) => c.user).map((c) => c.name)], handles = here.map((a) => `@${a.handle}`);
-  putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `mention-row-${key(c)}`, "data-id": key(c), "aria-selected": String(i === pane.picker.on), onclick: () => insertMention(c, pane.picker.half, undefined, pane) },
+  putRows(list, found.map((c, i) => sameRow(list, el("div", { role: "option", id: `${pane.ids}mention-row-${key(c)}`, "data-id": key(c), "aria-selected": String(i === pane.picker.on), onclick: () => insertMention(c, pane.picker.half, undefined, pane) },
     c.h ? face(c.handle, c.h) : c.user ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(c.user)) : el("span", { class: "everyone", "aria-hidden": "true" }, "@"),
     el("span", { class: "who" }, el("b", {}, cuttable(c.name ?? "@all", named)), c.h ? el("span", { class: "muted" }, cuttable(`@${c.handle}`, handles)) : c.user && came.has(c.user) ? el("span", { class: "muted" }, el("span", {}, came.get(c.user))) : null),
     el("span", { class: "how" }, c.only ? el("span", { class: "pill" }, t("bot.humanonly")) : null,
@@ -3202,7 +3207,7 @@ function reactionChips(m, eyes, told, pane = S) {
     return more ? el("span", { class: `reaction eyes${mine ? " mine" : ""}` }, chip, more.button) : chip;
   });
 }
-const reactButton = (m, pane = S) => pane.reactions && !isArchived(pane.channelId) && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-expanded": String(emojiFor === m.id), "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget, pane) }, icon("smile"));
+const reactButton = (m, pane = S) => pane.reactions && !isArchived(pane.channelId) && el("button", { type: "button", class: "react-btn", "aria-haspopup": "true", "aria-expanded": String(emojiFor === m.id && emojiIn === pane), "aria-label": t("react.label", { who: senderName(m) }), title: t("react"), onclick: (e) => openEmoji(m, e.currentTarget, pane) }, icon("smile"));
 const reacting = new Set(); // on their way: a second press waits for the first
 async function react(m, emoji, pane = S) {
   const key = `${m.id}|${emoji}`, me = S.session.user.id;
@@ -3221,13 +3226,13 @@ async function react(m, emoji, pane = S) {
   } finally { reacting.delete(key); }
   if (S.session) refreshSoon();
 }
-let emojiFor = null; // the message the picker is open for
+let emojiFor = null, emojiIn = S; // the message the picker is open for, and in which list
 function openEmoji(m, button, pane = S) {
-  const again = emojiFor === m.id;
+  const again = emojiFor === m.id && emojiIn === pane;
   closeEmoji();
   if (again) return;
   const box = $("emoji-pick");
-  emojiFor = m.id;
+  emojiFor = m.id; emojiIn = pane;
   button.setAttribute("aria-expanded", "true"); // style.css keeps the buttons of this message in sight by it
   box.replaceChildren(...EMOJI.map((emoji) => el("button", { type: "button", "aria-pressed": String(pane.reactions.some((r) => isMine(r, m, emoji))), onclick: () => { closeEmoji(); react(m, emoji, pane); } }, emoji)));
   box.hidden = false;
@@ -3241,7 +3246,7 @@ function closeEmoji() {
   const box = $("emoji-pick"), id = emojiFor, back = box.contains(document.activeElement);
   emojiFor = null;
   box.hidden = true;
-  const button = id && [...$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".react-btn");
+  const button = id && [...emojiIn.$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".react-btn");
   button?.setAttribute("aria-expanded", "false");
   if (back) button?.focus({ preventScroll: true });
 }
@@ -3356,7 +3361,7 @@ function decideView(a, what) {
   const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why"), "data-why": a.id, disabled,
     oninput: () => S.reasons.set(a.id, note.value),
     oncompositionstart: () => { composing = note; },
-    oncompositionend: () => { composing = null; if (S.session) renderMessages(); } }); // draw what waited
+    oncompositionend: () => { composing = null; if (S.session) renderLists(); } }); // draw what waited
   note.value = S.reasons.get(a.id) ?? "";
   const box = el("div", { class: "card-decide", role: "group", "aria-label": what }, note);
   for (const decision of ["approved", "rejected"]) {
@@ -3373,7 +3378,7 @@ function decideView(a, what) {
         if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
         S.deciding.delete(a.id);
         toast(t("approval.failed", { why: friendly(err) }));
-        renderMessages(); // the row may have been drawn again, locked
+        renderLists(); // the row may have been drawn again, locked
       }
       refreshSoon(); // someone else decided it: the next read draws how
     } }, t(`approval.do.${decision}`)));
@@ -3701,13 +3706,13 @@ async function lookForPoints() {
   mine.again = Infinity;
   try { mine.on = (await hub("/owner/summary")).enabled === true; }
   catch (e) { if (e.status === 404) mine.on = false; else mine.again = Date.now() + 300000; } // 404: an older hub
-  if (mine.on && S.points === mine) drawPoints();
+  if (mine.on && S.points === mine) for (const p of panes) drawPoints(undefined, p);
 }
 // By id: a row that says the same stays when its message is read again, and so does its button.
 async function askPoint(id, pane = S) {
   const m = pane.messages.find((x) => x.id === id), mine = S.points, key = `${id}|${lang}`, body = m?.body;
   if (!m || ["busy", "done"].includes(pointOf(m)?.state)) return;
-  const put = (got) => { mine.of.set(key, got); drawPoints(id, pane); if (key === `${id}|${lang}` && pane.messages.some((x) => x.id === id && x.body === body)) pane.$("arrived").textContent = pointSays(got); };
+  const put = (got) => { mine.of.set(key, got); for (const p of panes) drawPoints(id, p); if (key === `${id}|${lang}` && pane.messages.some((x) => x.id === id && x.body === body)) pane.$("arrived").textContent = pointSays(got); };
   const asked = { body, state: "busy" };
   put(asked);
   let got;
@@ -4069,6 +4074,7 @@ function toUnread(pane = S) {
 }
 // Show one message where it was said, wherever that is. focus: the keyboard goes there too.
 async function goTo({ id, channel_id, created_at }, focus = false, pane = S) {
+  if (!pane.messages.some((m) => m.id === id)) pane = S; // only that one goes elsewhere
   const was = pane.at, here = channel_id === pane.channelId;
   if (here) leaveWork(); // else openChannel() does
   unmark(pane);
@@ -4140,6 +4146,7 @@ function rowsInView(ol) {
   return seen;
 }
 const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.dataset.id;
+const renderLists = () => { for (const pane of panes) renderMessages(pane); };
 function renderMessages(pane = S) {
   const ol = pane.$("messages"), rows = [];
   // Go down with a new message, or with one that grows while you are right at
@@ -4204,7 +4211,7 @@ function renderMessages(pane = S) {
   const act = on?.closest(".reply-btn, .react-btn, .more-btn"), actOf = act?.closest("li").dataset.id;
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = pane.retried || !!on?.closest(".empty button");
-  bareSwipe(); putRows(ol, rows); keepSwipe(); // bare, or its row would not be the same
+  bareSwipe(pane); putRows(ol, rows); keepSwipe(pane); // bare, or its row would not be the same
   if (onRow && document.activeElement?.parentNode !== ol) [...ol.children].find((li) => li.dataset.id === onRow)?.focus({ preventScroll: true });
   if (here || pane.stale) pane.retried = false;
   if (retry && !here && pane.stale && document.activeElement === document.body) ol.querySelector(".empty button")?.focus({ preventScroll: true });
@@ -4303,7 +4310,7 @@ function attachmentView(a, _i, all, pane = S) {
   if (S.broken.has(a.path)) return fileCard(a, kind, href, true, pane);
   let node = pane.media.get(a.path);
   if (!node) {
-    const giveUp = () => { pane.media.delete(a.path); S.broken.add(a.path); renderMessages(pane); };
+    const giveUp = () => { pane.media.delete(a.path); S.broken.add(a.path); renderLists(); };
     // A link that stopped working (expired) is signed again once; failing with
     // a new link too means the browser can't show the file.
     const onerror = () => {
@@ -4312,7 +4319,7 @@ function attachmentView(a, _i, all, pane = S) {
       if (n >= 2) { giveUp(); return; }
       pane.media.delete(a.path);
       S.urls.delete(a.path);
-      renderMessages(pane);
+      renderLists();
       ensureUrls();
     };
     const works = () => S.mediaErrors.delete(a.path);
@@ -4336,7 +4343,7 @@ function fileCard(a, kind, href, broken = false, pane = S) {
     el("span", { class: "file-text" }, el("span", { class: "file-name" }, a.name), el("span", { class: "muted small" }, info))];
   return el("div", { class: "file-card", title: a.name },
     canView
-      ? el("button", { type: "button", class: "file-main", "data-file": a.path, onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a }) }, inside)
+      ? el("button", { type: "button", class: "file-main", "data-file": a.path, onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a, pane }) }, inside)
       : el("div", { class: "file-main" }, inside),
     el("a", { class: "file-dl", href: downloadUrl(href, a.name), target: "_blank", rel: "noopener noreferrer", "aria-label": t("file.download.label", { name: a.name }) }, t("file.download")));
 }
@@ -4347,14 +4354,14 @@ function fileCard(a, kind, href, broken = false, pane = S) {
 // text, and PDF and Office files are drawn in a sandboxed frame without an origin.
 let viewing = 0, frameView = null;
 let stepLeaving = false; // our history step is being taken out, which takes the browser a moment
-let opened = null; // the file in it, and full: over everything although it fits beside
+let opened = null; // the file in it, the pane it was opened from, and full: over everything although it fits beside
 const isPhoto = (kind, mime) => kind === "image" && !(mime === "image/heic" && noHeic);
 // Images of one message, or picked for one, open as a set to go through.
 const openPhoto = (a, all, pane = S) => {
   const set = all.filter((x) => isPhoto(kindOf(x.mime, x.name), x.mime) && !S.broken.has(x.path)).map((x) => ({ name: x.name, size: x.size, kind: "image", att: x }));
-  openViewer({ ...set.find((x) => x.att === a), set });
+  openViewer({ ...set.find((x) => x.att === a), set, pane });
 };
-async function openViewer({ name, size, kind, att, file, set = [] }) {
+async function openViewer({ name, size, kind, att, file, set = [], pane }) {
   const id = ++viewing;
   const photo = kind === "image";
   const v = $("viewer"), focused = document.activeElement, inside = v.contains(focused);
@@ -4365,14 +4372,14 @@ async function openViewer({ name, size, kind, att, file, set = [] }) {
   $("viewer-size").textContent = [set.length > 1 ? `${at + 1} / ${set.length}` : "", mb(size)].filter(Boolean).join(" · ");
   dl.hidden = true;
   note(t("loading"));
-  opened = { att, file, photo, full: v.open && opened.full };
+  opened = { att, file, pane, photo, full: v.open && opened.full };
   placeViewer();
   addViewerStep();
   if (!inside) $("viewer-close").focus(); // also when another file was still open there
   try {
     if (photo) {
       const turned = focused?.classList?.contains("turn") && (focused.classList.contains("next") ? "next" : "back"); // keep the focus on the arrows
-      const go = (d) => { const next = set[at + d]; if (next) openViewer({ ...next, set }); return !!next; };
+      const go = (d) => { const next = set[at + d]; if (next) openViewer({ ...next, set, pane }); return !!next; };
       const show = async (again) => {
         const src = att ? await freshUrl(att, again) : thumbUrl(file);
         if (id !== viewing) return;
@@ -4436,7 +4443,7 @@ function closeViewer() { // also stops a video, the frame and a download on its 
   // opened, and new messages draw the cards again.
   const at = document.activeElement;
   if (opened?.att && (!at || at === document.body || at.dataset?.file)) {
-    [...$("messages").querySelectorAll("[data-file]")].find((n) => n.dataset.file === opened.att.path)?.focus({ preventScroll: true });
+    [...opened.pane.$("messages").querySelectorAll("[data-file]")].find((n) => n.dataset.file === opened.att.path)?.focus({ preventScroll: true });
   }
   opened = null;
   viewing++;
@@ -4589,7 +4596,7 @@ async function ensureUrls(path) {
     const u = S.urls.get(a.path);
     return !u || u.exp - now < (u.failed ? 0 : 5 * 60 * 1000);
   };
-  const need = S.messages.filter((m) => (m.attachments ?? []).some(missing));
+  const need = [...panes].flatMap((p) => p.messages).filter((m) => (m.attachments ?? []).some(missing));
   if (!need.length || ensureUrls.busy) return;
   ensureUrls.busy = true;
   try {
@@ -4601,7 +4608,7 @@ async function ensureUrls(path) {
         else if (missing(a)) S.urls.set(a.path, { failed: true, exp: now + 60000 });
       }
     }
-    renderMessages();
+    renderLists();
   } catch (e) { console.error(e); } finally { ensureUrls.busy = false; }
 }
 // Object URLs of picked images, videos and audio, for those elements only.
@@ -4611,11 +4618,11 @@ function thumbUrl(f) {
   return thumbs.get(f);
 }
 function sweepThumbs() {
-  for (const [f, u] of thumbs) if (!S.files.includes(f) && !S.outbox.some((o) => o.files.includes(f))) { URL.revokeObjectURL(u); thumbs.delete(f); }
+  for (const [f, u] of thumbs) if (![...panes].some((p) => p.files.includes(f)) && !S.outbox.some((o) => o.files.includes(f))) { URL.revokeObjectURL(u); thumbs.delete(f); }
 }
 function renderFiles(pane = S) {
   sweepThumbs();
-  if (opened?.file && !pane.files.includes(opened.file)) shutViewer(); // taken out, or sent
+  if (opened?.file && opened.pane === pane && !pane.files.includes(opened.file)) shutViewer(); // taken out, or sent
   const box = pane.$("attach-list");
   box.hidden = !pane.files.length;
   if (!pane.files.length) say(pane.$("attach-said"), () => ""); // sent or taken out
@@ -4630,7 +4637,7 @@ function renderFiles(pane = S) {
     const inside = [shot, el("span", { class: "label" }, el("span", {}, f.name), el("span", { class: "muted" }, mb(f.size)))];
     return el("div", { class: "tile", title: f.name },
       kind === "file" ? el("div", { class: "open" }, inside)
-        : el("button", { type: "button", class: "open", "aria-label": t("file.preview.label", { name: f.name }), onclick: () => openViewer({ name: f.name, size: f.size, kind, file: f, set: kind === "image" ? picked() : [] }) }, inside),
+        : el("button", { type: "button", class: "open", "aria-label": t("file.preview.label", { name: f.name }), onclick: () => openViewer({ name: f.name, size: f.size, kind, file: f, set: kind === "image" ? picked() : [], pane }) }, inside),
       el("button", { type: "button", class: "x", title: t("file.remove", { name: f.name }), "aria-label": t("file.remove", { name: f.name }),
         onclick: (e) => takeOut(f, !e.detail, pane) }, "×")); // no detail: pressed with a key
   }));
@@ -4638,7 +4645,7 @@ function renderFiles(pane = S) {
 // What × took out, for as long as it can come back: each with its channel and what stood before and after it.
 // It is offered in a box of its own, so that no other toast takes its place. Its time stands still
 // while the mouse or the focus is on it (resting); left is what remains of it.
-let removed = [], left = 0, since = 0;
+let removed = [], removedIn = S, left = 0, since = 0; // removedIn: where the last one was
 const resting = new Set();
 function countDown() {
   clearTimeout(takeOut.t);
@@ -4652,7 +4659,7 @@ function rest(what, on) {
 }
 function takeOut(f, byKey, pane = S) {
   const i = pane.files.indexOf(f);
-  removed.push({ f, channel: pane.channelId, before: pane.files.slice(0, i), after: pane.files.slice(i + 1) });
+  removedIn = pane; removed.push({ f, channel: pane.channelId, before: pane.files.slice(0, i), after: pane.files.slice(i + 1) });
   pane.files = pane.files.filter((x) => x !== f); renderFiles(pane);
   left = 5000; countDown();
   offerUndo();
@@ -4664,7 +4671,7 @@ function offerUndo() {
   if (!n) {
     const had = box.contains(document.activeElement);
     clearTimeout(takeOut.t); resting.clear(); box.hidden = true; say($("undo-said"), () => "");
-    if (had) $("body").focus();
+    if (had) removedIn.$("body").focus();
     return;
   }
   if (box.hidden) {
@@ -4674,17 +4681,17 @@ function offerUndo() {
   say($("undo-said"), () => n === 1 ? t("file.removed", { name }) : t("file.removed.many", { n }));
 }
 function putBack() {
-  const back = [];
+  const back = new Map(); // pane -> the names
   let over = 0;
   for (const { f, channel, before, after } of [...removed].reverse()) { // the last one first: then its neighbours are there
-    const here = channel === S.channelId, draft = S.drafts.get(channel), files = here ? S.files : draft?.files ?? [];
+    const here = paneWith(channel), draft = S.drafts.get(channel), files = here ? here.files : draft?.files ?? [];
     if (files.length >= 10) { over++; continue; }
     const next = files.findIndex((x) => after.includes(x)), at = next < 0 ? Math.max(-1, ...before.map((x) => files.indexOf(x))) + 1 : next;
     const all = [...files.slice(0, at), f, ...files.slice(at)];
-    if (here) { S.files = all; back.unshift(f.name); } else S.drafts.set(channel, { body: "", replyTo: null, ...draft, files: all });
+    if (here) { here.files = all; back.set(here, [f.name, ...back.get(here) ?? []]); } else S.drafts.set(channel, { body: "", replyTo: null, ...draft, files: all });
   }
-  forgetRemoved(); renderFiles();
-  if (back.length) { const n = S.files.length; say($("attach-said"), () => t("attach.said", { names: back.join(t("list.comma")), n })); }
+  forgetRemoved(); for (const pane of panes) renderFiles(pane);
+  for (const [pane, names] of back) { const n = pane.files.length; say(pane.$("attach-said"), () => t("attach.said", { names: names.join(t("list.comma")), n })); }
   if (over) toast(t("file.undo.toomany", { n: over }));
 }
 // `why`: refusals there already are; one toast says them all, a line each.
@@ -4837,7 +4844,7 @@ function renderNotes() {
   const stale = work.open ? !!work.failed && !!S.work : S.stale && S.shown === S.channelId;
   $("stale-note").hidden = !stale; $("live-note").hidden = !liveLost() || (work.open ? stale : S.stale);
 }
-function renderAll() { renderWsName(); renderNotes(); renderWork(); drawTask(); $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderMessages(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); renderSend(); if (setOpen("archived")) renderArchived(); if (setOpen("friends")) renderFriends(); freshAuditKinds(); greetNew(); lookAgain(); }
+function renderAll() { renderWsName(); renderNotes(); renderWork(); drawTask(); $("add-open").hidden = onlyMember(); renderMe(); renderChannels(); renderBots(); showRow(); renderPlan(); renderPlanSheet(); renderHostedButton(); renderChannelHead(); renderGuide(); renderLists(); renderBotChannels($("connect-channels")); if (S.pending) renderBotChannels($("pair-channels")); for (const x of document.querySelectorAll("[data-paused]")) x.hidden = !isPaused(channelById(x.dataset.paused)); S.secret?.pauseSeen?.(); renderConnectStatus(); for (const p of panes) renderSend(p); if (setOpen("archived")) renderArchived(); if (setOpen("friends")) renderFriends(); freshAuditKinds(); greetNew(); lookAgain(); }
 
 // ---------------------------------------------------------------------------
 // data
@@ -5260,10 +5267,11 @@ function clearAudit() {
 function redraw() {
   if (!S.session) return; // signed out: whatever still ends, well or not, has nothing to draw
   // A bot that has gone quiet leaves the row of dots without anything new to read.
-  const atWork = botsAtWork().map((a) => a.id).join();
+  const atWork = [...panes].flatMap((p) => botsAtWork(p)).map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.members, S.at, S.shown, S.filling, S.stale, S.unread.id, S.messages, S.messages.filter(notListed).length, S.outbox.map((o) => o.key), [...S.quoted], S.log, S.deliveries, S.approvals, S.decides, S.assignments, S.reactions, S.about, S.secret?.status(S.channelId), [...S.unfolded], [...S.quotesOpen]]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.decides, S.about, [...S.unfolded], [...S.quotesOpen],
+    [...panes].map((p) => [p.channelId, p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.assignments, p.reactions, S.secret?.status(p.channelId)])]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -6053,17 +6061,17 @@ function focusBack(row, message) {
   (li ? li.querySelector(".work-more") ?? li.firstChild : work.open ? $("work") : msgMenuButton(message))?.focus({ preventScroll: true });
 }
 // ---- the menu of a message ----
-let msgMenuFor = null; // the message it is open for
+let msgMenuFor = null, msgMenuIn = S; // the message it is open for, and in which list
 const msgMenuButton = (id, pane = S) => [...pane.$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".more-btn");
-const moreOnMessage = (m, pane = S) => !work.off && !isArchived(pane.channelId) && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id),
+const moreOnMessage = (m, pane = S) => !work.off && !isArchived(pane.channelId) && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id && msgMenuIn === pane),
   "aria-label": t("msg.more", { who: senderName(m) }), title: t("msg.more.short"), onclick: () => openMsgMenu(m, pane) }, icon("more"));
 // Why a message can't be made a task, for the menu and for a swipe: its channel is 🔒, or it is one already.
 const noTask = (m) => isLocked(m.channel_id) ? "sealed" : taskOf(m.id) ? "had" : null;
 function openMsgMenu(m, pane = S) {
-  const again = msgMenuFor === m.id, box = $("msg-menu"), no = noTask(m), sealed = no === "sealed";
+  const again = msgMenuFor === m.id && msgMenuIn === pane, box = $("msg-menu"), no = noTask(m), sealed = no === "sealed";
   closeMsgMenu(again); closeEmoji();
   if (again) return;
-  msgMenuFor = m.id;
+  msgMenuFor = m.id; msgMenuIn = pane;
   // In a 🔒 channel it can be reached and says why, and does nothing.
   box.replaceChildren(el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
     onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(no === "had" ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null));
@@ -6074,7 +6082,7 @@ function openMsgMenu(m, pane = S) {
 }
 function closeMsgMenu(back = false) {
   if (!msgMenuFor) return;
-  const button = msgMenuButton(msgMenuFor), box = $("msg-menu");
+  const button = msgMenuButton(msgMenuFor, msgMenuIn), box = $("msg-menu");
   back &&= box.contains(document.activeElement);
   msgMenuFor = null;
   box.hidden = true;
@@ -6089,10 +6097,10 @@ const rowMessage = (li, pane = S) => pane.messages.find((m) => m.id === li.datas
 const SWIPES = {
   reply: { icon: "reply", says: "reply", can: (li) => li.querySelector(".reply-btn"), go: (li) => li.querySelector(".reply-btn").click() },
   // As from the menu, also where the keyboard goes back to.
-  task: { icon: "work", says: "work.add", can: (li) => li.querySelector(".more-btn") && !noTask(rowMessage(li)),
-    go: (li) => { closeMsgMenu(); li.querySelector(".more-btn").focus({ preventScroll: true }); openAddTask(rowMessage(li)); } },
+  task: { icon: "work", says: "work.add", can: (li) => li.querySelector(".more-btn") && !noTask(rowMessage(li, paneOf(li))),
+    go: (li) => { closeMsgMenu(); li.querySelector(".more-btn").focus({ preventScroll: true }); openAddTask(rowMessage(li, paneOf(li))); } },
 };
-let swipe = null; // the finger that is down: li, on (what it went down on), x and y, dx, sideways once that is clear
+let swipe = null; // the finger that is down: pane, li, on (what it went down on), x and y, dx, sideways once that is clear
 let swiped = 0; // when the last one ended: the click that may still come of it presses nothing
 const picksIn = (li) => { const s = getSelection(); return !!s?.rangeCount && !s.isCollapsed && s.getRangeAt(0).intersectsNode(li); };
 const scrollsIn = (n, li) => { for (; n && n !== li; n = n.parentElement) if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; };
@@ -6102,7 +6110,7 @@ function swipeStart(e, pane = S) {
   const on = e.target, li = on.closest?.(".msg"), { clientX: x, clientY: y } = e.touches[0];
   if (!li || e.touches.length > 1 || x < SWIPE_EDGE || x > innerWidth - SWIPE_EDGE || globalThis.visualViewport?.scale > 1.01
     || on.closest("audio, video, input, textarea, select") || scrollsIn(on, li)) return;
-  swipe = { li, on, x, y, dx: 0, sideways: false };
+  swipe = { pane, li, on, x, y, dx: 0, sideways: false };
   // On what it went down on: the events go there also when its row is drawn anew and it is no longer on the page.
   for (const [type, f] of SWIPING) on.addEventListener(type, f, { passive: true });
 }
@@ -6123,8 +6131,8 @@ function swipeEnd(e) {
   if (sideways) swiped = Date.now();
 }
 const SWIPING = [["touchmove", swipeMove], ["touchend", swipeEnd], ["touchcancel", stopSwipe]];
-function drawSwipe(pane = S) {
-  const { li, dx } = swipe, act = swipeTo(swipe), far = Math.abs(dx), { top, bottom } = li.getBoundingClientRect(), view = pane.$("messages").getBoundingClientRect();
+function drawSwipe() {
+  const { pane, li, dx } = swipe, act = swipeTo(swipe), far = Math.abs(dx), { top, bottom } = li.getBoundingClientRect(), view = pane.$("messages").getBoundingClientRect();
   let sign = li.querySelector(".swipe-act");
   if (sign?.dataset.act !== act) {
     sign?.remove();
@@ -6136,21 +6144,21 @@ function drawSwipe(pane = S) {
   li.style.setProperty("--swipe", `${swipe.moved}px`);
   li.classList.toggle("swiping", !!act); li.classList.toggle("ready", !!act && far >= SWIPE);
 }
-function bareSwipe() {
-  if (!swipe) return;
+function bareSwipe(pane) {
+  if (swipe?.pane !== pane) return;
   swipe.li.classList.remove("swiping", "ready"); swipe.li.removeAttribute("style"); swipe.li.querySelector(".swipe-act")?.remove();
 }
 function stopSwipe() {
   if (!swipe) return;
-  const { li, on, moved } = swipe;
-  bareSwipe(); swipe = null;
+  const { pane, li, on, moved } = swipe;
+  bareSwipe(pane); swipe = null;
   for (const [type, f] of SWIPING) on.removeEventListener(type, f);
   if (moved) li.animate?.([{ translate: `${moved}px` }, { translate: "0px" }], { duration: 200, easing: "ease-out" });
 }
 // The rows were drawn anew: it goes on with the one that is there now.
-function keepSwipe() {
-  if (!swipe) return;
-  const li = [...$("messages").children].find((x) => x.dataset.id === swipe.li.dataset.id);
+function keepSwipe(pane) {
+  if (swipe?.pane !== pane) return;
+  const li = [...pane.$("messages").children].find((x) => x.dataset.id === swipe.li.dataset.id);
   if (!li) return stopSwipe();
   swipe.li = li; if (swipe.sideways) drawSwipe();
 }
@@ -6509,7 +6517,7 @@ async function carry(out) {
     const n = Math.max(out.files.length, out.uploaded.length);
     while (out.uploaded.length < n) {
       const f = out.files[out.uploaded.length];
-      out.doing = { i: out.uploaded.length + 1, n }; renderMessages();
+      out.doing = { i: out.uploaded.length + 1, n }; renderLists();
       const slot = await within(30000, hub("/owner/attachments", { channel_id: out.channel_id, name: f.name, mime: f.type, size: f.size }));
       // Upload as the type the hub picked. supabase-js takes a Blob's own type,
       // not contentType, so give it a copy with that type.
@@ -6520,7 +6528,7 @@ async function carry(out) {
       if (!waits(out)) return;
       out.uploaded.push(slot.attachment);
     }
-    if (out.doing) { out.doing = null; renderMessages(); }
+    if (out.doing) { out.doing = null; renderLists(); }
     const insert = async () => {
       const locked = out.locked || isLocked(out.channel_id);
       if (!locked) await onlyReaders(out);
@@ -6539,16 +6547,16 @@ async function carry(out) {
     if (!there) {
       if (there === false && err.code) Object.assign(out, { tried: false, uploaded: out.again ? out.uploaded : [] }); // refused, maybe for its files
       Object.assign(out, { state: "failed", doing: null, why: err });
-      guide.sent = ""; renderGuide(); renderMessages();
-      const here = S.channelId === out.channel_id;
+      guide.sent = ""; renderGuide(); renderLists();
+      const here = paneWith(out.channel_id);
       toast(t(here ? "send.failed" : "send.failed.there", { channel: out.channel, why: friendly(err) }), here ? 3500 : 8000);
       return;
     }
   }
   if (!waits(out)) return;
   Object.assign(out, { state: "sent", doing: null, sentAt: Date.now() });
-  if (S.channelId !== out.channel_id) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
-  renderMessages();
+  if (!paneWith(out.channel_id)) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
+  renderLists();
   // While the connection is up its event brings the real one; if not, a read does.
   if (S.downSince) refreshSoon(); else setTimeout(() => { if (S.outbox.includes(out)) refreshSoon(); }, 1500);
 }
@@ -6666,8 +6674,7 @@ async function newChannel(e) {
   }
   finally { btn.disabled = false; say(btn, () => t("new.submit")); }
 }
-async function addBot(agentId) {
-  const channel = S.channelId; // another may be open by the time it answers
+async function addBot(agentId, channel = S.channelId) { // another may be open by the time it answers
   try {
     const { error } = await within(15000, sb.from("channel_members").insert({ workspace_id: S.workspace.id, channel_id: channel, kind: "agent", agent_id: agentId, permission: "post", added_by: S.session.user.id }));
     if (error && error.code !== "23505") throw error; // 23505: it is in already, as after an answer that came too late
@@ -8814,7 +8821,7 @@ $("menu-close").addEventListener("click", () => setMenu(false));
 $("scrim").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else if (wsMenu.open) closeWsMenu(true); else setMenu(false); }); // one thing at a time
 document.addEventListener("keydown", escapeKey);
 for (const m of [narrow, beside, roomy]) m.addEventListener?.("change", () => { if ($("viewer").open) placeViewer(); syncLayout(); });
-narrow.addEventListener?.("change", () => { if (S.channelId) renderMessages(); });
+narrow.addEventListener?.("change", () => { if (S.channelId) renderLists(); });
 
 setInterval(tick, 5000);
 // Phones pause background tabs and may drop the live connection while you are
@@ -8840,8 +8847,7 @@ window.addEventListener("online", () => catchUp(true));
 // parts drawn from data. What was typed, picked and opened stays.
 onLang(() => {
   if (S.workspace && S.session) renderAll();
-  renderFiles();
-  renderReplyTo();
+  for (const p of panes) { renderFiles(p); renderReplyTo(p); }
   if (S.session && $("search-sheet").open) { renderJumps(); renderHits(); }
   if (S.ws) renderWs();
   if (S.session && setOpen("audit")) { renderAuditFilters(); $("audit-list").replaceChildren(...audit.rows.map(auditRow)); }
