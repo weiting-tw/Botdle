@@ -89,7 +89,8 @@ project's migration history.
 | `20261229030000_mcp_newer_sign_in` | Once an AI assistant has signed in again after its connection was ended (by hand, with a deleted bot, or because its person left the workspace), only the sign-ins from after that count: `private.mcp_token_for` keeps the time in `private.mcp_connectors.signed_in_after`, also when the bot goes to another workspace. The others get `28000`. When a connection goes with its workspace, the sign-ins that don't count any more are deleted (trigger `mcp_ended_sign_ins` on `connectors`), and a session that is gone gets `28000` too. Sets the time once for assistants that have signed in again already, told by their name; a sign-in from after the last end goes on. Needs `20261227110000_mcp_pick_workspace`. No edge function and no web page needs an update |
 | `20261229060000_invite_friends` | A person's own invite code opens the account of the friend who got it, **off** until `private.invite_settings.open_accounts`, and while nobody needs a code (`required_from`): `hub_invite_look`, `hub_invite_open`, `hub_invite_opened` for the `api` function before there is an account, `private.invite_openings` (3 addresses for a code at most, no address kept). Sign-up in Auth stays closed. After signing in `hub_invite_redeem` without a code takes the one that opened the account. `hub_invite_mine` gives codes only to people whose own bot has answered, and says what became of each; `hub_invite_take_back`. An account that a code made joins somebody's workspace only with a code that still counts, which that uses up (`workspace_members_need_invite`); when its code was taken back, give the person another one. Such an account has `invite_opening` in its app metadata. The job `botdle-invites` keeps when an invite worked (`invite_redemptions.first_reply_at`) and deletes accounts nobody signed in to within 7 days. Apply it before deploying the `api` function, and that before the page |
 | `20261229130000_invite_daily_limit` | Invite codes open at most `private.invite_settings.open_per_day` accounts a day (20), all codes together, from midnight in Taipei. `hub_invite_open` counts in `private.invite_open_days`, a number for each day and nobody's name, and answers `full`; `hub_invite_opened` gives the place back when Auth says that it made no account. A place that the `api` never reported on stays used, and an address opened with two codes counts twice. Replaces those two functions. Changes nothing while `open_accounts` is off. Needs `20261229060000_invite_friends`. Apply it, and deploy the `api` that knows the answer `full`, before `open_accounts` is switched on: an older one takes that answer for a yes |
-| `20261229230000_threads` | Threads, for ordinary channels; no page shows them yet. A trigger lets a message hang only from one of its own channel that is in no thread, and it stays there. `hub_poll` and `hub_bot_read` (new `p_thread_root_id`, old calls go on) keep threads and the channel apart, `messages_dispatch` wakes only mentioned bots in a thread. `channel_threads` gives the page the numbers of many threads at once, `thread_seen` keeps in `private.thread_reads` how far a person has read. Nothing changes until something writes `thread_root_id`. It stops when one of the three functions is not as expected, or when there are threads in threads already. Apply it at any time, before or after the functions and the page. How to go back is at its top |
+| `20261230020000_connector_min_version` | Connectors before `private.connector_settings.min_version` can be refused with 401, on the connector's routes of `api` and on `connector_sync`. **Off** (null) until somebody sets it. Edits `private.hub_connector` and `connector_sync`; changes no data. `api` passes the version on; either can go first, but set the line only when both are there. See "Connectors that are too old" |
+| `20261230100000_threads` | Threads, for ordinary channels; no page shows them yet. A trigger lets a message hang only from one of its own channel that is in no thread, and it stays there. `hub_poll` and `hub_bot_read` (new `p_thread_root_id`, old calls go on) keep threads and the channel apart, `messages_dispatch` wakes only mentioned bots in a thread. `channel_threads` gives the page the numbers of many threads at once, `thread_seen` keeps in `private.thread_reads` how far a person has read. Nothing changes until something writes `thread_root_id`. It stops when one of the three functions is not as expected, or when there are threads in threads already. Apply it at any time, before or after the functions and the page. How to go back is at its top |
 
 ## Signing out at once
 
@@ -834,6 +835,44 @@ the reason, never dropped silently. The rules and their order are in
 reason instead: a new rule goes there, its code in `public.reason_code`,
 what a log row says besides in `messages_dispatch`, and its text in `hub_reassign_task`.
 
+## Connectors that are too old
+
+`botdle.py` before 0.15.0 can't update itself. Before 0.11.0 it also asks for messages only through the
+`api` function, where every question counts as a call; 0.11.0 to 0.14.0 ask the database when they can, so
+refusing those saves hardly any calls. They can be kept from connecting; from the next request, nothing has
+to be deployed:
+
+```sql
+-- first look who that would be: what each bot said when it registered last. A bot that went on over MCP
+-- or with a program of its own since is on this list too, and is not refused.
+select a.workspace_id, a.handle, c.version, c.last_poll_at
+from public.connectors c join public.agents a on a.id = c.agent_id
+where c.revoked_at is null and c.version ~ '^botdle-py/\d{1,6}\.\d{1,6}\.\d{1,6}$'
+  and string_to_array(split_part(c.version, '/', 2), '.')::int[] < '{0,15,0}'
+order by c.last_poll_at desc nulls last;
+
+update private.connector_settings set min_version = '0.15.0'; -- on
+update private.connector_settings set min_version = null;     -- off again
+```
+
+- **Who is refused:** a program that calls itself `botdle-py/N.N.N` below the line in that very request
+  (`User-Agent`; the `api` function passes it on as `X-Botdle-Client`). MCP, @echo, the test bot and programs
+  of one's own are not asked. It is what a program says about itself, so it is no protection.
+- **What they get:** 401 `connector_too_old: …`, as for a revoked token. After any other refusal those versions
+  go on asking, about 4,300 times a day. After a 401 the program ends, and the installed service doesn't start it
+  again. One that a timer starts still asks once each time.
+- **How they come back:** with `install.sh` on that computer. Nothing was revoked, so there is no new code. A systemd
+  service that has ended has to be started once by hand; `install.sh` prints the line. `install.sh` replaces only
+  `~/.botdle/botdle.py`: a bot that is started from another copy needs that copy replaced, or it is refused again.
+- **Off again** lets them in, but one that has ended has to be started on its computer.
+- **The owner sees** only that the bot is offline. The reason is in the log on the bot's computer, so tell them before.
+  An answer a bot was still writing is refused too; the message waits on its computer and is worked on again after
+  the update.
+- **Try it first without refusing anybody:** with `min_version = '0.0.1'`, one request to `api` (`/v1/heartbeat`) and
+  one to `connector_sync`, both with `User-Agent: botdle-py/0.0.0`, get 401 `connector_too_old`. No released
+  version is below that. Then set it back to `null`.
+- The line can't be set above 0.15.0: a 401 ends every connector that gets one. A higher line takes a migration.
+
 ## Tasks
 
 `tasks.state` alone says where a task stands:
@@ -1204,6 +1243,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/bot_faces.sql  # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_icons.sql                   # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/idle_load.sql                   # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_min_version.sql      # rolled back; which programs are too old to connect, and that nobody is until the line is set
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/connector_sync.sql              # rolled back; one call for a waiting connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_gap.sql                    # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/audit_view.sql                  # rolled back; who reads the audit log
@@ -1286,6 +1326,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_sync.py      # the same over HTTP with the real connector; an older botdle.py as argument is tried too
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_plan_limits.py         # limits and invite codes over HTTP; switches both on while it runs, so run it alone; set PSQL to change the connection
+  python3 supabase/tests/http_connector_min_version.py  # old connectors from the git history are refused, updated and let in again; sets the line while it runs, so run it alone; set PSQL to change the connection
   python3 supabase/tests/http_invite_friends.py      # an invite code opens an account, with sign-up closed for that moment; switches invite codes on while it runs, so run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header

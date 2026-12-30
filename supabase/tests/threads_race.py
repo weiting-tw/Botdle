@@ -1,4 +1,4 @@
-"""Threads (20261229230000_threads), two or more at the same moment, on a scratch database:
+"""Threads (20261230100000_threads), two or more at the same moment, on a scratch database:
 
   1. two people answer in one thread, the first not committed yet: neither waits
   2. eight connections answer in one thread at once: no deadlock, all counted

@@ -1,4 +1,4 @@
-"""20261229230000_threads: going back as its head says, and applying the file again.
+"""20261230100000_threads: going back as its head says, and applying the file again.
 
   1. going back: the three functions are as the file's guard expects them, with their rights, nothing new is
      left, and messages written in threads stay
@@ -27,7 +27,7 @@ from member_removal_race import check, results
 
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
-migration = (MIGRATIONS / "20261229230000_threads.sql").read_text()
+migration = (MIGRATIONS / "20261230100000_threads.sql").read_text()
 
 
 def one(pattern, text, what):
