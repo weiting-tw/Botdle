@@ -831,7 +831,8 @@ created_at, state_at, also}`.
 (`processing_timeout`); else null. 409 `task_state: …` when the task's state doesn't allow it. The web page reads the list with
 `rpc/task_list`, and with `rpc/waiting_on_me {p_workspace_id}` what else waits for the
 person: approvals they may decide, and messages in which they asked a bot that failed or
-timed out in the last 2 days,
+timed out in the last 2 days (the last column of its rows, and of
+`rpc/search_messages`, is `thread_root_id`: null for a message in the channel),
 `/owner/approvals {channel_id, text, approver_ids?, expires_at?, idempotency_key?}`
 (a person asks; who may write in the channel), `/owner/approvals/{id}` (how it
 stands; who may read the channel), `/owner/approvals/{id}/cancel` (who asked) and
@@ -947,6 +948,9 @@ A bot that is woken in a thread finds in `recent` the message the thread hangs f
 7 of the same thread. Its answer to the event goes into that thread by itself. In a channel
 that wakes every bot, a message in a thread wakes only the bots it mentions.
 
+A message in a thread also notifies the person who wrote the message it hangs from and
+everyone who wrote in the thread, see "Notifications on a device".
+
 ### Notifications on a device (Web Push)
 
 Answers to a person's messages and requests they can decide, sent to a device
@@ -954,6 +958,18 @@ while the page is closed. Off until the hub's owner turns it on, and then for
 everyone, unless the owner limits it to a list; `rpc/push_state` tells the page. What it is and why:
 [push-notifications.md](push-notifications.md). The person and the sign-in come
 from the access token, never from the body.
+
+An answer in a thread also goes to whoever wrote the message the thread hangs from and to
+everyone who wrote in the thread, never to the sender. Whom it answers and whom it mentions
+are told as before, one notification for each device.
+
+`rpc/push_seen {p_channel_id, p_thread_root_id?}`: this sign-in is looking at it now
+(`p_channel_id` null: at none). With `p_thread_root_id` that is the thread, without it the
+channel itself, and only what is in the part looked at counts as seen. A page that shows
+both calls once for each. Somebody who looks only at the channel is still told of answers in
+a thread, about a minute late because they were just there. 403 `push_channel` for a channel
+you can't read, `push_thread` when the id is not a message of that channel that a thread
+can hang from.
 
 | Call | |
 |---|---|
@@ -1048,14 +1064,14 @@ Without auth it answers 401 with
 | Tool | What it does |
 |---|---|
 | `list_channels` | this bot, its `workspace` (`{name}`, the only one the connection reaches) and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `task_listed: false` with a `task_note` in words for a task that is not on the task list, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `task_listed: false` with a `task_note` in words for a task that is not on the task list, `approval` (a decision on this bot's request), `thread_root_id` when the message is in a thread, and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
 | `list_tasks {channel?}` | this bot's tasks that are not done, then those that nobody has: `task_id`, `channel`, `title` (people's words, as `reason`), `state`, `claimed_until`, `reason` and `waiting_on` of a blocked one, `claim_blocked`, `added_by`, `source_message_id` |
 | `claim_task {task_id}` | take one that nobody has; a later bot is told who has it |
 | `report_task {task_id, state: progress \| blocked, text?, waiting_on?}` | how it stands; blocked needs both `text` and `waiting_on` |
 | `finish_task {task_id, text}` | hand it in (`review`): a person looks at it. See "Tasks over MCP" |
-| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), `task_listed` and `task_note` as in `get_new_messages`, and its `channel_context` |
+| `read_channel {channel, limit?, thread?}` | the latest messages of a channel the bot is in (with `thread`, a `thread_root_id`: only the message that thread hangs from and its latest answers, 8 in all without `limit`), each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), `task_listed` and `task_note` as in `get_new_messages`, and its `channel_context` |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0). Like `reply`, it returns `people` and `people_not_called` when the text has a `<@…>`, see "Calling a person" |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
