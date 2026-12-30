@@ -130,6 +130,16 @@ gives("three");
 const two = [part.take(), part.take()]; await settle(); gives("four");
 check("two that ask at the same time get one each", (await Promise.all(two)).join() === "three,four");
 
+// Somebody at a button goes ahead of who asked behind their back (the passkey), however long that has been waiting.
+for (const [name, between] of [["", () => {}], [", with the check saying it is at work in between", () => says("working")]]) {
+  p = fresh(wants); part.start(); loads(); says("working");
+  let behind; part.take().then((token) => { behind = token; }); await settle();
+  p.press(); await settle(); between(); await settle(); gives("for the button"); await settle();
+  check(`a press gets the next one${name}`, p.sent[1] === "for the button" && p.over === fine && behind === undefined, [p.sent, behind]);
+  gives("for behind"); await settle();
+  check(`and who asked before it the one after${name}`, behind === "for behind" && p.sent.length === 2, [p.sent, behind]);
+}
+
 p = fresh(wants); part.start(); loads(); gives("old"); await pass(279000);
 p.press(); await settle();
 check("a token of 279 seconds still goes", p.sent.join() === "old", p.sent);

@@ -81,7 +81,7 @@ T.message_state_log = [
   ...chain("mixed", "a1", "dispatched", "replied"), ...chain("mixed", "a2", "dispatched", "replied"), ...chain("mixed", "a3", "dispatched", "failed"), ...chain("mixed", "a4", "dispatched", "timeout"),
   ...chain("three", "a1", "dispatched", "replied"), ...chain("three", "a2", "dispatched", "replied"), ...chain("three", "a3", "dispatched", "processing"),
 ];
-const asked = {};
+const asked = {}, inserts = []; // an insert gets no answer until the test gives one
 function from(t) {
   let test = [], sort = null, max = Infinity;
   const q = { then: async (ok, no) => {
@@ -94,6 +94,7 @@ function from(t) {
   for (const [op, f] of [["eq", (x, v) => x === v], ["neq", (x, v) => x !== v], ["in", (x, v) => v.includes(x)], ["gte", (x, v) => x >= v], ["gt", (x, v) => x > v], ["lte", (x, v) => x <= v]]) q[op] = (k, v) => { test.push(has(k, (x) => f(x, v))); return q; };
   q.order = (k, { ascending = true } = {}) => { sort = [k, ascending]; return q; };
   q.limit = (n) => { max = n; return q; };
+  q.insert = (row) => new Promise((ok) => inserts.push({ row, ok }));
   return q;
 }
 let authCb;
@@ -107,7 +108,7 @@ globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id
 const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { S, redraw, renderAll, signedOut, goTo };";
+  .replace("setInterval(", "(() => {})(") + "\nexport { S, redraw, renderAll, signedOut, goTo, loadChannel };";
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 localStorage.setItem("botdle.lang", "zh-Hant");
@@ -622,6 +623,51 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   app.S.openSteps.clear();
   Object.assign(app.S, { approvals, decides: true });
   Object.assign(app.S, app0, { agents: few, members }); app.redraw(); await wait(20);
+}
+
+// ---- adding a bot from under a message: no answer, and pressed again ----
+{
+  const members = T.channel_members, log = T.message_state_log, real = setTimeout, long = [];
+  globalThis.setTimeout = (f, ms, ...x) => ms >= 10000 ? long.push({ f, ms }) : real(f, ms, ...x); // fired by hand
+  const read = async () => { await app.loadChannel(); app.redraw(); await wait(20); };
+  const answer = async (error = null) => { for (const i of inserts) i.ok({ error }); await wait(); };
+  const add = (who) => [...li("two").querySelectorAll(".adds button")].find((b) => b.textContent.includes(`@${who} `));
+  const off = () => ["orca", "muse"].map((who) => add(who)?.getAttribute("aria-disabled")).join();
+  const press = async (who) => { add(who)?.click(); await wait(20); }; // detail 0, as from the keyboard
+  const sent = () => inserts.map((i) => i.row.agent_id).join();
+  const without = members.filter((m) => !["a1", "a2"].includes(m.agent_id));
+  T.channel_members = without;
+  T.message_state_log = ["a1", "a2"].flatMap((a) => chain("two", a, "dispatched", "failed")).map((l) => ({ ...l, reason_code: l.state === "failed" ? "not_in_channel" : null }));
+  await read();
+
+  await press("orca");
+  check("adding with no answer yet: both buttons are off", sent() === "a1" && off() === "true,true", [sent(), off()]);
+  check("and it is not waited for forever", long.length === 1 && long[0].ms >= 10000 && long[0].ms <= 20000, long.map((x) => x.ms));
+  long[0]?.f(); await wait();
+  check("time over: it says so, and both can be pressed", $("toast").textContent === "加入失敗：等太久沒有回應" && off() === "false,false", [$("toast").textContent, off()]);
+  await press("orca");
+  check("pressing again asks again", sent() === "a1,a1", sent());
+  await answer({ code: "23505", message: "duplicate key value violates unique constraint" });
+  check("the first one had got in after all: added", $("toast").textContent === "已把 @orca 加進這個頻道", $("toast").textContent);
+
+  await press("orca");
+  check("added, and its button still there: the keyboard sends it once only", sent() === "a1,a1" && off() === "true,false", [sent(), off()]);
+  await read(); app.S.sig = ""; app.redraw(); await press("orca");
+  check("also after a read without it, and drawn anew", sent() === "a1,a1" && off() === "true,false", [sent(), off()]);
+  await press("muse");
+  check("the other bot can be added by keyboard meanwhile", sent() === "a1,a1,a2" && off() === "true,true", [sent(), off()]);
+  await answer({ message: "down" });
+  check("refused: that one can be pressed again", off() === "true,false", off());
+  T.channel_members = [...without, members.find((m) => m.agent_id === "a1")]; await read();
+  check("the read with it takes its button away", !add("orca") && !!add("muse"), li("two").innerHTML.slice(-300));
+  T.channel_members = without; await read();
+  check("taken out again: it can be added again", off() === "false,false", off());
+  const before = inserts.length; await press("orca");
+  check("and pressing sends", inserts.length === before + 1, sent());
+  await answer({ message: "down" });
+
+  globalThis.setTimeout = real;
+  Object.assign(T, { channel_members: members, message_state_log: log }); await read();
 }
 
 // ---- English ----

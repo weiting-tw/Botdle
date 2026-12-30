@@ -21,12 +21,12 @@ const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
-  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", ";"],
+  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });", ";"],
   "tab-forgets": ["tabs", "app.js", "const KEEPERS = [() => sessionStorage, () => localStorage];", "const KEEPERS = [() => localStorage];"],
   "new-key-after-reload": ["tabs", "app.js", "      S.outbox.push(o);", "      o.key = crypto.randomUUID(); S.outbox.push(o);"],
   "sent-to-open-workspace": ["tabs", "app.js", "insert({ workspace_id: out.workspace_id,", "insert({ workspace_id: S.workspace.id,"],
-  "draft-follows": ["drafts", "app.js", 'fillBox(""); S.replyTo = null; S.files = [];', ""],
-  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
+  "draft-follows": ["drafts", "app.js", 'fillBox("", undefined, pane); pane.replyTo = null; pane.files = [];', ""],
+  "draft-stored": ["drafts", "app.js", "S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });", '{ S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
   "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
   // ... and without that reload, what was not cleared.
@@ -1729,7 +1729,7 @@ async function pro(b) {
     check("pro: free, in a workspace with a 🔒 channel: nothing about keys in the settings", !await guest.$("#me-e2e button").count());
     const refused = [await asks("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} }), await asks("e2e_joinable", { p_channel_id: room })];
     check("pro: ... the server gives them no keys, and doesn't tell them who could be in the channel", refused[0].includes("e2e_plan:") && /42501|only who manages/.test(refused[1]), refused);
-    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) await press($("#channel-gear")); await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
+    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) { await press($("#channel-gear")); if (!await $("#e2e-add").isVisible()) await press($("#room-people")); } await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
     let says = await lists();
     check("pro: who manages the channel sees that they need Pro, and has no button for them", says.includes("要 Pro 方案") && !await mei.locator("button").count(), says);
     plan(true); await guest.press(guest.$("#settings-sheet .sheet-close:visible")); await guest.press(guest.$("#new-open")); await guest.press(guest.$("#new-kind-keys")); await makesKeys(guest);

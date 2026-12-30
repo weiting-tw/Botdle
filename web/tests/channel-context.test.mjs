@@ -60,6 +60,10 @@ globalThis.fetch = async (url, opts) => {
   hubCalls.push([p, JSON.parse(opts.body)]);
   return hubError ? { ok: false, status: 409, json: async () => ({ message: hubError }) } : { ok: true, json: async () => ({}) };
 };
+let phone = false;
+globalThis.matchMedia = (q) => ({ get matches() { return q.includes("max-width: 760px") ? phone : false; }, addEventListener() {} });
+w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event("close")); };
 const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
@@ -77,9 +81,10 @@ const results = [];
 const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const toast = () => $("toast").hidden ? "" : $("toast").textContent;
 const brief = () => $("channel-brief") ?? d.createElement("div");
-const member = (h) => [...d.querySelectorAll("#channel-bots .rows > details")].find((m) => m.querySelector("summary").textContent.includes(`@${h}`)) ?? d.createElement("div");
-const part = (h, cls) => member(h).querySelector(cls)?.textContent ?? "";
-const open = async (as) => { T.workspace_members[0].role = as; $("channel-sheet").open = false; $("channel-gear").click(); await wait(); };
+const head = (h) => [...d.querySelectorAll("#channel-bots .rows > button")].find((m) => m.textContent.includes(`@${h}`)) ?? d.createElement("div");
+const member = (h) => { head(h).click(); return $("channel-bot"); }; // its page
+const part = (h, row) => member(h).querySelector(`[data-row="${row}"]`)?.textContent ?? "";
+const open = async (as) => { T.workspace_members[0].role = as; $("channel-sheet").close(); $("channel-gear").click(); await wait(); };
 const change = async (inp, value) => { if (!inp) return; inp.value = value; inp.dispatchEvent(new w.Event("change")); await wait(); };
 
 authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
@@ -95,38 +100,46 @@ check("brief and roster are not read before the settings are opened", !rpcs.leng
 // --- a member looks
 await open("member");
 check("without a brief it says so", brief().textContent.includes("還沒有人寫"), brief().textContent);
-check("a member has nothing to edit with", brief().children.length && !brief().querySelector("button") && !d.querySelector("#channel-bots .duty-open"));
+check("a member has nothing to edit with", brief().children.length && !brief().querySelector("button") && !member("jobs").querySelector("[data-duty]"));
 check("the roster is asked for this channel", rpcs.some(([fn, a]) => fn === "channel_roster" && a.p_channel_id === "ch1"));
-check("platform facts: owner, how fast, last seen, tasks", ["你", "被 @ 就會處理", "最後回應", "2 件未完成任務", "「改標題」（逾時）", "標題由發任務的人或 bot 寫"].every((x) => part("mine", ".facts").includes(x)), part("mine", ".facts"));
-check("platform facts of one that comes on a schedule and takes people only", ["成員", "15 分鐘", "只聽真人"].every((x) => part("jobs", ".facts").includes(x)), part("jobs", ".facts"));
-check("a duty is called a person's words, apart from the facts", part("jobs", ".duty-line").includes("人寫的宣告") && part("jobs", ".duty-line").includes("排<b>程</b>") && !part("jobs", ".facts").includes("排<b>"), member("jobs").textContent);
-check("and is text, never HTML", member("jobs").textContent && !member("jobs").querySelector(".duty-line b"));
+check("platform facts: owner, how fast, last seen, tasks", ["你", "被 @ 就會處理", "最後回應", "2 件未完成任務", "「改標題」（逾時）", "標題由發任務的人或 bot 寫"].every((x) => part("mine", "known").includes(x)), part("mine", "known"));
+check("platform facts of one that comes on a schedule and takes people only", ["成員", "15 分鐘", "只聽真人"].every((x) => part("jobs", "known").includes(x)), part("jobs", "known"));
+check("a duty is called a person's words, apart from the facts", part("jobs", "duty").includes("人寫的宣告") && part("jobs", "duty").includes("排<b>程</b>") && !part("jobs", "known").includes("排<b>"), member("jobs").textContent);
+check("and is text, never HTML", member("jobs").textContent && !member("jobs").querySelector("[data-row=duty] b b"));
 T.channel_briefs.push({ channel_id: "ch1", workspace_id: WS, goal: "上線<u>新站</u>", scope: "", done_when: "打得開", notes: "", version: 3, updated_by: BOSS, updated_at: iso(120) });
 await open("member");
 check("the brief: what was written, by whom, when and which version", ["目標", "上線<u>新站</u>", "完成定義", "打得開", "第 3 版", "成員", "2 分鐘前"].every((x) => brief().textContent.includes(x)) && !brief().querySelector("u"), brief().textContent);
 check("an empty part is left out", brief().textContent && !brief().textContent.includes("備註"), brief().textContent);
 check("it says that it gives no permission", brief().textContent.includes("不會給") && brief().textContent.includes("權限"), brief().textContent);
 
-check("the parts are under a row that says the first one", brief().querySelector(".rows > details:not([open]) > summary")?.textContent.includes("上線<u>新站</u>") && brief().querySelector("details dl")?.textContent.includes("打得開"), brief().innerHTML);
+check("all of it is there at once, and the first page says the first part", !brief().querySelector(".rows details") && brief().querySelector("dl")?.textContent.includes("打得開") && $("room-brief").textContent.includes("上線<u>新站</u>"), $("room-brief").textContent);
+
+// --- a bot whose assistant was signed in to another workspace: found from the first page
+T.connectors.push({ id: "k1", agent_id: "a1", mode: "supervisor", status: "offline", capabilities: ["mcp"], last_poll_at: iso(900), away_since: iso(600) });
+sub.status("SUBSCRIBED"); await wait(); await open("member");
+$("room-bots").click();
+check("used elsewhere: the list of bots says so", head("mine").textContent.includes("在別處使用"), head("mine").textContent);
+check("used elsewhere: so does its page, and not when it was last here", part("mine", "known").includes("別的工作區") && !part("mine", "known").includes("最後回應"), part("mine", "known"));
+T.connectors.length = 0; sub.status("SUBSCRIBED"); await wait();
 
 // --- the rows of the bots
 const reread = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(); };
-const head = (h) => member(h).querySelector("summary"), shown = (h) => T.agents.find((a) => a.handle === h);
-check("a closed row says who, how it is, what it is for, and that it takes people only", member("jobs").open === false && ["@jobs", "排<b>程</b>", "只聽真人"].every((x) => head("jobs").textContent.includes(x)), head("jobs")?.textContent);
+const shown = (h) => T.agents.find((a) => a.handle === h), dutyOf = () => $("channel-bot").querySelector("[data-duty]");
+check("a line says who, how it is, what it is for, and that it takes people only", ["@jobs", "排<b>程</b>", "只聽真人"].every((x) => head("jobs").textContent.includes(x)), head("jobs")?.textContent);
 await open("admin");
-member("jobs").open = true; head("jobs").focus();
+head("jobs").focus();
 shown("jobs").display_name = "Jobs Two"; await reread();
-check("news draws the row again: it stays open, with the keyboard on it", member("jobs").open && head("jobs").textContent.includes("Jobs Two") && d.activeElement === head("jobs"), member("jobs").outerHTML.slice(0, 300));
-member("jobs").querySelector("button.duty-open").focus();
+check("news draws the line again, with the keyboard on it", head("jobs").textContent.includes("Jobs Two") && d.activeElement === head("jobs"), head("jobs").outerHTML.slice(0, 300));
+member("jobs"); $("channel-panel").scrollTop = 40; dutyOf().focus();
 shown("jobs").display_name = "Jobs Three"; shown("mine").display_name = "Mine Two"; await reread();
 brief().querySelector(".learn-more").open = true; shown("jobs").display_name = "Jobs Four"; T.channel_briefs[0].version = 5; await reread();
-check("“learn more” stays open while the page draws its news", brief().querySelector(".learn-more").open && !brief().querySelector(".rows details").open && brief().textContent.includes("第 5 版"), brief().textContent);
+check("“learn more” stays open while the page draws its news", brief().querySelector(".learn-more").open && brief().textContent.includes("第 5 版"), brief().textContent);
 T.channel_briefs[0].version = 3; shown("jobs").display_name = "Jobs Three"; await reread();
-check("on the button of its duty, the keyboard stays there, and the other rows still follow", d.activeElement === member("jobs").querySelector("button.duty-open") && head("jobs").textContent.includes("Jobs Three") && head("mine").textContent.includes("Mine Two"), d.activeElement?.outerHTML);
-$("channel-sheet").open = false; $("channel-gear").click(); await wait();
+check("on the button of its duty the page, how far down it is and the keyboard stay, and the rest follows", d.activeElement === dutyOf() && !$("channel-bot").hidden && $("channel-heading").textContent === "Jobs Three" && $("channel-panel").scrollTop === 40 && head("jobs").textContent.includes("Jobs Three") && head("mine").textContent.includes("Mine Two"), d.activeElement?.outerHTML);
+$("channel-sheet").close(); $("channel-gear").click(); await wait();
 { const m = T.channel_members.find((x) => x.agent_id === "a2"), was = m.duty; m.duty = null; await reread();
   check("without a duty its row says so in words", head("jobs").textContent.includes("還沒寫負責什麼"), head("jobs").textContent); m.duty = was; await reread(); }
-check("opened anew, the rows are closed", member("jobs").open === false && head("jobs").textContent.includes("Jobs Three"));
+check("opened anew, it is at the list", !$("channel-bots").hidden && $("channel-bot").hidden && $("channel-panel").scrollTop === 0 && head("jobs").textContent.includes("Jobs Three"));
 
 // --- an admin edits the brief
 await open("admin");
@@ -151,23 +164,23 @@ check("the form is gone once it is saved", brief().children.length && !brief().q
 $("brief-edit")?.click(); [...brief().querySelectorAll("form button")].find((b) => b.textContent === "取消")?.click();
 check("cancel gives the keyboard back to the button", d.activeElement === $("brief-edit"), d.activeElement?.outerHTML?.slice(0, 100));
 $("brief-edit")?.click();
-$("channel-sheet").open = false; d.querySelectorAll("#channels li")[1].click(); await wait();
+$("channel-sheet").close(); d.querySelectorAll("#channels li")[1].click(); await wait();
 $("channel-gear").click(); await wait();
 check("a form left open does not follow to another channel", brief().children.length && !brief().querySelector("form") && !brief().textContent.includes("上線"), brief().textContent);
 d.querySelectorAll("#channels li")[0].click(); await wait();
 
 // --- duties: shown here, written in the bot's window
 await open("admin");
-const duty = (h) => member(h).querySelector("button.duty-open"), form = () => $("bot-page-set").querySelector("form.duties"), boxes = () => [...form().querySelectorAll("textarea")];
+const duty = (h) => member(h).querySelector("[data-duty]"), form = () => $("bot-page-set").querySelector("form.duties"), boxes = () => [...form().querySelectorAll("textarea")];
 const save = async () => { form().dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(); };
-check("an admin sees the duty for this channel, or the usual one, as a button", duty("jobs")?.textContent.includes("排<b>程</b>") && duty("mine").textContent.includes("平常：查資料") && !d.querySelector("#channel-bots input"), member("jobs").textContent);
+check("an admin sees the duty for this channel, or the usual one, as a button", duty("jobs")?.textContent.includes("排<b>程</b>") && duty("mine").textContent.includes("平常：查資料") && !d.querySelector("#channel-bot [data-row=duty] input"), member("jobs").textContent);
 duty("jobs").click();
 check("it opens the one place duties are written, at this channel's sentence", $("bot-sheet").open && !$("bot-page-set").hidden && d.activeElement === boxes()[0] && boxes()[0].value === "排<b>程</b>" && boxes()[0].maxLength === 120 && boxes()[0].closest("label").textContent.includes("在 #general"), form()?.textContent);
 check("someone else's bot: its usual sentence is only to be read", boxes().length === 1 && form().textContent.includes("平常 還沒寫"), form().textContent);
 boxes()[0].value = "跑報表"; await save();
 check("for the channel, not for the bot", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/channels/ch1/bots/a2/duty", { duty: "跑報表" }]), JSON.stringify(hubCalls.at(-1)));
-check("saved: back in the channel's settings, on that button", !$("bot-sheet").open && $("channel-sheet").open);
-$("channel-sheet").open = false;
+check("saved: back in the channel's settings, on that button", !$("bot-sheet").open && $("channel-sheet").open && !$("channel-bot").hidden && $("channel-heading").textContent.startsWith("Jobs"));
+$("channel-sheet").close();
 [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes("@mine")).click();
 $("bot-page-set").querySelector(".write-duty").click();
 check("one's own bot: both, and it begins at the usual one", boxes().length === 2 && d.activeElement === boxes()[0] && boxes()[0].value === "查資料" && boxes()[1].value === "" && form().textContent.includes("跟平常一樣") && form().textContent.includes("不會檢查"), form().textContent);
@@ -176,6 +189,29 @@ check("it sets the bot's default, and only what was changed", JSON.stringify(hub
 hubError = "only the owner of the bot can change its default duty";
 $("bot-page-set").querySelector(".write-duty").click(); boxes()[0].value = "x"; await save();
 check("a refusal is told, and what was typed stays", form()?.querySelector(".error").textContent.includes("沒存成功") && boxes()[0].value === "x", form()?.textContent);
+
+// --- its pages on a phone, one at a time, and the way back
+hubError = null; $("bot-sheet").close(); $("channel-sheet").close(); await wait(); phone = true;
+const on = () => $("channel-sheet").classList.contains("in"), at = () => d.activeElement?.id || d.activeElement?.dataset.row, title = () => $("channel-heading").textContent;
+const step = () => history.state?.room ?? 0, back = async () => { history.back(); await wait(60); }, gear = async () => { $("channel-gear").click(); await wait(); };
+const start = step(), channel = $("channel-title").textContent;
+await gear();
+check("a phone: first the rows, with the keyboard on the first", !on() && at() === "room-bots" && step() === start + 1, `${on()} ${at()} ${step()}`);
+$("room-bots").click(); check("pressed, its page comes, and its title has the keyboard", on() && at() === "channel-heading" && title() === "頻道裡的 bot" && $("channel-crumb").textContent === "# general", $("channel-crumb").textContent);
+head("jobs").click(); check("a bot has a page of its own behind the list", title().startsWith("Jobs") && $("channel-crumb").textContent === "# general › 頻道裡的 bot" && step() === start + 3, `${title()} ${$("channel-crumb").textContent} ${step()}`);
+await back(); check("the browser's back button: the list, on that bot", $("channel-sheet").open && title() === "頻道裡的 bot" && at() === "a2" && step() === start + 2, `${title()} ${at()} ${step()}`);
+$("channel-back").click(); await wait(60); check("the arrow: the first page, on that row, and its step is gone from the history", !on() && at() === "room-bots" && step() === start + 1, `${at()} ${step()}`);
+$("room-limits").click(); $("channel-sheet").dispatchEvent(new w.Event("cancel", { cancelable: true })); await wait(60);
+check("Esc goes one step as well", $("channel-sheet").open && !on() && at() === "room-limits" && step() === start + 1, `${at()} ${step()}`);
+await back(); check("from the first page back closes it and stays in the channel", !$("channel-sheet").open && $("channel-title").textContent === channel && step() === start, step());
+await gear(); $("room-bots").click(); head("jobs").click(); $("channel-sheet").querySelector("#channel-main .sheet-close").click(); await wait(60);
+check("closed from a page further in: no step is left behind", !$("channel-sheet").open && step() === start, step());
+await gear(); $("room-bots").click(); head("jobs").click(); $("channel-bot").querySelector("[data-duty]").click(); await back();
+check("back with a window on top of it: that one closes, the page stays, with its step", !$("bot-sheet").open && $("channel-sheet").open && title().startsWith("Jobs") && step() === start + 3, `${title()} ${step()}`);
+{ const seats = T.channel_members; T.channel_members = seats.filter((m) => m.agent_id !== "a2"); $("channel-heading").focus(); await reread(); await wait(60);
+  check("the bot of the page is taken out meanwhile: the list, never an empty page", $("channel-bot").hidden && !$("channel-bots").hidden && title() === "頻道裡的 bot" && at() === "channel-heading" && step() === start + 2, `${title()} ${at()} ${step()}`); T.channel_members = seats; await reread(); }
+$("channel-back").click(); await wait(60); await open("admin"); $("room-brief").click(); $("brief-edit").click(); field("goal").value = "寫到一半"; $("channel-back").click(); await wait(60); await reread(); $("room-brief").click();
+check("a brief half written is still there after going back and in again", field("goal")?.value === "寫到一半", brief().textContent);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

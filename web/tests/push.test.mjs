@@ -202,7 +202,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   P.$("set-open").click();
   P.$("channel-gear").click(); await wait();
   const all = JSON.stringify(P.calls) + P.rpcs.map(([fn]) => fn).join();
-  check(`${what}: no page in the settings, nothing in the channel, nothing registered or told`, P.$("push-open").hidden && !P.$("set-push").children.length && !P.$("channel-push").children.length && !D.registered && !D.asked && !/owner\/push|push_seen/.test(all) && P.$("push-note").hidden, all);
+  check(`${what}: no page in the settings, nothing in the channel, nothing registered or told`, P.$("push-open").hidden && !P.$("set-push").children.length && !P.$("channel-push") && !D.registered && !D.asked && !/owner\/push|push_seen/.test(all) && P.$("push-note").hidden, all);
   P.$("search-open").click(); P.$("search-text").value = "notif"; P.$("search-text").dispatchEvent(new P.w.Event("input")); await wait();
   check(`${what}: nor is it found by searching`, !P.$("hit-f-push"));
 }
@@ -438,7 +438,7 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   // ---- muting a channel ----
   P.see(false); P.$("channel-gear").click(); await wait(60);
   const sw = () => P.$("channel-mute");
-  check("the channel's settings have a switch that is for them only", sw() && !sw().checked && /Only for you/.test(P.$("channel-push").textContent) && P.$("channel-push").nextElementSibling.id === "channel-options", P.$("channel-push").textContent);
+  check("the channel's settings have a switch that is for them only", sw() && !sw().checked && /Only for you/.test(P.$("channel-push").textContent) && P.$("channel-push").nextElementSibling.id === "room-manage" && !P.$("channel-push").closest("[hidden]"), P.$("channel-push").textContent);
   sw().checked = true; sw().dispatchEvent(new P.w.Event("change")); await wait(60);
   check("muted at the server", JSON.stringify(P.hubbed("mute")[0][1]) === JSON.stringify({ channel_id: CH, muted: true }) && sw().checked);
   P.see(true); await P.arrive(P.said("r5", 0, { reply_to_id: "mine" })); check("no notification comes then, so the page sounds", P.sounds === 1, P.sounds); P.see(false);

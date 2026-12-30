@@ -142,6 +142,7 @@ check("the settings have them after everything else, and deleting last of all, i
   && $("channel-panel").lastElementChild.querySelectorAll("button").length === 1 && $("channel-delete").className === "danger" && $("channel-delete").querySelector("b").textContent === "永久刪除", offered());
 const sections = [...$("channel-panel").children].filter((x) => x.children.length).map((x) => x.id).join();
 check("the bots come first", sections.startsWith("channel-bots,") && sections.endsWith(",channel-settings,channel-options,channel-end"), sections);
+check("a row for each kind, in that order, the last one naming what can be done", [...$("channel-nav").querySelectorAll("button")].map((x) => x.id).join() === "room-bots,room-brief,room-limits,room-manage" && $("room-manage").textContent === "管理頻道暫停、封存、永久刪除", $("channel-nav").textContent);
 $("channel-sheet").close(); $("channel-panel").scrollTop = 300; await settings();
 check("the settings open at their top, also after they were left further down", $("channel-panel").scrollTop === 0, $("channel-panel").scrollTop);
 $("channel-sheet").close(); await more("c-home");
@@ -185,7 +186,7 @@ check("it closes when its channel is gone", $("channel-menu").hidden && !li("c-d
 // ---- a paused one ----
 for (const role of ["admin", "member"]) {
   await again(role, "c-dev", (t) => { t.channels[0].paused_at = iso(60); }); await settings();
-  const top = [...$("channel-panel").children].find((x) => x.children.length);
+  const top = [...$("channel-side-body").children].find((x) => x.children.length);
   check(`${role}: that it is paused stands on top of the settings, not among what can be done with it`, top.id === "channel-state" && top.textContent.includes("已暫停") && !$("channel-options").querySelector("#channel-paused"), top.id);
 }
 
@@ -248,7 +249,7 @@ const drop = new w.Event("drop", { bubbles: true, cancelable: true }); drop.data
 $("messages").dispatchEvent(drop); await wait();
 check("a file dropped on it is not taken", drop.defaultPrevented && !$("attach-list").children.length);
 await settings();
-check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-bots").querySelector("button, input") && !$("channel-settings").children.length && !$("channel-guard").children.length && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 2, offered());
+check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 3, offered());
 $("channel-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100);
 check("the card of a bot there can't mention it or change its duty", $("bot-sheet").open && !$("bot-page-state").querySelector(".primary, .small-btn"), $("bot-page-state").textContent);
 $("bot-sheet").close(); $("body").value = "";

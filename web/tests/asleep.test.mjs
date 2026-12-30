@@ -70,7 +70,7 @@ for (const h of bots) {
 check("only the sleeping row is marked off", bots.map((h) => row(h).classList.contains("off")).join() === "false,false,true");
 check("asleep, in words and without red", row("sleepy").querySelector(".bot-sub").textContent === "離線" && row("sleepy").querySelector(".sr").textContent.includes("@sleepy") && row("sleepy").querySelector(".bot-sub").classList.contains("off") && !row("sleepy").querySelector(".bot-sub.bad, .dot.bad"), row("sleepy").textContent);
 check("the z's add no text to the row", row("sleepy").textContent === "sleepy @sleepy sleepy離線", row("sleepy").textContent);
-check("animations go on after a redraw: a negative delay", ["busy", "sleepy"].every((h) => /^-\d+ms$/.test(row(h).querySelector(".face").style.getPropertyValue("--zz"))));
+check("animations go on after a redraw: a delay of zero or less", ["busy", "sleepy"].every((h) => /^(-\d+|0)ms$/.test(row(h).querySelector(".face").style.getPropertyValue("--zz"))));
 const gone = () => $("messages").querySelector('[data-id="m1"]'), was = gone();
 await wait(20); app.renderAll();
 check("a message of a bot that left stays the same row", !!was?.querySelector(".asleep .zzz") && gone() === was);

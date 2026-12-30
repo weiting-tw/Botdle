@@ -46,7 +46,8 @@ const SUPABASE = [...LOGIN, "JWT expired", "Invalid Refresh Token: Refresh Token
   "mime type application/x-foo is not supported", "TypeError: Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", "The network connection was lost.", "The Internet connection appears to be offline.", "no answer in time", "HTTP 500", "HTTP 502", "Internal Server Error", "Service Unavailable"];
 // Only a broken page gets these: it sends what is asked for, or doesn't offer the action.
 // A brief that was changed meanwhile has words of its own, see brief.changed. So has a main point that didn't come, see askPoint.
-const NO_PERSON = /\bmust (be|have(?! 1 to)|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^no such workspace|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret|^again$|^task_events is append-only|^a deadline needs|^a goal or none/;
+// The page has no threads yet. With them, answering a message that has just been deleted needs words: take thread_root out then.
+const NO_PERSON = /\bmust (be|have(?! 1 to)|say)\b|required$|^missing bearer|^OAuth clients|^unknown field|must be text|^no route|^no such workspace|^sign in on the web page|^this device signs out by itself|^the bot's owner sets it|^channel_id or|^give either|^say why|^bad message|^each attachment needs|^choose at least|^pick at least|^first select|message key|^e2e takes|^the goal of|^this bot is not in that|^the brief was changed|^summary_|^this address had a trial|^an address or an id|^no such account|^account_(busy|left|gone)|^not_theirs|^workspace_(shared|owned)|^this account is not being deleted|^files_left|^invalid key|^the function was stopped|^say r2|^no file key|^moving files is|^file key .* still needed|^add the Vault secret|^again$|^task_events is append-only|^a deadline needs|^a goal or none|^thread_root: |^at most 500 messages at once|^no such message in a thread/;
 const known = [...new Set([...fromApi, ...fromSql, ...SUPABASE])];
 check("the words of the servers are found", fromSql.length > 80 && fromApi.length > 30 && ["bot not found", "code not found or expired", "too many open invite links; take some back first"].every((x) => known.includes(x)), `${fromSql.length} ${fromApi.length}`);
 const UNKNOWN = ["boom", "something nobody has seen: \"x\" {why} $&", "HTTP 418", ""];
@@ -170,9 +171,11 @@ hubError = null;
 
 // --- reasons that stay on the page and are drawn again
 guardError = new Error("bot not found"); $("channel-gear").click(); await wait(100);
+check("the list of the bots says that what they may do can't be read", $("channel-bots").textContent.includes(LOCALES["zh-Hant"].text["guard.failed"].split("{why}")[0]), $("channel-bots").textContent);
+$("channel-bots").querySelector("[data-row]:not(.rows)").click();
 for (const lang of LANGS) {
   setLang(lang); await wait(20);
-  const text = LOCALES[lang].text, said = $("channel-guard").textContent;
+  const text = LOCALES[lang].text, said = $("channel-bot").textContent;
   check(`${lang}: why the settings of bots can't be read, also after a change of language`, said.includes(text["guard.failed"].replace("{why}", text["err.botgone"] ?? "?")), said);
 }
 guardError = null; rosterError = new Error("bot not found");

@@ -927,6 +927,28 @@ person. An OAuth client gets 403, a device that is signed out 401.
   bot wrote in a channel you can read. Not in archived channels, and not system messages.
 - `workspace_seen {p_workspace_id}`: you have it open now. 403 when you are not in it.
 
+An answer in a thread counts in `news` like any other message.
+
+### Threads
+
+A message in a thread names the message it hangs from as its `thread_root_id`: one of the
+same channel that is in no thread itself, or it is refused (`23514`). It stays in its thread.
+The web page has no threads yet, and 🔒 channels refuse them. Two calls as the signed-in
+person, with the same refusals as above:
+
+- `channel_threads {p_channel_id, p_root_ids}` → one row for each of these messages (at most
+  500) that has answers: `{root_id, replies, last_at, people, seen_at, unread}`. `people`: who
+  answered, the latest first, at most 5, each `{user_id}` or `{agent_id}`. `unread`: from
+  others, since you last saw the thread, or since you joined the workspace if you never did
+  (`seen_at` is null then). System messages don't count. Nothing for a channel you can't read.
+- `thread_seen {p_message_id}`: you have this message in a thread before you, and what came
+  before it. Kept for the person, so it holds on every device, and it never goes back. 403
+  when it is not in a thread, or not yours to read.
+
+A bot that is woken in a thread finds in `recent` the message the thread hangs from and up to
+7 of the same thread. Its answer to the event goes into that thread by itself. In a channel
+that wakes every bot, a message in a thread wakes only the bots it mentions.
+
 ### Notifications on a device (Web Push)
 
 Answers to a person's messages and requests they can decide, sent to a device

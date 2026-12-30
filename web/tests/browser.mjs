@@ -297,6 +297,8 @@ const shot = async ({ page, log }, name) => {
 };
 const loaded = (img) => img.evaluate((n) => n.decode().then(() => n.naturalWidth, () => 0));
 const plays = (media) => media.evaluate(async (n) => { n.muted = true; await n.play().catch(() => {}); for (let i = 0; i < 100 && !n.currentTime; i++) await new Promise((r) => setTimeout(r, 50)); return n.duration > 0 && n.currentTime > 0; });
+// A page of the open channel's settings: on a phone its row is on the first one.
+const toRoom = async ({ $ }, id) => { await $("#channel-nav button").first().waitFor({ state: "attached" }); while (!await $(`#room-${id}`).isVisible()) await $("#channel-back").click(); await $(`#room-${id}`).click(); };
 const enter = async ({ page, $ }) => { await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); }; // idle: what is drawn stays while it is pressed
 // ---- 🔒 channels, with the real encryption ----
 const drawn = ({ $ }) => $("#me-e2e").waitFor({ state: "attached" }); // the keys are read, after the messages are there
@@ -902,6 +904,32 @@ await part("consent, nowhere to go", { answers: allowed }, async (b) => {
   await at(b, { "/owner/mcp/workspaces": places([]) }); await $("#details").waitFor();
   check("consent, no workspace yet: says that one will be made", (await $("#info dd").last().innerText()).includes("會幫你建一個") && await $("#approve").isEnabled());
 });
+// The language menu under the card, on a phone.
+for (const width of [320, 360, 390]) for (const locale of ["zh-TW", "en-US"]) {
+  const name = `consent, language menu, ${width} ${locale}`;
+  await part(name, { viewport: { width, height: 740 }, hasTouch: true, locale, ...(engine !== "firefox" && { isMobile: true }) }, async (b) => {
+    const { page, $ } = b, select = $(".lang select"), arrow = $(".lang .i-fold");
+    await at(b, { "/owner/mcp/workspaces": places(["Home"]) }); await $("#details").waitFor();
+    const measure = () => page.evaluate(() => {
+      const box = (q) => document.querySelector(q)?.getBoundingClientRect().toJSON();
+      return { height: box(".lang select").height, scroll: document.documentElement.scrollWidth, width: innerWidth, card: box("main"), select: box(".lang select"), arrow: box(".lang .i-fold") };
+    });
+    const inside = ({ card }, r) => r && r.width > 0 && r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom;
+    const seen = await measure();
+    check(`${name}: high enough for a finger`, seen.height >= 44, seen.height);
+    // Chromium and Firefox take min-height on a select as the system draws it, WebKit does not: this is red in them too.
+    check(`${name}: not drawn by the system, which in WebKit ignores the height, so it has an arrow of its own`, await select.evaluate((n) => getComputedStyle(n).appearance) === "none" && await arrow.isVisible());
+    check(`${name}: the menu and its arrow are in the card, and the page does not scroll sideways`, inside(seen, seen.select) && inside(seen, seen.arrow) && seen.scroll <= seen.width, seen);
+    // elementFromPoint sees only what is on the screen: scrolled to first.
+    check(`${name}: a press on the arrow reaches the menu`, !!seen.arrow && await arrow.evaluate((n) => { n.scrollIntoView({ block: "center" }); const r = n.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.matches(".lang select"); }));
+    const [other, words] = locale === "zh-TW" ? ["en", en] : ["zh-Hant", zhHant];
+    await select.selectOption(other);
+    check(`${name}: another language is taken up`, await until(async () => await $("#approve").innerText() === words.text["oauth.allow"]), await $("#approve").innerText());
+    const after = await measure();
+    check(`${name}: and still fits`, after.height >= 44 && inside(after, after.select) && inside(after, after.arrow) && after.scroll <= after.width, after);
+    await shot(b, `consent-language-${width}-${locale}`);
+  });
+}
 await part("consent, allowed before", { answers: auto }, async (b) => {
   const { page, $, p, call } = b;
   await at(b, { "/owner/mcp/workspaces": places(["Home"], { chosen: "w1", connected: inPlace(1, "Home") }) }); await page.waitForURL(BACK);
@@ -1768,7 +1796,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`dele
   const { page, $, p, context } = b, yes = $("#delete-yes"), box = $("#delete-name"), copy = $("#delete-copy button"), say = (what, ...is) => check(`deleting a channel, ${size}: ${what}`, ...is);
   if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]); // the others know no such permissions
   p.tables.channel_briefs = []; p.tables.channels = deletable(p.tables.channels);
-  const ask = async () => { await enter(b); await $("#channel-gear").click(); await $("#channel-delete").click(); await copy.waitFor(); };
+  const ask = async () => { await enter(b); await $("#channel-gear").click(); await toRoom(b, "manage"); await $("#channel-delete").click(); await copy.waitFor(); };
   const focused = () => box.evaluate((n) => n === document.activeElement), press = () => size === "phone" ? copy.tap() : copy.click();
   await ask();
   say("the box has the focus, and is named by what to do and the channel", await focused() && await page.getByRole("textbox", { name: "輸入頻道名稱來確認 general", exact: true }).count() === 1);
@@ -2047,7 +2075,7 @@ async function crowded(b, third) {
   busy(b.p);
   for (const message_id of ["m9", "m13"]) for (const emoji of ["👌", "🎉", "👀", "👍", "😂"]) for (const agent_id of ["a1", "a2", "a4"]) b.p.tables.message_reactions.push({ message_id, channel_id: CH, emoji, agent_id, user_id: null, created_at: iso() });
   const was = site.change;
-  if (third) site.change = (path, body) => !path.endsWith("app.js") ? body : `${String(body).replace(/replyButton\(m\), reactButton\(m\)|reactButton\(m\), replyButton\(m\)/g, "$&, thirdButton(m)")}
+  if (third) site.change = (path, body) => !path.endsWith("app.js") ? body : `${String(body).replace(/replyButton\(m, pane\), reactButton\(m, pane\)|reactButton\(m, pane\), replyButton\(m, pane\)/g, "$&, thirdButton(m)")}
     function thirdButton(m) { const n = reactButton(m); if (n) n.className += " third"; return n; }`;
   try { await enter(b); } finally { site.change = was; }
   await settled(b.$);
@@ -2824,10 +2852,14 @@ part("touch, bots and channels", PHONE, async (b) => {
   const shut = (id) => $(`#${id} .sheet-close:visible`).click(), bot = async (name) => { await menu(); await $("#bots li.bot").filter({ hasText: name }).click(); };
   p.tables.channel_briefs = []; p.tables.channels = deletable(p.tables.channels);
   await onPhone(b);
-  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor({ state: "attached" }); await $("#channel-pause").waitFor();
-  await fits(b, "the channel's settings", "#channel-sheet", "#channel-bots summary", "#channel-guard summary", ".stepper button", "#brief-edit", "#channel-budget", "#channel-archive", "#channel-delete");
-  for (const row of [$("#channel-bots details:has(button.duty-open) > summary").first(), $("#channel-bots summary").last()]) await row.click();
-  await fits(b, "the channel's settings, a bot and adding one", "#channel-sheet", ".remove-bot", ".add-bot", ".guards input", ".duty-open");
+  await $("#channel-gear").click(); await $("#room-manage", { hasText: "暫停" }).waitFor(); await page.waitForLoadState("networkidle");
+  await fits(b, "the channel's settings", "#channel-sheet", "#room-bots", "#room-manage", ".sheet-close");
+  await toRoom(b, "bots"); await fits(b, "the channel's bots", "#channel-sheet", "#channel-bots .rows > button", "#channel-back", "#channel-main .sheet-close");
+  await $('#channel-bots [data-row="a1"]').click(); await $("#channel-bot [data-duty]").waitFor(); await fits(b, "a bot in the channel's settings", "#channel-sheet", ".guards label", "#channel-bot summary", "[data-duty]", ".remove-bot");
+  await $("#channel-back").click(); await $("#channel-bots [data-row=add]").click(); await fits(b, "adding a bot to the channel", "#channel-sheet", ".add-bot");
+  await toRoom(b, "limits"); await fits(b, "the channel's limits", "#channel-sheet", ".stepper button", "#channel-budget");
+  await toRoom(b, "manage"); await fits(b, "managing the channel", "#channel-sheet", "#channel-pause", "#channel-archive", "#channel-delete");
+  await toRoom(b, "brief"); await fits(b, "the channel's brief, read", "#channel-sheet", "#brief-edit");
   await $("#brief-edit").click(); await fits(b, "the channel's brief", "#channel-brief", "textarea", ".row button");
   await shut("channel-sheet");
   await $("#messages .name-btn").first().click(); await $("#bot-body .duty-here button").waitFor();
@@ -3154,7 +3186,7 @@ const lockedChannel = async (b) => { // a person with keys, in the settings of t
   if (await $("#set-back").isVisible()) await $("#set-back").click();
   await $("#settings-sheet .sheet-close:visible").click();
   await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").check(); await $("#new-channel-submit").click();
-  await $("#new-sheet").waitFor({ state: "hidden" }); await $("#channel-gear").click();
+  await $("#new-sheet").waitFor({ state: "hidden" }); await $("#channel-gear").click(); await toRoom(b, "people");
 };
 const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick .member").first().waitFor(); return await b.$(".e2e-pick").innerText(); };
 await part("🔒 adding bots", LOCK, async (b) => {
@@ -3165,7 +3197,7 @@ await part("🔒 adding bots", LOCK, async (b) => {
   check("🔒 adding bots: two of an old connector, and the reason is said once, above both", times(text, old) === 1 && text.indexOf(old) < Math.min(text.indexOf("@scout"), text.indexOf("@coder")), text);
   check("🔒 adding bots: nothing sounds as if an update helped now", !/更新/.test(text), text);
   p.tables.connectors[1].capabilities = ["mcp"];
-  await page.reload(); await $("#channel-gear").click();
+  await page.reload(); await $("#channel-gear").click(); await toRoom(b, "people");
   text = await whoCan(b);
   const rows = await $(".e2e-pick .member").allInnerTexts();
   check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("會讓 Botdle 讀到內容"), rows);
@@ -3361,7 +3393,7 @@ await Promise.all(DEVICES.map(([device, code]) => part(`device ${device}`, { sig
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`, JSON.stringify(session)]);
   await page.goto(home); await $("#messages .msg").first().waitFor(); await page.waitForLoadState("networkidle"); await look("the main page", true);
   await shot(b, `lang-${device}-main`);
-  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close"], ["the workspaces", "#ws-name", "#ws-menu", "#ws-name"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
+  for (const [name, press, there, close] of [["the account menu", "#me", "#account-menu", "#me"], ["the account", "#set-open", "#settings-sheet", "#settings-sheet .sheet-close:visible"], ["adding a bot", "#add-open", "#add-sheet", "#add-sheet .sheet-close"], ["the channel's settings", "#channel-gear", "#channel-sheet", "#channel-sheet .sheet-close:visible"], ["the workspaces", "#ws-name", "#ws-menu", "#ws-name"], ["search", "#search-open", "#search-sheet", "#search-close"]]) {
     await $(press).click(); await $(there).waitFor(); await page.waitForLoadState("networkidle"); await until(async () => !(await $(there).innerText()).includes(TEXTS[code].loading)); await look(name); await $(close).click();
   }
   for (const [name, line, there] of [["the workspace", "settings", "#settings-sheet"], ["a new workspace", "add", "#ws-new-sheet"]]) {
@@ -3600,7 +3632,8 @@ const contrasts = (page, within, shapes, rings) => page.evaluate(([within, shape
 }, [within, shapes, rings]);
 const mode = (page) => page.evaluate(() => document.documentElement.dataset.mode);
 // All there is to read, once: every screen is shown and handed to sweep(where, within, what has to be there, ...).
-async function tour({ page, $, p }, sweep) {
+async function tour(b, sweep) {
+  const { page, $, p } = b;
   const drawer = async () => { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); };
   const unfold = (within) => $(`${within} details`).evaluateAll((list) => list.forEach((n) => { n.open = true; }));
   const shut = (id) => $(`#${id} .sheet-close:visible`).click(), bot = async (name) => { await drawer(); await $("#bots li.bot").filter({ hasText: name }).click(); };
@@ -3647,8 +3680,12 @@ async function tour({ page, $, p }, sweep) {
     await shut("bot-sheet");
   }
   if (await $("body.menu-open").count()) await $("#menu-close").click();
-  await $("#channel-gear").click(); await $("#channel-bots .duty-line").first().waitFor({ state: "attached" }); await $("#channel-pause").waitFor(); await unfold("#channel-sheet");
-  await sweep("the channel's settings", "#channel-sheet", ["#brief-edit", ".remove-bot", "#channel-pause", "#channel-delete"]); await shut("channel-sheet");
+  await $("#channel-gear").click(); await $("#room-manage", { hasText: "暫停" }).waitFor(); await page.waitForLoadState("networkidle");
+  await sweep("the channel's settings", "#channel-sheet", ["#room-bots", "#room-manage"]);
+  await toRoom(b, "bots"); await sweep("the channel's bots", "#channel-sheet", ["#channel-bots .rows > button"]);
+  await $('#channel-bots [data-row="a1"]').click(); await $("#channel-bot [data-duty]").waitFor(); await unfold("#channel-sheet"); await sweep("a bot in the channel's settings", "#channel-sheet", [".guards label", "[data-duty]", ".remove-bot"]);
+  for (const [id, ...shows] of [["brief", "#brief-edit"], ["limits", "#channel-budget"], ["manage", "#channel-pause", "#channel-delete"]]) { await toRoom(b, id); await sweep(`the channel's settings, ${id}`, "#channel-sheet", shows); }
+  await shut("channel-sheet");
   await $("#search-open").click(); await $("#search-jumps .hit").first().waitFor(); await sweep("searching, before a word", "#search-sheet", [".hit", "#search-text", "#search-all"]);
   p.rpc.search_messages = p.tables.messages.slice(0, 3); await $("#search-text").fill("檔案"); await $("#search-results .hit").first().waitFor();
   await sweep("searching, with hits", "#search-sheet", ["#search-results .hit", "#search-results mark", "#search-here", ...(await $("body.side-drawer").count() ? [] : [".hit[aria-selected=true]"])]);
@@ -3743,7 +3780,7 @@ await Promise.all([
     const { bad, count } = await contrasts(page, "#add-code .row.end");
     check("a code that is over: the button for a new one can be read", count && !bad.length && await $("#connect-again.primary").count() === 1, bad);
     await $("#add-sheet .sheet-head button").last().click(); await page.keyboard.press("Escape"); await page.reload(); await $("#messages .msg").first().waitFor();
-    await $("#channel-gear").click(); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
+    await $("#channel-gear").click(); await toRoom(b, "brief"); await $("#brief-edit").click(); await $("#channel-brief .primary").click();
     const said = $("#channel-brief form [role=status]", { hasText: "剛才有人改了" }); await said.waitFor();
     const [mine, form] = [await said.boundingBox(), await $("#channel-brief form").boundingBox()];
     check("a brief that someone else changed: that is said across the whole form", mine.width > form.width * 0.9, { mine, form });
@@ -4128,28 +4165,100 @@ if (engine === "chromium") await part("pressed while it moves, a finger", PHONE,
   check("pressed: a finger on the button, and nothing moves: it is sent", to === "核准" && await until(() => p.calls.some((r) => r.url().endsWith("/decide") && r.postData().includes("approved"))), to);
 });
 
+// The settings of a channel are pages; each has a step in the browser's history, and back goes to the row that was pressed.
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`channel settings, ${size}`, options, async (b) => {
+  const { page, $, p } = b, small = size === "phone", say = (what, ...is) => check(`channel settings, ${size}: ${what}`, ...is);
+  const on = () => page.evaluate(() => document.activeElement.id || document.activeElement.dataset.row), title = () => $("#channel-heading").innerText(), steps = () => page.evaluate(() => history.state?.room ?? 0);
+  p.rpc = { ...p.rpc, is_workspace_admin: true, channel_roster: p.tables.agents.map((a) => ({ agent_id: a.id, handle: a.handle, connection: { replies: "when_it_checks" }, owner: { user_id: U }, open_task_count: 0, open_tasks: [], duty: null, human_only: false })) };
+  p.tables.bot_permission_blocks = [{ agent_id: p.tables.agents[0].id, layer: "bot_owner", channel_id: null, action: "attach_files" }];
+  await enter(b); const named = await $("#channel-title").innerText();
+  await $("#channel-gear").click(); await $("#room-bots .pill").waitFor(); await page.waitForLoadState("networkidle");
+  say(small ? "first the rows alone" : "the rows on the left, the bots beside them", await $("#channel-nav").isVisible() && await $("#channel-bots").isVisible() === !small);
+  await toRoom(b, "bots"); const id = p.tables.agents[0].id, row = $(`#channel-bots [data-row="${id}"]`); await row.click();
+  const box = $("#channel-bot .idle");
+  say("a bot has a page of its own, with a tick that has no effect told in its name", await on() === "channel-heading" && await box.isChecked() && await page.getByRole("checkbox", { name: /傳檔案 現在沒有作用/ }).count() === 1, await on());
+  await page.evaluate(() => { document.querySelector("#channel-panel").scrollTop = 30; }); const down = await $("#channel-panel").evaluate((n) => n.scrollTop);
+  await $("#channel-bot [data-duty]").focus(); p.tables.agents[0].display_name = "Renamed"; await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  say("news comes in: the page, how far down it is and the keyboard stay", await until(async () => await title() === "Renamed") && await $("#channel-panel").evaluate((n) => n.scrollTop) === down && await $("#channel-bot [data-duty]").evaluate((n) => n === document.activeElement), await title());
+  await page.goBack(); say("the browser's back button: the list, on that bot", await until(async () => await on() === id) && await $("#channel-bots").isVisible() && await steps() === (small ? 2 : 1), [await on(), await steps()]);
+  await row.press("Enter"); await $("#channel-back").press("Enter"); say("the arrow, with the keyboard: the same", await on() === id && await until(async () => await steps() === (small ? 2 : 1)), [await on(), await steps()]);
+  if (small) {
+    await page.goBack(); say("then the first page, on its row", await until(async () => await on() === "room-bots") && await $("#channel-side").isVisible() && await $("#channel-main").isHidden(), await on());
+    await toRoom(b, "limits"); await page.keyboard.press("Escape"); say("Esc goes one step too", await until(async () => await on() === "room-limits") && await $("#channel-sheet").isVisible() && await until(async () => await steps() === 1), [await on(), await steps()]);
+  }
+  await page.goBack(); say("then it closes, and the channel is still open", await until(() => $("#channel-sheet").isHidden()) && await $("#channel-title").innerText() === named && await steps() === 0 && await $("#body").isVisible(), page.url());
+});
+
+// Led elsewhere with the settings open: their steps in the history are neither to hold that up nor to bring the old channel back.
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const [what, file] of [["a notification from another workspace"], ["taken out of the workspace"], ["signed out elsewhere"], ["a link"], ["a link, with a window on top"],
+  ...size === "wide" ? [["archived", true], ["deleted", true], ["deleted by someone else", true], ["taken out of the channel", true]] : []]) await part(`led elsewhere from the settings, ${size}, ${what}`, { ...options, fine: /ERR_ABORTED|Failed to (fetch|load resource)|no longer in this workspace/ }, async (b) => {
+  const { page, $, p } = b, [X, Y, CLUB] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`), at = (id) => `${home}#c=${id}`, [usual] = p.tables.channels, [m4] = p.tables.messages.filter((m) => m.id === "m4");
+  p.tables.channel_briefs = [];
+  p.tables.channels = deletable([{ ...usual, id: X, is_default: true }, { ...usual, id: Y, name: "plans" }, { ...usual, id: CLUB, workspace_id: "ws2", name: "club" }]);
+  p.tables.workspaces = [{ id: WS, name: "Home", owner_id: U }, { id: "ws2", name: "Club", owner_id: U }];
+  p.tables.workspace_members.push({ user_id: U, workspace_id: "ws2", role: "owner", display_name: "小安" });
+  p.tables.channel_members = [X, Y].flatMap((c) => ["a1", "a2"].map((agent_id) => ({ id: `${c}-${agent_id}`, kind: "agent", agent_id, channel_id: c, workspace_id: WS, permission: "post" })));
+  p.tables.messages = [{ ...m4, channel_id: X }, { ...m4, id: "y1", channel_id: Y }, { ...m4, id: "z1", channel_id: CLUB, workspace_id: "ws2", attachments: [] }];
+  p.rpc = { ...p.rpc, push_state: PUSH, is_workspace_admin: true, channel_roster: p.tables.agents.map((a) => ({ agent_id: a.id, handle: a.handle, connection: { replies: "when_it_checks" }, owner: { user_id: U }, open_task_count: 0, open_tasks: [], duty: null, human_only: false })) };
+  const plans = () => p.tables.channels.find((c) => c.id === Y);
+  p.hub[`/owner/channels/${Y}/archive`] = () => { Object.assign(plans(), { archived_at: iso(), archived_by: U }); return {}; };
+  p.hub[`/owner/channels/${Y}/delete`] = () => { p.tables.channels = p.tables.channels.filter((c) => c.id !== Y); return {}; };
+  await page.goto(at(Y)); await $("#messages .msg").first().waitFor(); await $("#channel-push").waitFor({ state: "attached" });
+  if (file) { await $("#messages .photo").first().click(); await $("#viewer .stage img").waitFor(); }
+  await $("#channel-gear").click(); await page.waitForLoadState("networkidle"); const here = what === "archived" || what === "deleted"; await toRoom(b, here ? "manage" : "bots");
+  if (!here) { await $("#channel-bots .rows > button").first().click(); await $("#channel-bot [data-duty]").waitFor(); await page.waitForTimeout(300); }
+  // Where it ends, and that it stays there.
+  const ends = async (name, id) => {
+    const there = async () => await $("#app").isVisible() && (await $("#channel-title").innerText()).includes(name) && await $("#channel-sheet").isHidden() && page.url() === at(id);
+    const came = await until(there, 5000); await page.waitForTimeout(500);
+    check(`led elsewhere from the settings, ${size}: ${what}: it gets there, and stays`, came && await there(), [await $("#channel-title").innerText(), page.url(), await $("#app").isVisible()]);
+  };
+  if (what.startsWith("a notification")) { await page.evaluate((id) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { botdle: "open", channel: id }, ports: [] })), CLUB); await ends("club", CLUB); }
+  else if (what === "taken out of the workspace") {
+    p.tables.workspace_members = p.tables.workspace_members.filter((m) => m.workspace_id !== WS); p.hub["/owner/bootstrap"] = () => ({ workspace: { id: "ws2", name: "Club", owner_id: U } });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await ends("club", CLUB);
+  } else if (what.startsWith("signed out")) {
+    await page.evaluate((key) => { window.before = true; localStorage.removeItem(key); new BroadcastChannel(key).postMessage({ event: "SIGNED_OUT", session: null }); }, `sb-${new URL(SUPABASE_URL).host.split(".")[0]}-auth-token`);
+    check(`led elsewhere from the settings, ${size}: ${what}: the sign-in page, loaded again`, await until(async () => { try { return await $("#login").isVisible() && await page.evaluate(() => !window.before); } catch { return false; } }, 5000), page.url());
+  } else if (what.startsWith("a link")) {
+    if (what.endsWith("on top")) { await $("#channel-bot [data-duty]").click(); await $("#bot-sheet").waitFor(); }
+    await page.evaluate((id) => { location.hash = `c=${id}`; }, X); await ends("general", X);
+    await page.goBack(); await ends("plans", Y);
+  } else if (!here) {
+    // Two steps of the settings and one of the file go at once: not one more, which would be out of Botdle.
+    if (what.startsWith("taken")) p.tables.channel_members = p.tables.channel_members.filter((m) => m.channel_id !== Y); // and the channel can't be read any more
+    p.tables.channels = p.tables.channels.filter((c) => c.id !== Y);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await ends("general", X);
+    check(`led elsewhere from the settings: ${what}, a file beside: the file is closed`, await $("#viewer").isHidden());
+  } else {
+    if (what === "archived") { await $("#channel-archive").click(); await $("#ask-yes").click(); } else { await $("#channel-delete").click(); await $("#delete-name").fill("plans"); await $("#delete-yes").click(); }
+    await ends("general", X);
+    check(`led elsewhere from the settings: ${what}, a file beside: nothing says there is no such channel`, !(await $("#toast").innerText()).includes(zhHant.text["link.missing"]), await $("#toast").innerText());
+  }
+});
+
 // A browser says "change" of a field that goes away while it is typed in.
 await part("a bot taken out while its duty is typed", {}, async (b) => {
   const { page, $, p } = b;
   p.rpc = { ...p.rpc, is_workspace_admin: true, channel_roster: p.tables.agents.map((a) => ({ agent_id: a.id, handle: a.handle, connection: { replies: "when_it_checks" }, owner: { user_id: U }, open_task_count: 0, open_tasks: [], duty: null, human_only: false })) };
   await enter(b);
   await $("#channel-gear").click();
-  const row = $("#channel-bots details:has(button.duty-open)").first(); await row.waitFor({ state: "attached" });
+  const row = $("#channel-bots .rows > button").first(); await row.waitFor();
   const gone = await row.getAttribute("data-row");
   const sent = () => p.calls.filter((r) => r.url().endsWith("/duty") || r.method() === "PATCH").map((r) => r.postData()), duty = $("#bot-body .duties textarea").first(), hops = $("#channel-hops");
   p.hub[`/owner/channels/${CH}/bots/${gone}/duty`] = () => ({});
-  const write = async () => { await row.locator("button.duty-open").click(); await duty.waitFor(); };
-  await row.locator("summary").click(); await write(); await $(".duties textarea:focus").fill("saved before"); await $(".duties .primary").click(); await until(() => sent().length === 1);
+  const write = async () => { await $("#channel-bot [data-duty]").click(); await duty.waitFor(); };
+  await row.click(); await write(); await $(".duties textarea:focus").fill("saved before"); await $(".duties .primary").click(); await until(() => sent().length === 1);
   await $("#bot-sheet").waitFor({ state: "hidden" });
   await write(); await page.keyboard.type(" and half a wo");
   p.tables.channel_members = p.tables.channel_members.filter((m) => m.agent_id !== gone);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  check("taken out while its duty is typed: its row goes", await until(async () => !await $(`#channel-bots [data-row="${gone}"]`).count()));
+  check("taken out while its duty is typed: its row goes, and its page", await until(async () => !await $(`#channel-bots [data-row="${gone}"]`).count()) && await $("#channel-bot").isHidden());
   await page.waitForLoadState("networkidle");
   check("taken out while its duty is typed: neither the half word nor an older one is sent", sent().length === 1, sent());
   await $("#bot-sheet .sheet-close").click();
   check("nor when its window is closed", sent().length === 1, sent());
-  await hops.fill("12"); await page.keyboard.press("Tab"); await until(() => sent().length === 2);
+  await toRoom(b, "limits"); await hops.fill("12"); await page.keyboard.press("Tab"); await until(() => sent().length === 2);
   await hops.click(); await page.keyboard.type("5");
   Object.assign(p.tables.channels.find((c) => c.id === CH), { archived_at: iso(), archived_by: U });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -4236,7 +4345,7 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["desktop, in Eng
     // A phone would open its keyboard in the box.
     check(`${what}: read: the keyboard goes on to ${options.hasTouch ? "the channel's settings" : "the box to write in"}`, await on($(options.hasTouch ? "#channel-gear" : "#body")) && await $("#e2e-sheet").isHidden(), await at());
   }
-  p.down = "e2e_joinable"; await $("#channel-gear").click(); await $("#e2e-add").click(); const list = $("#e2e-body .e2e-pick"); await list.locator("[role=alert]").waitFor();
+  p.down = "e2e_joinable"; await $("#channel-gear").click(); await toRoom(b, "people"); await $("#e2e-add").click(); const list = $("#e2e-body .e2e-pick"); await list.locator("[role=alert]").waitFor();
   check(`🔒 tried again, ${size}: who may join can't be read: that and why, nobody to add and not that there is nobody`, (await list.innerText()).trim() === t("e2e.add.failed").replace("{why}", t("err.server")) && !await list.locator("button, .member").count(), await list.innerText());
 });
 // Who can't be added for their plan is told apart before any number is compared, and who manages it alone reads what that means.
@@ -4249,7 +4358,7 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
   // Mei and Bo have keys, Kai has none; Bo isn't on a plan.
   for (const id of [MEI, BO]) p.tables.e2e_identities.push({ id: `i-${id}`, user_id: id, retired_at: null, created_at: iso(), ...await page.evaluate(async (id) => { const { identity } = await (await import(performance.getEntriesByType("resource").find((r) => r.name.endsWith("/e2e/e2e.js")).name)).createIdentity({ id, kind: "person" }); return { enc: identity.contact.enc, sig: identity.contact.sig }; }, id) });
-  await $("#channel-gear").click(); await $("#e2e-sole").scrollIntoViewIfNeeded();
+  await $("#channel-gear").click(); await toRoom(b, "people"); await $("#e2e-sole").scrollIntoViewIfNeeded();
   check(`${what}: the only manager reads what that means and what to do, and nothing came up`, (await $("#e2e-sole").innerText()).replace(/\s+/g, " ").trim() === `${t("e2e.sole")} ${t("e2e.sole.alone")}` && await page.locator("dialog[open]").count() === 1, await $("#e2e-sole").innerText());
   check(`${what}: that fits`, !(await wide("#channel-sheet")).length, await wide("#channel-sheet"));
   await sweep("🔒 the only manager", "#channel-sheet", ["#e2e-sole"]);
@@ -5482,7 +5591,7 @@ await Promise.all([
   }),
   aside("a 🔒 channel", { ...LOCK, reducedMotion: "no-preference" }, async (b, hand, say) => {
     const { $, p, page } = b;
-    lockable(p); await lockedChannel(b); await $("#channel-sheet .sheet-close").click();
+    lockable(p); await lockedChannel(b); await $("#channel-sheet .sheet-close:visible").click();
     await $("#body").fill("鑰匙放在老地方"); await $("#send-btn").click();
     await until(() => p.tables.messages.some((m) => m.e2e)); await page.waitForLoadState("networkidle");
     const row = $("#messages .msg", { hasText: "鑰匙放在老地方" }); await row.locator(".more-btn").waitFor(); await settled($); await watchSwipes(page);
