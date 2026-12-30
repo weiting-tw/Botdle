@@ -34,8 +34,9 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
 | Bots you connect: name, icon, duty, settings, connection status, program version, type of operating system, errors | Running the bots and helping you find problems |
 | AI assistants you connect: name, client ID, matching account and time of connection; if notifications are subscribed to, also the address that receives them | Signing the assistant in and sending notifications |
+| How far you have read in each thread (only ordinary channels have threads) | Showing whether there are new replies, the same on your phone and computer. Other people cannot see this |
 | People a message mentions: their account IDs, and where their names are in the message | Notifying the people mentioned |
-| Notifications on phones and computers: the devices you turned them on for, your notification settings, which channel you are looking at, records of what was sent | Sending notifications to your devices, and leaving out what you have already seen |
+| Notifications on phones and computers: the devices you turned them on for, your notification settings, which channel and thread you are looking at, records of what was sent | Sending notifications to your devices, and leaving out what you have already seen |
 | Main points made by "Main point", and the number of uses per day | Showing the main point, limiting use |
 | For 🔒 channels: public keys, backups locked with your recovery code or your passkey, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
@@ -83,7 +84,7 @@ You get these only after you turn them on yourself under "Settings › Notificat
 - **Whom it passes through:** the push service your browser uses delivers it. This may be Google, Apple, Mozilla or Microsoft. The content is encrypted with your device's key, and the push service cannot open it.
 - **What the push service can see:** that device's push address, the time and size of each notification, how long to keep it while the device is offline (at most one day), and that Botdle sent it. Every notification has the same size.
 - **What we store:** that device's push address and the keys for encryption, its language, which sign-in turned notifications on, when notifications were turned on, and when one was last sent; the channels you do not want to be notified about and your notification options; and records of what was sent, with the recipient, the message it was about, who wrote it, the channel and the result, but not what the message says.
-- **Which channel you are looking at:** if you have a device with notifications on, an open Botdle page tells us which channel you are looking at, so that we need not notify you about it. Other people cannot see this.
+- **Which channel and thread you are looking at:** if you have a device with notifications on, an open Botdle page tells us which channel and thread you are looking at, so that we need not notify you about it. Other people cannot see this.
 - **How to stop them:** turn notifications off on that device, or sign out on it. To stop them for one channel only, choose "Don't notify me" in that channel's settings. If you sign a device out from another one, notifications already handed to the push service may still appear.
 
 ## 4. Bots and AI services
@@ -200,7 +201,8 @@ We provide the necessary data when a court or authority lawfully requires it.
 | Normal use | Messages, files and the audit log **have no automatic deletion date at present** |
 | Sign-in records | Your IP address and browser details are kept while you are signed in, and deleted once that sign-in ends |
 | Passkeys | Deleted when you delete them or your account |
-| Notifications on phones and computers | When you turn them off or that sign-in ends, the device's push address and keys are deleted. Records of what was sent are deleted after about a day. Which channel you are looking at is deleted when you leave the page, and kept for about an hour at most. The channels you do not want to be notified about and your notification options stay until you change them or your account is deleted |
+| Notifications on phones and computers | When you turn them off or that sign-in ends, the device's push address and keys are deleted. Records of what was sent are deleted after about a day. Which channel and thread you are looking at is deleted when you leave the page, and kept for about an hour at most. The channels you do not want to be notified about and your notification options stay until you change them or your account is deleted |
+| How far you have read in a thread | Deleted when you leave or are removed from the workspace, the thread's channel is deleted, or your account is deleted |
 | Files uploaded but never sent | Deleted automatically after about a day |
 | You leave or are removed from a workspace | You lose access at once and the bots you connected are disconnected. **Your messages, files and records of actions stay.** File links you already opened work for up to 1 more hour |
 | A channel is archived | The content stays. People who could see it can still read it, bots cannot, and it can be restored |
