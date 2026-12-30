@@ -257,19 +257,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 /* ---- bot faces ---- */
 .face { --s: 36px; --c: var(--face-1); position: relative; flex: none; display: grid; grid-auto-flow: column; place-content: center; gap: calc(var(--s) * .16); width: var(--s); height: var(--s); border-radius: 32%; background: var(--c); }
-.face i { width: calc(var(--s) * .14); height: calc(var(--s) * .24); border-radius: 99px; background: var(--face-light); }
 .face::before { content: ""; position: absolute; left: 50%; top: calc(var(--s) * -.1); width: calc(var(--s) * .16); height: calc(var(--s) * .14); margin-left: calc(var(--s) * -.08); border-radius: 99px 99px 0 0; background: var(--c); }
 .f0 { --c: var(--face-0); } .f1 { --c: var(--face-1); } .f2 { --c: var(--face-2); } .f3 { --c: var(--face-3); } .f4 { --c: var(--face-4); } .f5 { --c: var(--face-5); } .f6 { --c: var(--face-6); } .f7 { --c: var(--face-7); }
-.face.e1 i { width: calc(var(--s) * .2); height: calc(var(--s) * .2); }
-.face.e2 i { width: calc(var(--s) * .17); height: calc(var(--s) * .17); border-radius: 25%; }
-.face.e3 i { width: calc(var(--s) * .11); height: calc(var(--s) * .32); }
-.f4:not(.asleep) i { background: var(--face-dark); }
 .face.asleep { --c: var(--face-asleep); }
-.face.asleep i { width: calc(var(--s) * .2); height: calc(var(--s) * .06); }
 .face .dot { position: absolute; right: -3px; bottom: -3px; width: calc(var(--s) * .22 + 5px); height: calc(var(--s) * .22 + 5px); border: 2.5px solid var(--ring, var(--paper)); border-radius: 99px; background: var(--idle); }
 .face .dot.ok { background: var(--ok); } .face .dot.warn { background: var(--busy); } .face .dot.bad { background: var(--bad); }
-/* Put together from parts (faces.js), in the colours that --c gives. The rules above
-   without .drawn are the sign of the app: the plain face beside its name. */
+/* Put together from parts (faces.js), in the colours that --c gives. Until then
+   a face is a plain square with its aerial. */
 .face.drawn { --dark: color-mix(in srgb, var(--c), var(--face-dark) 28%); --tip: color-mix(in srgb, var(--c), var(--face-light) 42%); --eye: var(--face-light); background: none; -webkit-tap-highlight-color: transparent; }
 .face.drawn::before { display: none; }
 .f4.drawn:not(.asleep) { --eye: var(--face-dark); }
