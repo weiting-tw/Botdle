@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v107/theme.js">
-<link rel="preload" as="script" href="v107/early.js">
-<link rel="modulepreload" href="v107/config.js">
-<link rel="preload" as="style" href="v107/style.css">
-<link rel="preload" as="script" href="v107/boot.js">
-<link rel="modulepreload" href="v107/i18n.js">
-<link rel="modulepreload" href="v107/locales/zh-Hant.js">
-<link rel="modulepreload" href="v107/locales/en.js">
-<link rel="modulepreload" href="v107/phone.js">
-<link rel="modulepreload" href="v107/sound.js">
-<link rel="modulepreload" href="v107/faces.js">
-<link rel="modulepreload" href="v107/supabase.js">
-<link rel="preload" as="script" href="v107/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v107/app.js?v=107">
-<script src="v107/theme.js"></script>
+<link rel="preload" as="script" href="v108/theme.js">
+<link rel="preload" as="script" href="v108/early.js">
+<link rel="modulepreload" href="v108/config.js">
+<link rel="preload" as="style" href="v108/style.css">
+<link rel="preload" as="script" href="v108/boot.js">
+<link rel="modulepreload" href="v108/i18n.js">
+<link rel="modulepreload" href="v108/locales/zh-Hant.js">
+<link rel="modulepreload" href="v108/locales/en.js">
+<link rel="modulepreload" href="v108/phone.js">
+<link rel="modulepreload" href="v108/sound.js">
+<link rel="modulepreload" href="v108/faces.js">
+<link rel="modulepreload" href="v108/supabase.js">
+<link rel="preload" as="script" href="v108/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v108/app.js?v=108">
+<script src="v108/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v107/early.js"></script>
-<link rel="stylesheet" href="v107/style.css">
-<meta name="botdle-news" content="%E6%8A%8A%20bot%20%E5%8A%A0%E9%80%B2%E9%A0%BB%E9%81%93%E6%99%82%EF%BC%8C%E6%B2%92%E5%9B%9E%E6%87%89%E6%9C%83%E5%81%9C%E4%B8%8B%E3%80%81%E5%8F%AF%E4%BB%A5%E5%86%8D%E6%8C%89"></head>
+<script src="v108/early.js"></script>
+<link rel="stylesheet" href="v108/style.css">
+<meta name="botdle-news" content="%E5%85%A7%E9%83%A8%E6%95%B4%E7%90%86%EF%BC%8C%E7%95%AB%E9%9D%A2%E5%92%8C%E7%94%A8%E6%B3%95%E9%83%BD%E6%B2%92%E8%AE%8A"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v107/boot.js"></script>
+<script src="v108/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -633,11 +633,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v107/i18n.js"></script>
-<script type="module" src="v107/phone.js"></script>
-<script type="module" src="v107/sound.js"></script>
+<script type="module" src="v108/i18n.js"></script>
+<script type="module" src="v108/phone.js"></script>
+<script type="module" src="v108/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v107/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v107/app.js?v=107"></script>
+<script defer src="v108/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v108/app.js?v=108"></script>
 </body>
 </html>
