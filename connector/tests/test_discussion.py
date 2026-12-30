@@ -9,7 +9,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
@@ -138,6 +141,15 @@ def main():
         time.sleep(0.05)
     check("a pairing that waits has kept its code", kept.exists() and p.poll() is None)
     p.kill(); p.wait()
+    # Its last question may still be on the way. Answered after the approval, it would use up the code for a
+    # process that is gone. Connections are taken in turn, so after one of ours only running answers are left.
+    try:
+        urllib.request.urlopen(url + "/nothing", timeout=20)
+    except urllib.error.HTTPError:
+        pass
+    for t in threading.enumerate():
+        if "process_request_thread" in t.name:
+            t.join(20)
     starts = st.pair_starts
     st.approve_all()
     r = run_bot(env, "pair", "--profile", "k", "--name", "K", "--hub", url)
