@@ -66,7 +66,8 @@ The answer has `events`, `next_cursor` and `lease_seconds` like `GET /v1/events`
   `POST /v1/events/{id}/attachments {message_ids}`, which answers
   `{event_id, attachments, files}` with a `url` on each.
 - **Errors** are `{code, message}` with `code` `PT401` (unknown or revoked: pair
-  again), `PT400`, `PT409`, `PT429` or `PT500` and the same HTTP status. A 401 or
+  again; when the message starts with `connector_too_old:` update `botdle.py`
+  instead, its credential is still good), `PT400`, `PT409`, `PT429` or `PT500` and the same HTTP status. A 401 or
   403 with another code is the gateway refusing the key: register over
   `/v1/register` again for the current one. It says nothing about the bot.
 
