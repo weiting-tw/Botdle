@@ -223,14 +223,18 @@ function sqlError(fn: string, error: { code?: string; message: string }): HttpEr
   return new HttpError(500, "internal_error", "internal error");
 }
 
-async function rpc(fn: string, args: Record<string, unknown>, session?: string | null) {
+async function rpc(fn: string, args: Record<string, unknown>, session?: string | null, client?: string | null) {
   const call = admin.rpc(fn, args);
+  // Which version of the connector asks: SQL can refuse old ones (private.connector_too_old).
+  if (client && /^botdle-py\/[\d.]{1,30}$/.test(client)) call.setHeader("X-Botdle-Client", client);
   // Which run of a connector asks. SQL reads it from the request's headers.
   if (session) call.setHeader("X-Botdle-Session", session);
   const { data, error } = await call;
   if (error) throw sqlError(fn, error);
   return data;
 }
+const rpcOf = (client: string | null) =>
+  (fn: string, args: Record<string, unknown>, session?: string | null) => rpc(fn, args, session, client);
 // The same for push.ts. Of an error without a name only its code is logged: Postgres quotes the row in it, and with it
 // a device's push address and keys.
 async function pushRpc(fn: string, args: Record<string, unknown>) {
@@ -577,6 +581,7 @@ async function route(req: Request): Promise<Response> {
   // ---- connector routes ----
   if (path.startsWith("/v1/")) {
     const token = bearer(req);
+    const rpc = rpcOf(req.headers.get("user-agent")); // for every route below
     if (m === "POST" && path === "/v1/register") {
       const b = await body(req);
       const res = await rpc("hub_register", {
