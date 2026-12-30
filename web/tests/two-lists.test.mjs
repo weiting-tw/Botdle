@@ -83,7 +83,9 @@ const T = {
 };
 const inserts = [];
 let refuse = false;
+let reads = 0;
 function from(t) {
+  if (t === "messages") reads++;
   const has = [];
   let down = false, most = Infinity;
   const q = {
@@ -124,7 +126,7 @@ const src = fs.readFileSync(dir + "app.js", "utf8")
   .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
   .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
   .replace("setInterval(", "((f) => { globalThis.__tick = f; })(")
-  + "\nglobalThis.__page = { S, panes, addPane, openChannel, renderMessages, redraw, startWait, goTo, DRAFTS };";
+  + "\nglobalThis.__held = () => [emojiIn, msgMenuIn, removedIn];\nglobalThis.__page = { S, panes, addPane, openChannel, renderMessages, redraw, startWait, goTo, DRAFTS };";
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 for (const f of ["i18n.js", "faces.js"]) fs.cpSync(dir + f, path.join(tmp, f));
 fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
@@ -246,6 +248,27 @@ scrollTo(second, 200); scrollTo(main, 200);
 second.$("to-latest").click(); await wait(20);
 check("the way down in the second leaves the first in place", fromBottom(second) === 0 && main.$("messages").scrollTop === 200, `${fromBottom(second)} ${main.$("messages").scrollTop}`);
 
+reads = 0; await goTo(both, false, P);
+check("a message that is in both is gone to in the list that asked", P.found === both.id && !S.found && !reads && S.channelId === "ch1" && main.$("messages").scrollTop === 200, `${P.found} ${S.found} ${reads} ${main.$("messages").scrollTop}`);
+row(second, both.id).querySelector(".more-btn").click();
+scrollTo(main, 220);
+check("scrolling the other list leaves the menu open", opens(second, ".more-btn") === "true");
+scrollTo(second, 220);
+check("scrolling its own closes it", opens(second, ".more-btn") === "false");
+
+// A long message and a picture that are in both.
+const words = both.body, copies = [S, P].map((x) => x.messages.find((m) => m.id === both.id)), sayNow = (more) => { for (const m of copies) Object.assign(m, more); renderMessages(); renderMessages(P); }, link = (n) => ({ url: `https://x.supabase.co/storage/v1/object/sign/${n}`, exp: Date.now() + 3600e3 });
+S.urls.set("both.png", link("old")); P.unfolded.clear();
+sayNow({ body: Array.from({ length: 60 }, (_, i) => `Line ${i} of a long answer.`).join("\n\n"), attachments: [{ path: "both.png", name: "both.png", mime: "image/png", size: 9 }] });
+const more = (x) => row(x, both.id).querySelector(".fold-btn")?.getAttribute("aria-expanded"), picture = (x) => row(x, both.id).querySelector("img");
+row(second, both.id).querySelector(".fold-btn").click();
+check("a long message is opened in one only", more(second) === "true" && more(main) === "false", `${more(second)} ${more(main)}`);
+const olds = [picture(second), picture(main)];
+olds[0]?.dispatchEvent(new w.Event("error")); olds[1]?.dispatchEvent(new w.Event("error")); await wait(20);
+S.urls.set("both.png", link("new")); renderMessages(); renderMessages(P);
+check("a link that ran out in both is asked for once, and both have the new one", olds.every(Boolean) && [main, second].every((x) => picture(x)?.src.endsWith("/new")), `${picture(main)?.src} ${picture(second)?.src}`);
+sayNow({ body: words, attachments: [] });
+
 // --- answering and sending
 row(second, P.messages[3].id).querySelector(".reply-btn").click();
 check("an answer is written in the box of its own list", P.replyTo?.m.id === P.messages[3].id && !S.replyTo && !second.$("reply-to").hidden && main.$("reply-to").hidden);
@@ -277,6 +300,7 @@ first_.e2e = false; sessionStorage.removeItem(DRAFTS);
 
 // --- another channel is opened
 pick(second, "kept.txt");
+row(second, both.id).querySelector(".more-btn").click();
 startWait(60000, P); // as while its messages are on their way
 const waits = P.waitTimer, parts = [root, ...root.querySelectorAll("[data-part]")], had = parts.reduce((n, x) => n + listens(x).length, 0);
 check("the second list listens, watches and waits", had > 15 && timers.has(waits) && [...observers].some((o) => o.on.has(second.$("messages"))), `${had}`);
@@ -286,6 +310,7 @@ check("no part of it listens any more", parts.every((n) => !listens(n).length), 
 check("nor does the page for it", outside() === before, `${before} -> ${outside()}`);
 check("nothing watches it", ![...observers].some((o) => [...o.on].some((n) => root.contains(n))));
 check("no timer waits for it", !timers.has(waits));
+check("and nothing that was open for it keeps hold of it", globalThis.__held().every((x) => x === S));
 check("the box is empty for the next channel", main.$("body").value === "" && !S.files.length && !S.replyTo && main.$("attach-list").hidden && main.$("mention-list").hidden && main.$("to-latest").hidden && !S.unread.on);
 const draft = (ch) => { const x = S.drafts.get(ch); return x && `${x.body}|${x.files.map((f) => f.name).join()}`; };
 check("each text is a draft of its own channel", draft("ch1") === "left in one|", `${draft("ch1")}`);

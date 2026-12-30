@@ -65,8 +65,6 @@ const S = {
   // What it may do with 🔒 channels: { open: make new ones, keys: have keys, plan: the name of a plan that lets one
   // make them }. Only the server decides; this is for what the page offers. null: it couldn't be told.
   lock: null,
-  unfolded: new Set(), // the long messages that were opened
-  quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
   points: null, // the main points of long messages, see NO_POINTS
   people: [], // the members of the workspace: user_id, role, display_name (null: none given)
   ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
@@ -105,6 +103,8 @@ function newPane() {
     filling: false, // the messages are here, how far they are and their emoji not yet
     found: null, // the message a quote or a search hit led to, marked until it was seen
     reactions: null, // emoji on the shown messages; null: the database doesn't have them yet
+    unfolded: new Set(), // the long messages that were opened
+    quotesOpen: new Set(), // the messages whose quote was opened, see quoteKey
     media: new Map(), // the <img>/<video>/<audio> shown for each path, reused across re-renders so what is playing keeps playing
     typing: { row: null, key: "" },
     // The box: the message being replied to, and the @ put in the box for it: { m, at }. The files picked for it.
@@ -3256,9 +3256,9 @@ function closeEmoji() {
 const answered = (m, pane = S) => pane.messages.find((x) => x.id === m.reply_to_id) ?? pane.quoted.get(m.reply_to_id) ?? (m.out?.again ? undefined : m.out?.replyTo?.m);
 function quoteView(m, above, pane = S) {
   if (!m.reply_to_id || m.type === "task_result" || (m.sender_kind === "agent" && above?.id === m.reply_to_id)) return null;
-  const q = answered(m, pane), key = quoteKey(m), open = S.quotesOpen.has(key);
+  const q = answered(m, pane), key = quoteKey(m), open = pane.quotesOpen.has(key);
   if (!q) return pane.quoted.get(m.reply_to_id) === null ? el("div", { class: "quote gone" }, t("reply.gone")) : null; // null: looked for; otherwise not known yet
-  const toggle = (e) => toggleText(e.currentTarget.closest(".quote").querySelector(".quote-fold"), key, S.quotesOpen, pane);
+  const toggle = (e) => toggleText(e.currentTarget.closest(".quote").querySelector(".quote-fold"), key, pane.quotesOpen, pane);
   return el("div", { class: `quote${open ? " open" : ""}` },
     el("button", { type: "button", class: "quote-fold", "aria-expanded": String(open), onclick: toggle },
       el("span", { class: "quote-head" }, el("b", {}, senderName(q)), " ", el("span", { class: "when", title: date(q.created_at, { dateStyle: "medium", timeStyle: "short" }) }, dayTime(q.created_at)), icon("fold")),
@@ -3652,7 +3652,7 @@ function fold(text) {
 }
 // Open or fold one message, or the quote in it. The focus stays on its button, and
 // the text stays where it is: its start when it opens, the button when it folds.
-function toggleText(btn, key, opened = S.unfolded, pane = S) {
+function toggleText(btn, key, opened, pane = S) {
   const ol = pane.$("messages"), open = !opened.has(key), { id } = btn.closest("li").dataset;
   const before = (open ? btn.closest("li") : btn).getBoundingClientRect().top;
   if (open) opened.add(key); else opened.delete(key);
@@ -3672,10 +3672,10 @@ function textView(m, pane = S) {
   const said = withSigns(m) ?? saidOf(m);
   const everyone = m.sender_kind === "human";
   const cut = m.sender_kind === "agent" && m.type === "text" ? folded(said) : null;
-  const open = !!cut && S.unfolded.has(m.id);
+  const open = !!cut && pane.unfolded.has(m.id);
   return el("div", { class: "text" },
     !cut || open ? rich(said, everyone) : cut.flatMap((part) => part === null ? el("div", { class: "gap" }, t("fold.gap")) : rich(part, everyone)),
-    cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id, undefined, pane) }, t(open ? "fold.less" : "fold.more")) : null);
+    cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id, pane.unfolded, pane) }, t(open ? "fold.less" : "fold.more")) : null);
 }
 // ---- the main point of a long message ----
 // Made by an AI service when someone presses for it, never before. on: has this hub got it (null: not known),
@@ -4076,11 +4076,11 @@ function toUnread(pane = S) {
 // Show one message where it was said, wherever that is. focus: the keyboard goes there too.
 async function goTo({ id, channel_id, created_at }, focus = false, pane = S) {
   if (!pane.messages.some((m) => m.id === id)) pane = S; // only that one goes elsewhere
-  const was = pane.at, here = channel_id === pane.channelId;
+  const was = pane.at, here = pane !== S || channel_id === pane.channelId; // a second one has it already
   if (here) leaveWork(); // else openChannel() does
   unmark(pane);
   pane.found = id;
-  S.unfolded.add(id); // what was looked for may be in the folded part
+  pane.unfolded.add(id); // what was looked for may be in the folded part
   try {
     if (!here) await openChannel(channel_id, created_at);
     else if (!pane.messages.some((m) => m.id === id)) { pane.at = created_at; await loadChannel(); renderAll(); ensureUrls(); }
@@ -4316,10 +4316,11 @@ function attachmentView(a, _i, all, pane = S) {
     // A link that stopped working (expired) is signed again once; failing with
     // a new link too means the browser can't show the file.
     const onerror = () => {
+      if (pane.media.get(a.path) !== node) return; // drawn anew since, or its list is closed
       const n = (S.mediaErrors.get(a.path) ?? 0) + 1;
       S.mediaErrors.set(a.path, n);
       if (n >= 2) { giveUp(); return; }
-      pane.media.delete(a.path);
+      for (const p of panes) p.media.delete(a.path); // all of them had that link
       S.urls.delete(a.path);
       renderLists();
       ensureUrls();
@@ -5275,8 +5276,8 @@ function redraw() {
   const atWork = [...panes].flatMap((p) => botsAtWork(p)).map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.decides, S.about, [...S.unfolded], [...S.quotesOpen],
-    [...panes].map((p) => [p.channelId, p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.assignments, p.reactions, S.secret?.status(p.channelId)])]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.decides, S.about,
+    [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.assignments, p.reactions, S.secret?.status(p.channelId)])]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -6063,7 +6064,7 @@ function focusBack(row, message) {
   const on = document.activeElement;
   if (on && on !== document.body && !on.closest("dialog:not([open])")) return; // it may still be in the window that closed
   const li = work.open && [...$("work-groups").querySelectorAll("li")].find((n) => n.dataset.id === row);
-  (li ? li.querySelector(".work-more") ?? li.firstChild : work.open ? $("work") : msgMenuButton(message))?.focus({ preventScroll: true });
+  (li ? li.querySelector(".work-more") ?? li.firstChild : work.open ? $("work") : msgMenuButton(message, msgMenuIn) ?? msgMenuButton(message))?.focus({ preventScroll: true });
 }
 // ---- the menu of a message ----
 let msgMenuFor = null, msgMenuIn = S; // the message it is open for, and in which list
@@ -6103,7 +6104,7 @@ const SWIPES = {
   reply: { icon: "reply", says: "reply", can: (li) => li.querySelector(".reply-btn"), go: (li) => li.querySelector(".reply-btn").click() },
   // As from the menu, also where the keyboard goes back to.
   task: { icon: "work", says: "work.add", can: (li) => li.querySelector(".more-btn") && !noTask(rowMessage(li, paneOf(li))),
-    go: (li) => { closeMsgMenu(); li.querySelector(".more-btn").focus({ preventScroll: true }); openAddTask(rowMessage(li, paneOf(li))); } },
+    go: (li) => { closeMsgMenu(); msgMenuIn = paneOf(li); li.querySelector(".more-btn").focus({ preventScroll: true }); openAddTask(rowMessage(li, paneOf(li))); } },
 };
 let swipe = null; // the finger that is down: pane, li, on (what it went down on), x and y, dx, sideways once that is clear
 let swiped = 0; // when the last one ended: the click that may still come of it presses nothing
@@ -6589,7 +6590,7 @@ async function takeBack(out, pane = S) {
     if (!waits(out)) return;
     out.state = there ? "sent" : "failed"; out.sentAt = Date.now();
     if (there) { toast(t("out.arrived")); refreshSoon(); }
-    renderMessages(pane);
+    renderLists(); // its channel may be in another one by now
     if (there !== false || pane.channelId !== out.channel_id) return;
   }
   S.outbox = S.outbox.filter((o) => o !== out);
@@ -7920,13 +7921,13 @@ async function askInvite(then = () => { if (S.session) signedIn(S.session); }, b
 // text in the box, are kept for that one load, for the same person only.
 // Nothing typed in a 🔒 channel is: they send it or take it out first.
 const RESUME = "botdle.resume";
-let picking = false; // the phone's file picker is over the page
+let picking = null; // the list whose box has the phone's file picker over the page
 const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.value.trim());
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
   let no = !!body && isLocked(S.channelId) || S.outbox.some((o) => o.state !== "sent") || [...panes].some((p) => p.files.length > 0 || !!p.replyTo || (p !== S && p.$("body").value.trim())) || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
     || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
-  if (!asked) no ||= picking || removed.length > 0 || !!body || [...panes].some((p) => !p.$("to-latest").hidden) || work.open || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
+  if (!asked) no ||= !!picking || removed.length > 0 || !!body || [...panes].some((p) => !p.$("to-latest").hidden) || work.open || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
     try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body, people: S.inBox.people })); resuming = body; } catch { no = !!body; }
   }
@@ -8678,9 +8679,9 @@ function wire(pane) {
   const on = (id, type, f, how) => pane.$(id).addEventListener(type, f, { ...how, signal: pane.gone?.signal });
   on("composer", "submit", (e) => send(e, pane));
   on("paste-btn", "click", () => pasteFiles(pane));
-  on("attach-input", "click", () => { picking = true; });
-  on("attach-input", "cancel", () => { picking = false; });
-  on("attach-input", "change", (e) => { picking = false; addFiles([...e.target.files], !touch, undefined, pane); e.target.value = ""; });
+  on("attach-input", "click", () => { picking = pane; });
+  on("attach-input", "cancel", () => { picking = null; });
+  on("attach-input", "change", (e) => { picking = null; addFiles([...e.target.files], !touch, undefined, pane); e.target.value = ""; });
   // A finger has no drag, and focusing the box would bring up its keyboard.
   pane.$("paste-btn").hidden = !(touch && navigator.clipboard?.read);
   if (touch) { pane.$("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); pane.$("attach-btn").title = t("attach.title.touch"); }
@@ -8696,7 +8697,7 @@ function wire(pane) {
   on("body", "blur", () => closePicker(pane));
   on("at-btn", "click", () => pressAt(pane));
   for (const id of ["mention-list", "at-btn"]) on(id, "mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
-  on("messages", "scroll", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); }, { passive: true });
+  on("messages", "scroll", () => { if (emojiFor && emojiIn === pane) closeEmoji(); if (msgMenuIn === pane) closeMsgMenu(); }, { passive: true });
   on("messages", "click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, { capture: true });
   on("messages", "touchstart", (e) => swipeStart(e, pane), { passive: true });
   on("messages", "click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
@@ -8731,14 +8732,17 @@ function addPane(root) {
 // What was typed in it is kept as a draft. Nothing listens, watches or waits for it any more.
 function closePane(pane) {
   keepDraft(pane);
-  if (emojiIn === pane) closeEmoji();
-  if (msgMenuIn === pane) closeMsgMenu();
+  // Nothing keeps hold of it either: what was typed may be secret.
+  if (emojiIn === pane) { closeEmoji(); emojiIn = S; }
+  if (msgMenuIn === pane) { closeMsgMenu(); msgMenuIn = S; }
+  if (removedIn === pane) removedIn = S;
+  if (picking === pane) picking = null;
   if (swipe?.pane === pane) stopSwipe();
   if (opened?.pane === pane) shutViewer();
   pane.gone.abort(); pane.grown?.disconnect(); pane.sized?.disconnect(); startWait(0, pane);
   panes.delete(pane); sweepThumbs();
   pane.channelId = pane.found = null; // for what is still on its way to it
-  pane.root.remove();
+  pane.media.clear(); pane.root.remove();
 }
 function closePanes() { for (const pane of panes) if (pane !== S) closePane(pane); }
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
