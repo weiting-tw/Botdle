@@ -836,9 +836,10 @@ what a log row says besides in `messages_dispatch`, and its text in `hub_reassig
 
 ## Connectors that are too old
 
-`botdle.py` before 0.15.0 can't update itself and asks for messages through the `api` function,
-where every question counts as a call. It can be kept from connecting; from the next request,
-nothing has to be deployed:
+`botdle.py` before 0.15.0 can't update itself. Before 0.11.0 it also asks for messages only through the
+`api` function, where every question counts as a call; 0.11.0 to 0.14.0 ask the database when they can, so
+refusing those saves hardly any calls. They can be kept from connecting; from the next request, nothing has
+to be deployed:
 
 ```sql
 -- first look who that would be: what each bot said when it registered last. A bot that went on over MCP
@@ -860,9 +861,15 @@ update private.connector_settings set min_version = null;     -- off again
   go on asking, about 4,300 times a day. After a 401 the program ends, and the installed service doesn't start it
   again. One that a timer starts still asks once each time.
 - **How they come back:** with `install.sh` on that computer. Nothing was revoked, so there is no new code. A systemd
-  service that has ended has to be started once by hand; `install.sh` prints the line.
+  service that has ended has to be started once by hand; `install.sh` prints the line. `install.sh` replaces only
+  `~/.botdle/botdle.py`: a bot that is started from another copy needs that copy replaced, or it is refused again.
 - **Off again** lets them in, but one that has ended has to be started on its computer.
 - **The owner sees** only that the bot is offline. The reason is in the log on the bot's computer, so tell them before.
+  An answer a bot was still writing is refused too; the message waits on its computer and is worked on again after
+  the update.
+- **Try it first without refusing anybody:** with `min_version = '0.0.1'`, one request to `api` (`/v1/heartbeat`) and
+  one to `connector_sync`, both with `User-Agent: botdle-py/0.0.0`, get 401 `connector_too_old`. No released
+  version is below that. Then set it back to `null`.
 - The line can't be set above 0.15.0: a 401 ends every connector that gets one. A higher line takes a migration.
 
 ## Tasks
