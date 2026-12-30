@@ -20,13 +20,14 @@ const REGION = "ap-northeast-1";
 
 const SITE = "https://botdle.com/";
 // The picture of Botdle, for browsers and for services that look for one at this address. The files are those of SITE.
-const PICTURES = { "/favicon.ico": "favicon.ico", "/icons/icon-192.png": "icons/icon-192.png", "/apple-touch-icon.png": "icons/apple-touch-icon.png" };
+// /favicon.ico is the three bots, as a PNG: favicon.ico of SITE is for browser tabs, and has one bot.
+const PICTURES = { "/favicon.ico": "icons/icon-192.png", "/icons/icon-192.png": "icons/icon-192.png", "/apple-touch-icon.png": "icons/apple-touch-icon.png" };
 const front = (resource) => `<!DOCTYPE html>
 <html lang="zh-Hant">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Botdle MCP</title>
-<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.ico">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <p>這是 Botdle 的 MCP 伺服器。在你的 agent 加入這個網址：<code>${resource}</code></p>

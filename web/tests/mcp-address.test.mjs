@@ -95,17 +95,18 @@ check("every call runs beside the database, whatever the caller asks for", await
   return seen.every((s) => s === "/functions/v1/mcp ap-northeast-1"); // the parameter would win over the header
 })(), JSON.stringify(got));
 
-// What a browser, or a service that looks for the picture of a site, finds here.
-for (const [where, file, type] of [["/favicon.ico", "favicon.ico", /^image\/vnd\.microsoft\.icon$/], ["/icons/icon-192.png", "icons/icon-192.png", /^image\/png$/], ["/apple-touch-icon.png", "icons/apple-touch-icon.png", /^image\/png$/]]) {
+// What a browser, or a service that looks for the picture of a site, finds here. /favicon.ico is the three bots, not the
+// favicon.ico of botdle.com: that one is for the tabs of the pages, and stays at one bot.
+for (const [where, file, type] of [["/favicon.ico", "icons/icon-192.png", /^image\/png$/], ["/icons/icon-192.png", "icons/icon-192.png", /^image\/png$/], ["/apple-touch-icon.png", "icons/apple-touch-icon.png", /^image\/png$/]]) {
   r = await ask(where, { headers: { ...WITH, Cookie: "c=1" } });
   check(`${where} is the picture of botdle.com, kept for a day, and nothing of the caller goes there`, r.status === 200 && type.test(r.headers.get("content-type")) && Buffer.from(await r.arrayBuffer()).equals(fs.readFileSync(path.join(root, "web", file)))
     && r.headers.get("cache-control") === "public, max-age=86400" && !r.headers.has("set-cookie") && got.url === `/site/${file}` && !got.headers.authorization && !got.headers.cookie, `${r.status} ${JSON.stringify(got)}`);
 }
 r = await ask("/favicon.ico", { method: "HEAD" });
-check("HEAD finds the picture too", r.status === 200 && r.headers.get("content-type") === "image/vnd.microsoft.icon" && await r.text() === "", r.status);
+check("HEAD finds the picture too", r.status === 200 && r.headers.get("content-type") === "image/png" && await r.text() === "", r.status);
 siteDown = true;
 r = await ask("/favicon.ico");
-check("when botdle.com does not give it, the caller is sent there, and that is not kept", r.status === 302 && r.headers.get("location") === `${behind}/site/favicon.ico` && !r.headers.has("cache-control"), r.status);
+check("when botdle.com does not give it, the caller is sent there, and that is not kept", r.status === 302 && r.headers.get("location") === `${behind}/site/icons/icon-192.png` && !r.headers.has("cache-control"), r.status);
 siteDown = false;
 r = await untouched(() => ask("/", { headers: WITH }));
 const front = await r.text();
