@@ -173,6 +173,7 @@ async function fixtures(page) {
 // An Auth with CAPTCHA protection on, for the same accounts (with_captcha.py): the pages talk to that one then.
 const captcha = process.env.CAPTCHA_AUTH, wanted = { refused: 0, passed: 0 };
 const tried = []; // the hosts a browser asked the proxy for: none should
+const broke = []; // the answers of 500 and up, shown at the end when a check failed: the console says neither the method nor when
 const proxy = createServer((req, res) => { tried.push(req.url); res.writeHead(502).end(); });
 proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
 await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
@@ -193,9 +194,11 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(captcha && /status of 400/.test(text)) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text))) log.push(text); };
+  // where: for the reader of the log, without the query: that can have a token in it.
+  const note = (text, where) => { if (!NOISE.test(text) && !(captcha && /status of 400/.test(text)) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text))) log.push(where ? `${text} (${where.split(/[?#]/)[0]})` : text); };
   // The record of a task that is gone: the database says so with P0002, which comes here as a 500, and the page tells it.
-  context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
+  context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`, m.location().url); });
+  context.on("response", (r) => { if (r.status() >= 500) broke.push(`${new Date().toISOString()} ${r.request().method()} ${r.url().split(/[?#]/)[0]}: ${r.status()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
     addEventListener(name, (e) => console.error(`${name}: ${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber}`), true);
@@ -1985,5 +1988,6 @@ const out = tried.filter((host) => !["raw.githubusercontent.com:443", ...CHECK_H
 check("nothing tried to leave this computer", !out.length, out);
 if (captcha) check("Auth wanted a token of the check, and got one", wanted.refused > 0 && wanted.passed > 0, wanted);
 check("every file the pages ask for is there", !site.missing.length, site.missing);
+if (results.includes(false) && broke.length) console.log(`answers of 500 and up:\n  ${broke.join("\n  ")}`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}${broken ? `, BREAK=${broken}` : ""}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);
