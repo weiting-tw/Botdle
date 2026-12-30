@@ -171,9 +171,11 @@ hubError = null;
 
 // --- reasons that stay on the page and are drawn again
 guardError = new Error("bot not found"); $("channel-gear").click(); await wait(100);
+check("the list of the bots says that what they may do can't be read", $("channel-bots").textContent.includes(LOCALES["zh-Hant"].text["guard.failed"].split("{why}")[0]), $("channel-bots").textContent);
+$("channel-bots").querySelector("[data-row]:not(.rows)").click();
 for (const lang of LANGS) {
   setLang(lang); await wait(20);
-  const text = LOCALES[lang].text, said = $("channel-guard").textContent;
+  const text = LOCALES[lang].text, said = $("channel-bot").textContent;
   check(`${lang}: why the settings of bots can't be read, also after a change of language`, said.includes(text["guard.failed"].replace("{why}", text["err.botgone"] ?? "?")), said);
 }
 guardError = null; rosterError = new Error("bot not found");
