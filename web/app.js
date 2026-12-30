@@ -134,6 +134,7 @@ function newPane() {
     // Whether someone is right at the newest message. A picture that gets its height once it
     // is here moves the end away; only going up leaves it.
     atEnd: true, endTop: 0,
+    grown: null, sized: null, // the ResizeObservers: of what is in the rows, and of the list itself
   };
 }
 // What the hub accepts (it checks again).
@@ -4106,9 +4107,10 @@ function unmark(pane = S) {
   li?.classList.remove("found"); li?.removeAttribute("tabindex");
 }
 function acted(e) {
-  S.held = S.opening = S.unread.on = false;
-  if (S.stale) S.unread.go = false; // they read on in what is there
-  if (S.foundAt && Date.now() - S.foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark();
+  const pane = paneOf(e.target);
+  pane.held = pane.opening = pane.unread.on = false;
+  if (pane.stale) pane.unread.go = false; // they read on in what is there
+  if (pane.foundAt && Date.now() - pane.foundAt >= MARKED && !(e.type === "pointerdown" && e.target.closest?.(".msg.found"))) unmark(pane);
 }
 // A picture or recording that is on the page stays in its row while the new one is made, with this in its place there:
 // taken out, its row would never be the same, and a press on it would come to nothing if this happened before the release.
@@ -4759,33 +4761,34 @@ function onlyTheFiles(data, files) {
   return images.length === 1 && !page.querySelector("table") && !page.body.textContent.trim() && images[0].getAttribute("src") === text;
 }
 document.addEventListener("paste", (e) => {
-  const data = e.clipboardData;
-  if (!data || e.defaultPrevented || !canAttach() || (e.target !== $("body") && inField(e.target))) return;
+  const data = e.clipboardData, pane = paneOf(e.target);
+  if (!data || e.defaultPrevented || !canAttach(pane) || (e.target !== pane.$("body") && inField(e.target))) return;
   const got = taken(data);
   if (!got.folders.length && !(got.files.length && (got.files.some((f) => !browserMade(f)) || onlyTheFiles(data, got.files)))) return;
   e.preventDefault();
-  attach({ ...got, files: named(got.files) });
+  attach({ ...got, files: named(got.files, pane) }, pane);
 });
 // For iOS Safari, which offers no Paste on a text box when there is only a picture.
-$("paste-btn").addEventListener("click", async () => {
-  const channel = S.channelId, files = [];
+async function pasteFiles(pane = S) {
+  const channel = pane.channelId, files = [];
   try {
     for (const item of await navigator.clipboard.read()) { // at once: it needs the press
       const type = item.types.includes("image/png") ? "image/png" : item.types.find((x) => x.startsWith("image/"));
       if (type) files.push(new File([await item.getType(type)], "", { type }));
     }
   } catch { toast(t("paste.failed")); return; }
-  if (!canAttach() || S.channelId !== channel) return; // gone elsewhere while it was read
+  if (!canAttach(pane) || pane.channelId !== channel) return; // gone elsewhere while it was read
   if (!files.length) { toast(t("paste.none")); return; }
-  addFiles(named(files), !touch);
-});
+  addFiles(named(files, pane), !touch, undefined, pane);
+}
 // A drag of files from outside: not of something on this page, and not a
 // picture out of another tab, which comes with its HTML.
 let ownDrag = false, leaving = 0;
-function dropNote(on) {
+function dropNote(on, pane = S) {
   const note = $("drop-note");
-  if (note.hidden !== on) return; // only a change, or it flickers
-  if (on) $("drop-text").textContent = t("drop.note", { channel: channelName() });
+  if (note.hidden !== on && dropNote.pane === pane) return; // only a change, or it flickers
+  dropNote.pane = pane;
+  if (on) $("drop-text").textContent = t("drop.note", { channel: channelName(pane.channelId) });
   note.hidden = !on;
 }
 function dragGone() {
@@ -4793,13 +4796,14 @@ function dragGone() {
   dropNote(false);
   document.body.classList.remove("file-drag");
 }
+const takesDrop = (n, pane) => (pane !== S || $("channel").contains(n)) && canAttach(pane);
 function fileDrag(e) {
   const types = [...e.dataTransfer?.types ?? []];
   if (ownDrag || !types.includes("Files")) return;
   clearTimeout(leaving);
   document.body.classList.add("file-drag"); // the frames let the drag through to here
-  const picture = types.includes("text/html"), here = !picture && $("channel").contains(e.target) && canAttach();
-  dropNote(here);
+  const picture = types.includes("text/html"), pane = paneOf(e.target), here = !picture && takesDrop(e.target, pane);
+  dropNote(here, pane);
   if (picture && inField(e.target)) return;
   e.preventDefault(); // or the browser opens the file
   e.dataTransfer.dropEffect = here ? "copy" : "none";
@@ -4817,7 +4821,8 @@ document.addEventListener("drop", (e) => {
   if (own || !types.includes("Files")) return;
   if (types.includes("text/html")) { if (!inField(e.target)) e.preventDefault(); return; }
   e.preventDefault();
-  if ($("channel").contains(e.target) && canAttach()) attach(taken(e.dataTransfer));
+  const pane = paneOf(e.target);
+  if (takesDrop(e.target, pane)) attach(taken(e.dataTransfer), pane);
 });
 document.addEventListener("dragstart", (e) => { ownDrag = !e.defaultPrevented; });
 document.addEventListener("dragend", () => { ownDrag = false; dragGone(); });
@@ -4908,7 +4913,7 @@ async function loadWorkspace(had = {}) {
   if (name && S.workspace.name === called) setWsName(name);
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
-  if (gone) { S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
+  if (gone) { closePanes(); S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
   if (!before || gone) { S.channelId = homeChannel()?.id ?? null; setAddress(S.channelId); }
   if (gone) {
     openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
@@ -5442,7 +5447,7 @@ async function openChannel(id, at = null) {
     return;
   }
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
-  if (other) { keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
+  if (other) { closePanes(); keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id; S.opening = true;
   lookUnread(at ? null : seenTo.get(id) ?? null);
   setAddress(id);
@@ -7345,12 +7350,14 @@ async function pickWorkspace(id) {
 let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
 const lockedText = (ch, x) => !!x.locked || isLocked(ch);
 const goesAlong = (o, all) => (o.state === "sending" || (o.state === "failed" && (!all || o.tried))) && !lockedText(o.channel_id, o) && o.uploaded.length >= o.files.length;
+// What is in each box, as a draft would be.
+const inBoxes = () => [...panes].map((p) => [p.channelId, { body: p.$("body").value, people: p.inBox.people, replyTo: p.replyTo }]);
 function leaveTexts(all) {
-  followPeople();
-  const box = $("body").value, may = ([ch, x]) => !lockedText(ch, x);
+  for (const p of panes) followPeople(p);
+  const may = ([ch, x]) => !lockedText(ch, x);
   const out = S.outbox.filter((o) => goesAlong(o, all));
   const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
-  const drafts = [...S.drafts, ...back, ...(box === resuming ? [] : [[S.channelId, { body: box, people: S.inBox.people, replyTo: S.replyTo }]])].filter(may);
+  const drafts = [...S.drafts, ...back, ...inBoxes().filter(([, x], i) => x.body !== (i ? "" : resuming))].filter(may); // S is the first
   const texts = drafts.map(([ch, x]) => { const body = withoutAt(x); return [ch, body, shifted(x.people ?? [], body.length - x.body.length)]; }).filter(([, body]) => body.trim());
   leftMark = null;
   try {
@@ -7376,7 +7383,8 @@ window.addEventListener("pageshow", (e) => {
 });
 // Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
 function openAgain(id, said, channel = null) {
-  keepDraft(); forgetRemoved();
+  for (const p of panes) keepDraft(p);
+  forgetRemoved();
   leaveTexts(true); allLeft = true;
   try { if (said) sessionStorage.setItem(SAID, said); } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
@@ -7410,7 +7418,7 @@ function takeAlong() {
 }
 // What isn't sent in a 🔒 channel goes with the page (leaveTexts), so that is said first. False: they stay.
 async function leavesLocked() {
-  const unsent = [[S.channelId, { body: $("body").value, replyTo: S.replyTo }], ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [o.channel_id, o])];
+  const unsent = [...inBoxes(), ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [o.channel_id, o])];
   const channels = new Set(unsent.filter(([ch, x]) => (x.locked || isLocked(ch)) && withoutAt(x).trim()).map(([ch]) => `#${channelName(ch)}`));
   return !channels.size || ask(t("ws.unsent", { channels: [...channels].join(t("ws.unsent.and")) }), t("ws.unsent.text"), t("ws.go"), true, t("ws.stay"));
 }
@@ -7434,7 +7442,7 @@ async function goToWorkspace(id, said, channel) {
     if (elsewhere()) return;
   }
   // From here to openAgain() nothing can be sent: the questions are over the page.
-  const files = S.files.length || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed" && !goesAlong(o, true))].some((x) => x.files.length || x.uploaded?.length);
+  const files = [...panes].some((p) => p.files.length) || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed" && !goesAlong(o, true))].some((x) => x.files.length || x.uploaded?.length);
   if (files && !await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) return false; // they stay
   if (!await leavesLocked()) return false;
   openAgain(id, said, channel);
@@ -7916,9 +7924,9 @@ let picking = false; // the phone's file picker is over the page
 const isTyped = (nodes) => [...document.querySelectorAll(nodes)].some((n) => n.value.trim());
 document.addEventListener("botdle:reload", (e) => {
   const { asked } = e, body = $("body").value.trim() ? $("body").value : "";
-  let no = !!body && isLocked(S.channelId) || S.outbox.some((o) => o.state !== "sent") || S.files.length > 0 || !!S.replyTo || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
+  let no = !!body && isLocked(S.channelId) || S.outbox.some((o) => o.state !== "sent") || [...panes].some((p) => p.files.length > 0 || !!p.replyTo || (p !== S && p.$("body").value.trim())) || S.drafts.size > 0 || S.reasons.size > 0 || S.deciding.size > 0
     || $("login-send").disabled || $("login-code-go").disabled || !!mailLink || $("login-link-go").disabled || $("password-go").disabled || isTyped(S.session ? "#loading input" : "#email, #login-digits, #password-email, #password");
-  if (!asked) no ||= picking || removed.length > 0 || !!body || !$("to-latest").hidden || work.open || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
+  if (!asked) no ||= picking || removed.length > 0 || !!body || [...panes].some((p) => !p.$("to-latest").hidden) || work.open || !!document.querySelector("dialog[open]") || [...document.querySelectorAll("audio, video")].some((n) => !n.paused);
   if (!no && S.session) {
     try { sessionStorage.setItem(RESUME, JSON.stringify({ user: S.session.user.id, channel: S.channelId, body, people: S.inBox.people })); resuming = body; } catch { no = !!body; }
   }
@@ -8117,7 +8125,7 @@ function signedOut() {
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu(); closeWsMenu();
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
-  $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
+  closePanes(); $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
   seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
   S.archived = []; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
@@ -8471,19 +8479,12 @@ async function signOut() {
   if (document.activeElement === document.body && accountOpen()) $("signout").focus(); // a disabled button loses it
 }
 $("signout").addEventListener("click", signOut);
-$("composer").addEventListener("submit", (e) => send(e));
 $("undo-btn").addEventListener("click", putBack);
 for (const [type, on] of [["pointerenter", true], ["pointerleave", false]]) $("undo").addEventListener(type, (e) => { if (e.pointerType === "mouse") rest("mouse", on); });
 for (const [type, on] of [["focusin", true], ["focusout", false]]) $("undo").addEventListener(type, () => rest("focus", on));
 // Enter held down a moment too long on × goes on here, and from here in the text box: it may neither undo nor send.
 $("undo-btn").addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
 $("undo-btn").addEventListener("mousedown", (e) => e.preventDefault()); // a mouse or a finger leaves the focus where it is
-$("attach-input").addEventListener("click", () => { picking = true; });
-$("attach-input").addEventListener("cancel", () => { picking = false; });
-$("attach-input").addEventListener("change", (e) => { picking = false; addFiles([...e.target.files], !touch); e.target.value = ""; });
-// A finger has no drag, and focusing the box would bring up its keyboard.
-$("paste-btn").hidden = !(touch && navigator.clipboard?.read);
-if (touch) { $("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); $("attach-btn").title = t("attach.title.touch"); }
 $("viewer-close").addEventListener("click", shutViewer);
 $("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
 $("viewer").addEventListener("close", closeViewer);
@@ -8499,18 +8500,6 @@ window.addEventListener("popstate", () => {
   if (ours) addViewerStep(); // opened again while the old step was going
   else shutViewer(); // beside the conversation too: back puts the file away and stays in the channel
 });
-$("body").addEventListener("input", () => bodyChanged());
-$("body").addEventListener("keydown", (e) => {
-  if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
-  if (pickerKey(e)) e.preventDefault();
-  else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) $("composer").requestSubmit(); }
-});
-$("body").addEventListener("compositionend", () => bodyChanged());
-$("body").addEventListener("click", () => renderPicker());
-$("body").addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) renderPicker(); });
-$("body").addEventListener("blur", () => closePicker());
-$("at-btn").addEventListener("click", () => pressAt());
-for (const id of ["mention-list", "at-btn"]) $(id).addEventListener("mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
 document.addEventListener("pointerdown", (e) => { if (emojiFor && !e.target.closest?.("#emoji-pick, .react-btn")) closeEmoji(); });
 $("emoji-pick").addEventListener("keydown", (e) => {
   const all = [...$("emoji-pick").children], by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -8519,7 +8508,6 @@ $("emoji-pick").addEventListener("keydown", (e) => {
 });
 document.addEventListener("pointerdown", (e) => { if (msgMenuFor && !e.target.closest?.("#msg-menu, .more-btn")) closeMsgMenu(); });
 $("msg-menu").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeMsgMenu(true); } else if (e.key === "Tab") closeMsgMenu(true); });
-$("messages").addEventListener("scroll", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); }, { passive: true });
 $("work-open").addEventListener("click", openWork);
 $("work-groups").addEventListener("click", workPressed);
 $("task-add-form").addEventListener("submit", addTask);
@@ -8539,26 +8527,26 @@ const byHover = globalThis.matchMedia?.("(hover: hover) and (pointer: fine)");
 let downOn = null, unseen = false; // what was pressed, and whether the buttons were out of sight then: never so on a phone
 const hand = (e) => { if (e.type === "pointerdown") { downOn = e.target; unseen = !!byHover?.matches && !document.body.classList.contains("touching"); } document.body.classList.toggle("touching", e.pointerType === "touch"); };
 for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, hand, { capture: true, passive: true });
-$("messages").addEventListener("click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, true);
 // What comes above or among the messages moves their buttons, also the one that is being pressed. Let go where it stood, it
 // is pressed all the same: the browser would give the click to what is there by now, or to nothing.
 // The other way round, a finger that went down on none presses none that came under it: a mouse does not, but a finger's click
 // goes to what is there when it is let go. One that did not move counts, as a phone gives it the taps just beside it. And one
 // that went down on a button presses no other: only the same one, when its message was drawn anew meanwhile.
 const whichButton = (x) => [x.closest("[data-id]")?.dataset.id, x.dataset.emoji ?? x.dataset.file ?? x.className + x.textContent].join();
+const rowButton = (n) => { const btn = n.closest?.("button"); return btn && paneOf(btn).$("messages").contains(btn) ? btn : null; };
 let stood = null; // where each of them stood then
 let pressOn = null; // the button, where it stood, and where it was pressed: some can be a little beside what is seen of them
 document.addEventListener("pointerdown", (e) => {
-  const btn = e.button === 0 ? e.target.closest?.("#messages button") : null;
+  const btn = e.button === 0 ? rowButton(e.target) : null;
   pressOn = btn && { btn, box: btn.getBoundingClientRect(), x: e.clientX, y: e.clientY };
-  stood = !btn && e.pointerType === "touch" ? new Map([...$("messages").querySelectorAll("button")].map((x) => [x, x.getBoundingClientRect()])) : null;
+  stood = !btn && e.pointerType === "touch" ? new Map([...panes].flatMap((p) => [...p.$("messages").querySelectorAll("button")]).map((x) => [x, x.getBoundingClientRect()])) : null;
 }, { capture: true, passive: true });
 document.addEventListener("pointercancel", () => { pressOn = stood = null; }, { capture: true, passive: true }); // no click comes of it
 document.addEventListener("wheel", () => { pressOn = null; }, { capture: true, passive: true }); // they moved it themselves
 document.addEventListener("click", (e) => {
   if (!e.isTrusted) return;
   const was = pressOn, had = stood; pressOn = stood = null;
-  const into = e.detail && e.target.closest?.("#messages button"), drop = () => { if (into) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  const into = e.detail && rowButton(e.target), drop = () => { if (into) { e.preventDefault(); e.stopImmediatePropagation(); } };
   if (had && into) {
     const a = had.get(into), b = into.getBoundingClientRect();
     if (!a || Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1) drop();
@@ -8573,11 +8561,9 @@ document.addEventListener("click", (e) => {
   e.preventDefault(); e.stopImmediatePropagation();
   btn.click();
 }, true);
-$("messages").addEventListener("touchstart", (e) => swipeStart(e), { passive: true });
-$("messages").addEventListener("click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
 // Zoomed in, a finger moves the page over the messages too (style.css).
 globalThis.visualViewport?.addEventListener?.("resize", () => document.body.classList.toggle("zoomed", visualViewport.scale > 1.01));
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); renderAtBtn(); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); for (const p of panes) renderAtBtn(p); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
@@ -8660,7 +8646,6 @@ $("bot-tabs").addEventListener("keydown", botTabKey);
 $("ask").addEventListener("close", () => ask.answer?.(false));
 $("ask-yes").addEventListener("click", () => ask.answer?.(true));
 $("ask-no").addEventListener("click", () => ask.answer?.(false));
-for (const id of ["to-latest", "old-latest"]) $(id).addEventListener("click", () => toLatest());
 $("search-open").addEventListener("click", openSearch);
 $("search-form").addEventListener("submit", (e) => e.preventDefault());
 $("search-text").addEventListener("input", searchSoon);
@@ -8676,11 +8661,6 @@ $("search-sheet").addEventListener("mousedown", (e) => { if (e.target.closest("b
 document.addEventListener("keydown", searchShortcut);
 $("search-shortcut").textContent = mac ? "⌘K" : "Ctrl K";
 $("search-open").setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K");
-S.grown = globalThis.ResizeObserver && new ResizeObserver(() => {
-  const li = S.held && $("messages").querySelector(".found"); // first: it can be so near the end that both hold
-  if (li) toMiddle(li);
-  else if (!toUnread() && S.atEnd) toBottom();
-});
 const sizeOf = (box) => `${box.offsetWidth}/${box.offsetHeight}`;
 function scrolled(pane = S) {
   const box = pane.$("messages");
@@ -8693,24 +8673,83 @@ function scrolled(pane = S) {
   pane.$("to-latest").hidden = !pane.at && fromEnd(pane) < 400;
   noteSeen(pane);
 }
-$("messages").addEventListener("scroll", () => scrolled());
-// What someone opens grows below the fold: they read it, so it is no late picture to go down with.
-$("messages").addEventListener("click", (e) => {
-  const line = e.target.closest("summary, .eyes-open"); if (!line) return;
-  S.atEnd = false;
-  if (line.matches(".eyes-open")) return line.closest(".msg").querySelector(".eyes-all").scrollIntoView?.({ block: "nearest" }); // open by now, or without a place
-  // Under the last message it would open out of sight. The click comes before it opens.
-  if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
-});
+// Everything that listens to the parts of one list and its box, until closePane().
+function wire(pane) {
+  const on = (id, type, f, how) => pane.$(id).addEventListener(type, f, { ...how, signal: pane.gone?.signal });
+  on("composer", "submit", (e) => send(e, pane));
+  on("paste-btn", "click", () => pasteFiles(pane));
+  on("attach-input", "click", () => { picking = true; });
+  on("attach-input", "cancel", () => { picking = false; });
+  on("attach-input", "change", (e) => { picking = false; addFiles([...e.target.files], !touch, undefined, pane); e.target.value = ""; });
+  // A finger has no drag, and focusing the box would bring up its keyboard.
+  pane.$("paste-btn").hidden = !(touch && navigator.clipboard?.read);
+  if (touch) { pane.$("attach-btn").setAttribute("data-i18n-title", "attach.title.touch"); pane.$("attach-btn").title = t("attach.title.touch"); }
+  on("body", "input", () => bodyChanged(pane));
+  on("body", "keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return; // the input method's own key; 229 is how Safari says so
+    if (pickerKey(e, pane)) e.preventDefault();
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) pane.$("composer").requestSubmit(); }
+  });
+  on("body", "compositionend", () => bodyChanged(pane));
+  on("body", "click", () => renderPicker(pane));
+  on("body", "keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) renderPicker(pane); });
+  on("body", "blur", () => closePicker(pane));
+  on("at-btn", "click", () => pressAt(pane));
+  for (const id of ["mention-list", "at-btn"]) on(id, "mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
+  on("messages", "scroll", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); }, { passive: true });
+  on("messages", "click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, { capture: true });
+  on("messages", "touchstart", (e) => swipeStart(e, pane), { passive: true });
+  on("messages", "click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
+  for (const id of ["to-latest", "old-latest"]) on(id, "click", () => toLatest(pane));
+  on("messages", "scroll", () => scrolled(pane));
+  // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
+  on("messages", "click", (e) => {
+    const line = e.target.closest("summary, .eyes-open"); if (!line) return;
+    pane.atEnd = false;
+    if (line.matches(".eyes-open")) return line.closest(".msg").querySelector(".eyes-all").scrollIntoView?.({ block: "nearest" }); // open by now, or without a place
+    // Under the last message it would open out of sight. The click comes before it opens.
+    if (line.closest(".chain")) setTimeout(() => { if (line.isConnected && line.parentNode.open) line.parentNode.scrollIntoView?.({ block: "nearest" }); });
+  });
+  if (!globalThis.ResizeObserver) return;
+  pane.grown = new ResizeObserver(() => {
+    const li = pane.held && pane.$("messages").querySelector(".found"); // first: it can be so near the end that both hold
+    if (li) toMiddle(li, pane);
+    else if (!toUnread(pane) && pane.atEnd) toBottom(undefined, pane);
+  });
+  pane.sized = new ResizeObserver(() => { pane.size = sizeOf(pane.$("messages")); if (toUnread(pane)) return; if (pane.stick) toBottom(pane.opening, pane); else scrolled(pane); });
+  pane.sized.observe(pane.$("messages"), { box: "border-box" });
+}
+wire(S);
+// A second list with its box, in `root`: what has an id in index.html has it there as data-part. gone: ends what it
+// listens to; the first one is never closed.
+function addPane(root) {
+  const pane = { ...newPane(), gone: new AbortController(), root, ids: "second-", $: (id) => root.querySelector(`[data-part="${id}"]`) };
+  panes.add(pane);
+  wire(pane);
+  return pane;
+}
+// What was typed in it is kept as a draft. Nothing listens, watches or waits for it any more.
+function closePane(pane) {
+  keepDraft(pane);
+  if (emojiIn === pane) closeEmoji();
+  if (msgMenuIn === pane) closeMsgMenu();
+  if (swipe?.pane === pane) stopSwipe();
+  if (opened?.pane === pane) shutViewer();
+  pane.gone.abort(); pane.grown?.disconnect(); pane.sized?.disconnect(); startWait(0, pane);
+  panes.delete(pane); sweepThumbs();
+  pane.channelId = pane.found = null; // for what is still on its way to it
+  pane.root.remove();
+}
+function closePanes() { for (const pane of panes) if (pane !== S) closePane(pane); }
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
-document.addEventListener("visibilitychange", () => noteSeen());
-document.addEventListener("visibilitychange", () => { if (S.foundAt) S.foundAt = Date.now(); }); // not seen while the page was hidden
+document.addEventListener("visibilitychange", () => { for (const p of panes) noteSeen(p); });
+document.addEventListener("visibilitychange", () => { for (const p of panes) if (p.foundAt) p.foundAt = Date.now(); }); // not seen while the page was hidden
 // Another window or a turned phone: once it stays as it is, not at every step on the way.
 let still = 0;
-window.addEventListener("resize", () => { S.opening = false; clearTimeout(still); still = setTimeout(() => { if (S.atEnd && !S.held) toBottom(true); }, 250); });
-if (globalThis.ResizeObserver) {
-  new ResizeObserver(() => { S.size = sizeOf($("messages")); if (toUnread()) return; if (S.stick) toBottom(S.opening); else scrolled(); }).observe($("messages"), { box: "border-box" });
-}
+window.addEventListener("resize", () => {
+  for (const p of panes) p.opening = false;
+  clearTimeout(still); still = setTimeout(() => { for (const p of panes) if (p.atEnd && !p.held) toBottom(true, p); }, 250);
+});
 for (const [btn, box, what] of [["connect-copy", "connect-cmd", "command"], ["connect-copy-prompt", "connect-prompt", "prompt"], ["mcp-copy", "mcp-url", "url"], ["mcp-schedule-copy", "mcp-schedule-text", "prompt"], ["connect-schedule-copy", "connect-schedule-text", "prompt"]]) {
   $(btn).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
   $(box).addEventListener("click", () => copyText($(box).textContent, what, $(btn)));
@@ -8772,15 +8811,19 @@ function closeMenu() {
 }
 // The conversation gets wider or narrower: what is being read stays in place.
 function keepPlace(change) {
-  const box = $("messages"), view = box.getBoundingClientRect();
   const top = (li) => li.getBoundingClientRect().top;
-  const seen = (li) => li.getBoundingClientRect().bottom > view.top && top(li) < view.bottom;
-  const pressed = document.activeElement?.closest?.("#messages > li");
-  const li = S.stick ? null : pressed && seen(pressed) ? pressed : [...box.children].find(seen);
-  const before = li && top(li), width = box.clientWidth;
+  const were = [...panes].map((pane) => {
+    const box = pane.$("messages"), view = box.getBoundingClientRect();
+    const seen = (li) => li.getBoundingClientRect().bottom > view.top && top(li) < view.bottom;
+    const pressed = [...box.children].find((li) => li.contains(document.activeElement));
+    const li = pane.stick ? null : pressed && seen(pressed) ? pressed : [...box.children].find(seen);
+    return { pane, box, li, before: li && top(li), width: box.clientWidth };
+  });
   change();
-  if (box.clientWidth === width) return;
-  if (S.stick) toBottom(); else if (li) scrollOn(box, top(li) - before);
+  for (const { pane, box, li, before, width } of were) {
+    if (box.clientWidth === width) continue;
+    if (pane.stick) toBottom(undefined, pane); else if (li) scrollOn(box, top(li) - before);
+  }
 }
 // Puts the open file on the right, or over everything when it doesn't fit there
 // or that was asked for.
