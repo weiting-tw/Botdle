@@ -217,11 +217,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
   };
-  // page.unroute() lets go of what is on its way through the page's own route by then, also when it has come as far as
-  // here. The answer given here is then one too many, and nothing is wrong. Any other error still ends the test.
-  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), (route) => outside(route).catch((e) => {
-    if (!/^route\.\w+: Route is already handled!/.test(e.message)) throw e;
-  }));
+  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), outside);
   const human = await playCheck(context);
   if (captcha) context.on("response", async (r) => {
     if (!/"captcha_token":/.test(r.request().postData() ?? "") && r.status() !== 400) return;
@@ -1345,9 +1341,10 @@ async function devices(b) {
     await asked(b, "devices-asked");
     // Whichever comes first takes the phone to the sign-in page: a refused request, or the page's own question to Auth.
     // Here that has to be the message, so all that the page asks by itself waits for it.
-    let sent = false;
+    let sent = false, over = false;
     const own = [], itself = (url) => url.origin === stack && /^\/(rest|functions|auth)\/v1\//.test(url.pathname), toAuth = (route) => new URL(route.request().url()).pathname.startsWith("/auth/");
     await phone.page.route(itself, async (route) => {
+      if (over) return route.fallback();
       if (route.request().method() === "POST" && new URL(route.request().url()).pathname === "/rest/v1/messages") {
         sent = true;
         for (const r of own.filter(toAuth)) await r.fallback();
@@ -1361,7 +1358,9 @@ async function devices(b) {
     await Promise.race([phone.press(phone.$("#send-btn")).catch(() => {}), phone.$("#login").waitFor()]);
     const why = async (x) => await until(async () => await x.$("#login").isVisible() && /已經登出/.test(await x.$("#login-msg").innerText()), 15000);
     check("devices: the phone, whose page was open, is at the sign-in page and told why", await why(phone), await phone.$("body").innerText());
-    await phone.page.unroute(itself); for (const route of own) await route.abort().catch(() => { /* let go before, or its page is gone */ });
+    // Not page.unroute(): Playwright then sends every request of the page that is still being answered straight to the
+    // network, past context.route. For the check for robots of the sign-in page that is the proxy, and its 502.
+    over = true; for (const route of own) await route.fallback().catch(() => { /* let go before, or its page is gone */ });
     check("devices: the message never arrived", sql(`select count(*) from public.messages where sender_user_id = '${uid}'`) === "0");
     check("devices: what was typed there and not sent is gone, as after any signing out", !await phone.$("#body").inputValue() && !await phone.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not sent yet")));
     await picture(phone, "devices-phone-out");

@@ -30,23 +30,20 @@ function turnstile(how, first) {
   }
   window.turnstile = { render(at, options) { el = document.querySelector(at); o = options; run(); return "w1"; }, reset: run };
 }
-// page.unroute() lets go of what is on its way through a page's own route, and that comes here once more: the answer to
-// the first is then one too many, and nothing is wrong. Any other error still ends the test.
-const once = (answer) => (route) => answer(route).catch((e) => { if (!/^route\.\w+: Route is already handled!/.test(e.message)) throw e; });
 export async function standIn(context, parents, how = "pass") {
   const human = { how, asked: [], given: 0 }, id = randomUUID();
   const at = new URL(HUMAN_CHECK);
-  await context.route((url) => FILES.includes(bare(url)), once((route) => {
+  await context.route((url) => FILES.includes(bare(url)), (route) => {
     const url = new URL(route.request().url()), name = url.pathname.slice(at.pathname.length);
     human.asked.push(url.href);
     if (human.how === "gone") return route.abort();
     const body = file(name).replace(PARENTS, () => `const PARENTS = ${JSON.stringify(parents)};`);
     return route.fulfill({ contentType: name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "text/html", headers: { "Content-Security-Policy": `frame-ancestors ${parents.join(" ")}` }, body });
-  }));
-  await context.route((url) => bare(url) === SCRIPT, once((route) => {
+  });
+  await context.route((url) => bare(url) === SCRIPT, (route) => {
     human.asked.push(route.request().url());
     if (human.how === "gone" || human.how === "no script") return route.abort();
     return route.fulfill({ contentType: "text/javascript", body: `(${turnstile})(${JSON.stringify(human.how)}, ${JSON.stringify(`${id}-${++human.given}`)});` });
-  }));
+  });
   return human;
 }
