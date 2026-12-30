@@ -2075,7 +2075,7 @@ async function crowded(b, third) {
   busy(b.p);
   for (const message_id of ["m9", "m13"]) for (const emoji of ["👌", "🎉", "👀", "👍", "😂"]) for (const agent_id of ["a1", "a2", "a4"]) b.p.tables.message_reactions.push({ message_id, channel_id: CH, emoji, agent_id, user_id: null, created_at: iso() });
   const was = site.change;
-  if (third) site.change = (path, body) => !path.endsWith("app.js") ? body : `${String(body).replace(/replyButton\(m\), reactButton\(m\)|reactButton\(m\), replyButton\(m\)/g, "$&, thirdButton(m)")}
+  if (third) site.change = (path, body) => !path.endsWith("app.js") ? body : `${String(body).replace(/replyButton\(m, pane\), reactButton\(m, pane\)|reactButton\(m, pane\), replyButton\(m, pane\)/g, "$&, thirdButton(m)")}
     function thirdButton(m) { const n = reactButton(m); if (n) n.className += " third"; return n; }`;
   try { await enter(b); } finally { site.change = was; }
   await settled(b.$);
