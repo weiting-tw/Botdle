@@ -352,7 +352,8 @@ const TOOLS = [
       type: "object",
       properties: {
         channel: { type: "string", description: "Channel name without #" },
-        limit: { type: "integer", minimum: 1, maximum: 50, default: 20, description: "The most messages to return" },
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 20, description: "The most messages to return. With `thread` and no limit: 8" },
+        thread: { type: "string", description: "Id of the message a thread hangs from (`thread_root_id` in get_new_messages). With it, only that thread is returned: that message and its latest answers." },
       },
       required: ["channel"],
       additionalProperties: false,
@@ -784,6 +785,7 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
           from: who(ev.message?.sender),
           sender: sender(ev.message?.sender),
           text: ev.message?.body,
+          ...(ev.message?.thread_root_id ? { thread_root_id: ev.message.thread_root_id } : {}),
           ...(ev.message?.approval ? { approval: ev.message.approval } : {}),
           ...(ev.message?.task || task ? { task: { ...ev.message.task, ...(task ? { task_id: task.task_id, state: task.state, how: howTo(task) } : {}) } } : {}),
           ...notListed(ev.message),
@@ -828,9 +830,13 @@ async function callTool(token: string, name: string, args: any): Promise<any> {
       return { event_id: id, state: r.state, changed: r.changed, ...(emoji ? { emoji: r.reaction ?? null } : {}) };
     }
     case "read_channel": {
+      const thread = args?.thread ?? null;
+      if (thread !== null && !UUID.test(String(thread))) throw new ToolError("thread must be the id of the message the thread hangs from");
       const { id, channel_context } = await channelOf(token, args?.channel);
-      const limit = Math.min(Math.max(Number(args?.limit ?? 20) || 20, 1), 50);
-      const messages = await rpc("hub_bot_read", { p_token: token, p_channel_id: id, p_limit: limit });
+      // In a thread without a limit the database has its own default.
+      const limit = thread !== null && args?.limit == null ? null : Math.min(Math.max(Number(args?.limit ?? 20) || 20, 1), 50);
+      // p_thread_root_id only when asked for: a database from before threads has no such argument.
+      const messages = await rpc("hub_bot_read", { p_token: token, p_channel_id: id, p_limit: limit, ...(thread !== null ? { p_thread_root_id: thread } : {}) });
       await withAttachments(messages ?? []);
       // The function in the database calls every person "owner" in `from`.
       for (const m of messages ?? []) Object.assign(m, { from: who(m.sender) }, notListed(m));
