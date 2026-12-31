@@ -8,6 +8,7 @@
   color-scheme: light;
   /* --paper-elevated: what lies over the page (sheets, menus). --edge: around what can be used. --line: only divides. */
   --paper: #FFFFFF; --paper-elevated: #FFFFFF; --mist: #F6F8FA; --bubble: #F0F3F7; --chip: #E8EEF5; --tab: #FFFFFF;
+  --thread: var(--bubble); --thread-bubble: var(--paper); /* the ground beside the channel, and what is said on it */
   --text: #182026; --muted: #52606D; --edge: #7D8996; --line: #D9E2EC;
   --disabled-bg: #E4E9F0; --disabled-text: #566370;
   /* States: they say what is the matter, so no set of colours changes them. --warn is for words, --busy for the dot. */
@@ -23,6 +24,7 @@
 :root[data-mode="dark"] {
   color-scheme: dark;
   --paper: #0F1419; --paper-elevated: #1F2933; --mist: #171E26; --bubble: #1B242D; --chip: #27323E; --tab: #303C48;
+  --thread: var(--mist); --thread-bubble: var(--chip);
   --text: #F0F4F8; --muted: #A6B5C5; --edge: #6B7C8F; --line: #2E3B47;
   --disabled-bg: #222B35; --disabled-text: #8B9AA9;
   --ok: #34D399; --ok-soft: #122923; --warn: #FBBF24; --warn-soft: #2D2112; --bad: #F87171; --bad-soft: #321818;
@@ -1227,16 +1229,39 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .thread-row .last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-row .new { padding: 1px 8px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-weight: 600; white-space: nowrap; }
 .thread-faces { flex: none; display: flex; gap: 3px; } .thread-faces > * { --s: 24px; width: 24px; height: 24px; font-size: 11px; } .thread-faces .dot { display: none; }
-#thread { position: relative; flex: 0 0 clamp(360px, 38%, 480px); min-width: 0; min-height: 0; container: channel / inline-size; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--paper); }
+#thread { position: relative; flex: 0 0 clamp(360px, 38%, 480px); min-width: 0; min-height: 0; container: channel / inline-size; display: flex; flex-direction: column; border-left: 1px solid var(--edge); background: var(--thread); --bubble: var(--thread-bubble); }
 #thread[hidden] { display: none; }
 #thread-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 64px; padding: 6px 8px 6px 20px; border-bottom: 1px solid var(--line); }
 #thread-head > div { flex: 1; min-width: 0; line-height: 1.3; } #thread-head h2 { margin: 0; font-size: 18px; font-weight: 700; } #thread-head h2:focus { outline: 0; }
-#thread-where { display: none; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#thread-where { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #thread-close { order: 1; }
 .thread-count { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; } .thread-count::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+/* On its own ground what is said has a thin line around it, and what is --mist elsewhere has another colour: in the dark that is the ground. */
+#thread :is(.msg:not(.me, .root) > .text, .msg:not(.root) > .avatar .person, .typing .dots, .file-chip) { background: var(--bubble); box-shadow: inset 0 0 0 1px var(--line); }
+#thread .me:not(.root) > .text { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--accent-soft)); }
+#thread .msg.talk > .avatar > *::after, #thread .typing .dots::before { filter: drop-shadow(-1px 0 0 var(--line)); }
+#thread .msg.cont.talk:not(.me)::before { background: var(--thread); }
+#thread .msg:is(:not(.me), .root) > .text :is(:not(pre) > code, pre) { background: var(--thread); }
+#thread [data-part="reply-to"] { background: var(--bubble); }
+#thread .day { background: var(--thread); }
+#thread :is(#thread-close, .reply-btn, .react-btn, .more-btn):hover { background: var(--chip); }
+/* The message it is about: one block, with no bubble in it. What it answers takes one line until it is opened. */
+#thread .root { --over: 0px; margin-inline: -12px; padding: 12px 12px 4px; border-radius: var(--r); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+#thread .root > .text { padding: 4px 0; border-radius: 0; background: none; }
+#thread .root > .avatar > *::after { content: none; }
+.root > .quote:not(.open) .quote-fold { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
+.root > .quote:not(.open) .quote-head { display: contents; } .root > .quote:not(.open) .when { display: none; }
+.root > .quote:not(.open) b { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.root > .quote:not(.open) .quote-gist { display: block; min-width: 0; text-overflow: ellipsis; white-space: nowrap; } .root > .quote:not(.open) .i { order: 1; flex: none; }
+/* In the channel, a bar beside the message whose thread is open. */
+.msg.open { position: relative; } .msg.open::after { content: ""; position: absolute; left: -14px; top: 0; bottom: 0; width: 4px; border-radius: 4px; background: var(--accent); }
+@media (min-width: 761px) and (pointer: fine) { /* the place of buttons that are not in sight: none of the bar beside it, and less of it in the block */
+  .msg.open:has(> .acts:last-child > .more-btn):not(:has(> .acts > .reaction))::after { bottom: 44px; }
+  #thread .root > .acts { margin-block: 0; }
+}
 @media (max-width: 959px) {
   #app { position: relative; } #thread { position: absolute; inset: 0; z-index: 4; border: 0; } /* over all of #app, so as high as the page is, whatever that is made to be */
-  #thread-head { min-height: 60px; padding: 4px 6px; } #thread-close { order: 0; } #thread-where { display: block; }
+  #thread-head { min-height: 60px; padding: 4px 6px; } #thread-close { order: 0; }
 }
 
 /* ---- one file: over everything, or beside the conversation ---- */

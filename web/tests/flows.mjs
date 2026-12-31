@@ -903,7 +903,8 @@ async function threads(b) {
         if (!like) { off.push(`${x.id}: nothing like it`); continue; }
         if (like.hidden !== x.hidden || [x, like].some((y) => y.matches(":focus-within"))) continue; // the one written in has its ring
         const a = getComputedStyle(like), c = getComputedStyle(x);
-        for (const k of looks) if (a[k] !== c[k]) off.push(`${x.id} ${k}: ${a[k]} / ${c[k]}`);
+        const apart = (k) => k === "backgroundColor" && x.dataset.part === "reply-to"; // on the ground of a thread it needs another one
+        for (const k of looks) if (apart(k) ? c[k] === getComputedStyle(document.getElementById("thread")).backgroundColor : a[k] !== c[k]) off.push(`${x.id} ${k}: ${a[k]} / ${c[k]}`);
       }
       return off;
     });

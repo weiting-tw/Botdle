@@ -688,6 +688,21 @@ for (const [lang, words] of [["en", "The message this thread is about was just d
   check("loaded again, the page opens the thread it had", P.pane()?.thread === D.root.id && P.thread().includes("answer two") && w.location.hash === `#c=${ONE}&t=${D.root.id}`, w.location.hash);
   check("beside the channel, which can still be used", !$("channel").inert && !$("thread").hidden);
 }
+{ // The message a thread is about is marked: in the channel while its thread is open, and in the thread.
+  const P = await page(), { D, $ } = P, of = (list, mark) => [...list.querySelectorAll(`.msg.${mark}`)].map((li) => li.dataset.id).join();
+  const now = () => [of($("messages"), "open"), of($("messages"), "root"), P.pane() ? of(P.box("messages"), "root") : "", P.pane() ? of(P.box("messages"), "open") : ""], is = (id) => now().join("|") === `${id}||${id}|`;
+  check("no thread is open: nothing is marked", is(""), now());
+  await P.open(D.root); check("a thread is open: its message is marked, in the channel and in the thread", is(D.root.id), now());
+  await P.arrive(D.say(ONE, 60, "meanwhile")); check("and stays so when the channel is drawn again", is(D.root.id), now());
+  await P.open(D.other); check("another one is opened, that nobody has answered: the mark goes there", !P.row(D.other) && is(D.other.id), now());
+  check("and no number of replies is written under it", !P.box("messages").querySelector(".thread-count"));
+  $("thread-close").click(); await wait(100); check("closed: nothing is marked", is(""), now());
+}
+for (const which of ["root", "other"]) {
+  const P = await page({ hash: (D) => `c=${ONE}&t=${D[which].id}` }), { D, $ } = P;
+  await until(() => P.thread().includes(D[which].body));
+  check(`loaded again with ${which === "root" ? "a thread" : "one nobody has answered"} open: its message is marked`, [...$("messages").querySelectorAll(".open")].map((li) => li.dataset.id).join() === D[which].id && P.li(D[which], P.box("messages")).matches(".root"));
+}
 {
   const P = await page({ wide: false }), { D, S, $, w } = P;
   await P.open(D.root);

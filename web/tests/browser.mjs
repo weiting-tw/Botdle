@@ -3802,6 +3802,86 @@ const contrasts = (page, within, shapes, rings) => page.evaluate(([within, shape
   }
   return found;
 }, [within, shapes, rings]);
+// A thread beside its channel, or over it: a ground of its own, one block for the message it is about, a bar beside that message in the channel.
+for (const [size, options] of [["wide", { viewport: { width: 1440, height: 900 } }], ["narrow", { viewport: { width: 960, height: 800 } }], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) for (const picked of ["light", "dark"]) await part(`a thread looks apart, ${size}, ${picked}`, { ...options, picked, reducedMotion: "reduce" }, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", say = (what, ...is) => check(`a thread looks apart, ${size}, ${picked}: ${what}`, ...is), CODE = "先跑 `make plan`：\n```\n09:30 科博館\n```";
+  busy(p);
+  const [first] = p.tables.messages, ann = { sender_kind: "human", sender_agent_id: null, sender_user_id: "u2", hop: 0 }, me = { ...ann, sender_user_id: U }, add = (id, ago, body, more) => p.tables.messages.push({ ...first, id, body, created_at: iso(ago), ...more });
+  p.tables.messages.splice(0); add("q", 21, LONG, ann); add("r", 20, CODE, { reply_to_id: "q" }); add("own", 19, "我的 `make plan`", me); add("bare", 18, "我可以開車", ann); add("liked", 17, "我也可以"); add("told", 16, "@scout 查停車場", ann);
+  add("t1", 9, "先訂票嗎？", { ...ann, thread_root_id: "r" }); add("t2", 8, "週六人很多", { ...ann, thread_root_id: "r" }); add("t3", 7, CODE, { thread_root_id: "r", reply_to_id: "t1" }); add("t4", 1, "用 `make plan`，@scout 再看一次", { ...me, thread_root_id: "r" });
+  p.tables.message_reactions.splice(0, Infinity, { message_id: "liked", channel_id: CH, emoji: "👍", user_id: U, agent_id: null, created_at: iso(1) });
+  p.tables.message_state_log = ["dispatched", "processing"].map((state, i) => ({ id: i + 1, message_id: "t4", channel_id: CH, connector_id: "k1", state, reason_code: null, detail: {}, at: iso(1) }));
+  p.tables.message_state_log.push(...["dispatched", "replied"].map((state, i) => ({ ...p.tables.message_state_log[0], id: i + 3, message_id: "told", state })));
+  p.rpc.channel_threads = ({ p_root_ids: ids }) => [200, ids.filter((x) => x === "r").map((root_id) => ({ root_id, replies: 4, last_at: iso(1), people: [{ user_id: "u2", agent_id: null }], seen_at: iso(1), unread: 0 }))];
+  p.rpc.thread_seen = () => [200, null];
+  await enter(b);
+  await page.evaluate(() => { // colours as they are drawn: the browser works out color-mix() and var()
+    const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), rgb = (c) => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const light = (c) => { const [r, g, b] = rgb(c).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+    window.ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return Math.round((x + .05) / (y + .05) * 100) / 100; };
+    window.one = (q) => document.querySelector(q); window.css = (q, pseudo) => getComputedStyle(one(q), pseudo); window.ground = (q) => css(q).backgroundColor; window.at = (q) => one(q).getBoundingClientRect();
+    window.line = (q) => /^(.*?\)) 0px 0px 0px 1px inset$/.exec(css(q).boxShadow)?.[1]; // the thin line around it
+  });
+  const open = async (id) => {
+    if (await $("#thread").isVisible()) { await $("#thread-close").click(); await $("#thread").waitFor({ state: "hidden" }); }
+    await $(`#messages [data-id=${id}] .more-btn`).evaluate((n) => n.click()); await $("#msg-menu button").first().evaluate((n) => n.click());
+    await $(`#thread [data-id=${id}]`).waitFor(); await page.waitForLoadState("networkidle"); await page.mouse.move(0, 0);
+  };
+  const readable = async (what) => { const { bad, count } = await contrasts(page, "#thread"); say(`${what}: all there is to read can be read`, count > 5 && !bad.length, [count, bad]); };
+  const flat = async (what) => { const got = await page.evaluate(() => [...document.querySelectorAll("html, #messages, #thread, #thread [data-part=messages]")].filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.id || n.dataset.part || n.localName)); say(`${what}: nothing moves sideways`, !got.length, got); };
+  // The bar in the channel: whole, and as high as what is seen of the message.
+  const bar = async (id, last) => {
+    const got = await page.evaluate(([id, last]) => {
+      one(`#messages [data-id=${id}]`).scrollIntoView({ block: "nearest" });
+      const li = `#messages [data-id=${id}]`, s = css(li, "::after"), of = at(li), marked = [...document.querySelectorAll(".msg")].filter((n) => getComputedStyle(n, "::after").content !== "none").map((n) => n.dataset.id).join();
+      return { marked, there: document.elementFromPoint(of.left + parseFloat(s.left) + 2, of.bottom - parseFloat(s.bottom) - 4)?.dataset.id, color: ratio(s.backgroundColor, ground("#channel")), wide: s.width, left: of.left + parseFloat(s.left) - at("#messages").left, top: parseFloat(s.top), end: of.bottom - parseFloat(s.bottom) - at(`${li} ${last}`).bottom };
+    }, [id, last]);
+    say(`${id}: only it has a bar in the channel, that can be seen, whole`, got.marked === id && got.there === id && got.color >= 3 && got.wide === "4px" && got.left >= 0 && got.top === 0, got);
+    say(`${id}: the bar ends where what is in sight does (${last}), not under buttons that are not`, got.end >= -1 && got.end <= 14, got);
+  };
+  // The block: from side to side, with one thin line around it and no bubble in it.
+  const block = async (id) => {
+    const got = await page.evaluate((id) => {
+      const li = `#thread [data-id=${id}]`, s = css(`${li} > .text`), of = at(li), all = at("#thread"), face = one(`${li} > .avatar > *`);
+      return { apart: ground(li) === ground("#channel"), line: !!line(li), sides: [of.left - all.left, all.right - of.right], bubble: [s.backgroundColor, s.boxShadow, s.borderRadius, s.paddingLeft, s.paddingRight].join(), tail: face ? getComputedStyle(face, "::after").content : "none", code: one(`${li} code`) && ground(`${li} code`) === ground("#thread"),
+        face: face && Math.round(at(`${li} > .text`).top - face.getBoundingClientRect().top) };
+    }, id);
+    say(`${id}: its message is one block, with no bubble in it`, got.apart && got.line && got.sides.every((x) => x >= 4 && x <= 16) && got.bubble === "rgba(0, 0, 0, 0),none,0px,0px,0px" && got.tail === "none" && got.code !== false, got);
+    if (["bare", "told"].includes(id)) say(`${id}: the face is level with what is said`, Math.abs(got.face) <= 2, got); // short, so nothing is scrolled
+  };
+
+  await open("r"); await $("#messages .thread-row").waitFor({ state: "attached" }); await $("#thread .dots").waitFor(); await readable("answers"); await flat("answers"); await block("r"); if (!phone) await bar("r", ".thread-row");
+  const whole = await page.evaluate(() => ({ where: one("#thread-where").checkVisibility() && one("#thread-where").textContent, apart: ground("#thread") !== ground("#channel"),
+    edge: ["#thread", "#channel"].map((x) => ratio(css("#thread").borderLeftColor, ground(x))), edgeWide: css("#thread").borderLeftWidth, field: ["#thread", "#thread [data-part=composer-row]"].map((x) => ratio(css("#thread [data-part=composer-row]").borderTopColor, ground(x))),
+    first: ground('#messages [data-id="q"] > .text') === css("html").getPropertyValue("--bubble").trim() }));
+  say("its head names the channel", whole.where === "# general", whole);
+  say("its ground is not that of the channel, and the line between them and that of its box can be seen", whole.apart && (phone || (whole.edgeWide === "1px" && whole.edge.every((x) => x >= 3))) && whole.field.every((x) => x >= 3), whole);
+  const parts = await page.evaluate(() => {
+    one("#thread [data-id=t1]").insertAdjacentHTML("beforeend", '<span class="file-chip">plan.csv</span>'); // as while a file is on its way
+    const chip = ground("#thread .file-chip") !== ground("#thread") && !!line("#thread .file-chip"); one("#thread .file-chip").remove();
+    const li = (id) => `#thread [data-id=${id}]`, on = (q, under) => ground(q) !== ground(under), filter = (q, pseudo) => css(q, pseudo).filter;
+    return { bubble: on(`${li("t1")} > .text`, "#thread") && !!line(`${li("t1")} > .text`), letter: ground(`${li("t1")} .person`) === ground(`${li("t1")} > .text`) && !!line(`${li("t1")} .person`), dots: on("#thread .dots", "#thread") && !!line("#thread .dots"), day: !on("#thread .day", "#thread"), mine: !!line(`${li("t4")} > .text`),
+      tails: [filter(`${li("t1")} > .avatar > *`, "::after"), filter("#thread .dots", "::before")].every((x) => x.startsWith("drop-shadow")), follows: css(`${li("t2")}.cont`, "::before").backgroundColor === ground("#thread"),
+      code: [`${li("t3")} pre`, `${li("t3")} code:not(pre *)`].every((q) => ground(q) === ground("#thread")), file: chip, mineCode: on(`${li("t4")} code`, `${li("t4")} > .text`) };
+  });
+  for (const [what, ok] of Object.entries(parts)) say(`it can be told from what is under it: ${what}`, ok, parts);
+  // What the message answers: one line, until it is opened.
+  const quote = $("#thread [data-id=r] .quote"), high = () => quote.evaluate((n) => ({ lines: Math.round(n.querySelector(".quote-gist").getBoundingClientRect().height / parseFloat(getComputedStyle(n.querySelector(".quote-gist")).lineHeight)), name: n.querySelector("b").getBoundingClientRect(), gist: n.querySelector(".quote-gist").getBoundingClientRect(), more: n.querySelector(".i").getBoundingClientRect(), time: n.querySelector(".when").checkVisibility() }));
+  const folded = await high(), one = folded.lines === 1 && folded.name.right <= folded.gist.left && folded.gist.right <= folded.more.left && !folded.time && Math.abs(folded.name.top - folded.gist.top) < 6;
+  say("what it answers takes one line, the name and the words", one, folded);
+  await $("#thread [data-id=t2] .reply-btn").evaluate((n) => n.click());
+  say("what is answered stands on a ground of its own", await page.evaluate(() => ground("#thread [data-part=reply-to]") !== ground("#thread")));
+  if (!phone) for (const what of ["#thread-close", "#thread [data-id=t2] .reply-btn", "#thread [data-id=t2] .react-btn", "#thread [data-id=t2] .more-btn"]) {
+    if (what !== "#thread-close") await $("#thread [data-id=t2] > .text").hover();
+    await $(what).hover({ force: true }); say(`the mouse on ${what.split(" ").at(-1)} is seen`, await page.evaluate((q) => ![ground("#thread"), "rgba(0, 0, 0, 0)"].includes(ground(q)), what));
+  }
+  await shot(b, `thread-look-${size}-${picked}`);
+  for (const [id, last] of [["own", ".when"], ["bare", ".text"], ["liked", ".reaction"], ["told", ".chain"]]) {
+    await open(id); await flat(id); await block(id); if (!phone) await bar(id, last);
+    if (id === "bare" && !phone) { const spare = await page.evaluate(() => at("#thread [data-id=bare]").bottom - at("#thread [data-id=bare] > .text").bottom); say("there is little room under the message for buttons that are not in sight", spare <= 42, spare); }
+  }
+  await readable("no answer yet");
+});
 const mode = (page) => page.evaluate(() => document.documentElement.dataset.mode);
 // All there is to read, once: every screen is shown and handed to sweep(where, within, what has to be there, ...).
 async function tour(b, sweep) {
