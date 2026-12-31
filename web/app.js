@@ -960,7 +960,7 @@ function renderChannels() {
   for (const c of S.channels) {
     const on = c.id === S.channelId && !work.open;
     if (folded && c.id !== S.channelId) continue; // where you are stays in sight
-    const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); openChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
+    const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); chooseChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
       el("button", { type: "button", "aria-current": on && "true" }, channelMark(c.id), " ", el("span", { class: "cname" }, c.name), pausedPill(c)),
       el("button", { type: "button", class: "channel-more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("channel.more", { channel: c.name }), title: t("channel.more", { channel: c.name }),
         onclick: (e) => { e.stopPropagation(); if (channelMenu.id === c.id) closeChannelMenu(true); else openChannelMenu(c.id); } }, icon("more")));
@@ -4317,11 +4317,12 @@ for (const n of [secondTalk, ...secondTalk.querySelectorAll("[id]")]) { n.datase
 for (const n of secondTalk.querySelectorAll("[aria-controls]")) n.setAttribute("aria-controls", `second-${n.getAttribute("aria-controls")}`);
 { const box = secondTalk.querySelector('[data-part="body"]'); for (const x of ["label", "placeholder"]) box.setAttribute(`data-i18n-${x}`, "thread.body"); }
 // What a link or a notification names opens after some reading. What they do themselves meanwhile counts more: writing,
-// another place for the keyboard, a thread opened or closed. Gives a question: is it all as it was at this moment?
+// another place for the keyboard, a thread opened or closed, a window or the side bar of a phone. Gives a question: is it
+// all as it was at this moment?
 let stirred = 0; // how often something was typed, or a thread opened or closed
 document.addEventListener("input", () => { stirred++; }, { capture: true });
 function asItWas() {
-  const now = () => { const at = document.activeElement; return [stirred, goTo.turn, work.open, $("viewer").open, at?.matches("input, textarea") ? at : null, $("body").value, S.replyTo, S.files.length]; };
+  const now = () => { const at = document.activeElement; return [stirred, goTo.turn, work.open, [...document.querySelectorAll("dialog[open]")].map((d) => d.id).join(), at?.matches("input, textarea") ? at : null, $("body").value, S.replyTo, S.files.length, layout.drawer]; };
   const was = now();
   return () => { const is = now(); return is.every((x, i) => x === was[i] || (i === 4 && !x)); }; // out of a box is no harm
 }
@@ -4355,6 +4356,11 @@ function openAwaited() {
   const { id, same } = awaited;
   awaited = null;
   openThread(id, same);
+}
+// A channel they choose themselves, also the one that is open: then no thread is waited for.
+function chooseChannel(id) {
+  if (awaited) { awaited = null; setAddress(S.channelId); }
+  return openChannel(id);
 }
 // same: asItWas() from when it was asked for, if that was not just now.
 async function openThread(id, same = null) {
@@ -6143,7 +6149,7 @@ function drawNoWork(none) {
   if (says === drawNoWork.says) return;
   drawNoWork.says = says;
   const button = (label, onclick) => el("button", { type: "button", onclick }, label);
-  box.replaceChildren(...(!none ? [] : S.work ? [icon("work"), el("p", {}, t(fullNow() ? "work.none.full" : "work.none")), c ? button(t("work.back", { channel: name }), () => openChannel(S.channelId).catch(console.error)) : ""]
+  box.replaceChildren(...(!none ? [] : S.work ? [icon("work"), el("p", {}, t(fullNow() ? "work.none.full" : "work.none")), c ? button(t("work.back", { channel: name }), () => chooseChannel(S.channelId).catch(console.error)) : ""]
     : work.failed ? [el("p", { class: "error" }, el("span", { "aria-hidden": "true" }, "⚠ "), t("load.failed", { why: friendly(work.failed) })), button(t("retry"), () => { work.failed = null; readWork(); renderWork(); })]
       : [el("p", { class: "wait" }, t("loading"))]));
 }
@@ -6661,7 +6667,7 @@ function renderJumps() {
   forget(["hit-c-", "hit-b-", "hit-f-"]);
   const here = new Set(botsHere().map((a) => a.id));
   $("search-jumps").replaceChildren(...(search.here ? [] : [
-    ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => openChannel(c.id),
+    ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => chooseChannel(c.id),
       el("span", { class: "hit-icon", "aria-hidden": "true" }, channelMark(c.id)), el("span", { class: "hit-name" }, marked(c.name, S.words.map((w) => w.replace(/^#/, "")))),
       ...pausedPill(c), c.id === S.channelId && !work.open ? el("span", { class: "pill" }, t("search.current")) : null))),
     // The button for a bot's page is an option too: a list may hold nothing else.
