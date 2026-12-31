@@ -207,7 +207,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: var(--accent-press); }
 button.danger { color: var(--bad); }
 button.primary.danger { background: var(--bad); border-color: var(--bad); color: var(--on-accent); }
-button:disabled, button.primary:disabled, button:is(.ask-update, .add-now)[aria-disabled="true"], #new-channel-submit[aria-disabled="true"], :is(input, textarea, select):disabled { background: var(--disabled-bg); border-color: var(--disabled-bg); color: var(--disabled-text); cursor: default; }
+button:disabled, button.primary:disabled, button:is(.ask-update, .add-now)[aria-disabled="true"], :is(input, textarea, select):disabled { background: var(--disabled-bg); border-color: var(--disabled-bg); color: var(--disabled-text); cursor: default; }
 :is(.link-btn, .icon-btn):disabled { background: none; }
 button.wide { width: 100%; min-height: 50px; font-size: 16px; }
 .icon-btn { display: grid; place-items: center; width: 44px; padding: 0; border: 0; background: none; flex: none; }
@@ -1456,10 +1456,11 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #channels .i-lock, #work .i-lock, #channel-title .i-lock, #channel-sheet-title .i-lock, #e2e-title .i-lock, .hit .i-lock { width: 1em; height: 1em; vertical-align: -.12em; }
 .closed { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); } .closed .i { width: 16px; height: 16px; flex: none; } .closed.warn { color: var(--warn); }
 .empty-lock .i { width: 40px; height: 40px; color: var(--muted); }
-.kind { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 0; min-height: 44px; } .kind > span { display: grid; gap: 2px; } .kind input { width: 20px; height: 20px; min-height: 20px; margin: 2px 0 0; padding: 0; border-radius: 50%; accent-color: var(--accent); }
-.kind input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
-#new-kind-note > .help { margin: 0; padding-left: 30px; } /* under the words of the kind, not under its circle */
-.kind:has(input:disabled) b { color: var(--muted); }
+/* A new channel's switch for 🔒. A sheet too tall for the screen scrolls: its rows aren't squeezed, which would cut this box off. */
+#new-channel { grid-auto-rows: max-content; }
+#new-channel-kind > label { cursor: pointer; } #new-channel-kind > label > .i { flex: none; color: var(--muted); }
+#new-kind-note { display: grid; gap: 10px; font-size: 14px; line-height: 1.5; background: var(--mist); } #new-kind-note:not(:empty) { padding: 12px 14px; } #new-channel-kind > #new-kind-note:empty { border: 0; } /* not display: none, or its first words may not be read out */
+#new-kind-note ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; } .lock-plan { display: flex; align-items: center; gap: 12px; } .lock-plan p { flex: 1; min-width: 0; margin: 0; font-weight: 550; } .lock-plan p span { display: block; font-weight: 400; } .lock-plan button { flex: none; min-height: 44px; }
 .e2e-code.long code { display: block; font-size: 15px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
 .e2e-pick { display: grid; gap: 12px; } #channel-people .e2e-more button { width: auto; }
 #e2e-body .check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 14px; }

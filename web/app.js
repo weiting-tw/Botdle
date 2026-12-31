@@ -6998,58 +6998,51 @@ async function takeBack(out, pane = S) {
   if (out.again && out.uploaded.length) toast(t("out.files.again"), 6000);
 }
 function openNewChannel() {
-  $("new-channel").reset(); $("new-channel-msg").textContent = "";
-  mayPickLocked(); newKind();
+  $("new-channel").reset(); $("new-channel-msg").textContent = ""; lockAsked = false;
+  newKind();
   $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
-  askLock().then(() => { if ($("new-sheet").open) { mayPickLocked(); newKind(); } });
+  askLock().then(() => { if ($("new-sheet").open) newKind(); });
 }
-// Everyone sees that there are 🔒 channels. Who may not make one can pick it all the same, and reads why
-// (newKind); who may but has no keys here yet can't, and gets the way to them.
-function mayPickLocked() {
-  const { lock, secret } = S, open = !!lock?.open, may = open && !!secret?.vault.rooms && S.channels.every((c) => "e2e" in c);
-  const locked = $("new-kind-locked"), keys = $("new-kind-keys");
-  $("new-channel-kind").hidden = !lock;
-  $("new-kind-plan").hidden = open || !lock?.plan; $("new-kind-plan").textContent = lock?.plan ?? "";
-  keys.hidden = !open || may || (!secret && secretBusy);
-  say(keys, () => t(!S.secret || S.secret.failed ? "retry" : "new.kind.keys"));
-  locked.disabled = open && !may;
-  if (locked.disabled && locked.checked) { // allowed since it was picked, but no keys yet
-    locked.checked = false; $("new-kind-open").checked = true;
-    if (!keys.hidden && (document.activeElement === locked || document.activeElement === document.body)) keys.focus();
-  }
-  return may;
+// Everyone sees the switch where some plan has 🔒 channels. Pressed by who may not make one, it stays off and says why;
+// by who may but has no keys here yet, it leads to them, and is on once they are made. Only the person turns it off:
+// whatever changes meanwhile, a normal channel is never made of what was asked for as a 🔒 one.
+let lockAsked = false; // pressed without the plan: the reason stays
+const mayLock = () => !!S.lock?.open && !!S.secret?.rooms && S.channels.every((c) => "e2e" in c);
+const wantsLocked = () => $("new-kind-locked").checked;
+function pressLock(e) {
+  if (!e.target.checked || mayLock()) return;
+  e.preventDefault(); // it stays off
+  if (S.lock?.open) getKeys(); else { lockAsked = true; setTimeout(newKind); } // it still counts as on until this click is over
 }
-// The keys are here now. Whoever went back before that keeps the kind that is picked.
+// The keys are here now. Whoever went back before that keeps it off.
 function keysMade(here) {
   if (!$("new-sheet").open) return;
-  const lost = document.activeElement === $("new-kind-keys"); // it hides now
-  if (!mayPickLocked()) return;
-  if (here) { $("new-kind-locked").checked = true; newKind(); }
-  if (here || lost) $("new-kind-locked").focus();
+  if (here && mayLock()) { $("new-kind-locked").checked = true; $("new-kind-locked").focus(); }
+  newKind();
 }
-const wantsLocked = () => !$("new-channel-kind").hidden && $("new-kind-locked").checked;
-const refused = () => wantsLocked() && !S.lock?.open;
 function newKind() {
-  $("new-channel-pick").hidden = !S.agents.length || wantsLocked(); // bots come into a 🔒 one after comparing keys
-  // Not disabled: the keyboard still gets to the button, and a screen reader then says why it does nothing.
-  $("new-channel-submit").setAttribute("aria-disabled", String(refused()));
-  const { plan: name } = S.lock ?? {}, note = $("new-kind-note"), next = !wantsLocked() ? [] : !refused() ? [el("p", { class: "help" }, t("e2e.unreviewed"))] : [el("div", { class: "fix quiet" },
-    el("div", {}, t("new.kind.why")), el("div", {}, t("e2e.unreviewed")), el("div", {}, t(name ? "new.kind.plan" : "new.kind.noplan", { name })),
-    S.secret?.hasKeys ? el("div", {}, t("new.kind.kept")) : null,
-    planNow() ? el("div", {}, el("button", { type: "button", class: "small-btn", onclick: openPlan }, t("plan.open"))) : null)];
+  const { plan: name, open } = S.lock ?? {}, on = wantsLocked(), pill = $("new-kind-plan");
+  $("new-channel-kind").hidden = !on && !open && !name;
+  pill.hidden = !!open || !name; pill.textContent = name ?? "";
+  $("new-channel-pick").hidden = !S.agents.length || on; // no bot can be in a 🔒 one yet
+  const note = $("new-kind-note"), next = [
+    !open && (on || lockAsked) ? el("div", { class: "lock-plan" },
+      el("p", {}, t(name ? "new.kind.plan" : "new.kind.noplan", { name }), S.secret?.hasKeys ? el("span", {}, t("new.kind.kept")) : null),
+      planNow() ? el("button", { type: "button", class: "small-btn", onclick: openPlan }, t("plan.open")) : null) : null,
+    on ? el("ul", {}, ["new.lock.sealed", "new.lock.sees", "new.lock.bots", "new.lock.code", "e2e.unreviewed"].map((k) => el("li", {}, t(k)))) : null].filter(Boolean);
   if (note.textContent !== next.map((n) => n.textContent).join("")) note.replaceChildren(...next); // the same again would be read out again
 }
 // The keys couldn't be read or loaded, or there are none yet.
 async function getKeys() {
   if (!S.secret) await askLock();
+  if (!$("new-sheet").open) return;
   if (!S.secret) { toast(t("e2e.still")); return; }
-  if (S.secret.vault.rooms) keysMade(true); else S.secret.open(keysMade);
+  if (S.secret.rooms) keysMade(true); else S.secret.open(keysMade);
 }
 async function newChannel(e) {
   e.preventDefault();
   const msg = $("new-channel-msg"), btn = $("new-channel-submit");
-  if (refused()) { btn.focus(); return; } // also after Enter in the name
   const name = $("new-channel-name").value.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "-");
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(name)) {
     msg.textContent = t(name ? "new.badname" : "new.noname");
@@ -7057,9 +7050,13 @@ async function newChannel(e) {
     return;
   }
   const bots = [...$("new-channel-bots").querySelectorAll("input:checked")].map((i) => i.value);
+  const locked = wantsLocked();
+  if (locked && !S.secret?.rooms) { // the keys went since it was turned on
+    if (S.lock?.open) getKeys(); else msg.textContent = t("new.failed", { why: friendly({ message: "e2e_plan" }) });
+    return;
+  }
   msg.textContent = ""; btn.disabled = true; say(btn, () => t("new.busy"));
   try {
-    const locked = wantsLocked();
     const c = locked ? { id: await S.secret.rooms.create(S.workspace.id, name), name }
       : must(await sb.from("channels").insert({ workspace_id: S.workspace.id, name, created_by: S.session.user.id }).select())[0];
     let missed = null;
@@ -7075,9 +7072,9 @@ async function newChannel(e) {
   } catch (err) {
     const taken = err.code === "23505" && S.archived.some((c) => c.name === name);
     msg.textContent = taken ? t("new.archived", { channel: name }) : t("new.failed", { why: friendly(err) });
-    if (/^e2e_plan/.test(err.message) && S.lock) { S.lock.open = false; mayPickLocked(); newKind(); } // over since the page asked
+    if (/^e2e_plan/.test(err.message) && S.lock) { S.lock.open = false; newKind(); } // over since the page asked
   }
-  finally { btn.disabled = false; say(btn, () => t("new.submit")); }
+  finally { btn.disabled = false; say(btn, () => t("new.title")); }
 }
 async function addBot(agentId, channel = S.channelId) { // another may be open by the time it answers
   try {
@@ -8441,12 +8438,11 @@ async function signedIn(session) {
 }
 // The keys for 🔒 channels, for an account the server lets have some. Everyone else loads none of it.
 // Having them doesn't depend on a plan that is over: whoever made keys can always read, write and repair what they are in.
-let secretRun = 0, secretBusy = false;
+let secretRun = 0;
 async function loadSecret(session) {
   // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
   const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
   S.secret?.stop(); S.secret = null; // loading was tried again
-  secretBusy = true;
   try {
     const { data: lock } = await sb.rpc("e2e_access");
     if (gone()) return;
@@ -8463,7 +8459,6 @@ async function loadSecret(session) {
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); tellLocked(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
   finally {
-    if (run === secretRun) secretBusy = false;
     if (!gone() && (S.secret || S.lock?.keys === false)) withPasskey = null; // another run that has begun still needs it
   }
 }
@@ -8991,7 +8986,7 @@ $("delete-instead").addEventListener("click", () => { const { c } = deleting; cl
 $("delete-sheet").addEventListener("close", () => { deleting = null; });
 $("new-channel").addEventListener("submit", newChannel);
 $("new-channel-kind").addEventListener("change", () => { $("new-channel-msg").textContent = ""; newKind(); });
-$("new-kind-keys").addEventListener("click", getKeys);
+$("new-kind-locked").addEventListener("click", pressLock);
 $("pair-lookup").addEventListener("submit", pairLookup);
 $("pair-approve").addEventListener("click", pairApprove);
 $("pair-cancel").addEventListener("click", pairCancel);

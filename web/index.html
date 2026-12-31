@@ -250,22 +250,20 @@
   <p id="search-note" class="sr" role="status"></p>
 </dialog>
 
-<!-- 建立頻道 -->
+<!-- 新增頻道 -->
 <dialog id="new-sheet" class="sheet" aria-labelledby="new-title">
   <div class="sheet-head"><h2 id="new-title" data-i18n="new.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <form id="new-channel" class="sheet-body" novalidate>
     <label class="field"><span data-i18n="new.name"></span>
       <span class="prefixed"><span aria-hidden="true">#</span><input id="new-channel-name" data-i18n-placeholder="new.name.placeholder" maxlength="80" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="new-channel-help"></span></label>
     <p id="new-channel-help" class="help" data-i18n="new.name.help"></p>
-    <fieldset id="new-channel-kind" hidden><legend data-i18n="new.kind"></legend>
-      <label class="kind"><input type="radio" name="kind" value="open" id="new-kind-open" checked><span><b data-i18n="new.kind.open"></b><span class="help" data-i18n="new.kind.open.help"></span></span></label>
-      <label class="kind"><input type="radio" name="kind" value="locked" id="new-kind-locked"><span><span><b data-i18n="new.kind.locked"></b> <span class="pill" id="new-kind-plan" hidden></span></span><span class="help" data-i18n="new.kind.locked.help"></span></span></label>
-      <div id="new-kind-note" role="status"></div>
-      <button type="button" class="link-btn" id="new-kind-keys"></button></fieldset>
+    <div id="new-channel-kind" class="rows" hidden>
+      <label class="member"><span class="i i-lock" aria-hidden="true"></span><span class="row-text"><b><span data-i18n="new.lock"></span> <span class="pill" id="new-kind-plan" hidden></span></b></span><input type="checkbox" role="switch" class="toggle" id="new-kind-locked" aria-describedby="new-kind-note"></label>
+      <div id="new-kind-note" role="status"></div></div>
     <fieldset id="new-channel-pick"><legend data-i18n="new.pick"></legend><div id="new-channel-bots" class="picks"></div>
       <p class="help" data-i18n="new.pick.help"></p></fieldset>
     <p id="new-channel-msg" class="error" role="alert"></p>
-    <button class="primary wide" id="new-channel-submit" aria-describedby="new-kind-note" data-i18n="new.submit"></button>
+    <button class="primary wide" id="new-channel-submit" data-i18n="new.title"></button>
   </form>
 </dialog>
 

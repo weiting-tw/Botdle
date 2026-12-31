@@ -164,7 +164,7 @@ check("the page found the keys on this device", S.secret?.vault.state === "ready
 
 // --- making one
 $("new-open").click(); await wait();
-check("a new channel can be of two kinds, and a normal one is the default", !$("new-channel-kind").hidden && !$("new-kind-locked").disabled && !$("new-kind-locked").checked && !$("new-channel-pick").hidden);
+check("a new channel is a normal one by default, with a switch for 🔒 and no word of its limits yet", !$("new-channel-kind").hidden && $("new-kind-locked").getAttribute("role") === "switch" && !$("new-kind-locked").checked && !$("new-kind-note").textContent && !$("new-channel-pick").hidden);
 $("new-kind-locked").checked = true; $("new-channel-kind").dispatchEvent(new w.Event("change", { bubbles: true }));
 check("bots aren't picked for a 🔒 one here: their keys are compared first", $("new-channel-pick").hidden);
 $("new-channel-name").value = "plans"; submit($("new-channel")); await until(() => S.channels.length === 2 && S.channelId !== "ch1"); await wait(400);
@@ -228,7 +228,8 @@ for (const table of ["e2e_identities", "e2e_states"]) {
   check(`${table} can't be read: the channel says so and offers nothing to set up`, bar.includes("現在讀不到") && !bar.includes("要先設定") && bar.includes("再試一次") && !$("e2e-sheet").open && $("toast").textContent.includes("還是讀不到"), `${bar} / ${$("toast").textContent}`);
   await read(true);
   check("... the keyboard is still on the button, which was drawn anew", goes() !== pressed && d.activeElement === goes(), d.activeElement.outerHTML.slice(0, 160));
-  $("new-open").click(); await wait(); check("... a new channel can't be a 🔒 one meanwhile", $("new-kind-locked").disabled); $("new-sheet").close();
+  $("new-open").click(); await wait(); $("new-kind-locked").click(); await wait();
+  check("... a new channel can't be a 🔒 one meanwhile: the switch stays off", !$("new-kind-locked").checked); $("e2e-sheet").close(); $("new-sheet").close();
   server.down = null; $("e2e-note").querySelector("button").click();
   check("... tried again when it can: straight to what is left to do", await until(() => $("e2e-sheet").open && $("e2e-body").textContent.includes("只有你一個人")), $("e2e-body").textContent); $("e2e-sheet").close();
 }
@@ -502,7 +503,7 @@ $("e2e-sheet").close(); await openChannel(ROOM); await wait(200);
   setLang("zh-Hant");
   check("nothing in the list tells anyone to update", !seen.some((x) => /更新|updat/i.test(x)), seen.find((x) => /更新|updat/i.test(x)));
   const says = (k) => Object.values(LOCALES).map((l) => l.text[k]);
-  check("a new 🔒 channel and the keys say which bots can't join, in both languages", ["new.kind.locked.help", "e2e.new.lead"].every((k) => { const [zh, en] = says(k); return /用網址連的 bot（MCP），和連線程式版本還不支援的 bot，都不能加入/.test(zh) && /Bots connected with an address \(MCP\), or with a connector version that doesn't support .*yet, can't join/.test(en); }));
+  check("a new 🔒 channel and the keys say which bots can't join, in both languages", ["new.lock.bots", "e2e.new.lead"].every((k) => { const [zh, en] = says(k); return /bot.*不能加入/.test(zh) && /bots.*can't join/i.test(en); }));
   check("alone on a new device: they are told not to start when the code differs or can't be compared", says("e2e.confirm.alone.no").every((x) => /\*\*對不上或沒辦法比對，就先不要開始。\*\*|\*\*If it differs or you can't compare it, don't start yet\.\*\*/.test(x)));
   check("adding is about members, and doesn't promise a bot", ["e2e.add", "e2e.add.lead", "e2e.add.nobody", "e2e.empty.go", "e2e.empty.help", "e2e.empty.help.member"].flatMap(says).every((x) => !/\bbots?\b/i.test(x)));
   check("a member is told of @ only if there are bots", says("guide.member.sealed").every((x) => /有 bot 的話|If there are bots/.test(x)));
@@ -514,9 +515,22 @@ const kindTo = (id) => { $(id).checked = true; $(id).dispatchEvent(new w.Event("
 await openChannel(TWO); await wait(200);
 $("new-open").click(); await wait(); kindTo("new-kind-locked"); $("new-channel-name").value = "third"; server.noPlan = true; // over since the page asked
 const channelsNow = T.channels.length; submit($("new-channel")); await until(() => $("new-channel-msg").textContent);
-check("refused at the last moment: why, in words, the name kept, and the button off", T.channels.length === channelsNow && $("new-channel-msg").textContent.includes("你現在的方案沒有這個功能") && $("new-sheet").open && $("new-channel-name").value === "third" && $("new-channel-submit").getAttribute("aria-disabled") === "true" && $("new-kind-note").textContent.includes("你已經在的 🔒 頻道不受影響"), $("new-channel-msg").textContent);
-kindTo("new-kind-open");
-check("... and a normal one can be made with that name", !$("new-channel-msg").textContent && $("new-channel-submit").getAttribute("aria-disabled") === "false" && $("new-channel-name").value === "third");
+const sealedAsks = () => wire.filter(([n]) => n === "e2e_create_channel").length, plain = () => wire.filter(([t]) => t === "channels").length, on = () => $("new-kind-locked").checked && $("new-sheet").open;
+check("refused at the last moment: why, in words, the name kept, and the switch still on", T.channels.length === channelsNow && $("new-channel-msg").textContent.includes("你現在的方案沒有這個功能") && on() && $("new-channel-name").value === "third" && $("new-kind-note").textContent.includes("Pro 方案的功能") && $("new-kind-note").textContent.includes("你已經在的 🔒 頻道不受影響") && $("new-channel-pick").hidden && $("new-channel-submit").textContent === "新增頻道" && !$("new-channel-submit").disabled, `${$("new-channel-submit").textContent} / ${$("new-channel-msg").textContent} / ${$("new-kind-note").textContent}`);
+const again = async () => { submit($("new-channel")); await wait(200); await until(() => !$("new-channel-submit").disabled); };
+wire.length = 0; await again(); await again();
+check("... sent twice more, it still asks for a 🔒 one, and never for a normal one", sealedAsks() === 2 && !plain() && T.channels.length === channelsNow && on(), `${sealedAsks()} ${plain()} ${on()}`);
+(await import(path.join(tmp, "i18n.js"))).setLang("en"); await wait(); (await import(path.join(tmp, "i18n.js"))).setLang("zh-Hant"); await wait();
+wire.length = 0; S.lock = { ...S.lock, open: false, plan: null }; (await import(path.join(tmp, "i18n.js"))).setLang("en"); await wait(); (await import(path.join(tmp, "i18n.js"))).setLang("zh-Hant"); await wait();
+check("... the page learning more and drawing it anew leaves the switch on, in sight", on() && !$("new-channel-kind").hidden, `${on()} ${$("new-channel-kind").hidden}`);
+server.noPlan = false; server.down = "e2e_create_channel"; await again();
+check("another failure: the switch stays on, and no normal channel is asked for", on() && $("new-channel-msg").textContent.includes("沒有建成") && !plain() && T.channels.length === channelsNow, `${$("new-channel-msg").textContent} ${plain()}`);
+server.down = null; wire.length = 0; { const rooms = S.secret.vault.rooms; S.secret.vault.rooms = null; await again(); S.secret.vault.rooms = rooms; }
+check("the keys gone since it was turned on: nothing is asked for, the switch stays on", on() && !sealedAsks() && !plain() && T.channels.length === channelsNow, `${sealedAsks()} ${plain()} ${on()}`);
+$("e2e-sheet").close(); $("new-kind-locked").click(); await wait();
+check("... only the person turns it off, and the name is still there", !$("new-kind-locked").checked && !$("new-channel-msg").textContent && $("new-channel-name").value === "third");
+S.lock = { ...S.lock, open: false, plan: "Pro" }; $("new-kind-locked").click(); await wait();
+check("... and without the plan it doesn't go on again", !$("new-kind-locked").checked && $("new-kind-note").textContent.includes("Pro 方案的功能") && !$("new-kind-note").querySelector("ul"), $("new-kind-note").textContent);
 $("new-sheet").close(); authCb("SIGNED_OUT", null); await wait(200); server.access = { open: false, keys: true, plan: "Pro" }; await signIn();
 await openChannel(ROOM); await wait(300);
 check("plan over: what was written is read", screen().includes("friday") && S.secret.status(ROOM).state === "ready", S.secret.status(ROOM).state);

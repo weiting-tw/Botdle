@@ -3014,9 +3014,9 @@ part("touch, the rest", { ...PHONE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone 
 // Someone who wants a 🔒 channel and has no keys here: they get them, and are back where they were.
 const LOCK = { ...PHONE, viewport: { width: 390, height: 844 } };
 const backTo = async ({ page, $ }) => ({ keys: await $("#e2e-sheet").isVisible(), sheet: await $("#new-sheet").isVisible(), name: await $("#new-channel-name").inputValue(),
-  may: await $("#new-kind-locked").isEnabled(), locked: await $("#new-kind-locked").isChecked(), focus: await page.evaluate(() => document.activeElement.id) });
-const chosen = (b, name) => until(async () => { const at = await backTo(b); return !at.keys && at.sheet && at.name === name && at.may && at.locked && at.focus === "new-kind-locked"; }, 5000);
-const halfWay = (b, name) => until(async () => { const at = await backTo(b); return !at.keys && at.sheet && at.name === name && !at.may && !at.locked; }, 5000);
+  locked: await $("#new-kind-locked").isChecked(), focus: await page.evaluate(() => document.activeElement.id) });
+const chosen = (b, name) => until(async () => { const at = await backTo(b); return !at.keys && at.sheet && at.name === name && at.locked && at.focus === "new-kind-locked"; }, 5000);
+const halfWay = (b, name) => until(async () => { const at = await backTo(b); return !at.keys && at.sheet && at.name === name && !at.locked; }, 5000);
 const goBack = ({ $ }) => $("#e2e-sheet").getByRole("button", { name: zhHant.text["e2e.back"], exact: true });
 // Where a recovery code could be left behind: any four of its groups in a row, with or without the lines between them.
 const traces = async ({ page, p }, code) => {
@@ -3037,8 +3037,8 @@ await part("🔒 keys from a new channel", LOCK, async (b) => {
   const { $, p } = b, what = "🔒 keys from a new channel";
   lockable(p); await enter(b); await drawn(b); await openNew(b);
   await $("#new-channel-name").fill("secret-trip");
-  check(`${what}: without keys 🔒 can't be chosen, and it says where to get them`, await $("#new-kind-locked").isDisabled() && await $("#new-kind-keys").isVisible());
-  await $("#new-kind-keys").click();
+  await $("#new-kind-locked").click();
+  check(`${what}: without keys the switch stays off, and the way to them opens`, !await $("#new-kind-locked").isChecked() && await $("#e2e-sheet").isVisible());
   const code = await makeKeys(b), back = await chosen(b, "secret-trip");
   check(`${what}: done, it is the new channel again with 🔒 chosen, the name kept and the focus on 🔒`, back, await backTo(b));
   check(`${what}: the code is kept nowhere, and was sent nowhere`, code.length === 39 && !(await traces(b, code)).length, await traces(b, code));
@@ -3056,9 +3056,9 @@ await part("🔒 keys, back half way", LOCK, async (b) => {
   lockable(p); await enter(b); await drawn(b); await openNew(b);
   await $("#new-channel-name").fill("secret-trip");
   const codes = [];
-  const toCode = async () => { await $("#new-kind-keys").click(); await $("#e2e-body .primary").click(); codes.push(await $("#e2e-body .e2e-code code").textContent()); };
+  const toCode = async () => { await $("#new-kind-locked").click(); await $("#e2e-body .primary").click(); codes.push(await $("#e2e-body .e2e-code code").textContent()); };
   for (const [how, leave] of [["Esc", () => page.keyboard.press("Escape")], ["the x", () => $("#e2e-sheet .sheet-close").click()], ["the button", () => goBack(b).click()]]) {
-    await $("#new-kind-keys").click(); await $("#e2e-body .primary").waitFor();
+    await $("#new-kind-locked").click(); await $("#e2e-body .primary").waitFor();
     if (how === "the button") await fits(b, "getting keys from a new channel", "#e2e-sheet", "button");
     await leave();
     check(kept(how), await halfWay(b, "secret-trip"), await backTo(b));
@@ -3074,7 +3074,7 @@ await part("🔒 keys, back half way", LOCK, async (b) => {
     await halfWay(b, "secret-trip");
   }
   check(`${what}: each time it was another code, and nothing was sent`, new Set(codes).size === 5 && !p.tables.e2e_identities.length);
-  await $("#new-kind-keys").click(); await makeKeys(b);
+  await $("#new-kind-locked").click(); await makeKeys(b);
   check(`${what}: done after all, 🔒 is chosen`, await chosen(b, "secret-trip"), await backTo(b));
 });
 await part("🔒 keys from the settings", LOCK, async (b) => {
@@ -3097,13 +3097,13 @@ await part("🔒 keys from the settings", LOCK, async (b) => {
   // Another browser of the same person, where only the code opens the keys.
   const there = async (walk) => { const other = await open(LOCK); lockable(other.p); Object.assign(other.p.tables, { e2e_identities: p.tables.e2e_identities, e2e_backups: p.tables.e2e_backups }); await enter(other); await drawn(other); await walk(other); };
   await there(async (other) => {
-    await openNew(other); await other.$("#new-channel-name").fill("second-place"); await other.$("#new-kind-keys").click();
+    await openNew(other); await other.$("#new-channel-name").fill("second-place"); await other.$("#new-kind-locked").click();
     await fits(other, "the code of keys from elsewhere, from a new channel", "#e2e-sheet", "form input", "form .primary");
     await other.page.keyboard.press("Escape");
     check("🔒 a recovery code from a new channel: Esc leads back to it, the name kept", await halfWay(other, "second-place"), await backTo(other));
-    await other.$("#new-kind-keys").click(); if (await goBack(other).count()) await goBack(other).click();
+    await other.$("#new-kind-locked").click(); if (await goBack(other).count()) await goBack(other).click();
     check("🔒 a recovery code from a new channel: so does the button", await halfWay(other, "second-place"), await backTo(other));
-    if (await other.$("#e2e-sheet").isHidden()) await other.$("#new-kind-keys").click();
+    if (await other.$("#e2e-sheet").isHidden()) await other.$("#new-kind-locked").click();
     await typeCode(other, code);
     check("🔒 a recovery code from a new channel: opened, it is the new channel again with 🔒 chosen", await chosen(other, "second-place"), await backTo(other));
     check("🔒 a recovery code from a new channel: the code is kept nowhere, and was sent nowhere", !(await traces(other, code)).length, await traces(other, code));
@@ -3119,7 +3119,7 @@ await part("🔒 keys from the settings", LOCK, async (b) => {
 // A new phone, and a 🔒 channel that is open: what is left to do comes by itself, and isn't behind a window.
 await part("🔒 a channel on a new device", LOCK, async (b) => {
   const { $, p } = b, what = "🔒 a channel on a new device", on = ({ $ }) => $("#channel-title").innerText();
-  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("only-me"); await $("#new-kind-keys").click();
+  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("only-me"); await $("#new-kind-locked").click();
   const code = await makeKeys(b); await chosen(b, "only-me"); await makesIt(b, "only-me", what);
   const there = async (walk, change = () => {}) => {
     const other = await open(LOCK); lockable(other.p);
@@ -4313,34 +4313,35 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   const { page, $, p, call } = b, what = `🔒 without the plan, ${size}`, t = (k) => words.text[k].replaceAll("{name}", "Pro"), files = [];
   page.on("request", (r) => { if (/\/(secret|secret-rooms)\.js|\/e2e\//.test(new URL(r.url()).pathname)) files.push(r.url()); });
   const access = (open, keys) => { p.rpc.e2e_access = { open, keys, plan: "Pro" }; }, note = $("#new-kind-note"), submit = $("#new-channel-submit");
-  const wide = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("#new-sheet, #new-channel, #new-channel *")].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline").map((n) => n.id || n.className || n.tagName));
+  const wide = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("#new-sheet, #new-channel, #new-channel *")].filter((n) => !n.closest(".face") && n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline").map((n) => n.id || n.className || n.tagName));
   lockable(p); access(false, false); p.hub["/owner/plan"] = () => ({ enforced: false });
   await enter(b); await openNew(b); await $("#new-kind-plan").waitFor();
-  check(`${what}: listed with the name of the plan, nothing explained yet, and nothing came up by itself`, await $("#new-kind-plan").innerText() === "Pro" && !await note.innerText() && await $("#new-kind-keys").isHidden() && await page.locator("dialog[open]").count() === 1);
+  const toggle = $("#new-kind-locked"), flat = async () => (await note.innerText()).replace(/\s+/g, " ").trim();
+  check(`${what}: a switch, off, with the name of the plan, nothing explained yet, and nothing came up by itself`, await $("#new-kind-plan").innerText() === "Pro" && !await toggle.isChecked() && !await note.innerText() && await page.getByRole("switch", { name: `${t("new.lock")} Pro` }).count() === 1 && await page.locator("dialog[open]").count() === 1);
   await $("#new-channel-name").fill("secret-trip");
-  await $("#new-kind-open").focus(); await page.keyboard.press("ArrowDown"); // as with a keyboard
-  const says = await note.innerText();
-  check(`${what}: picked with the keyboard, it says what it protects and whose it is, and no more`, await $("#new-kind-locked").isChecked() && says.replace(/\s+/g, " ").trim() === `${t("new.kind.why")} ${t("e2e.unreviewed")} ${t("new.kind.plan")}` && !await note.locator("button, a").count(), says);
-  check(`${what}: the button says to a screen reader that it is off, and why`, await until(async () => { const tree = await submit.ariaSnapshot(); return tree.includes("[disabled]"); }) && await submit.evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent) === `${t("new.kind.why")}${t("e2e.unreviewed")}${t("new.kind.plan")}` && await page.getByRole("status").filter({ hasText: "Pro" }).count() === 1);
-  await $("#new-channel-name").press("Enter"); await submit.click({ force: true });
-  check(`${what}: neither Enter nor a press makes anything`, await $("#new-sheet").isVisible() && await page.evaluate(() => document.activeElement.id) === "new-channel-submit" && !call("POST", "/rest/v1/channels").length && !call("POST", "/rest/v1/rpc/e2e_create_channel").length);
+  await toggle.focus(); await page.keyboard.press("Space"); // as with a keyboard
+  check(`${what}: pressed with the keyboard, it stays off and says whose it is, and no more`, await until(async () => await flat() === t("new.kind.plan")) && !await toggle.isChecked() && !await note.locator("button, a").count(), [await flat(), await toggle.isChecked()]);
+  check(`${what}: a screen reader is told, at once and on the switch`, await toggle.evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent) === t("new.kind.plan") && await page.getByRole("status").filter({ hasText: "Pro" }).count() === 1);
+  await $("#new-channel-kind label").click();
+  check(`${what}: nor does a press on its row turn it on`, !await toggle.isChecked() && !call("POST", "/rest/v1/rpc/e2e_create_channel").length);
   check(`${what}: nothing sticks out sideways`, !(await wide()).length, await wide());
-  if (options.hasTouch) await fits(b, `${what}: a new channel`, "#new-sheet", ".kind", "#new-channel-submit", "#new-channel-name");
-  await sweeper(b, size, ["light", "dark"])("🔒 without the plan", "#new-sheet", ["#new-kind-plan", "#new-kind-note .fix"]);
+  if (options.hasTouch) await fits(b, `${what}: a new channel`, "#new-sheet", "#new-channel-kind label", "#new-channel-submit", "#new-channel-name");
+  await sweeper(b, size, ["light", "dark"])("🔒 without the plan", "#new-sheet", ["#new-kind-plan", "#new-kind-note .lock-plan p"]);
   check(`${what}: none of the code for the encryption was loaded`, !files.length, files);
-  await $("#new-kind-open").check();
-  check(`${what}: back to a normal one, with the name`, !await note.innerText() && await submit.getAttribute("aria-disabled") === "false" && await $("#new-channel-name").inputValue() === "secret-trip" && await $("#new-channel-bots").isVisible());
   // On the plan now, in the same page.
   await $("#new-sheet .sheet-close").click(); access(true, true); await openNew(b);
-  check(`${what}: with the plan since: the way to the keys, and Pro isn't written there`, await until(() => $("#new-kind-keys").isVisible()) && await $("#new-kind-plan").isHidden() && await $("#new-kind-keys").innerText() === t("new.kind.keys"));
-  await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click();
+  check(`${what}: with the plan since: Pro isn't written there`, await until(() => $("#new-kind-plan").isHidden()) && !await toggle.isChecked() && !await note.innerText());
+  await $("#new-channel-name").fill("secret-trip"); await toggle.click();
   check(`${what}: where keys are made it says that nobody outside has reviewed this, and nothing of a trial`, (await $("#e2e-body").innerText()).includes(t("e2e.unreviewed")) && !/試用|trial/i.test(await $("#e2e-sheet").innerText()));
   await makeKeys(b); await chosen(b, "secret-trip");
-  // Who may make one is told as well: under the kind that is picked, small and without a box.
-  const plain = note.locator("p.help");
-  check(`${what}: with keys and 🔒 picked: the same there, and nothing else`, (await note.innerText()).trim() === t("e2e.unreviewed") && await plain.isVisible() && await plain.evaluate((n) => getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(n).color === getComputedStyle(document.querySelector(".kind .help")).color), await note.innerText());
+  const limits = ["new.lock.sealed", "new.lock.sees", "new.lock.bots", "new.lock.code", "e2e.unreviewed"].map(t);
+  check(`${what}: with keys and the switch on: every limit, and nothing of plans`, (await note.locator("li").allInnerTexts()).join("|") === limits.join("|") && !await note.locator(".lock-plan").count() && await $("#new-channel-bots").isHidden(), await note.innerText());
   check(`${what}: that fits as well`, !(await wide()).length, await wide());
-  await sweeper(b, size, ["light", "dark"])("🔒 with the plan", "#new-sheet", ["#new-kind-note .help"]);
+  if (options.hasTouch) await fits(b, `${what}: a new 🔒 channel`, "#new-sheet", "#new-channel-kind label", "#new-channel-submit", "#new-channel-name");
+  await sweeper(b, size, ["light", "dark"])("🔒 with the plan", "#new-sheet", ["#new-kind-note li"]);
+  await toggle.click();
+  check(`${what}: turned off: a normal one, with the name`, !await note.innerText() && !await toggle.isChecked() && await $("#new-channel-name").inputValue() === "secret-trip" && await $("#new-channel-bots").isVisible());
+  await toggle.click();
   await makesIt(b, "secret-trip", what);
   // And over again: what is there goes on.
   access(false, true); await page.reload(); await drawn(b); await $("#e2e-note").waitFor({ state: "hidden" });
@@ -4350,15 +4351,43 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   check(`${what}: the plan over: writing in the 🔒 channel goes on, encrypted`, !!sent && !sent.body && await until(async () => (await $("#messages").innerText()).includes("still here")) && await $("#e2e-note").isHidden(), sent);
   await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await page.waitForLoadState("networkidle"); // now as the server has it
   check(`${what}: ... and is read again from what was sent`, (await $("#messages").innerText()).includes("still here"), await $("#messages").innerText());
-  await openNew(b); await $("#new-kind-plan").waitFor(); await $("#new-kind-locked").check();
-  check(`${what}: the plan over: no new ones, and that what they have stays`, (await note.innerText()).includes(t("new.kind.kept")) && await submit.getAttribute("aria-disabled") === "true" && await $("#new-kind-keys").isHidden(), await note.innerText());
+  await openNew(b); await $("#new-kind-plan").waitFor(); await toggle.click();
+  check(`${what}: the plan over: no new ones, and that what they have stays`, await until(async () => (await note.innerText()).includes(t("new.kind.kept"))) && !await toggle.isChecked() && await $("#e2e-sheet").isHidden(), await note.innerText());
   check(`${what}: that fits too`, !(await wide()).length, await wide());
+});
+// The plan ends between the opening of the sheet and the press: refused, and nothing else is made of it.
+// A normal channel that is made: the fake server answers with its row.
+const MAKES = (p, req) => { if (req.method() !== "POST" || !new URL(req.url()).pathname.endsWith("/rest/v1/channels")) return answer(p, req); const row = { id: "made1", hop_limit: 10, e2e: null, ...req.postDataJSON() }; p.tables.channels.push(row); return [201, [row]]; };
+for (const [size, options] of [["phone", LOCK], ["desktop", WIDE]]) await part(`🔒 refused when sent, ${size}`, { ...options, answers: MAKES, fine: /Failed to load resource: .* status of 403/ }, async (b) => {
+  const { $, p, call } = b, what = `🔒 refused when sent, ${size}`, toggle = $("#new-kind-locked"), note = $("#new-kind-note"), msg = $("#new-channel-msg");
+  lockable(p); p.hub["/owner/plan"] = () => PLAN;
+  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await toggle.click(); await makeKeys(b); await chosen(b, "secret-trip");
+  p.rpc.e2e_create_channel = () => [403, { code: "42501", message: "e2e_plan: opening a 🔒 channel needs a plan that has them" }];
+  const asked = () => call("POST", "/rest/v1/rpc/e2e_create_channel").length;
+  const stays = async () => await $("#new-sheet").isVisible() && await toggle.isChecked() && await $("#new-channel-name").inputValue() === "secret-trip";
+  await $("#new-channel-submit").click();
+  check(`${what}: why, the name kept, and the switch still on`, await until(async () => (await msg.innerText()).includes(zhHant.text["err.e2e.plan"])) && await stays() && (await note.innerText()).includes(zhHant.text["new.kind.kept"]), [await msg.innerText(), await note.innerText()]);
+  const button = note.getByRole("button", { name: zhHant.text["plan.open"] });
+  check(`${what}: with limits on, the way to the plans is there, large enough for a finger`, await button.isVisible() && (await button.boundingBox()).height >= 44);
+  const ready = () => until(() => $("#new-channel-submit").isEnabled());
+  await $("#new-channel-submit").click(); await until(() => asked() === 2); await ready(); await $("#new-channel-name").press("Enter"); await until(() => asked() === 3); await ready();
+  check(`${what}: sent again and again, it asks for a 🔒 one each time and never for a normal one`, asked() === 3 && !call("POST", "/rest/v1/channels").length && await stays(), [asked(), call("POST", "/rest/v1/channels").length]);
+  if (options.hasTouch) await fits(b, `${what}: a new channel`, "#new-sheet", "#new-channel-kind label", ".lock-plan button", "#new-channel-submit", "#new-channel-name");
+  await shot(b, `refused-${size}`);
+  const seen = b.page.viewportSize(); await b.page.setViewportSize({ width: seen.width, height: 480 });
+  const box = await $("#new-channel-kind").evaluate((n) => [n.scrollHeight, n.clientHeight]);
+  check(`${what}: on a screen too low for it all, the words under the switch aren't cut off`, box[0] <= box[1] + 1, box);
+  await b.page.setViewportSize(seen);
+  await toggle.click();
+  check(`${what}: turned off by the person: a normal one, with the name`, !await toggle.isChecked() && !await msg.innerText() && await $("#new-channel-name").inputValue() === "secret-trip");
+  await $("#new-channel-submit").click();
+  check(`${what}: ... and then it is made`, await until(() => call("POST", "/rest/v1/channels").length === 1) && asked() === 3);
 });
 // Something of 🔒 can't be read, and is tried again: with a keyboard, first in vain.
 const NO_READ = (p, req) => p.down && new URL(req.url()).pathname.endsWith(`/${p.down}`) ? [500, { message: "internal error" }] : answer(p, req);
 for (const [size, options, words] of [["phone", LOCK, zhHant], ["desktop, in English", { ...WIDE, locale: "en-US" }, en]]) await part(`🔒 tried again, ${size}`, { ...options, answers: NO_READ, fine: /Failed to load resource: .* status of 500/ }, async (b) => {
   const { page, $, p } = b, t = (k) => words.text[k], button = $("#e2e-note button"), at = () => page.evaluate(() => document.activeElement.outerHTML.slice(0, 160)), on = (loc) => loc.evaluate((n) => n === document.activeElement);
-  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", `🔒 tried again, ${size}`);
+  lockable(p); await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", `🔒 tried again, ${size}`);
   const T = p.tables; T.channels = T.channels.filter((c) => c.name === "secret-trip");
   for (const [down, bar, still] of [["e2e_access", "e2e.bar.unloaded", "e2e.still"], ["e2e_states", "e2e.bar.failed", "e2e.state.still"]]) {
     const what = `🔒 tried again, ${size}, ${down}`, says = t(still).split("{why}")[0];
@@ -4382,7 +4411,7 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   const wide = (within) => page.evaluate((s) => [document.documentElement, ...document.querySelectorAll(`${s}, ${s} *`)].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline" && !n.closest(".face")).map((n) => n.id || n.className || n.tagName), within);
   lockable(p); p.tables.workspace_members.push(...[[MEI, "Mei"], [BO, "Bo"], [KAI, "Kai"]].map(([user_id, display_name]) => ({ user_id, workspace_id: WS, role: "member", display_name })));
   p.joinable = [U, MEI, KAI];
-  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-keys").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
+  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
   // Mei and Bo have keys, Kai has none; Bo isn't on a plan.
   for (const id of [MEI, BO]) p.tables.e2e_identities.push({ id: `i-${id}`, user_id: id, retired_at: null, created_at: iso(), ...await page.evaluate(async (id) => { const { identity } = await (await import(performance.getEntriesByType("resource").find((r) => r.name.endsWith("/e2e/e2e.js")).name)).createIdentity({ id, kind: "person" }); return { enc: identity.contact.enc, sig: identity.contact.sig }; }, id) });
   await $("#channel-gear").click(); await toRoom(b, "people"); await $("#e2e-sole").scrollIntoViewIfNeeded();
