@@ -602,7 +602,7 @@ for (const link of ["told", "t="]) { // The same when the page has only just bee
 }
 { // The first answer is an error, so whether there are threads is not known yet.
   const down = () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } });
-  const load = async (more = {}) => { let real; const P = await page({ ...more, before: (D) => { real = D.rpc.channel_threads; D.rpc.channel_threads = down; }, hash: (D) => `c=${ONE}&t=${D.root.id}` }); await P.readNow(); return Object.assign(P, { up: async (f = real) => { P.D.rpc.channel_threads = f; await P.readNow(); await wait(100); } }); };
+  const load = async (more = {}) => { let real; const P = await page({ hash: (D) => `c=${ONE}&t=${D.root.id}`, ...more, before: (D) => { real = D.rpc.channel_threads; D.rpc.channel_threads = down; } }); await P.readNow(); return Object.assign(P, { up: async (f = real) => { P.D.rpc.channel_threads = f; await P.readNow(); await wait(100); } }); };
   console.error = () => {};
   let P = await load(), link = `#c=${ONE}&t=${P.D.root.id}`;
   check("a link to a thread, and the first read of threads fails: the address keeps it", !P.pane() && P.S.threadsOn === undefined && P.channel().includes("in the channel") && P.w.location.hash === link, P.w.location.hash);
@@ -620,6 +620,14 @@ for (const link of ["told", "t="]) { // The same when the page has only just bee
   check("they opened the side bar of a phone meanwhile: it stays, and no thread comes over it", !P.pane() && P.w.document.body.matches(".menu-open") && P.w.location.hash === `#c=${ONE}`, [P.pane()?.thread, P.w.document.body.className]);
   P = await load(); P.$("channel-gear").click(); await wait(50); const sheet = P.$("channel-sheet").open; await P.up();
   check("or the settings of the channel: no thread opens under them", sheet && P.$("channel-sheet").open && !P.pane() && P.w.location.hash === `#c=${ONE}`, [sheet, P.pane()?.thread, P.w.location.hash]);
+  for (const wide of [true, false]) {
+    P = await load({ wide }); P.$("channel-gear").click(); await wait(50); if (!wide) { P.$("channel-nav").querySelector("button").click(); await wait(50); }
+    const steps = P.w.history.state?.room; await P.up();
+    const at = []; for (let i = 0; i < steps; i++) { P.w.history.back(); await wait(150); at.push(P.pane()?.thread ?? P.w.location.hash); }
+    check(`and none when Back closes them${wide ? "" : " page by page (phone)"}`, steps === (wide ? 1 : 2) && !P.$("channel-sheet").open && at.every((x) => x === `#c=${ONE}`), [steps, P.$("channel-sheet").open, at]);
+  }
+  P = await load(); await P.up(); P.$("thread-close").click(); await wait(100); P.$("channel-gear").click(); await wait(50); P.w.location.hash = `#c=${ONE}&t=${P.D.other.id}`; await until(() => P.pane()); await wait(100);
+  check("a link that is followed with the settings open still opens its thread", !P.$("channel-sheet").open && P.pane()?.thread === P.D.other.id, [P.$("channel-sheet").open, P.pane()?.thread, P.w.location.hash]);
   P = await load(); P.$("channels").querySelector(`[data-id="${ONE}"]`).click(); await wait(50); const chosen = P.w.location.hash; await P.up();
   check("or chose the same channel in the list: they want the channel", chosen === `#c=${ONE}` && !P.pane() && P.w.location.hash === chosen, [chosen, P.pane()?.thread]);
   P = await load(); P.S.refreshedAt = 0; P.tick(); await wait(500); // everything is read once more, and threads fail again

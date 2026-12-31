@@ -2756,6 +2756,7 @@ const roomDepth = () => !$("channel-sheet").open ? 0 : 1 + (UNDER[room.page] ? 1
 function keepSteps() {
   const want = roomDepth(), by = want - roomSteps;
   if (by < 0) { roomSteps = want; roomLeaving = true; history.go(by); }
+  if (!roomSteps && want) history.replaceState({ ...history.state, under: true }, ""); // where Back leads, unlike a link that is followed meanwhile
   while (roomSteps < want) history.pushState({ ...history.state, room: ++roomSteps }, "");
 }
 // Before the page is loaded again: closing a file or the settings would go back, and that calls the loading off.
@@ -2763,9 +2764,10 @@ function dropSteps() { if (history.state) history.replaceState(null, ""); roomSt
 function roomPopped() {
   const at = history.state?.room ?? 0, sheet = $("channel-sheet");
   if (roomLeaving && stepLeaving && at > roomSteps) return; // only the step of a file beside it is out yet: ours are still on their way
-  if (roomLeaving && S.session) setAddress(S.channelId); // the step may be from before another channel was opened
-  roomLeaving = false;
   const back = at < roomSteps;
+  // The step may be from before another channel was opened, or name a thread that is not waited for any more.
+  if ((roomLeaving || (back && (at || history.state?.under))) && S.session) setAddress(S.channelId);
+  roomLeaving = false;
   roomSteps = at;
   if (back && sheet.open) {
     const over = [...document.querySelectorAll(MODAL)].filter((d) => d !== sheet);
