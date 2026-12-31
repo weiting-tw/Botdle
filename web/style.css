@@ -1345,6 +1345,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* ---- account and settings ---- */
 #e2e-body h3 { margin: 0; font-size: 14px; font-weight: 550; } #e2e-body p { margin: 0; }
 #e2e-body { display: grid; gap: 16px; align-content: start; } #e2e-body > button.link-btn { justify-self: start; min-height: 44px; }
+#e2e-body:has(> .e2e-number) { gap: 12px; } #e2e-body > .check + .help { margin-top: -8px; } /* a long page: its last button is seen without scrolling at 800 px */
 .e2e-facts { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); }
 .e2e-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; } .e2e-facts .e2e-list + h3 { margin-top: 8px; }
 .e2e-code { display: grid; gap: 12px; justify-items: center; padding: 18px 12px; border-radius: 14px; background: var(--mist); }

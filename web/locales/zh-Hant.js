@@ -2012,6 +2012,7 @@ export default {
     "e2e.compare.out": "**{who}** 會一起移除，因為還留著現在這把鑰匙。",
     "e2e.compare.next": "**{who}** 也換過鑰匙，下一步要核對。都做完才會一起換。",
     "e2e.compare.absent": "**{who}** 已經不在名單裡，要再加請從「加入成員」重新選。",
+    "e2e.rest.out": "**{who}** 會移除，因為還留著現在這把鑰匙。",
     "e2e.rest.put": "**{who}** 核對過了，會一起換成新鑰匙。",
     "e2e.rest.go": "換新鑰匙",
     "e2e.rest.failed": "沒有換成：{why}",

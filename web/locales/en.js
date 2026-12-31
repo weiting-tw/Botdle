@@ -2012,6 +2012,7 @@ export default {
     "e2e.compare.out": "This also removes **{who}**, who could still use the current key.",
     "e2e.compare.next": "The keys of **{who}** have changed too. You compare them next, and then all of it changes together.",
     "e2e.compare.absent": "No longer on the list: **{who}**. To add them back, pick them again under “Add members”.",
+    "e2e.rest.out": "This removes **{who}**, who could still use the current key.",
     "e2e.rest.put": "Compared, and getting new keys at the same time: **{who}**.",
     "e2e.rest.go": "Change the key",
     "e2e.rest.failed": "Not changed: {why}",

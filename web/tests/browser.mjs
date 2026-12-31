@@ -4470,6 +4470,7 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   const anew_ = await $("#e2e-body").innerText();
   check(`${what}: another one leaves meanwhile: nothing is sent, and the page is drawn anew`, listOf(p).length === 5 && anew_.includes(t("e2e.confirm.anew")) && anew_.includes("Lin") && anew_.includes(t("e2e.compare.again", { who: "Bo" })), anew_);
   check(`${what}: that fits too`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 compared, drawn anew", "#e2e-sheet", [".warn-box", ".primary"]); await pictures("several-anew");
+  if (size === "desktop") check(`${what}: all of it is seen without scrolling`, await page.evaluate(() => { const body = document.querySelector("#e2e-body"), last = body.lastElementChild.getBoundingClientRect(); return body.scrollHeight <= body.clientHeight && last.bottom <= body.getBoundingClientRect().bottom; }), await page.evaluate(() => { const b = document.querySelector("#e2e-body"); return [b.scrollHeight, b.clientHeight]; }));
   await go.click();
   check(`${what}: one change: three are out, one is in with the new keys`, await until(() => listOf(p).length === 2) && listOf(p).some((m) => m.id === BO && m.enc === anew.contact.enc) && p.tables.e2e_channels.at(-1).epoch === 6, listOf(p).map((m) => m.id));
   await $("#e2e-body .e2e-code code").waitFor(); await $("#e2e-sheet .sheet-close").click(); await $("#e2e-sheet").waitFor({ state: "hidden" });
@@ -4477,7 +4478,8 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   await hasKeys(p, BO); await whoCan(b); await $(".e2e-pick .member", { hasText: "Bo" }).locator("button").click(); await until(() => go.isEnabled());
   leavesWorkspace(p, BO); await go.click(); await until(async () => !await $(".e2e-number").count());
   const rest = await $("#e2e-body").innerText();
-  check(`${what}: whoever is compared leaves: what is left to do is said, and nothing is sent`, listOf(p).length === 2 && rest.includes(t("e2e.compare.out", { who: "Bo" })), rest);
+  check(`${what}: whoever is compared leaves: what is left to do is said, and nothing is sent`, listOf(p).length === 2 && rest.includes(t("e2e.rest.out", { who: "Bo" })), rest);
+  check(`${what}: and nothing about the step before is over it`, !await $("#toast").isVisible());
   check(`${what}: and that fits`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 nobody left to compare", "#e2e-sheet", [".warn-box", ".primary"]); await pictures("several-rest");
   await go.click(); check(`${what}: and it can be done`, await until(() => listOf(p).length === 1) && await until(async () => !await $("#e2e-sheet").isVisible()), listOf(p).map((m) => m.id));
 });

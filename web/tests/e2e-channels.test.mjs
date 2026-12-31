@@ -641,10 +641,10 @@ $("e2e-sheet").close();
     // Taken out instead of compared: that question is about a list as well.
     await letIn(await comes(CY)); await letIn(await comes(ED)); di5 = await otherKeys(DI); await open(); await takesOut("Cy"); await yes(() => $("e2e-sheet").open); await numberIs(di5); await ready(); wire.length = 0;
     quietly(ED); await press("先移出"); await until(() => $("ask").open); $("ask-yes").click(); await anew();
-    check("... the same for who is taken out as they can't be compared now", !changes() && list() === "Bo,Cy,Di,Ed,me" && page().includes("Cy、Di、Ed 會一起移除") && page().includes("名單剛剛變了"), `${changes()} ${list()} ${page()}`);
+    check("... the same for who is taken out as they can't be compared now", !changes() && list() === "Bo,Cy,Di,Ed,me" && page().includes("Cy、Di、Ed 會移除") && page().includes("名單剛剛變了"), `${changes()} ${list()} ${page()}`);
     // Meanwhile someone else takes out Di, who is on the page, and Ed. Cy still is to go.
     $("e2e-sheet").close(); await open(); await takesOut("Cy"); await yes(() => $("e2e-sheet").open); await numberIs(di5); await ready(); await theirs({ out: [DI, ED] }); await press("一樣"); await until(() => page().includes("已經不在名單裡"));
-    check("whoever is compared is taken out by someone else: nothing is sent, they don't come back, and what is left is said", !changes() && list() === "Bo,Cy,me" && !$("e2e-body").querySelector(".e2e-number") && page().includes("Di 已經不在名單裡") && page().includes("Cy 會一起移除"), `${changes()} ${list()} ${page()}`);
+    check("whoever is compared is taken out by someone else: nothing is sent, they don't come back, and what is left is said", !changes() && list() === "Bo,Cy,me" && !$("e2e-body").querySelector(".e2e-number") && page().includes("Di 已經不在名單裡") && page().includes("Cy 會移除"), `${changes()} ${list()} ${page()}`);
     await press("換新鑰匙"); await until(() => changes()); await wait(200);
     check("... and that can be done, and the window closes", changes() === 1 && list() === "Bo,me" && !$("e2e-sheet").open, `${changes()} ${list()} ${page()}`); $("e2e-sheet").close();
 
@@ -657,7 +657,7 @@ $("e2e-sheet").close();
 
     // Whoever is compared leaves the workspace.
     di5 = await otherKeys(DI); await open(); await pick("Di"); await numberIs(di5); await ready(); wire.length = 0; quietly(DI); await press("一樣"); await until(() => S.secret.page === "room_rest");
-    check("whoever is compared leaves the workspace: nothing is sent, and it says that they are removed", !changes() && list() === "Bo,Di,me" && page().includes("Di 會一起移除"), `${changes()} ${list()} ${page()}`);
+    check("whoever is compared leaves the workspace: nothing is sent, and it says that they are removed", !changes() && list() === "Bo,Di,me" && page().includes("Di 會移除"), `${changes()} ${list()} ${page()}`);
     await press("換新鑰匙"); await until(() => changes()); await wait(200); check("... and that can be done", list() === "Bo,me", list());
     // Someone else takes out another member, and nobody else is out of date.
     const ed6 = await comes(ED); await letIn(await comes(CY)); await open(); await pick("Ed"); await numberIs(ed6); await ready(); await theirs({ out: [CY] }); await press("一樣"); await anew();
@@ -675,7 +675,53 @@ $("e2e-sheet").close();
     cyHas(cy6); await theirs({ out: [DI] }); cyHas(cy7); await rooms.sync(HOUSE); wire.length = 0; await press("一樣，下一位"); await until(() => page().includes("Di 換過鑰匙")); await ready(); await press("一樣"); await anew();
     check("the next one was taken out before their page came: they don't come back either", !changes() && S.secret.page === "room_rest" && page().includes("Di 已經不在名單裡"), `${changes()} ${S.secret.page} ${page()}`); $("e2e-sheet").close(); await letIn(cy7);
 
-    await rooms.alter(HOUSE, { out: [BO, CY] }); await letIn(await comes(DI)); kept.keys.delete(BO); for (const k of [...kept.rooms.keys()]) if (k.startsWith(BO)) kept.rooms.delete(k);
+    // The question is open, and the list changes under it: after the yes it is asked again, by what is true then.
+    const atTitle = () => document.activeElement === $("e2e-title"), answers = async () => { $("ask-yes").click(); await wait(); await until(() => $("ask").open || changes() || !$("toast").hidden); await wait(); };
+    const fresh = async () => { $("e2e-sheet").close(); await rooms.sync(HOUSE); const old = [CY, DI, ED].filter((id) => rooms.roster(HOUSE).some((m) => m.id === id)); if (old.length) await rooms.alter(HOUSE, { out: old }); for (const id of [CY, DI, ED]) { quietly(id); await letIn(await comes(id), id === DI); } $("toast").hidden = true; await open(); };
+    await rooms.alter(HOUSE, { out: [CY] }); await fresh(); await takesOut("Cy"); quietly(ED); await answers();
+    check("someone leaves while the question is open: nothing is sent, and it is asked again with them in it", !changes() && $("ask").open && asked().includes("Cy、Ed 移出頻道") && asked().includes("名單剛剛變了"), `${changes()} ${asked()}`);
+    await answers(); await wait(200); check("... and after that yes both are out, in one change", changes() === 1 && list() === "Bo,Di,me", `${changes()} ${list()}`);
+    await fresh(); await takesOut("Cy"); await theirs({ out: [ED] }); await answers();
+    check("another manager changes the list while the question is open: nothing is sent, and it is asked again", !changes() && $("ask").open && asked().includes("Cy") && asked().includes("名單剛剛變了") && list() === "Bo,Cy,Di,me", `${changes()} ${list()} ${asked()}`);
+    $("ask-no").click(); await wait(150); check("... and a no then changes nothing", !changes() && list() === "Bo,Cy,Di,me", list());
+    // Their change comes while it is looked at after the yes: the list that is sent is the one the question was about, or none.
+    await fresh(); await takesOut("Cy"); { let go; server.slow.e2e_outdated = new Promise((ok) => { go = ok; }); wire.length = 0; $("ask-yes").click(); await until(() => wire.some(([n]) => n === "e2e_outdated"));
+      await bos.sync(HOUSE); await bos.alter(HOUSE, { out: [ED] }); await rooms.sync(HOUSE); wire.length = 0; server.slow = {}; go(); await until(() => !$("toast").hidden || changes()); await wait(200); }
+    check("... also when it comes while the list is looked at: nothing is sent", !changes() && list() === "Bo,Cy,Di,me" && $("toast").textContent.includes("名單剛剛變了"), `${changes()} ${list()} ${$("toast").textContent}`);
+    await fresh(); await takesOut("Cy"); await theirs({ out: [CY] }); await answers();
+    check("someone else takes out the same one: it is said, and nothing is asked or sent", !changes() && !$("ask").open && $("toast").textContent.includes("名單剛剛變了"), `${changes()} ${$("toast").textContent}`);
+
+    // Picked, and then they have other keys once more, before it is known who goes with it.
+    await fresh(); await otherKeys(DI); await open(); { let go; server.slow.e2e_outdated = new Promise((ok) => { go = ok; }); wire.length = 0; await pick("Di"); await until(() => wire.some(([n]) => n === "e2e_outdated")); const last = await make(DI, "person"); has(last); server.slow = {}; go();
+      check("picked, and they have other keys once more: the numbers are those of the newest keys", await numberIs(last) && page().includes("名單剛剛變了") && atTitle() && !changes(), page());
+      await ready(); wire.length = 0; button("一樣，換新鑰匙", $("e2e-body")).focus(); await press("一樣，換新鑰匙"); await until(() => S.secret.page === "room_code_show");
+      check("... and with these it goes through", changes() === 1 && rooms.roster(HOUSE).find((m) => m.id === DI)?.enc === last.contact.enc, `${changes()} ${page()}`);
+      check("... then the code is there, and the keyboard is at its title", S.secret.page === "room_code_show" && atTitle(), S.secret.page);
+      // Someone who was compared twice is in the list once, with the later keys.
+      const [one, two] = [await otherKeys(DI), await otherKeys(DI)], digits = e2e.safetyNumber(await e2e.fingerprint(one.contact)), job = await S.secret.along(HOUSE, {});
+      wire.length = 0; S.secret.show("room_compare", two.contact, { ...job, next: [], put: [{ contact: one.contact, manage: true, digits, was: true }], manage: true, again: true }); await numberIs(two); await ready(); await press("一樣"); await until(() => changes() || page().includes("沒有加入")); await wait(200);
+      check("compared twice: the later keys take the place of the earlier ones", changes() === 1 && rooms.roster(HOUSE).filter((m) => m.id === DI).map((m) => m.enc).join() === two.contact.enc, `${changes()} ${page()}`); }
+
+    // On to the next one: the keyboard goes to the top of the new page.
+    await fresh(); await otherKeys(CY); await otherKeys(DI); await open(); await pick("Cy"); await ready(); button("一樣，下一位", $("e2e-body")).focus(); await press("一樣，下一位"); await until(() => page().includes("Di 換過鑰匙"));
+    check("on to the next one: the keyboard is at the title", atTitle(), document.activeElement?.outerHTML.slice(0, 80));
+
+    // A manager was compared, and then someone else takes them out and they leave: no name is left, but that they managed is said.
+    await fresh(); const di7 = await otherKeys(DI); await open(); await pick("Di"); await numberIs(di7); await ready(); await theirs({ out: [DI] }); quietly(DI); await read(true); await press("一樣"); await until(() => page().includes("已經不在名單裡"));
+    check("who was compared was a manager and has no name any more: they are counted as one", page().includes("已離開的 1 位成員（管理者 1 位） 已經不在名單裡"), page());
+
+    // The list was changed a moment earlier, and this page hears of it only from the server's refusal.
+    await fresh(); await rooms.alter(HOUSE, { out: [ED] }); quietly(ED); const ed8 = await comes(ED); await open(); await pick("Ed"); await numberIs(ed8); await ready(); wire.length = 0;
+    { let go; server.slow.e2e_grant = new Promise((ok) => { go = ok; }); await press("一樣"); await until(() => changes()); server.slow = {}; await bos.sync(HOUSE); await bos.alter(HOUSE, { out: [CY] }); go(); await anew(); }
+    check("the server says that someone else was first: the page is shown anew, by the new list", page().includes("名單剛剛變了") && await numberIs(ed8) && list() === "Bo,Di,me", `${list()} ${page()}`);
+    await ready(); await press("一樣"); await until(() => list() === "Bo,Di,Ed,me"); check("... and once more it goes through", list() === "Bo,Di,Ed,me", list());
+
+    // What is left to do stays on the page while the rest is drawn again.
+    await fresh(); const di8 = await otherKeys(DI); await open(); await pick("Di"); await numberIs(di8); quietly(DI); $("toast").textContent = "before"; $("toast").hidden = false; await press("一樣"); await until(() => S.secret.page === "room_rest"); const kept_ = $("e2e-body").firstElementChild, said = page(); let threw = ""; try { S.secret.redraw(); } catch (e) { threw = e.message; }
+    check("what is left to do stays when the page is drawn again", !threw && S.secret.page === "room_rest" && $("e2e-body").firstElementChild === kept_ && page() === said && said.includes("Di 會移除"), `${threw} ${page()}`);
+    check("... and nothing about the step before is over it", $("toast").hidden, $("toast").textContent); $("e2e-sheet").close();
+
+    await rooms.alter(HOUSE, { out: rooms.roster(HOUSE).filter((m) => m.id !== ME).map((m) => m.id) }); await letIn(await comes(DI)); kept.keys.delete(BO); for (const k of [...kept.rooms.keys()]) if (k.startsWith(BO)) kept.rooms.delete(k);
     T.workspace_members = T.workspace_members.filter((m) => ![BO, CY, ED].includes(m.user_id)); S.secret.outdated = null; await open();
   }
 

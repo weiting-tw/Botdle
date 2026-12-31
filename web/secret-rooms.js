@@ -15,6 +15,8 @@ export const WHY = {
 // Why bots can't be added, when it is the same for all of them.
 const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.botnokeys": "e2e.add.botnokeys.all", "e2e.add.mcp": "e2e.add.mcp.all" };
 const line = (el, k, values) => el("p", {}, parts(k, values));
+// Who was compared before, and who is now: in place of an earlier one with the same ref.
+const withCur = (put, cur) => cur ? [...put.filter((x) => refOf(x.contact) !== refOf(cur.contact)), cur] : put;
 
 export const roomPages = {
   get rooms() { return this.over ? null : this.vault.rooms; },
@@ -107,7 +109,7 @@ export const roomPages = {
     const rest = (m) => ![...out, ...compared.map((x) => x.contact), ...(now ? [now.contact] : [])].some(same(m));
     return { gone: out, put: compared, cur: now, out: [...out, ...left.filter(rest)], next: anew.filter((x) => rest(x.contact)), listed, read,
       marks: read && JSON.stringify([left.map(refOf), anew.map(({ contact }) => [refOf(contact), contact.enc, contact.sig])]),
-      absent: [...put, ...(cur ? [cur] : [])].filter((x) => x.was && !here.some(same(x.contact))).map((x) => x.contact) };
+      absent: [...put, ...(cur ? [cur] : [])].filter((x) => x.was && !here.some(same(x.contact))).map((x) => ({ ...x.contact, manage: x.manage })) };
   },
   // Before anything is sent: is the list still the one the page was about, and are the same people out of date? If not, nothing
   // is sent, and the page is drawn by what is true now, for a person to look at again. button: once it is gone, so is the page.
@@ -116,16 +118,21 @@ export const roomPages = {
     const now = await this.along(id, job, cur, job.read);
     if (!button.isConnected) return false;
     if (this.status(id).state === "ready" && now.listed === job.listed && now.marks === job.marks) return true;
-    const { put, out, next: [next, ...rest], absent } = now, has = cur && this.rooms.roster(id).find((m) => refOf(m) === refOf(cur.contact));
+    this.drawNow(id, now, cur, job.again);
+    return false;
+  },
+  // The page by what is true now. cur: who was compared on it; with other keys than those by now, they are compared again first.
+  drawNow(id, now, cur, again) {
+    const { put, out, absent } = now, own = cur && now.next.find((x) => refOf(x.contact) === refOf(cur.contact)), next = own ?? now.next[0], has = cur && this.rooms.roster(id).find((m) => refOf(m) === refOf(cur.contact));
+    document.getElementById("toast").hidden = true; // about the step before, and over this page
     if (this.status(id).state !== "ready") this.drawAnew();
-    else if (now.cur) this.show("room_compare", cur.contact, { ...now, manage: cur.manage, again: job.again, anew: true });
-    else if (next) this.show("room_compare", next.contact, { ...now, next: rest, manage: next.manage, again: true, anew: true });
+    else if (now.cur) this.show("room_compare", cur.contact, { ...now, manage: cur.manage, again, anew: true });
+    else if (next) this.show("room_compare", next.contact, { ...now, next: now.next.filter((x) => x !== next), manage: (own ? cur : next).manage, again: true, anew: true });
     else if (out.length || put.length) this.show("room_rest", now);
     else if (absent.length) this.show("room_add", now);
     else if (has?.enc === cur?.contact.enc && has) this.show("room_code_show", [cur.contact]); // it was done after all
     else { this.closeSheet("e2e-sheet"); this.toast(t("e2e.confirm.anew"), 6000); }
     this.heading.focus(); this.changed();
-    return false;
   },
   // Over a page that was drawn anew.
   anewBox({ absent }) {
@@ -133,15 +140,23 @@ export const roomPages = {
   },
   async removeMember(id, m) {
     if (this.asks) return; // pressed again meanwhile
-    this.asks = true;
-    const job = await this.along(id, { gone: [m] }).finally(() => { this.asks = false; });
-    if (this.over) return;
-    if (!job.gone.length) { this.toast(t("e2e.confirm.anew"), 6000); this.changed(); return; } // someone else was first
-    const [next, ...rest] = job.next, who = this.whoAll(job.out);
-    if (!await this.ask(t("e2e.remove.ask", { who }), [t("e2e.remove.text"), ...(next ? [t("e2e.remove.next", { who: this.whoAll(job.next.map((x) => x.contact)) })] : [])],
-      t(next ? "e2e.remove.go" : "members.remove"), false)) return;
+    const failed = (e) => { this.toast(t("members.remove.failed", { why: this.friendly(e) }), 6000); this.changed(); };
+    let job = null;
+    // After the yes the list is looked at once more. Is it another one than the question was about, it is asked again.
+    for (let asked = null; ; asked = job) {
+      this.asks = true;
+      try { if (asked) await this.rooms.sync(id); job = await this.along(id, { gone: [m] }, null, asked?.read); } catch (e) { failed(e); return; } finally { this.asks = false; }
+      if (this.over) return;
+      if (!job.gone.length || (asked && this.status(id).state !== "ready")) { this.toast(t("e2e.confirm.anew"), 6000); this.changed(); return; } // someone else was first
+      if (asked && job.listed === asked.listed && job.marks === asked.marks) break;
+      if (asked) this.changed();
+      const next = job.next.length;
+      if (!await this.ask(t("e2e.remove.ask", { who: this.whoAll(job.out) }), [...(asked ? [t("e2e.confirm.anew")] : []), t("e2e.remove.text"), ...(next ? [t("e2e.remove.next", { who: this.whoAll(job.next.map((x) => x.contact)) })] : [])],
+        t(next ? "e2e.remove.go" : "members.remove"), false)) return;
+    }
+    const [next, ...rest] = job.next;
     if (next) { this.room = id; this.openSheet("e2e-sheet"); this.show("room_compare", next.contact, { ...job, next: rest, manage: next.manage, again: true }); return; }
-    try { await this.finish(id, job); } catch (e) { this.toast(t("members.remove.failed", { why: this.friendly(e) }), 6000); this.changed(); }
+    try { await this.finish(id, job); } catch (e) { failed(e); }
   },
   // Everything in it as one change, and then it is said what was done.
   async finish(id, { out, put, listed }) {
@@ -151,7 +166,7 @@ export const roomPages = {
     this.toast([came.length ? t("e2e.added", { who: this.whoAll(came) }) : null, out.length ? t("e2e.removed", { who: this.whoAll(out) }) : null].filter(Boolean).join(t("e2e.and")));
     this.changed();
     if (this.room !== id || !this.sheet.open) return;
-    if (came.length) this.show("room_code_show", came); else this.closeSheet("e2e-sheet");
+    if (came.length) { this.show("room_code_show", came); this.heading.focus(); } else this.closeSheet("e2e-sheet");
   },
 
   // ---- adding someone ----
@@ -204,7 +219,12 @@ export const roomPages = {
     let digits = null;
     const { enc, sig, device, kind } = m, current = () => ({ contact: { id: m.id, kind, device, enc, sig }, manage: !!manage?.checked, digits, was: !!(here || job?.again) });
     const lookAlong = async () => {
-      job ??= { ...await this.along(id, {}, current()), listed }; // by the list that is on the page
+      if (!job) {
+        const now = await this.along(id, {}, current());
+        if (!go.isConnected) return;
+        if (!now.cur) { this.drawNow(id, now, current()); return; } // other keys again, or gone, since they were picked
+        job = { ...now, listed }; // by the list that is on the page
+      }
       more.replaceChildren(...[job.out.length ? el("p", { class: "warn-box" }, parts("e2e.compare.out", { who: this.whoAll(job.out) })) : null,
         job.next.length ? el("p", { class: "warn-box" }, parts("e2e.compare.next", { who: this.whoAll(job.next.map((x) => x.contact)) })) : null].filter(Boolean));
       go.textContent = t(job.next.length ? "e2e.compare.yes.next" : here ? "e2e.compare.yes.again" : "e2e.compare.yes");
@@ -215,7 +235,7 @@ export const roomPages = {
     // On to the next one, or everything at once. cur: who is on the page, unless they are to go.
     const goOn = async (done, cur, button) => {
       const [next, ...rest] = done.next;
-      if (next) this.show("room_compare", next.contact, { ...done, put: [...done.put, ...(cur ? [cur] : [])], next: rest, manage: next.manage, again: true, anew: false });
+      if (next) { this.show("room_compare", next.contact, { ...done, put: withCur(done.put, cur), next: rest, manage: next.manage, again: true, anew: false }); this.heading.focus(); }
       else await this.send(id, done, cur, button);
     };
     const skip = job?.again && el("button", { type: "button", class: "wide", onclick: async () => {
@@ -239,7 +259,7 @@ export const roomPages = {
     this.busy = true;
     try {
       if (!await this.unchanged(id, job, cur, button)) return;
-      try { await this.finish(id, { ...job, put: [...job.put, ...(cur ? [cur] : [])] }); }
+      try { await this.finish(id, { ...job, put: withCur(job.put, cur) }); }
       catch (e) { if (!e?.code || await this.unchanged(id, job, cur, button).catch(() => true)) throw e; }
     } finally { this.busy = false; }
   },
@@ -250,7 +270,7 @@ export const roomPages = {
       go.disabled = true; msg.textContent = "";
       try { await this.send(id, job, null, go); } catch (e) { msg.textContent = t("e2e.rest.failed", { why: this.friendly(e) }); go.disabled = false; }
     } }, t("e2e.rest.go"));
-    return [this.anewBox(job), job.out.length ? line(el, "e2e.compare.out", { who: this.whoAll(job.out) }) : null,
+    return [this.anewBox(job), job.out.length ? line(el, job.put.length ? "e2e.compare.out" : "e2e.rest.out", { who: this.whoAll(job.out) }) : null,
       job.put.length ? line(el, "e2e.rest.put", { who: this.whoAll(job.put.map((x) => x.contact)) }) : null, msg, go];
   },
 
