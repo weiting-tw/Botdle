@@ -4361,6 +4361,7 @@ await part("a bot taken out while its duty is typed", {}, async (b) => {
   await page.waitForLoadState("networkidle");
   check("taken out while its duty is typed: neither the half word nor an older one is sent", sent().length === 1, sent());
   await $("#bot-sheet .sheet-close").click();
+  check("closed: the keyboard is on the list's title, as its row is gone", await until(() => page.evaluate(() => document.activeElement.id === "channel-heading")), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   check("nor when its window is closed", sent().length === 1, sent());
   await toRoom(b, "limits"); await hops.fill("12"); await page.keyboard.press("Tab"); await until(() => sent().length === 2);
   await hops.click(); await page.keyboard.type("5");

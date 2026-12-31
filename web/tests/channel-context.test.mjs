@@ -214,7 +214,7 @@ toAdd(); await goes(() => $("channel-sheet").querySelector("#channel-main .sheet
 check("closed from a page further in: no step is left behind", !$("channel-sheet").open && step() === start, step());
 await gear(); toAdd(); { const all = T.channel_members; T.channel_members = [...all, { ...all.find((m) => m.agent_id === "a2"), id: "m9", agent_id: "a3" }]; await goes(reread);
   check("the last bot to add is added elsewhere meanwhile: the list, never an empty page", !$("channel-bots").hidden && title() === "# general" && step() === start + 1, `${title()} ${at()} ${step()}`); T.channel_members = all; await reread(); }
-head("jobs").focus(); head("jobs").click(); await wait(); { const all = T.channel_members; T.channel_members = all.filter((m) => m.agent_id !== "a2"); await reread(); $("bot-sheet").close(); await wait();
+head("jobs").focus(); head("jobs").click(); $("bot-tab-state").focus(); /* as a browser does when a window opens */ await wait(); { const all = T.channel_members; T.channel_members = all.filter((m) => m.agent_id !== "a2"); await reread(); $("bot-sheet").close(); await wait();
   check("a bot taken out while its window is open: closed, the keyboard is on the list's title", $("channel-sheet").open && !head("jobs").isConnected && at() === "channel-heading", at()); T.channel_members = all; await reread(); }
 await open("admin"); $("brief-edit").click(); field("goal").value = "寫到一半"; head("jobs").click(); await back(); await reread();
 check("a brief half written is still there after going to a bot and back", field("goal")?.value === "寫到一半", brief().textContent);
