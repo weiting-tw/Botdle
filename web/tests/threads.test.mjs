@@ -443,6 +443,55 @@ for (const [lang, words] of [["en", "The message this thread is about was just d
   await P.goToNews(ONE); await wait(100);
   check("beside the channel it hides nothing, and stays", P.pane()?.thread === D.root.id);
 }
+// What they do while it is still being looked up counts more than the notification. slow: the answers wait until go().
+const slow = (D) => { const real = D.rpc.channel_threads; let go, held = 0; const until = new Promise((r) => { go = r; }); D.rpc.channel_threads = async (x) => { held++; await until; return real(x); }; return { go, held: () => held }; };
+for (const wide of [true, false]) {
+  const on = wide ? "" : " (phone)", news = async (P) => { await P.arrive(P.D.say(ONE, 80, "come here", { thread_root_id: P.D.root.id, mentioned_people: [{ id: U }] })); const gate = slow(P.D), done = P.goToNews(ONE); await until(gate.held); return async () => { gate.go(); await done; await wait(100); }; };
+  const opens = async (what, before, meanwhile, ok) => {
+    const P = await page({ wide, touch: !wide }); await before(P);
+    const answer = await news(P); await meanwhile(P); await answer();
+    check(what + on, ok(P), [P.pane()?.thread, P.w.document.activeElement?.id, P.$("body").value, P.D.inserts]);
+  };
+  const box = (P) => P.$("body"), none = () => {}, stays = (P) => !P.pane() && P.w.document.activeElement === box(P);
+  await opens("a slow answer, and nothing done meanwhile: the thread opens", none, none, (P) => P.pane()?.thread === P.D.root.id);
+  await opens("a draft that was there and is not touched does not hold it up", (P) => P.type(box(P), "from before"), none, (P) => P.pane()?.thread === P.D.root.id && box(P).value === "from before");
+  await opens("they write in the channel meanwhile: no thread opens, and the keyboard stays", none, (P) => P.type(box(P), "hello wo"), (P) => stays(P) && box(P).value === "hello wo");
+  await opens("they go on with a draft: the same", (P) => P.type(box(P), "from"), (P) => P.type(box(P), "from before"), stays);
+  await opens("written and sent already: the same", (P) => box(P).focus(), async (P) => { P.type(box(P), "hello"); P.fire(P.$("composer"), "submit"); await wait(50); }, (P) => stays(P) && box(P).value === "" && P.D.inserts[0]?.body === "hello" && !P.D.inserts[0].thread_root_id);
+  await opens("they only went into the box: the same", none, (P) => box(P).focus(), stays);
+  await opens("they opened another thread meanwhile: that one stays", none, (P) => { P.openThread(P.D.other.id); }, (P) => P.pane()?.thread === P.D.other.id);
+  await opens("they opened one and closed it again: none opens", none, (P) => { P.openThread(P.D.other.id); P.$("thread-close").click(); }, (P) => !P.pane());
+}
+{ // The box can be used while the channel itself is still being read.
+  const P = await page({ hash: `c=${TWO}` }), { D, S, $, w } = P;
+  D.T.messages.push(D.say(ONE, 80, "come here", { thread_root_id: D.root.id, mentioned_people: [{ id: U }] }));
+  for (const link of ["told", `t=${D.root.id}`]) {
+    await P.openChannel(TWO); await wait(50);
+    const real = D.rpc.channel_threads, gate = slow(D);
+    w.location.hash = `#c=${ONE}&${link}`; await until(() => S.channelId === ONE && gate.held());
+    P.type($("body"), "hello wo"); gate.go(); await wait(300); D.rpc.channel_threads = real;
+    check(`${link === "told" ? "a notification of" : "a link to a thread in"} another channel, and they write before it is read: no thread opens`, !P.pane() && $("body").value === "hello wo" && w.document.activeElement === $("body") && w.location.hash === `#c=${ONE}`, [P.pane()?.thread, w.location.hash]);
+    P.type($("body"), ""); $("body").blur();
+  }
+}
+{ // The first answer is an error, so whether there are threads is not known yet.
+  const down = () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } });
+  const load = async () => { let real; const P = await page({ before: (D) => { real = D.rpc.channel_threads; D.rpc.channel_threads = down; }, hash: (D) => `c=${ONE}&t=${D.root.id}` }); await P.readNow(); return Object.assign(P, { up: async (f = real) => { P.D.rpc.channel_threads = f; await P.readNow(); await wait(100); } }); };
+  console.error = () => {};
+  let P = await load(), link = `#c=${ONE}&t=${P.D.root.id}`;
+  check("a link to a thread, and the first read of threads fails: the address keeps it", !P.pane() && P.S.threadsOn === undefined && P.channel().includes("in the channel") && P.w.location.hash === link, P.w.location.hash);
+  await P.up();
+  check("the next read that works opens it", P.pane()?.thread === P.D.root.id && P.thread().includes("answer two") && P.w.location.hash === link, [P.pane()?.thread, P.w.location.hash]);
+  P.$("thread-close").click(); await wait(100); await P.readNow(); await wait(50);
+  check("once: closed, it stays closed", !P.pane() && P.w.location.hash === `#c=${ONE}`, P.w.location.hash);
+  P = await load(); await P.up(() => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }));
+  check("the next one says that there are none: only then the thread goes from the address", !P.pane() && P.S.threadsOn === false && P.w.location.hash === `#c=${ONE}`, P.w.location.hash);
+  P = await load(); P.type(P.$("body"), "hello wo"); await P.up();
+  check("they write meanwhile: it does not open any more", !P.pane() && P.w.document.activeElement === P.$("body") && P.w.location.hash === `#c=${ONE}`, [P.pane()?.thread, P.w.location.hash]);
+  P = await load(); await P.openChannel(TWO); await wait(50); const away = P.w.location.hash; await P.up();
+  check("nor when they went to another channel", away === `#c=${TWO}` && P.S.channelId === TWO && !P.pane() && P.w.location.hash === away, [away, P.w.location.hash]);
+  console.error = consoleError;
+}
 { // Two at once: the last one that was pressed counts.
   const P = await page(), { D, S } = P, at = (body) => structuredClone(D.T.messages.find((m) => m.body === body));
   await P.openChannel(TWO); await wait(50);

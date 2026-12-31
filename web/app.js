@@ -4315,10 +4315,19 @@ for (const id of ["e2e-note", "push-note", "guide", "passkey-tip", "locked-tip"]
 for (const n of [secondTalk, ...secondTalk.querySelectorAll("[id]")]) { n.dataset.part = n.id; n.id = `second-${n.id}`; }
 for (const n of secondTalk.querySelectorAll("[aria-controls]")) n.setAttribute("aria-controls", `second-${n.getAttribute("aria-controls")}`);
 { const box = secondTalk.querySelector('[data-part="body"]'); for (const x of ["label", "placeholder"]) box.setAttribute(`data-i18n-${x}`, "thread.body"); }
+// What a link or a notification names opens after some reading. What they do themselves meanwhile counts more: writing,
+// another place for the keyboard, a thread opened or closed. Gives a question: is it all as it was at this moment?
+let stirred = 0; // how often something was typed, or a thread opened or closed
+document.addEventListener("input", () => { stirred++; }, { capture: true });
+function asItWas() {
+  const now = () => { const at = document.activeElement; return [stirred, goTo.turn, work.open, $("viewer").open, at?.matches("input, textarea") ? at : null, $("body").value, S.replyTo, S.files.length]; };
+  const was = now();
+  return () => { const is = now(); return is.every((x, i) => x === was[i] || (i === 4 && !x)); }; // out of a box is no harm
+}
 // Opens it, or stays with it when it is open. Undefined: there are none here.
 function showThread(id, { focus = true } = {}) {
   const ch = S.channelId;
-  if (!threadsHere(ch)) { setAddress(ch, null); return; }
+  if (!threadsHere(ch)) { setAddress(ch); return; }
   leaveWork(); shutViewer(); closeEmoji(); closeMsgMenu(); closeMenu();
   let pane = threadPane();
   if (pane?.thread !== id) {
@@ -4337,7 +4346,25 @@ function showThread(id, { focus = true } = {}) {
   if (focus) (touch ? $("thread-title") : pane.$("body")).focus({ preventScroll: true });
   return pane;
 }
-async function openThread(id) {
+// The thread of a link, while it is not known yet whether there are threads (the first answer was an error): it stays in
+// the address, and the next read that tells opens it. As { ch, id, same }.
+let awaited = null;
+function openAwaited() {
+  if (!awaited || S.threadsOn === undefined || S.shown !== awaited.ch) return;
+  const { id, same } = awaited;
+  awaited = null;
+  openThread(id, same);
+}
+// same: asItWas() from when it was asked for, if that was not just now.
+async function openThread(id, same = null) {
+  const ch = S.channelId;
+  if (S.threadsOn === undefined && ch && !isLocked(ch)) {
+    awaited = { ch, id, same: same ?? asItWas() }; setAddress(ch);
+    S.refreshedAt = Math.min(S.refreshedAt, Date.now() - 45000); // tick() asks again in 15 seconds, not in a minute
+    return;
+  }
+  awaited = null;
+  if (same && !same()) { setAddress(ch); return; }
   const pane = showThread(id);
   if (!pane) return;
   if (pane.at) return toLatest(pane);
@@ -4412,7 +4439,7 @@ async function callsMe(said) {
 // A notification says which channel it is from, not which message. The latest answer in a thread that calls this person
 // and is not read yet, unless something newer in the channel does: then a thread that lies over the channel is closed. It
 // stays when the news was in it, which may have been read the moment the page was seen again.
-async function goToNews(id) {
+async function goToNews(id, same = asItWas()) {
   if (!threadsHere(id) || S.channelId !== id) return;
   const turn = openChannel.turn, mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
   const latest = (which) => which(sb.from("messages").select(MESSAGE).eq("channel_id", id)).order("created_at", { ascending: false }).limit(50).then(must);
@@ -4421,7 +4448,7 @@ async function goToNews(id) {
     const theirs = [...answers, ...own].filter((m) => m.sender_kind !== "system" && !mine(m)), roots = [...new Set(theirs.map((m) => m.thread_root_id).filter(Boolean))];
     const about = roots.length ? await readThreads(id, roots) : null;
     const calls = await callsMe(theirs.filter((m) => !m.thread_root_id || about?.has(m.thread_root_id)));
-    if (turn !== openChannel.turn || !S.session) return;
+    if (turn !== openChannel.turn || !S.session || !same()) return;
     const there = calls.find((m) => !m.thread_root_id), m = calls.find((m) => m.thread_root_id && !(m.created_at <= about.get(m.thread_root_id).seen_at));
     if (m && !(there && later(there, m))) { await goTo(m); return; }
     const over = threadOver() && threadPane(), seen = seenTo.get(id), last = over && calls.find((m) => m.thread_root_id === over.thread);
@@ -5248,6 +5275,7 @@ let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
   loads++;
   try { await readChannel(); } finally { loads--; }
+  openAwaited();
 }
 const readApprovals = async (asks) => asks.length ? must(await sb.from("approvals")
   .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids").in("request_message_id", asks)) : [];
@@ -5739,7 +5767,7 @@ async function openChannel(id, at = null) {
     return;
   }
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
-  if (other) { closePanes(); keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
+  if (other) { awaited = null; closePanes(); keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id; S.opening = true;
   lookUnread(at ? null : seenTo.get(id) ?? null);
   setAddress(id);
@@ -8109,7 +8137,7 @@ function linkIn(hash, name = "c") {
   return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
 }
 // In place, with the state as it is: Back does what it did, and the open file keeps its step.
-function setAddress(id, thread = id && id === S.channelId ? threadPane()?.thread : null, told = false) {
+function setAddress(id, thread = id && id === S.channelId ? threadPane()?.thread ?? (awaited?.ch === id ? awaited.id : null) : null, told = false) {
   const hash = id && linkIn(`#c=${id}`) ? `#c=${id}${thread && threadIn(`#t=${thread}`) ? `&t=${thread}` : ""}${told ? "&told" : ""}` : "";
   if (hash ? location.hash !== hash : linkIn(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + hash);
 }
@@ -8138,8 +8166,8 @@ const findChannel = async (id) => must(await sb.from("channels").select("id,work
 // With the page open. Whatever they open themselves meanwhile counts more.
 async function openLink() {
   const { id, thread, told } = linked, run = ++linking, turn = openChannel.turn;
-  const inside = () => { if (S.channelId !== id) return; if (thread) openThread(thread); else if (told) goToNews(id); };
-  linked = null;
+  const inside = (same) => { if (S.channelId !== id) return; if (thread) openThread(thread, same); else if (told) goToNews(id, same); };
+  linked = awaited = null;
   if (id === S.channelId && !thread) return;
   try {
     if (id === S.channelId) {
@@ -8157,8 +8185,9 @@ async function openLink() {
     if (!channelById(id)) { toast(t("link.missing"), 6000); return; }
     for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
     closeMenu();
-    await openChannel(id);
-    inside();
+    const opening = openChannel(id), same = asItWas(); // the box can be used while the messages are read
+    await opening;
+    inside(same);
   } catch (e) {
     if (!S.session) return;
     console.error(e);
@@ -8308,11 +8337,12 @@ async function signedIn(session) {
     if (keptFriend() && !onlyMember()) { dropFriend(); toast(t("friend.had"), 8000); } // a member of other people's workspaces may need it for one of their own
     S.secretReady = loadSecret(session);
     if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
-    try { await openChannel(S.channelId); } catch (e) {
+    const opening = openChannel(S.channelId), same = asItWas();
+    try { await opening; } catch (e) {
       if (S.session?.user.id !== session.user.id || !S.stale) throw e;
       toast(t("load.failed", { why: friendly(e) })); // the page is there, and says it in the place of the messages
     }
-    if (link && S.channelId === link.id) { if (link.thread) openThread(link.thread); else if (link.told) goToNews(link.id); }
+    if (link && S.channelId === link.id) { if (link.thread) openThread(link.thread, same); else if (link.told) goToNews(link.id, same); }
     if (linked) openLink(); // another one came while this was loading
   } catch (e) {
     if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
@@ -8395,7 +8425,7 @@ async function loadPush(session) {
 function goToChannel(id) {
   if (id !== S.channelId) { linked = { id, told: true }; openLink(); return; }
   for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
-  leaveWork(); closeMenu(); toLatest().then(() => goToNews(id), console.error);
+  leaveWork(); closeMenu(); const latest = toLatest(), same = asItWas(); latest.then(() => goToNews(id, same), console.error);
 }
 // This device gets no more notifications: before signing out, and when nobody is signed in. True when they were on.
 async function dropPush(asWhom = null) {
@@ -9027,6 +9057,7 @@ wire(S);
 // A second list with its box, in `root`: what has an id in index.html has it there as data-part. gone: ends what it
 // listens to; the first one is never closed.
 function addPane(root) {
+  stirred++;
   const pane = { ...newPane(), gone: new AbortController(), root, ids: "second-", $: (id) => root.querySelector(`[data-part="${id}"]`) };
   panes.add(pane);
   wire(pane);
@@ -9035,6 +9066,7 @@ function addPane(root) {
 // What was typed in it is kept as a draft. Nothing listens, watches or waits for it any more.
 // next: another thread comes in its place.
 function closePane(pane, next = false) {
+  stirred++;
   keepDraft(pane);
   // Nothing keeps hold of it either: what was typed may be secret.
   if (emojiIn === pane) { closeEmoji(); emojiIn = S; }
