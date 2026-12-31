@@ -434,12 +434,30 @@ for (const c of [NOWHERE, HOME]) {
   B.messages = B.messages.filter((m) => m.id !== ROOT && m.id !== ANSWER);
   menuOf(T, ROOT).find((b) => b.textContent === "Open a thread").click(); await wait(200);
   check("a thread they open themselves, whose message is gone: it stays open and says so", !T.$("thread").hidden && /deleted/.test(inThread(T)) && T.says() !== NO_THREAD, T.info());
+  check("with no button for a link that would open nothing", T.$("thread-copy").hidden);
+  menuOf(T, `x-${GENERAL}`).find((b) => b.textContent === "Open a thread").click(); await wait(200);
+  check("another thread has the button", inThread(T).includes("in general") && !T.$("thread").hidden && !T.$("thread-copy").hidden, inThread(T));
 }
 {
   const T = tab(threaded(), { session: ANN, at: at(SEALED, id(8)) });
   check("a 🔒 channel with a thread: the channel opens, and it says why there is no thread", await until(() => !T.$("app").hidden && T.says() === NO_THREAD) && T.$("channel-title").textContent.includes("sealed") && T.$("thread").hidden && T.hash() === to(SEALED), T.info());
   T.$("toast").hidden = true; T.w.location.hash = at(SEALED, id(8));
   check("and the same for one followed while that channel is open", await until(() => T.says() === NO_THREAD && T.hash() === to(SEALED)) && T.$("thread").hidden, T.info());
+}
+// Where the keyboard goes then: it was in the thread, which is no longer there.
+for (const [what, c, phone, place] of [["", GENERAL, false, "body"], [" on a phone, where the box would bring up its keyboard", GENERAL, true, "channel-gear"], [" in an archived channel, which has no box", OLD, false, "channel-gear"]]) {
+  if (phone) globalThis.matchMedia = (q) => ({ matches: q === "(hover: none)", addEventListener() {} });
+  const T = tab(threaded(), { session: ANN, at: to(c) }), on = () => T.d.activeElement?.id; await T.at(c === OLD ? "in old" : "a question");
+  let had = 0; T.$("thread").addEventListener("focusin", () => { had++; });
+  T.w.location.hash = at(c, id(9));
+  check(`a thread that isn't there closes: the keyboard is back in the channel${what}`, await until(() => T.says() === NO_THREAD) && had === 1 && on() === place, `${had} ${on()} ${T.info()}`);
+  delete globalThis.matchMedia;
+}
+{
+  const T = tab(threaded(), { session: ANN, at: to(GENERAL) }); await T.at("a question");
+  let open = false; T.$("thread").addEventListener("focusin", () => queueMicrotask(() => { open = !T.$("thread").hidden; T.$("menu").focus(); }), { once: true });
+  T.w.location.hash = at(GENERAL, id(9));
+  check("a thread that isn't there closes: the keyboard stays where they put it meanwhile", await until(() => T.says() === NO_THREAD) && open && T.d.activeElement?.id === "menu", `${open} ${T.d.activeElement?.id} ${T.info()}`);
 }
 
 // Not a whole link: said once.
@@ -459,6 +477,35 @@ for (const [what, hash, followed] of [["no channel's id", "#c=abc", false], ["a 
   T.auth("SIGNED_IN", ANN); await T.at(hash.includes(PLANS) ? "in plans" : "in general"); await wait();
   check(`on the sign-in page, ${what}: said there, and not again after signing in`, said && !CUT.test(T.says()) && !T.$("messages").hidden && (!hash.includes(PLANS) || T.hash() === to(PLANS)), `${said} ${T.info()}`);
 }
+for (const c of [NOWHERE, HOME]) {
+  const what = c === HOME ? "a channel they may not read" : "a channel that isn't there", hash = `${to(c)}&t=abc`;
+  const heard = (T) => { const all = []; new T.w.MutationObserver(() => { if (T.says() && all.at(-1) !== T.says()) all.push(T.says()); }).observe(T.$("toast"), { childList: true, subtree: true, characterData: true, attributes: true }); return all; };
+  const only = (T, all) => all.length > 0 && all.every((x) => CUT.test(x)) && CUT.test(T.says()) && T.hash() === to(GENERAL) && T.$("thread").hidden;
+  const T = tab(threaded(), { session: ANN, at: hash }), first = heard(T); await T.at("in general"); await wait(200);
+  check(`${what}, and a cut thread id, on loading: only that the link is not whole`, only(T, first), `${first} ${T.info()}`);
+  T.$("toast").hidden = true; await wait(); const then = heard(T), asked = T.asked.length;
+  T.w.location.hash = hash; await until(() => T.asked.length > asked); await wait(200);
+  check(`${what}, and a cut thread id, in the open page: the same`, only(T, then), `${then} ${T.info()}`);
+  const out = tab(threaded(), { at: hash }); await wait(); out.$("toast").hidden = true; await wait(); const later = heard(out);
+  out.auth("SIGNED_IN", ANN); await out.at("in general"); await wait(200);
+  check(`${what}, and a cut thread id, kept while signing in: the same`, only(out, later), `${later} ${out.info()}`);
+}
+{
+  const T = tab(threaded(), { session: ANN, at: `#t=${ROOT}` });
+  check("a thread without its channel, on loading: the usual one opens, and it says that the link is not whole", await T.at("in general") && await until(() => CUT.test(T.says())) && T.$("thread").hidden && T.hash() === to(GENERAL), T.info());
+  check("once", await once(T), T.says());
+  T.w.location.hash = `#t=${ROOT}`; await wait(200);
+  check("the same in the open page: they stay, and so does the address", CUT.test(T.says()) && T.$("thread").hidden && T.hash() === to(GENERAL), T.info());
+  const out = tab(threaded(), { at: `#t=${ROOT}` }); await wait();
+  check("and on the sign-in page", CUT.test(out.says()) && !out.kept(), out.info());
+}
+{
+  const T = tab(threaded(), { session: ANN, at: `${to(NOWHERE)}&t=abc` });
+  let go; T.slow = new Promise((r) => { go = r; });
+  const loading = await until(() => T.asked.length) && T.$("app").hidden;
+  T.w.location.hash = at(GENERAL, ROOT); await wait(); T.slow = null; go();
+  check("a whole link comes while one that is not is still loading: that one opens, without a word about the first", await opened(T, "its answer") && loading && !CUT.test(T.says()) && T.hash() === at(GENERAL, ROOT), `${loading} ${T.info()}`);
+}
 
 // A read that fails is not "can't be seen".
 {
@@ -468,6 +515,13 @@ for (const [what, hash, followed] of [["no channel's id", "#c=abc", false], ["a 
   check("the channel of a thread can't be looked up: it says that, with Try again", await until(again) && /Couldn't load/.test(T.says()) && !T.says().includes(NO_CHANNEL), T.says());
   T.down = false; again().click();
   check("which opens the thread the link was to", await opened(T, "asked in talk") && T.hash() === at(TALK, ASKED), T.info());
+}
+{
+  const T = tab(threaded(), { session: ANN, at: to(GENERAL) }); await T.at("in general");
+  T.down = true; T.w.location.hash = `${to(NOWHERE)}&t=abc`;
+  const again = () => [...T.$("toast").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+  const asks = await until(again); T.down = false; again()?.click();
+  check("the same for a link that is not whole: after Try again it says that", await until(() => T.says() && !again()) && asks && CUT.test(T.says()), `${asks} ${T.says()}`);
 }
 for (const gone of [false, true]) {
   const B = threaded(), T = tab(B, { session: ANN });
