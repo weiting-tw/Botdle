@@ -850,7 +850,8 @@ node office.test.mjs                                      # 38 checks, offline (
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
 node signout.test.mjs                                     # 70 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node supabase-js.test.mjs                                 # 13 checks, offline: what the page does itself around supabase-js (signing out, renewing the login, one made in another tab, the live connection of a hidden page), with the real file
-node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
+node bot-permissions.test.mjs                                 # 70 checks: what a bot may do, and who can change it
+node breaks.test.mjs                                          # 58 checks: every fault of breaks.mjs still finds its place in the page, exactly once (needs nothing installed)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
@@ -891,7 +892,7 @@ does not:
 
 ```bash
 gh workflow run web.yml --ref my-proof -f expect_fail=web/tests/theme.test.mjs -f expect_text='words of the check'   # also connector.yml, database.yml
-gh workflow run flows.yml --ref main -f break=drawer-stays -f expect_text='closes the drawer'   # a fault from BREAKS in flows.mjs; no branch needed
+gh workflow run flows.yml --ref main -f break=drawer-stays -f expect_text='closes the drawer'   # a fault from BREAKS in breaks.mjs; no branch needed
 ```
 
 Try the words on your own computer first where the test can run there, and
