@@ -106,6 +106,9 @@
 html, body { height: 100%; }
 body { margin: 0; font: 15px/1.6 system-ui, -apple-system, "Noto Sans TC", "PingFang TC", sans-serif; color: var(--text); background: var(--paper);
   display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; -webkit-text-size-adjust: 100%; }
+/* Chrome on Android, in an app's window: after a reload 100vh and 100dvh may still count the browser's own bar, which isn't there, and
+   the text box ends up below the screen until the app is opened again. 100svh leaves that bar out. Not on an iPhone: nothing says it helps there. */
+.in-app:not(.ios-app), .in-app:not(.ios-app) #viewer:not(.beside) { height: 100svh; }
 body > * { flex: none; }
 h1, h2, p { margin: 0; }
 b, strong { font-weight: 650; }
@@ -1249,6 +1252,7 @@ kbd, #search-keys code { flex: none; padding: 1px 6px; border: 1px solid var(--l
 #search-open:hover { background: var(--chip); } #search-open .i { width: 18px; height: 18px; }
 /* Fixed near the top: the box stays where it is however long the list gets. */
 #search-sheet { --top: clamp(24px, 9vh, 96px); width: min(640px, calc(100vw - 32px)); max-width: none; max-height: min(720px, calc(100dvh - var(--top) - 32px)); margin: var(--top) auto auto; padding: 0; border: 0; border-radius: 18px; background: var(--paper); box-shadow: var(--shadow-lg); overflow: hidden; }
+@media (min-width: 640px) { .in-app:not(.ios-app) #search-sheet { max-height: min(720px, calc(100svh - var(--top) - 32px)); } }
 #search-sheet[open] { display: flex; flex-direction: column; }
 #search-sheet::backdrop { background: var(--scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 #search-form { flex: none; display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 14px 0 20px; border-bottom: 1px solid var(--line); }
@@ -1296,6 +1300,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 @keyframes appear { from { opacity: 0; } }
 @media (max-width: 639px) {
   #search-sheet { width: 100vw; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding-top: env(safe-area-inset-top); border-radius: 0; }
+  .in-app:not(.ios-app) #search-sheet { height: 100svh; }
   #search-form { gap: 4px; padding: 0 6px; } #search-form > .i, #search-close kbd { display: none; }
   #search-close { order: -1; width: 44px; min-height: 44px; display: grid; place-items: center; padding: 0; } #search-close .i { display: block; }
   #search-text { font-size: 16px; } #search-clear { margin: 0; }
@@ -1357,6 +1362,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .sheet[open] { animation: rise .22s ease; }
   .sheet-head { padding-left: 20px; } .sheet-body { padding-inline: 20px; } #bot-sheet > .sheet-head { padding-right: 20px; } #bot-sheet .sheet-close { margin-right: -10px; }
   :is(#settings-sheet, #channel-sheet) { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; padding-top: env(safe-area-inset-top); } :is(#settings-sheet, #channel-sheet)[open] { grid-template-columns: minmax(0, 1fr); }
+  .in-app:not(.ios-app) :is(#settings-sheet, #channel-sheet) { height: 100svh; }
   #settings-sheet:not(.in) #set-main, #settings-sheet.in #set-side, #channel-sheet:not(.in) #channel-main, #channel-sheet.in #channel-side { display: none; } :is(#set-side, #channel-side) { border: 0; } :is(#set-side, #channel-side) .sheet-close, :is(#set-back, #channel-back) { display: grid; }
   :is(#set-main, #channel-main) > .sheet-head { padding-left: 8px; } #set-body { padding: 4px 20px max(28px, env(safe-area-inset-bottom)); }
   #channel-side-body { padding: 4px 20px max(28px, env(safe-area-inset-bottom)); } #channel-state { padding-inline: 0; } #channel-panel { padding: 4px 20px max(28px, env(safe-area-inset-bottom)); }
