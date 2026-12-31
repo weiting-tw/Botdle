@@ -248,8 +248,24 @@ there(); await wait();
 check("in another workspace, an answer about the one before changes nothing", here.includes("等兩邊都打開") && under().includes("等兩邊都打開"), [here, under()]);
 await moveTo("ws3", [block("a1", "workspace")], async (late) => { late(); await wait(); held = []; });
 check("nor when it comes before anything is known of this one", held.length === 1 && under().includes("或在 bot 頁面、頻道設定裡打開"), [held.length, under()]);
-held.pop()(); held = null; await wait();
+await bot("mine");
+check("and the bot's page shows no boxes of the one before", $("bot-sheet").open && !d.querySelector("#bot-body [data-guard]"), text());
+$("bot-sheet").close(); held.forEach((go) => go()); held = null; await wait();
 check("and then it is what is set here", under().includes("或到發訊息那個 bot 的頁面打開"), under());
+
+// Turned off after it was read, and two messages failed since. This computer's clock is ahead of the hub's.
+T.bot_permission_blocks = []; await bot("mine"); $("bot-sheet").close(); const open = under();
+T.bot_permission_blocks = [block("a1", "workspace")]; held = [];
+const [note] = T.message_state_log; T.messages.push({ ...T.messages[0], id: "t2" });
+T.message_state_log = [{ ...note, id: note.id + 1, at: iso(1) }, { ...note, id: note.id + 2, message_id: "t2", at: iso(2) }];
+w.dispatchEvent(new w.Event("focus")); await wait(400);
+check("failed since it was read: not called allowed while that is read again, once for both", open.includes("現在已經打開了") && !under().includes("現在已經打開了") && held.length === 1, [held.length, under()]);
+held.splice(0).forEach((go) => go()); await wait();
+check("and then both say whom to ask", under().split("或到發訊息那個 bot 的頁面打開").length === 3, under());
+await bot("mine"); $("bot-sheet").close(); before = held.length;
+sub.status("CHANNEL_ERROR"); sub.status("SUBSCRIBED"); await wait(400);
+check("connected again while it is on its way: asked again, as that one may be lost", before === 1 && held.length === 2, [before, held.length]);
+held.forEach((go) => go()); held = null; await wait();
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

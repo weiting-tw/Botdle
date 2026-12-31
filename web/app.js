@@ -71,7 +71,8 @@ const S = {
   newLink: null, // the invite link that was just made: its address is shown this once
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet or a failed message that shows it does
-  guardFor: null, guardAt: 0, guardRun: 0, // the workspace it was last asked about, when, and which time that was
+  guardFor: null, guardAt: 0, // the workspace it was last asked about, and the newest failure it was asked for, by the hub's clock
+  guardRun: 0, guardDone: 0, // which time that was, and the one that was answered: not the same while it is on its way
   outbox: [], // what was sent and is not among the messages yet, see send()
   drafts: new Map(), // by place (keyOf): { body, files, replyTo } left in the box, or that was taken back, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
@@ -579,7 +580,7 @@ const deniedBy = ({ detail }) => ["workspace", "bot_owner"].includes(detail?.den
 // set is read again only when a message failed since. at: when this one did.
 function deniedFix(msg, { at }) {
   if (S.guardFor !== S.workspace.id || S.guardAt < Date.parse(at)) loadGuard(Date.parse(at));
-  if (!S.guard?.blocks) return t("why.bot_permission.fix"); // not read yet, or it could not be
+  if (S.guardDone !== S.guardRun || !S.guard?.blocks) return t("why.bot_permission.fix"); // on its way, or it could not be read
   const off = S.guard.blocks.filter((b) => b.agent_id === msg.sender_agent_id && b.action === "wake_bots" && [null, msg.channel_id].includes(b.channel_id));
   const [owner, workspace] = ["bot_owner", "workspace"].map((layer) => off.filter((b) => b.layer === layer));
   if (!off.length || (owner.length && workspace.length)) return t(`why.bot_permission.${off.length ? "both" : "allowed"}.fix`);
@@ -2280,8 +2281,9 @@ function audienceSetting(a) {
 // change the two layers, each its own: the bot's owner, and the workspace's
 // owner or admins, who can also do it for one channel.
 const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
-async function loadGuard(since = 0) { // since: when the message failed that asks, by the hub's clock, which may be ahead
-  const run = ++S.guardRun; S.guardFor = S.workspace.id; S.guardAt = Math.max(Date.now(), since);
+async function loadGuard(failedAt = 0) { // failedAt: when the message failed that asks
+  const run = ++S.guardRun; S.guardAt = Math.max(S.guardFor === S.workspace.id ? S.guardAt : 0, failedAt); S.guardFor = S.workspace.id;
+  await null; if (S.guardRun !== run) return; // several messages drawn at once ask once
   let guard;
   try {
     const [blocks, people] = await Promise.all([
@@ -2290,7 +2292,7 @@ async function loadGuard(since = 0) { // since: when the message failed that ask
     guard = { blocks, people };
   } catch (err) { guard = { failed: err }; } // said where the settings would be
   if (S.guardRun !== run) return; // asked again meanwhile, or signed out
-  S.guard = guard;
+  S.guard = guard; S.guardDone = run;
   const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
   renderBotSheet(); if ($("channel-sheet").open) renderRoom(channelById()); // it is also read for a failed message
   renderLists(); // which says whom to ask
@@ -5815,7 +5817,7 @@ function subscribe() {
   if (channelById(ch)?.e2e) sub.on("postgres_changes", { event: "*", schema: "public", table: "e2e_channels", filter: `channel_id=eq.${ch}` }, () => refreshSoon());
   const down = (why) => { S.downSince ||= Date.now(); S.follow.live = false; console.warn("realtime:", why); };
   // Up, for the first time or again: read what happened while it was not.
-  const up = () => { S.downSince = 0; refreshSoon(true); if (S.guard?.failed) loadGuard(); };
+  const up = () => { S.downSince = 0; refreshSoon(true); if (S.guardFor && (S.guard?.failed || S.guardDone !== S.guardRun)) loadGuard(); };
   // Join as the person who is signed in. The first time supabase-js still holds the key
   // of the page, with which nobody may read these tables, and after a sleep a token that
   // has run out; this gets the one of now. Without one it is tried all the same.
