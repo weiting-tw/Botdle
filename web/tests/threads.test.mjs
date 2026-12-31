@@ -209,10 +209,10 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
       if (open) { P.$("thread-close").click(); w.document.activeElement?.blur(); }
       check(`${what}: no thread opens${wide ? "" : " (phone)"}`, !open, open);
     };
-    return Object.assign(P, { text, down, up, press, pick, none, later, not });
+    return Object.assign(P, { at, text, down, up, press, pick, none, later, not });
   };
   for (const wide of [true, false]) {
-    const P = await make(wide), { D, $, w, fire, text, down, up, press, pick, none, later, not } = P, on = wide ? "" : " (phone)", doc = w.document;
+    const P = await make(wide), { D, $, w, fire, at, text, down, up, press, pick, none, later, not } = P, on = wide ? "" : " (phone)", doc = w.document;
     check(`a message is no button itself${on}`, P.li(D.other).matches(".opens") && !P.li(D.other).matches("[role], [tabindex]") && !text(D.other).matches("[role], [tabindex], [title], [aria-label]"), P.li(D.other).outerHTML);
 
     await until(() => P.li(D.rich).querySelector(".attachments img"));
@@ -229,19 +229,14 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
     await not("words selected in code, to copy them", () => { down(code()); pick(code()); up(code()); });
     await not("words selected with a drag", () => { down(text(D.other)); pick(text(D.other)); up(text(D.other), { clientX: 104 }); });
     await not("a press that only puts a selection away", () => { pick(text(D.other)); down(text(D.other)); none(); up(text(D.other)); });
-    await not("selected just after the press, as with a key", () => { press(text(D.other)); pick(text(D.other)); });
     await not("a drag that selects nothing", () => { down(text(D.other)); up(text(D.other), { clientX: 130 }); });
     await not("pressed on one, let go on another", () => { down(text(D.other)); up(text(D.root)); });
     await not("pressed on a link, let go beside it", () => { down(link()); up(text(D.rich)); });
-    await not("two presses, to select a word", async () => { press(text(D.other)); await wait(150); down(text(D.other)); pick(text(D.other)); up(text(D.other), { detail: 2 }); none(); });
+    for (const [what, act] of [["the wheel", () => fire(text(D.other), "wheel")], ["a key", () => fire(doc.body, "keydown", { key: "a" })], ["words selected without a drag", () => pick(text(D.other))]]) await not(`${what} while it is down`, () => { down(text(D.other)); act(); up(text(D.other)); });
     await not("the second of two that says so", () => press(text(D.other), { detail: 2 }));
     for (const key of ["shiftKey", "ctrlKey", "metaKey", "altKey"]) await not(`with ${key}`, () => press(text(D.other), { [key]: true }));
     await not("a second finger", () => { down(text(D.other), { isPrimary: false }); up(text(D.other)); });
-    await not("a message that is gone by then", () => { press(text(D.other)); P.S.messages = P.S.messages.filter((m) => m.id !== D.other.id); P.redraw(); }, async () => { await P.openChannel(TWO); await P.openChannel(ONE); await wait(100); });
-    await not("the wheel right after it", () => { press(text(D.other)); fire(text(D.other), "wheel"); });
-    await not("their words come in without a key right after it", () => { press(text(D.other)); P.type($("body"), "spoken"); }, () => P.type($("body"), ""));
     await not("beside the words, at the name and the time", () => { for (const n of [P.li(D.other), P.li(D.other).querySelector(".msg-head")]) press(n); });
-    await not("they type right after it", () => { press(text(D.other)); fire(doc.body, "keydown", { key: "a" }); });
     await not("a scroll, where the browser takes the finger over", () => { down(text(D.other)); fire(text(D.other), "pointercancel"); up(text(D.other)); });
     await not("the menu of a held finger", () => { down(text(D.other)); fire(text(D.other), "contextmenu"); up(text(D.other)); });
     await not("the menu of a message is open", () => { P.li(D.root).querySelector(".more-btn").click(); if ($("msg-menu").hidden) throw new Error("no menu"); press(text(D.other)); });
@@ -263,11 +258,17 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
       check("a mouse may be held down longer than a finger", P.pane()?.thread === D.other.id);
       $("thread-close").click(); await wait(100);
     }
+    if (!wide) await not("a finger held down, on a phone that is busy", async () => { down(text(D.other)); await wait(600); fire(text(D.other), "pointerup", at); up(text(D.other)); });
+    down(text(D.other)); fire(text(D.other), "pointerup", at); await wait(600); up(text(D.other));
+    check(`a short press opens it, also when a busy phone tells of it late${on}`, P.pane()?.thread === D.other.id, P.pane()?.thread);
+    $("thread-close").click(); await wait(100);
     P.type($("body"), "half a thought"); $("body").blur();
-    press(text(D.other)); await until(() => P.pane());
+    press(text(D.other));
+    check(`a press opens it at once, not after a wait${on}`, P.pane()?.thread === D.other.id && !$("thread").hidden && doc.activeElement === (wide ? P.box("body") : $("thread-title")), P.pane()?.thread);
     check(`a press on its words opens the thread of a message${on}`, P.pane()?.thread === D.other.id && !$("thread").hidden && w.location.hash === `#c=${ONE}&t=${D.other.id}`, w.location.hash);
     check(`the keyboard goes ${wide ? "to its box" : "to its title: no keyboard comes up"}`, doc.activeElement === (wide ? P.box("body") : $("thread-title")), doc.activeElement?.outerHTML.slice(0, 80));
     check(`the text for the channel is still there${on}`, $("body").value === "half a thought" && P.box("body").value === "", [$("body").value, P.box("body").value]);
+    await until(() => !P.pane().$("messages").querySelector(".wait")); await wait(50); // it is read
     const mine = P.pane(), asked = D.asked.length, inside = mine.$("messages").querySelector(".msg");
     check(`its messages are not to be pressed${on}`, inside && !inside.matches(".opens"), inside?.className);
     press(inside.querySelector(".text")); await later();
@@ -312,6 +313,68 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
     await P.openChannel(id(4)); await until(() => P.S.shown === id(4)); await wait(100);
     await plain("one without answers in an archived channel", li(D.dead));
   }
+}
+{ // The second press of two finds the thread there: it is for the first, and presses nothing.
+  for (const wide of [true, false]) {
+    const P = await page({ wide, touch: !wide }), { D, $, fire } = P, on = wide ? "" : " (phone)", at = { pointerType: wide ? "mouse" : "touch", button: 0, isPrimary: true, clientX: 100, clientY: 100 };
+    const open = () => { const n = P.li(D.other).querySelector(".text"); fire(n, "pointerdown", at); fire(n, "click", { ...at, detail: 1 }); }, there = () => P.pane()?.thread === D.other.id;
+    const again = (more) => { const how = { ...at, detail: wide ? 2 : 1, ...more }; fire($("thread-close"), "pointerdown", how); fire($("thread-close"), "mousedown", how); fire($("thread-close"), "click", how); };
+    open(); again();
+    check(`the second of two presses does not close it${on}`, there());
+    if (wide) { again({ detail: 1 }); await wait(50); check("a press of its own does", !P.pane()); }
+    else {
+      again({ clientX: 20, clientY: 20 }); await wait(50); check("a press elsewhere right after it does (phone)", !P.pane());
+      open(); await wait(450); again(); await wait(50); check("and so does a later one (phone)", !P.pane());
+      open(); fire($("thread-close"), "pointerdown", at); await wait(450); fire($("thread-close"), "click", { ...at, detail: 1 });
+      check("a second that a busy phone tells of late does not", there()); $("thread-close").click(); await wait(50);
+      { const n = P.li(D.other).querySelector(".text"); fire(n, "pointerdown", at); fire(n, "pointerup", at); await wait(450); fire(n, "click", { ...at, detail: 1 }); }
+      again(); await wait(50); check("one long after the first does, though a busy phone told of that late", !P.pane());
+    }
+    open(); fire($("thread-close"), "click", { detail: 0, ...(!wide && { clientX: 0, clientY: 0 }) }); await wait(50);
+    check(`a key right after it does too${on}`, !P.pane());
+  }
+}
+{ // What the channel has of it is there from the start: its message, and under that what is still to come.
+  const P = await page({ before: (D) => {
+    D.T.message_reactions.push({ message_id: D.root.id, channel_id: ONE, emoji: "👍", user_id: "u2", agent_id: null, created_at: D.root.created_at });
+    const before = D.say(ONE, 5, "what it answers", D.mine); D.T.messages.unshift(before); Object.assign(D.root, { reply_to_id: before.id, mentioned_agent_ids: ["a1"] });
+    D.T.message_state_log.push({ id: 1, message_id: D.root.id, channel_id: ONE, connector_id: "k1", state: "processing", detail: { agent_id: "a1" }, at: D.root.created_at });
+  } }), { D } = P, consoleError = console.error;
+  const rows = () => [...P.pane().$("messages").children].filter((li) => !li.matches(".day")).map((li) => li.dataset.id ?? li.className);
+  await until(() => P.li(D.root).textContent.includes("👍"));
+  D.fail = (a) => (String(a.by.thread_root_id).startsWith("eq") ? { message: "no" } : null); console.error = () => {};
+  const opening = P.openThread(D.root.id), first = rows(), said = P.thread();
+  check("its message is there before the replies are read, and the wait under it", first.length === 2 && first[0] === D.root.id && /^wait\b/.test(first[1]) && said.includes("the first question"), first);
+  check("with what people said to it, what it answers, and what a bot does with it", said.includes("👍") && said.includes("what it answers") && said.includes("@echo working on it"), said);
+  await opening; await wait(50);
+  check("the replies can't be read: it says so under the message", rows().join() === `${D.root.id},empty`, rows());
+  D.fail = () => null; console.error = consoleError; await P.readNow(); await wait(100);
+  check("and then they are there, the message once", P.pane().$("messages").querySelectorAll(`[data-id="${D.root.id}"]`).length === 1 && P.thread().includes("answer two") && !P.pane().$("messages").querySelector(".wait, .empty"), rows());
+  P.$("thread-close").click(); await wait(50); const before = D.T.messages[0], { S } = P;
+  S.messages = S.messages.filter((m) => m !== before && m.id !== before.id); S.quoted = new Map([[before.id, before]]); // from before what the channel has read
+  const again = P.openThread(D.root.id); check("also what it answers from longer ago", P.thread().includes("what it answers"), P.thread()); await again;
+  S.shown = null; S.sig = ""; P.redraw(); check("a channel still to be read has the wait above all of it", /^wait\b/.test(P.$("messages").firstChild.className) && P.$("messages").children.length > 2, P.$("messages").firstChild.outerHTML);
+}
+{ // It comes in from the side when they open it. Not when it only changes, nor when it comes with the page or a link.
+  const moving = async (options, calm = false) => {
+    const P = await page(options), played = P.played = [], usual = globalThis.matchMedia;
+    globalThis.matchMedia = P.w.matchMedia = (q) => (q.includes("reduced-motion") ? { matches: calm, addEventListener() {}, addListener() {} } : usual(q));
+    P.w.HTMLElement.prototype.animate = function (frames, how) { if (this.id === "thread") played.push({ frames, how, focus: P.w.document.activeElement?.id }); return { finished: Promise.resolve(), cancel() {} }; };
+    return P;
+  };
+  let P = await moving({}), { D, $, played } = P;
+  const opening = P.openThread(D.other.id);
+  check("it comes in at once, for a moment, and only moves and fades", played.length === 1 && played[0].how.duration >= 150 && played[0].how.duration <= 200 && !played[0].how.delay && played[0].frames.every((f) => Object.keys(f).sort().join() === "opacity,transform"), played);
+  check("the keyboard does not wait for it", P.w.document.activeElement === P.box("body"), P.w.document.activeElement?.id);
+  await opening; await P.openThread(D.root.id); await wait(50);
+  check("another thread in its place does not", P.pane()?.thread === D.root.id && played.length === 1, played.length);
+  $("thread-close").click(); check("it closes at once", $("thread").hidden && played.length === 1); await wait(50);
+  await P.goTo(structuredClone(D.T.messages.find((m) => m.body === "answer one"))); await wait(50);
+  check("nor one that a link or a search opens", P.pane()?.thread === D.root.id && played.length === 1, played.length);
+  P = await moving({}, true); await P.openThread(P.D.other.id);
+  check("nor any where people want less motion", P.pane()?.thread === P.D.other.id && !P.played.length, P.played);
+  P = await moving({ hash: `c=${TWO}` }); P.w.location.hash = `#c=${ONE}&t=${P.D.root.id}`; await until(() => P.pane()?.thread === P.D.root.id);
+  check("nor one from the address", P.pane()?.thread === P.D.root.id && !P.played.length, P.played);
 }
 
 // ---------------------------------------------------------------------------

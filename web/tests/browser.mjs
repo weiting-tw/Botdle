@@ -5829,6 +5829,189 @@ await Promise.all([
   }),
 ]);
 
+// ---- a press on a message opens its thread ----
+// At once, so the words have moved under the mouse, or are covered, by the second of two presses.
+const AT = Object.fromEntries(["room", "en", "zh", "mix", "under"].map((x, i) => [x, `00000000-0000-4000-8000-00000000000${i + 1}`])); // an address has only such
+const TOLD = {
+  en: "The harbour walk begins beside the old lighthouse and follows the seawall towards the fishing market, where the morning boats unload before the cafes open; afterwards it climbs through narrow streets to a small garden with a wonderful view over the whole bay and the islands beyond.",
+  zh: "早上先從車站出發，沿著河邊的步道慢慢走到植物園，中午在附近的小餐廳吃飯，下午再去科學博物館看恐龍化石，晚上回到旅館休息以前可以順便逛夜市，買一些點心和飲料帶回去，隔天早上再決定要不要去海邊看日出。",
+  mix: `第一行 first line\n第二行 second line\n\n| 時間 | 地點 |\n| --- | --- |\n| Day | Bus |\n| | Tram |\n\n${home}about/ 是介紹`,
+};
+const threadChat = async (b) => {
+  const { p, page } = b, [first] = p.tables.messages, say = (id, ago, body) => ({ ...first, id: AT[id] ?? id, channel_id: AT.room, body, attachments: [], created_at: iso(ago), sender_kind: "human", sender_agent_id: null, sender_user_id: "u2", hop: 0 });
+  p.tables.workspace_members.push({ user_id: "u2", workspace_id: WS, role: "member", display_name: "阿明" });
+  p.tables.messages = [...Array.from({ length: 8 }, (_, i) => say(`f${i}`, 900 - i, i % 2 ? "可以，我先查車票。" : "週末想去台中走走。")), ...Object.entries(TOLD).map(([id, body], i) => say(id, 60 - i, body)), { ...say("under", 5, "我來帶路。"), thread_root_id: AT.en }];
+  for (const row of [...p.tables.channels, ...p.tables.channel_members]) for (const k of ["id", "channel_id"]) if (row[k] === CH) row[k] = AT.room;
+  await page.addInitScript(() => { // what is played on the panel, and whether anything can be scrolled aside meanwhile
+    window.played = []; const play = Element.prototype.animate;
+    Element.prototype.animate = function (frames, how) {
+      if (this.id === "thread") { const one = { frames, how, wide: 0, stopped: false }; window.played.push(one); const a = play.call(this, frames, how), look = () => { one.wide = Math.max(one.wide, document.documentElement.scrollWidth - innerWidth, document.body.scrollWidth - innerWidth); if (a.playState === "running") requestAnimationFrame(look); else one.stopped = true; }; look(); return a; }
+      return play.call(this, frames, how);
+    };
+  });
+  await enter(b); await page.evaluate(() => document.fonts.ready);
+};
+const threadOpen = ({ $ }) => $("#thread").isVisible(), threadOf = { list: "#second-messages" };
+// Where the letter is that these words begin with, or one after it.
+const letterAt = ({ page }, id, words, { list = "#messages", nth = 0, across = .4 } = {}) => page.evaluate(async ([id, words, list, nth, across]) => {
+  const text = () => document.querySelector(`${list} [data-id="${id}"] > .text`), top = () => text().getBoundingClientRect().top;
+  await Promise.all(document.getElementById("thread").getAnimations().map((a) => a.finished));
+  for (let was = null; was !== top();) { // in sight, and at rest
+    const r = text().getBoundingClientRect(), box = document.querySelector(list).getBoundingClientRect(); if (r.top < box.top || r.bottom > box.bottom) text().scrollIntoView({ block: "center", behavior: "instant" });
+    was = top(); await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+  }
+  const walk = document.createTreeWalker(text(), NodeFilter.SHOW_TEXT), range = document.createRange();
+  for (let n; (n = walk.nextNode());) { const i = n.data.indexOf(words); if (i < 0) continue; range.setStart(n, i + nth); range.setEnd(n, i + nth + 1); const r = range.getClientRects()[0]; return { x: r.left + r.width * across, y: r.top + r.height / 2 }; }
+}, [AT[id], words, list, nth, across]);
+// What is selected, how far into the text of which message, and in which list.
+const selects = ({ page }) => page.evaluate((ids) => {
+  const s = getSelection(); if (s.isCollapsed) return "";
+  const r = s.getRangeAt(0), box = r.startContainer.parentElement.closest(".text"), before = document.createRange(); before.selectNodeContents(box); before.setEnd(r.startContainer, r.startOffset);
+  return `${box.closest("[id$=messages]").id} ${ids[box.parentNode.dataset.id]} ${String(before).length} ${String(s).trim()}`;
+}, Object.fromEntries(Object.entries(AT).map(([name, id]) => [id, name])));
+const pressTimes = async ({ page }, { x, y }, n) => { await page.mouse.move(x, y); for (let i = 1; i <= n; i++) { await page.mouse.down({ clickCount: i }); await page.mouse.up({ clickCount: i }); } };
+const shutThread = async (b) => { await b.page.evaluate(() => getSelection().removeAllRanges()); await b.$("#thread-close").click(); await until(async () => !await threadOpen(b) && !await b.page.evaluate(() => location.hash.includes("&t="))); };
+const opens = (what, options, walk) => part(`thread opens, ${what}`, { reducedMotion: "no-preference", ...options }, async (b) => { await threadChat(b); await walk(b, (text, ...is) => check(`thread opens, ${what}: ${text}`, ...is)); });
+
+await Promise.all([
+  opens("a mouse", {}, async (b, say) => {
+    const { page, $ } = b;
+    for (const [id, words, nth] of [["en", "wonderful", 3], ["en", "islands", 1], ["zh", "恐龍", 0], ["zh", "早上再決定", 3], ["zh", "日出", 1]]) {
+      const at = await letterAt(b, id, words, { nth }); await pressTimes(b, at, 2);
+      const got = await selects(b), moved = await letterAt(b, id, words, { nth });
+      // The words in the thread open nothing: what the browser selects there by itself is what is asked for.
+      await page.evaluate(() => getSelection().removeAllRanges()); await pressTimes(b, await letterAt(b, id, words, { nth, ...threadOf }), 2);
+      const own = await selects(b);
+      say(`two presses on ${words} open it and select the same word as the browser does, where it stood before the lines changed`, await threadOpen(b) && own !== "" && got === own.replace("second-messages", "messages") && Math.hypot(moved.x - at.x, moved.y - at.y) > 20, [got, own, at, moved]);
+      await shutThread(b);
+    }
+    for (const [what, id, words, how, want] of [["the last letter of a word, at its end", "en", "wonderful", { nth: 8, across: .9 }, "wonderful"], ["a cell beside another", "mix", "Day", { nth: 1 }, "Day"], ["the end of all its words", "mix", "是介紹", { nth: 2, across: .9 }, "介紹"]]) {
+      await pressTimes(b, await letterAt(b, id, words, how), 2); say(`two presses on ${what}, take that word only`, (await selects(b)).endsWith(` ${want}`), await selects(b));
+      say("and the keyboard is out of the box, as they are not writing", await page.evaluate(() => document.activeElement === document.body)); await shutThread(b);
+    }
+    { // What the first was on is other by the second, or gone, before or while that is held down. In one turn, or the page draws it anew.
+      const again = async (what) => {
+        const at = await letterAt(b, "en", "wonderful", { nth: 3 }); await pressTimes(b, at, 1);
+        const got = await page.evaluate(([id, what, { x, y }]) => {
+          const row = document.querySelector(`#messages [data-id="${id}"]`), send = (type, clientX) => document.body.dispatchEvent(new MouseEvent(type, { detail: 2, buttons: 1, clientX, clientY: y, bubbles: true, cancelable: true }));
+          if (what === "other") row.querySelector(":scope > .text").textContent = "something else, which is about as long as it was ".repeat(8);
+          if (what === "gone") row.remove();
+          send("mousedown", x); const first = String(getSelection()); if (what === "gone later") row.remove();
+          send("mousemove", x - 60); return [first, String(getSelection())];
+        }, [AT.en, what, at]);
+        await page.evaluate(() => getSelection().removeAllRanges()); await page.reload(); await $(`#second-messages [data-id="${AT.under}"]`).waitFor(); await shutThread(b); return got.join("/");
+      };
+      const got = [await again("other"), await again("gone"), await again("gone later")];
+      say("nothing is selected in a message that has changed, or is gone", got.join() === "/,/,wonderful/", got);
+    }
+    await pressTimes(b, await letterAt(b, "mix", "second"), 3);
+    say("three take the whole line", /^messages mix \d+ 第二行 second line$/.test(await selects(b)), await selects(b)); await shutThread(b);
+    { // the second is held down and moved
+      const at = await letterAt(b, "mix", "first", { nth: 1 }); await pressTimes(b, at, 1); await page.mouse.down({ clickCount: 2 });
+      const word = await selects(b); await page.mouse.move(at.x + 4, at.y); const still = await selects(b);
+      const to = await letterAt(b, "mix", "second", { nth: 2 }); await page.mouse.move(to.x, to.y, { steps: 6 }); const down = await selects(b);
+      const back = await letterAt(b, "mix", "第一行"); await page.mouse.move(back.x, back.y, { steps: 6 }); const up = await selects(b); await page.mouse.up({ clickCount: 2 });
+      await page.mouse.move(to.x, to.y); const after = await selects(b);
+      say("the second, held down and moved, takes more words, both ways, until it is let go", / first$/.test(word) && still === word && / first line\s+第二行 second$/.test(down) && / 第一行 first$/.test(up) && after === up, [word, still, down, up, after]);
+      await shutThread(b);
+    }
+    { // back where it was pressed, it is what is there now, no more what it was over; another message changes nothing; it grows from the word
+      const at = await letterAt(b, "mix", "first", { nth: 1 }); await pressTimes(b, at, 1); await page.mouse.down({ clickCount: 2 });
+      const to = await letterAt(b, "mix", "第一行"); await page.mouse.move(to.x, to.y, { steps: 6 }); const out = await selects(b);
+      const backwards = await page.evaluate(() => { const s = getSelection(), r = s.getRangeAt(0); return s.focusNode === r.startContainer && s.focusOffset === r.startOffset; });
+      const other = await $(`#messages [data-id="${AT.zh}"] > .text`).evaluate((n) => { const r = n.getBoundingClientRect(); return { x: r.left + 20, y: r.bottom - 8 }; }); await page.mouse.move(other.x, other.y); const over = await selects(b);
+      await page.mouse.move(at.x, at.y); const back = await selects(b); await page.mouse.up({ clickCount: 2 });
+      say("moved out and back it takes less again, and over another message it stays", / 第一行 first$/.test(out) && over === out && / first/.test(back) && !back.includes("第一行") && backwards, [out, over, back, backwards]); await shutThread(b);
+    }
+    { // no word there
+      const at = await $(`#messages [data-id="${AT.mix}"] td:empty`).evaluate((n) => { n.scrollIntoView({ block: "center", behavior: "instant" }); const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      await pressTimes(b, at, 1); await page.mouse.down({ clickCount: 2 }); const word = await letterAt(b, "mix", "Tram"); await page.mouse.move(word.x, word.y, { steps: 3 }); await page.mouse.up({ clickCount: 2 });
+      say("two presses where there is no word open it and select nothing", await threadOpen(b) && await selects(b) === "", await selects(b)); await shutThread(b);
+    }
+    // Each browser has one of these, or both.
+    for (const [gone, other] of [["caretRangeFromPoint", "caretPositionFromPoint"], ["caretPositionFromPoint", "caretRangeFromPoint"]]) if (await page.evaluate((other) => !!document[other], other)) {
+      await page.evaluate((gone) => { document[gone] = undefined; }, gone); await pressTimes(b, await letterAt(b, "en", "wonderful", { nth: 3 }), 2); const got = await selects(b);
+      await page.evaluate((gone) => { delete document[gone]; }, gone); say(`a browser without ${gone} selects the word too`, / wonderful$/.test(got), got); await shutThread(b);
+    }
+    { // a key while it is down: it is a press no more, and its end is nothing
+      const at = await letterAt(b, "en", "harbour"); await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.keyboard.press("Shift"); await page.mouse.up();
+      say("a key while it is down: nothing opens", !await threadOpen(b));
+    }
+    { // where the panel comes, over the end of a line that was there
+      const wide = await letterAt(b, "en", "The harbour"), line = await $(`#messages [data-id="${AT.en}"] > .text`).evaluate((n) => n.getBoundingClientRect().right);
+      await pressTimes(b, { x: line - 40, y: wide.y }, 2);
+      const under = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("#thread"), [line - 40, wide.y]);
+      say("the second lands on the panel, and still selects in the channel", under && (await selects(b)).startsWith("messages en "), [under, await selects(b)]); await shutThread(b);
+    }
+    { // a link that comes under the second press is not pressed
+      const at = await letterAt(b, "en", "The harbour"); await pressTimes(b, at, 1);
+      await page.evaluate(([x, y]) => { const a = document.createElement("a"); a.id = "under-it"; a.href = "#nowhere"; a.style.cssText = `position:fixed;z-index:99;left:${x - 20}px;top:${y - 20}px;width:40px;height:40px`; document.body.append(a); }, [at.x, at.y]);
+      await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 });
+      say("a link that has come under the second is not pressed", await threadOpen(b) && !page.url().includes("nowhere") && / The$/.test(await selects(b)), [page.url(), await selects(b)]);
+      await page.evaluate(() => document.getElementById("under-it").remove()); await shutThread(b);
+    }
+    const from = await letterAt(b, "mix", "first"), to = await letterAt(b, "mix", "line");
+    await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 6 }); await page.mouse.up();
+    say("a drag selects, and opens nothing", !await threadOpen(b) && (await selects(b)).includes("irst"), await selects(b));
+    await page.mouse.click(from.x, from.y); say("the press that puts that away opens nothing", !await threadOpen(b) && await selects(b) === "", await selects(b));
+    await page.waitForTimeout(600); await page.mouse.click(from.x, from.y); say("and the next one opens", await threadOpen(b)); await shutThread(b);
+  }),
+  // The panel is over the whole page: the word is selected in it.
+  opens("a mouse, narrow", { viewport: { width: 800, height: 900 } }, async (b, say) => {
+    for (const [id, words, nth] of [["en", "wonderful", 3], ["zh", "恐龍", 0]]) {
+      await pressTimes(b, await letterAt(b, id, words, { nth }), 2); const got = await selects(b);
+      await b.page.evaluate(() => getSelection().removeAllRanges()); await pressTimes(b, await letterAt(b, id, words, { nth, ...threadOf }), 2); const own = await selects(b);
+      say(`two presses on ${words} select it in the panel`, got !== "" && got === own, [got, own]); await shutThread(b);
+    }
+  }),
+  ...[["desktop", {}], ["phone", ASIDE]].flatMap(([where, size]) => [
+    opens(`${where}, the way in`, size, async (b, say) => {
+      const { page, $ } = b, held = []; let hold = true;
+      await page.route((u) => u.pathname.endsWith("/messages") && u.searchParams.get("thread_root_id") === `eq.${AT.en}`, (r) => { if (hold) held.push(r); else r.fallback(); });
+      const press = (at) => size.hasTouch ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y);
+      // Looked at in the same turn as the press: nothing is waited for.
+      await page.evaluate(() => addEventListener("click", () => { window.atOnce = !document.getElementById("thread").hidden; window.where = document.activeElement.id; }, { once: true }));
+      await press(await letterAt(b, "en", "harbour"));
+      say("it is open as the press ends, with the keyboard in it", await page.evaluate(() => window.atOnce && window.where === (document.body.classList.contains("side-drawer") || matchMedia("(pointer: coarse)").matches ? "thread-title" : "second-body")), await page.evaluate(() => [window.atOnce, window.where]));
+      const first = () => $(`#second-messages [data-id="${AT.en}"] > .text`).evaluate((n) => { const r = n.getBoundingClientRect(), list = document.getElementById("second-messages").getBoundingClientRect(); return r.top >= list.top && r.bottom <= list.bottom && n.textContent.length > 200; });
+      say("the message is there before what is under it is read", held.length > 0 && await first(), held.length);
+      say("and stays in sight while that takes long", await until(() => $("#second-messages .wait").isVisible()) && await first());
+      await until(() => page.evaluate(() => window.played[0]?.stopped));
+      const played = await page.evaluate(() => window.played);
+      say("it comes in shortly, by where it is and how clear, and nothing can be scrolled aside", played.length === 1 && played[0].frames.every((f) => Object.keys(f).every((k) => ["opacity", "transform"].includes(k))) && played[0].how.duration >= 150 && played[0].how.duration <= 200 && played[0].wide <= 0, played);
+      hold = false; for (const r of held.splice(0)) await r.fallback();
+      say("then the answers, once each", await until(async () => await $("#second-messages .msg").count() === 2 && !await $("#second-messages .wait").count()) && await $(`#second-messages [data-id="${AT.en}"]`).count() === 1);
+      await page.evaluate(() => addEventListener("click", () => { window.shutNow = document.getElementById("thread").hidden; }, { once: true }));
+      await $("#thread-close").click(); say("it closes at once, and plays nothing", await until(() => page.evaluate(() => document.getElementById("thread").hidden)) && await page.evaluate(() => window.played.length === 1));
+      // It takes a press while it comes in.
+      await until(() => page.evaluate(() => !location.hash.includes("&t="))); if (!size.hasTouch) await page.waitForTimeout(500);
+      await press(await letterAt(b, "en", "harbour")); const close = await $("#thread-close").evaluate((n) => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return n.contains(hit); });
+      say("what is in it can be pressed while it comes", close);
+      await page.reload(); await $(`#second-messages [data-id="${AT.under}"]`).waitFor();
+      say("loaded again, it is there and plays nothing", await threadOpen(b) && await page.evaluate(() => window.played.length === 0));
+    }),
+    opens(`${where}, by a link`, size, async (b, say) => {
+      await b.page.goto("about:blank"); await b.page.goto(`${home}#c=${AT.room}&t=${AT.en}`); await b.$(`#second-messages [data-id="${AT.under}"]`).waitFor();
+      say("it plays nothing", await threadOpen(b) && await b.page.evaluate(() => window.played.length === 0));
+    }),
+    opens(`${where}, less motion`, { ...size, reducedMotion: "reduce" }, async (b, say) => {
+      const at = await letterAt(b, "en", "harbour"); if (size.hasTouch) await b.page.touchscreen.tap(at.x, at.y); else await b.page.mouse.click(at.x, at.y);
+      say("it opens, and plays nothing", await threadOpen(b) && await b.page.evaluate(() => window.played.length === 0));
+    }),
+  ]),
+  opens("a finger, twice", ASIDE, async (b, say) => {
+    const { page, $ } = b;
+    const words = await letterAt(b, "en", "harbour");
+    // What comes under the finger: a button of the panel, put there.
+    await page.evaluate(([x, y]) => { const n = document.getElementById("thread-close"); n.style.cssText = `position:fixed;z-index:99;left:${x - 22}px;top:${y - 22}px`; }, [words.x, words.y]);
+    await Promise.all([1, 2].map(() => page.touchscreen.tap(words.x, words.y))); say("the second presses nothing of the panel, and selects nothing", await threadOpen(b) && await selects(b) === "", await selects(b));
+    await page.waitForTimeout(500); await page.touchscreen.tap(words.x, words.y); say("a later one does", await until(async () => !await threadOpen(b)));
+    await until(() => page.evaluate(() => !location.hash.includes("&t=")));
+    await page.evaluate(() => { document.getElementById("thread-close").style.cssText = ""; document.activeElement.blur(); });
+    const far = await letterAt(b, "en", "islands"); await page.touchscreen.tap(far.x, far.y); const open = await threadOpen(b); await $("#thread-close").press("Enter"); say("and a key right after it does", open && await until(async () => !await threadOpen(b)), open);
+  }),
+]);
+
 // The side bar: two small +, and the channels and the bots each scrolling by themselves under headings that stay.
 const HEADS = ["channels-fold", "new-open", "bots-fold", "add-open"];
 // What is where in the side bar; null for what is not there.

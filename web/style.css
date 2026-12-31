@@ -373,7 +373,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* ---- frame ---- */
 /* The left side, the conversation, and a file on the right (#viewer.beside).
    app.js, layout, decides what is a column and what lies over the page. */
-#app { flex: 1 1 auto; min-height: 0; display: flex; }
+#app { flex: 1 1 auto; min-height: 0; display: flex; overflow-x: clip; } /* clip: a thread comes in from beyond the edge */
 #sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scroll-padding-bottom: calc(53px + max(8px, env(safe-area-inset-bottom))); scrollbar-color: var(--on-sidebar-muted) transparent; background: var(--bg-sidebar); color: var(--on-sidebar); }
 #side-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px 10px; }
 /* The workspace's name, pressed for the menu of all of them. The arrow says that there is one. */
@@ -764,6 +764,7 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 #messages .empty .face { --s: 84px; margin-bottom: 8px; }
 :is(#messages, [data-part="messages"]) .empty > b { color: var(--text); font-size: 20px; }
 :is(#messages, [data-part="messages"]) .empty p { max-width: 22em; }
+:is(#messages, [data-part="messages"]) > .msg ~ :is(.wait, .empty) { height: auto; } /* the message of a thread stays in sight above it */
 /* --breath and --in set the clocks: the row is drawn anew every few seconds. */
 #messages .empty .face:not(.asleep) { animation: breathe 4.2s ease-in-out var(--breath) infinite; }
 #messages .empty.fresh .face:not(.asleep) { animation: pop .4s ease-out var(--in) backwards, breathe 4.2s ease-in-out var(--breath) infinite; }

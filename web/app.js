@@ -4296,7 +4296,7 @@ function renderMessages(pane = S) {
   }
   if (empty) rows.push(empty);
   if (here && pane.rootGone) rows.unshift(el("li", { class: "empty" }, el("p", {}, t("thread.gone"))));
-  if (!here) rows.unshift(pane.stale ? unreadView(pane) : waitView(pane)); // what I just wrote stands under it
+  if (!here) rows.splice(rows.findIndex((li) => li.dataset.id === pane.thread) + 1, 0, pane.stale ? unreadView(pane) : waitView(pane)); // what I just wrote stands under it
   if (pane.waitSaid && (here || pane.stale)) { pane.waitSaid = false; pane.$("arrived").textContent = ""; }
   const busy = typingRow(pane);
   if (busy) rows.push(busy);
@@ -4379,24 +4379,28 @@ function asItWas() {
   return () => { const is = now(); return is.every((x, i) => x === was[i] || (i === 4 && !x)); }; // out of a box is no harm
 }
 // Opens it, or stays with it when it is open. Undefined: there are none here.
-function showThread(id, { focus = true } = {}) {
+// slide: they pressed for it, so a new panel comes in from the side.
+function showThread(id, { focus = true, slide = false } = {}) {
   const ch = S.channelId;
   if (!threadsHere(ch)) { setAddress(ch); return; }
   awaited = null;
   leaveWork(); shutViewer(); closeEmoji(); closeMsgMenu(); closeMenu();
   let pane = threadPane();
   if (pane?.thread !== id) {
+    const had = !!pane;
     keepPlace(() => {
       if (pane) closePane(pane, true);
       const root = secondTalk.cloneNode(true);
       word(root); $("thread").append(root);
       pane = addPane(root);
-      Object.assign(pane, { channelId: ch, thread: id, members: S.members, deliveries: S.deliveries, assignments: S.assignments, reactions: S.reactions && [] });
+      Object.assign(pane, { channelId: ch, thread: id, members: S.members, deliveries: S.deliveries, assignments: S.assignments,
+        messages: S.messages.filter((m) => m.id === id), quoted: new Map([...S.quoted, ...S.messages.map((m) => [m.id, m])]), log: S.log, reactions: S.reactions }); // what the channel knows of it shows at once
       $("thread").hidden = false; syncLayout();
     });
     stepIntoThread(id);
     startWait(SOON, pane); bringBack(pane);
     redraw(); S.push?.looks();
+    if (slide && !had && !calm()) $("thread").animate?.([{ opacity: .4, transform: "translateX(24px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: OUT });
   }
   if (focus) (touch ? $("thread-title") : pane.$("body")).focus({ preventScroll: true });
   return pane;
@@ -4431,7 +4435,7 @@ function chooseChannel(id) {
 // same: asItWas() from when it was asked for, if that was not just now.
 async function openThread(id, same = null) {
   if (holdOff(id, same)) return;
-  const pane = showThread(id);
+  const pane = showThread(id, { slide: !same });
   if (!pane) return;
   if (pane.at) return toLatest(pane);
   try { await readThread(pane); } catch (e) { console.error(e); S.refreshedAt = Date.now() - 45000; } // it says so, and tick() reads it again
@@ -6519,26 +6523,78 @@ const moreOnMessage = (m, pane = S) => (!work.off || mayThread(pane)) && !isArch
   "aria-label": t("msg.more", { who: senderName(m) }), title: t("msg.more.short"), onclick: () => openMsgMenu(m, pane) }, icon("more"));
 // A press on the words of a message opens its thread; the keyboard has the menu and the row for that. Not a press on
 // something in them that does something itself, one that only puts away what is open or a selection, or one that became
-// something else: a drag, a selection, a finger held down. It waits a moment, as a second press is there to select a word.
-const TWICE = 300, HELD = 500;
+// something else: a drag, a selection, a finger held down.
+const TWICE = 400, HELD = 500; // ms. TWICE: a finger says nothing of a second press, so that is one soon after, near the first
 const OPENED = ["emoji-pick", "msg-menu", "channel-menu", "ws-menu", "account-menu"];
-let pressed = null, soon = 0; // the press that is down, and the thread that is about to open
+let pressed = null; // the press that is down
 const opensAt = (n) => n?.closest?.("a, button, [role=button], summary, input, textarea, select, audio, video, .at-bot, .at-person") ? null : n?.closest?.(".msg.opens > .text")?.parentNode;
 const picksAny = () => { const s = getSelection(); return !!s && !s.isCollapsed; };
 function pressDown(e) {
-  clearTimeout(soon);
   const shuts = OPENED.some((id) => !$(id).hidden) || [...panes].some((p) => !p.$("mention-list").hidden) || picksAny()
     || (touch && document.activeElement?.matches("input, textarea")); // the keyboard of a phone
-  pressed = !shuts && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: Date.now(), finger: e.pointerType !== "mouse" };
+  pressed = !shuts && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: e.timeStamp, finger: e.pointerType !== "mouse" };
 }
-const pressOff = () => { clearTimeout(soon); pressed = null; };
+const pressUp = (e) => { if (pressed) pressed.up = e.timeStamp; }; // the click may come much later, on a phone that is busy
+const pressOff = () => { pressed = null; };
 function pressMessage(e) {
   const was = pressed, id = opensAt(e.target)?.dataset.id;
   pressed = null;
   if (!was || !id || was.id !== id || e.detail > 1 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey
-    || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 10 || (was.finger && Date.now() - was.at >= HELD) || threadPane()?.thread === id) return;
-  const same = asItWas();
-  soon = setTimeout(() => { if (same() && !picksAny() && S.messages.some((m) => m.id === id)) openThread(id); }, TWICE);
+    || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 10 || (was.finger && (was.up ?? e.timeStamp) - was.at >= HELD) || picksAny() || threadPane()?.thread === id) return;
+  openedBy = { id, finger: was.finger, at: was.up ?? e.timeStamp, x: e.clientX, y: e.clientY, ...wordAt(e, opensAt(e.target).querySelector(":scope > .text")) };
+  openThread(id);
+}
+// Two presses select a word, and the first has opened the thread by then: the words stand elsewhere, or under it. So the
+// second selects the one that the first was on, wherever it lands, and presses nothing there. A third takes the whole line.
+let openedBy = null; // the press that opened a thread: its message, the text of that and the word in it, from and to
+// The text of a message, and where each piece of it begins. Its blocks are lines of their own, or two words would be one.
+function wordsIn(box) {
+  const parts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  let said = "", last = null;
+  for (let n; (n = walk.nextNode());) {
+    const block = n.parentNode.closest("td, th, pre, div, button");
+    if (last && block !== last) said += "\n";
+    parts.push({ n, at: said.length }); said += n.data; last = block;
+  }
+  return { said, parts };
+}
+function caretAt({ clientX: x, clientY: y }) {
+  const at = document.caretPositionFromPoint?.(x, y) ?? document.caretRangeFromPoint?.(x, y);
+  return at && [at.offsetNode ?? at.startContainer, at.offset ?? at.startOffset];
+}
+function wordAt(e, box) {
+  const caret = caretAt(e); if (!caret) return null;
+  const [n, i] = caret, { said, parts } = wordsIn(box), part = parts.find((p) => p.n === n);
+  if (!part) return null;
+  let on = part.at + i; if (on && /\s/.test(said[on] ?? " ")) on--; // just past a word is on it, at the end of a line too
+  const { index: from, segment } = new Intl.Segmenter(undefined, { granularity: "word" }).segment(said).containing(on);
+  return { said, from, to: from + segment.length };
+}
+const openedByText = () => [...(threadOver() ? threadPane() : S).$("messages").children].find((li) => li.dataset.id === openedBy.id)?.querySelector(":scope > .text");
+function select(from, to, back = false) {
+  const { said, parts } = wordsIn(openedByText());
+  if (said.slice(from, to) !== openedBy.said.slice(from, to)) return; // folded here, or changed since
+  const put = (i) => { const { n, at } = parts.findLast((p) => p.at <= i); return [n, i - at]; };
+  const ends = [put(from), put(to)]; if (back) ends.reverse();
+  getSelection().setBaseAndExtent(...ends[0], ...ends[1]);
+}
+function pressAgain(e) {
+  const far = () => Math.hypot(e.clientX - openedBy.x, e.clientY - openedBy.y) > 30;
+  if (!openedBy || (openedBy.finger ? (pressed?.at ?? e.timeStamp) - openedBy.at > TWICE || far() : e.detail < 2)) { openedBy = null; return; }
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.type !== "mousedown" || openedBy.finger || !openedBy.said || !openedByText()) return;
+  const { said, from, to } = openedBy, end = said.indexOf("\n", from);
+  document.activeElement?.blur(); // the box of the thread
+  openedBy.down = true;
+  if (e.detail < 3) select(from, to); else select(said.lastIndexOf("\n", from - 1) + 1, end < 0 ? said.length : end);
+}
+// Held down and moved, it takes more of the words.
+function pressMoved(e) {
+  if (!openedBy?.down || !(e.buttons & 1) || !openedByText()) return;
+  if (!openedBy.moved && Math.hypot(e.clientX - openedBy.x, e.clientY - openedBy.y) <= 10) return;
+  openedBy.moved = true;
+  const now = wordAt(e, openedByText()); if (!now) return;
+  select(Math.min(openedBy.from, now.from), Math.max(openedBy.to, now.to), now.from < openedBy.from);
 }
 // Why a message can't be made a task, for the menu and for a swipe: its channel is 🔒, or it is one already.
 const noTask = (m) => isLocked(m.channel_id) ? "sealed" : taskOf(m.id) ? "had" : null;
@@ -9007,7 +9063,10 @@ $("task-give").addEventListener("submit", giveTask);
 $("task-edit").addEventListener("submit", saveTask);
 // Before what is open is closed by the same press.
 document.addEventListener("pointerdown", pressDown, { capture: true, passive: true });
+document.addEventListener("pointerup", pressUp, { capture: true, passive: true });
 for (const type of ["pointercancel", "wheel", "keydown", "contextmenu"]) document.addEventListener(type, pressOff, { capture: true, passive: true });
+for (const type of ["mousedown", "click"]) document.addEventListener(type, pressAgain, { capture: true });
+document.addEventListener("mousemove", pressMoved, { passive: true });
 $("task-edit").addEventListener("input", () => { $("task-save").disabled = task.saving.has(task.x?.task_id) || !taskEdited(); });
 $("task-goal").addEventListener("change", () => goalPicked("task"));
 $("task-sheet").addEventListener("close", () => { const { x } = task; task.x = null; focusBack(x?.task_id, x?.source_message_id); });
