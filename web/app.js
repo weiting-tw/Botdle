@@ -3,7 +3,7 @@
 // actions (bootstrap, pairing approval, revoke) go through the hub API with
 // the signed-in user's access token.
 import { createClient } from "./supabase.js";
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API, R2_FILES } from "./config.js";
 import { t, parts, say, word, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 
@@ -83,7 +83,7 @@ const S = {
   secret: null, // the keys for 🔒 channels (secret.js), where this account may use them
   secretReady: null, // done once that is loaded, or once it is known that it isn't there
   icons: new Map(), // people's own pictures for their bots, by path: {url} or {until}, when to try again
-  urls: new Map(), mediaErrors: new Map(), broken: new Set(),
+  urls: new Map(), mediaErrors: new Map(), broken: new Set(), viaHub: new Set(), saving: new Set(),
   ...newPane(),
 };
 // All that are on the page. S is there for as long as the page is; one beside it has its parts in its `root`.
@@ -4500,6 +4500,9 @@ const mb = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ma
 // Storage and the hub answer this address with Content-Disposition: attachment, so the
 // browser saves the file instead of opening it.
 const downloadUrl = (url, name) => `${url}&download=${encodeURIComponent(name)}`;
+// files.js, once the hub says that the page gets encrypted files from R2 itself. Null: they come through the hub.
+let opener = null;
+const opensHere = (a, link) => !!opener?.works() && !S.viaHub.has(a.path) && link.startsWith(HUB_FILES);
 const signedUrl = (u) => [SIGNED_PREFIX, HUB_FILES].some((x) => u?.url?.startsWith(x)) ? u.url : null;
 
 // One attachment: an image (opens in the viewer), a video or audio player, a card
@@ -4525,6 +4528,7 @@ function attachmentView(a, _i, all, pane = S) {
     // a new link too means the browser can't show the file.
     const onerror = () => {
       if (pane.media.get(a.path) !== node) return; // drawn anew since, or its list is closed
+      S.viaHub.add(a.path); // what doesn't work from R2 comes through the hub
       const n = (S.mediaErrors.get(a.path) ?? 0) + 1;
       S.mediaErrors.set(a.path, n);
       if (n >= 2) { giveUp(); return; }
@@ -4534,17 +4538,50 @@ function attachmentView(a, _i, all, pane = S) {
       ensureUrls();
     };
     const works = () => S.mediaErrors.delete(a.path);
+    const here = opensHere(a, href), src = here ? null : href;
     const onloadedmetadata = () => { if (kind === "video" && noPicture(node)) giveUp(); else works(); };
     node = kind === "image"
       ? el("button", { type: "button", class: "photo", title: a.name, "data-file": a.path, onclick: () => openPhoto(a, all, pane) },
-          el("img", { src: href, alt: a.name, loading: "lazy", onload: works, onerror }))
-      : el(kind, { src: href, controls: true, preload: "metadata", playsinline: kind === "video", title: a.name, onerror, onloadedmetadata });
+          el("img", { src, alt: a.name, loading: "lazy", onload: works, onerror }))
+      : el(kind, { src, controls: true, preload: "metadata", playsinline: kind === "video", title: a.name, onerror, onloadedmetadata });
+    if (here && kind === "image") whenNear(node, async () => {
+      try { node.firstChild.src = await opener.picture(a.path, await freshUrl(a)); } catch (e) { console.warn(e); onerror(); }
+    });
+    else if (here) opener.playable(() => freshUrl(a)).then((at) => { node.src = at ?? href; });
     pane.media.set(a.path, node); pane.grown?.observe(node);
   }
   if (kind === "image") node.setAttribute("aria-label", t("file.enlarge", { name: a.name })); // kept across a change of language
   const here = node.isConnected ? standIn(node) : node;
   return kind === "audio" ? el("div", { class: "audio-card" }, fileCard(a, kind, href, undefined, pane), here) : here;
 }
+// Runs `show` once the node is on the page and not far from what is seen, as loading="lazy" does for an address.
+const near = globalThis.IntersectionObserver && new IntersectionObserver((seen) => {
+  for (const { isIntersecting, target } of seen) if (isIntersecting) { near.unobserve(target); near.shows.get(target)?.(); near.shows.delete(target); }
+}, { rootMargin: "1200px" });
+if (near) near.shows = new WeakMap();
+function whenNear(node, show) { if (near) { near.shows.set(node, show); near.observe(node); } else show(); }
+// The link leads to the hub. Where the page opens files itself, a plain press gets the file from R2 and saves it under its
+// name. Not in the app on an iPhone's home screen: it has no downloads of its own, and shows what the link leads to.
+async function saveHere(e, a) {
+  const u = signedUrl(S.urls.get(a.path));
+  if (!u || !opensHere(a, u) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || document.body.classList.contains("ios-app")) return;
+  e.preventDefault();
+  if (S.saving.has(a.path)) return;
+  const said = () => { renderLists(); if (opened?.att?.path === a.path) $("viewer-download").textContent = saveText(a); };
+  S.saving.add(a.path); said();
+  const file = await freshUrl(a).then((url) => opener.fileBlob(url)).catch(async (err) => {
+    console.warn(err); S.viaHub.add(a.path);
+    const r = await fetch(await freshUrl(a, true), { referrerPolicy: "no-referrer" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.blob();
+  }).catch((err) => { console.error(err); return null; });
+  S.saving.delete(a.path); said();
+  if (!file) return toast(t("file.failed", { name: a.name }));
+  const href = URL.createObjectURL(file);
+  el("a", { href, download: a.name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+}
+const saveText = (a) => t(S.saving.has(a.path) ? "file.saving" : "file.download");
 // `broken`: this browser can't show the file, though it is a picture or a recording.
 function fileCard(a, kind, href, broken = false, pane = S) {
   const canView = ["pdf", "office", "text"].includes(kind);
@@ -4556,7 +4593,7 @@ function fileCard(a, kind, href, broken = false, pane = S) {
     canView
       ? el("button", { type: "button", class: "file-main", "data-file": a.path, onclick: () => openViewer({ name: a.name, size: a.size, kind, att: a, pane }) }, inside)
       : el("div", { class: "file-main" }, inside),
-    el("a", { class: "file-dl", href: downloadUrl(href, a.name), target: "_blank", rel: "noopener noreferrer", "aria-label": t("file.download.label", { name: a.name }) }, t("file.download")));
+    el("a", { class: "file-dl", href: downloadUrl(href, a.name), target: "_blank", rel: "noopener noreferrer", "aria-label": t("file.download.label", { name: a.name }), "aria-busy": S.saving.has(a.path) && "true", onclick: (e) => saveHere(e, a) }, saveText(a)));
 }
 
 // The viewer, for a file on a message (att) or one picked in the composer (file):
@@ -4582,6 +4619,8 @@ async function openViewer({ name, size, kind, att, file, set = [], pane }) {
   $("viewer-name").textContent = name;
   $("viewer-size").textContent = [set.length > 1 ? `${at + 1} / ${set.length}` : "", mb(size)].filter(Boolean).join(" · ");
   dl.hidden = true;
+  dl.onclick = att ? (e) => saveHere(e, att) : null;
+  dl.textContent = att ? saveText(att) : t("file.download");
   note(t("loading"));
   opened = { att, file, pane, photo, full: v.open && opened.full };
   placeViewer();
@@ -4592,9 +4631,10 @@ async function openViewer({ name, size, kind, att, file, set = [], pane }) {
       const turned = focused?.classList?.contains("turn") && (focused.classList.contains("next") ? "next" : "back"); // keep the focus on the arrows
       const go = (d) => { const next = set[at + d]; if (next) openViewer({ ...next, set, pane }); return !!next; };
       const show = async (again) => {
-        const src = att ? await freshUrl(att, again) : thumbUrl(file);
+        const link = att && await freshUrl(att, again);
+        const src = !att ? thumbUrl(file) : again || !opensHere(att, link) ? link : await opener.picture(att.path, link).catch((e) => { console.warn(e); return link; });
         if (id !== viewing) return;
-        if (att) { dl.href = downloadUrl(src, name); dl.hidden = false; }
+        if (att) { dl.href = downloadUrl(link, name); dl.hidden = false; }
         const img = el("img", { src, alt: name, draggable: "false", onerror: () => {
           if (id !== viewing) return;
           if (att && !again) show(true).catch(() => { if (id === viewing) note(t("viewer.image.failed")); });
@@ -4615,8 +4655,9 @@ async function openViewer({ name, size, kind, att, file, set = [], pane }) {
       if (id !== viewing) return;
       dl.href = downloadUrl(url, name);
       dl.hidden = false;
-      source = await fetch(url, { referrerPolicy: "no-referrer" });
-      if (!source.ok) throw new Error(`HTTP ${source.status}`);
+      source = opensHere(att, url) ? await opener.fileBlob(url, kind === "text" ? TEXT_PREVIEW : undefined).catch((e) => { console.warn(e); return null; }) : null;
+      source ??= await fetch(url, { referrerPolicy: "no-referrer" });
+      if (source.ok === false) throw new Error(`HTTP ${source.status}`);
     }
     if (PLAYABLE.includes(kind)) { // a picked file; those on messages show in the message
       const onerror = () => { if (id === viewing) note(t("viewer.cannot")); };
@@ -4730,6 +4771,7 @@ function zoomable(stage, img, go) {
 // `again`: the link looks valid but didn't work, so have it signed anew.
 async function freshUrl(a, again) {
   let u = S.urls.get(a.path);
+  while (ensureUrls.busy && (again || !signedUrl(u) || u.exp < Date.now())) { await ensureUrls.busy; u = S.urls.get(a.path); }
   if (again || !signedUrl(u) || u.exp < Date.now()) { await ensureUrls(a.path); u = S.urls.get(a.path); }
   if (!signedUrl(u) || u.exp < Date.now()) throw new Error("no download link");
   return u.url;
@@ -4809,10 +4851,12 @@ async function ensureUrls(path) {
   };
   const need = [...panes].flatMap((p) => p.messages).filter((m) => (m.attachments ?? []).some(missing));
   if (!need.length || ensureUrls.busy) return;
-  ensureUrls.busy = true;
+  let done;
+  ensureUrls.busy = new Promise((ok) => { done = ok; });
   try {
     const r = await hub("/owner/attachments/urls", { message_ids: need.map((m) => m.id).slice(-200) });
     const exp = now + (r.expires_in ?? 3600) * 1000;
+    if (r.direct && R2_FILES) opener ??= await import("./files.js").catch(() => null); // gone after many publishes: through the hub
     for (const m of need) {
       for (const a of m.attachments ?? []) {
         if (r.urls?.[a.path]) S.urls.set(a.path, { url: r.urls[a.path], exp });
@@ -4820,7 +4864,7 @@ async function ensureUrls(path) {
       }
     }
     renderLists();
-  } catch (e) { console.error(e); } finally { ensureUrls.busy = false; }
+  } catch (e) { console.error(e); } finally { ensureUrls.busy = null; done(); }
 }
 // Object URLs of picked images, videos and audio, for those elements only.
 const thumbs = new Map();
