@@ -590,6 +590,16 @@ for (const wide of [true, false]) {
     P.type($("body"), ""); $("body").blur();
   }
 }
+for (const link of ["told", "t="]) { // The same when the page has only just been loaded with that address.
+  let gate, wrote = false;
+  const P = await page({ hash: (D) => `c=${ONE}&${link === "told" ? link : link + D.root.id}`, before: (D) => {
+    D.T.messages.push(D.say(ONE, 80, "come here", { thread_root_id: D.root.id, mentioned_people: [{ id: U }] }));
+    gate = slow(D);
+    until(gate.held).then(() => { const box = document.getElementById("body"); box.focus(); box.value = "hello wo"; box.dispatchEvent(new window.Event("input", { bubbles: true })); wrote = !document.getElementById("app").hidden; gate.go(); });
+  } }), { $, w } = P;
+  await wait(300);
+  check(`${link === "told" ? "a notification" : "a link to a thread"} that loads the page, and they write before it is read: no thread opens`, wrote && !P.pane() && $("body").value === "hello wo" && w.document.activeElement === $("body") && w.location.hash === `#c=${ONE}`, [wrote, P.pane()?.thread, w.location.hash]);
+}
 { // The first answer is an error, so whether there are threads is not known yet.
   const down = () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } });
   const load = async (more = {}) => { let real; const P = await page({ ...more, before: (D) => { real = D.rpc.channel_threads; D.rpc.channel_threads = down; }, hash: (D) => `c=${ONE}&t=${D.root.id}` }); await P.readNow(); return Object.assign(P, { up: async (f = real) => { P.D.rpc.channel_threads = f; await P.readNow(); await wait(100); } }); };
@@ -617,6 +627,10 @@ for (const wide of [true, false]) {
   Date.now = () => now() + 16000; P.tick(); await wait(500);
   const asked = P.D.rpcs.filter(([fn]) => fn === "channel_threads").length; Date.now = now;
   check("it fails twice: asked again after 15 seconds all the same, not after a minute", !P.S.downSince && P.S.threadsOn === undefined && asked > twice, [P.S.downSince, twice, asked]);
+  P = await load(); await P.openChannel(TWO); await wait(50); await P.openChannel(ONE); await wait(50); const back = P.w.location.hash; await P.up();
+  check("nor when they went there and came back", back === `#c=${ONE}` && P.S.channelId === ONE && !P.pane() && P.w.location.hash === back, [back, P.pane()?.thread]);
+  P = await page({ before: (D) => { D.rpc.channel_threads = down; }, hash: (D) => `c=${LOCKED}&t=${D.root.id}` }); const at = P.S.refreshedAt;
+  check("a link to a thread in a 🔒 channel: nothing is waited for", P.S.channelId === LOCKED && P.S.threadsOn === undefined && !P.pane() && P.w.location.hash === `#c=${LOCKED}` && Date.now() - at < 40000, [P.w.location.hash, Date.now() - at]);
   console.error = consoleError;
 }
 { // Two at once: the last one that was pressed counts.
