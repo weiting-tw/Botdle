@@ -75,11 +75,13 @@ check("the page loads nothing from other hosts", pages.includes("app.js") && !lo
 const read = (f) => fs.readFileSync(path.join(web, f), "utf8");
 const hub = /SUPABASE_URL = "([^"]+)"/.exec(read("config.js"))[1], connector = /CONNECTOR_SRC = "([^"]+)"/.exec(read("app.js"))[1],
   release = /RELEASE_URL = "([^"]+)"/.exec(read("app.js"))[1];
+const r2 = /R2_FILES = "([^"]*)"/.exec(read("config.js"))[1]; // empty, or one bucket of ours: no address of R2 in general, where anyone can have one
+check("the page knows one bucket of R2, or none", !r2 || /^https:\/\/[0-9a-f]{32}(\.\w+)?\.r2\.cloudflarestorage\.com\/[a-z0-9-]+\/$/.test(r2), r2);
 const KNOWN = [hub, hub.replace("https:", "wss:"), connector, release, "https://weiting-tw.github.io/Botdle/", "https://github.com/", "http://www.w3.org/"];
 const EXACT = ["https://", String.raw`https:\/\/\S+|bdd_\S+|--[a-z]+`, String.raw`https:\/\/[^/]+\/`]; // the start of an address to type (index.html), and what showCopyable looks for
 // In these files alone. The human check runs Cloudflare Turnstile at an origin of its own, away from the page with the keys; that page only names it, for a frame.
 const TURNSTILE = "https://challenges.cloudflare.com", CHECK = "https://botdle.com/human-check/";
-const only = (f) => f.startsWith("human-check/") ? [TURNSTILE] : f === "config.js" ? [CHECK] : f === "index.html" ? [new URL(CHECK).origin] : [];
+const only = (f) => f.startsWith("human-check/") ? [TURNSTILE] : f === "config.js" ? [CHECK, "https://<account", ...(r2 ? [r2] : [])] : f === "index.html" ? [new URL(CHECK).origin, ...(r2 ? [r2] : [])] : [];
 const strange = (text, more = []) => [...text.matchAll(/(?:(?:https?|wss?):[\\/]|["'\x60(=]\s*(?:\/\/|\\{2,})(?=[\w[]))[^\s"'\x60)<>;]*|<base\b|["']?importmap\b/gi)].map((m) => m[0]).filter((a) => !EXACT.includes(a) && ![...KNOWN, ...more].some((k) => a === k || a.startsWith(k.replace(/\/?$/, "/"))));
 const hidden = ['s.src = "https://x.test/a.js"', 'import(/* c */ "https://x.test/a.js")', 'import("HTTPS://x.test/a.js")', 'const LIB = "https://x.test/pdfjs/";', 's.src = "//x.test/a.js"', 's.src = "https:/x.test/a.js"',
   String.raw`s.src = "\\\\x.test/a.js"`, `s.src = "${hub}.x.test/a.js"`, '<base href="/other/">', '<script type="importmap">{}</script>'].filter((t) => !strange(t, only("human-check/check.js")).length);
@@ -99,7 +101,7 @@ check("pdf-view.html: only PDF.js's own folder is left before anything is loaded
 const sameEverywhere = { "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "manifest-src": "'self'", "object-src": "'none'", "base-uri": "'none'", "form-action": "'none'" };
 const stored = `${hub}/storage/v1/ ${hub}/functions/v1/api/files/`;
 for (const [page, own] of Object.entries({
-  "index.html": { "img-src": `'self' data: blob: ${stored}`, "media-src": `blob: ${stored}`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector} ${release}`, "frame-src": `'self' ${new URL(CHECK).origin}` },
+  "index.html": { "img-src": `'self' data: blob: ${stored}`, "media-src": `'self' blob: ${stored}`, "connect-src": `'self' ${hub} ${hub.replace("https:", "wss:")} ${connector} ${release}${r2 && ` ${r2}`}`, "frame-src": `'self' ${new URL(CHECK).origin}` },
   "oauth/consent/index.html": { "img-src": "'self' data:", "connect-src": hub },
 })) {
   const html = read(page), csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);

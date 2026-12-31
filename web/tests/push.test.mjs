@@ -60,7 +60,9 @@ const reply = (more = {}) => padded({ web_push: 8030, notification: { title: "Bo
     check(`it never leads to another site: ${to}`, n.data.url.startsWith(`${SITE}/`), n.data.url);
   }
   check("a tag of something else is not used", (await w.push(reply({ tag: "other" }))).tag === "botdle:new");
-  check("it answers no request of the page", !("fetch" in w.on) && Object.keys(w.on).sort().join() === "activate,install,notificationclick,push", Object.keys(w.on));
+  const answers = (url) => { let answered = false; w.on.fetch({ request: { url, method: "GET", mode: "navigate", headers: new Headers() }, respondWith: () => { answered = true; } }); return answered; };
+  check("it answers no request of the page but for what plays (files.test.mjs)", Object.keys(w.on).sort().join() === "activate,fetch,install,message,notificationclick,push"
+    && ![`${SITE}/`, `${SITE}/v81/app.js`, `${SITE}/sw.js`, "https://x.supabase.co/rest/v1/messages"].some(answers) && answers(`${SITE}/opened/x`), Object.keys(w.on));
 }
 {
   const to = `${SITE}/#c=${CH}`, say = { botdle: "open", channel: CH };
