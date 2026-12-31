@@ -1060,7 +1060,20 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
 # ---------------------------------------------------------------------------
 # Hermes (NousResearch hermes-agent) on this machine
 # ---------------------------------------------------------------------------
-_NO_SOURCE = re.compile(r"\W*(?:error:\s*)?Gateway does not support source\b[^\n]*", re.IGNORECASE)      # and nothing else: an answer may have such a line
+# How Hermes refuses a source before a turn starts, with the spaces out as it wraps lines anywhere: the bare
+# error, or its own notice around it ("Hermes couldn't start the model connection: ... `hermes doctor` ... /model
+# ...", in any of its languages). On stdout that must be all there is: an answer may quote the error.
+_NO_SOURCE = (r"\W*(?:error:)?{0}\W*|(?:A|O|Níorbhfhéidirle|[\u0600-\u06ff]+)?Hermes[^:：.。]*[:：]{0}[.。][^.。]+[.。]"
+              r"[^.。]*`hermesdoctor`[^.。]*/model[^.。]*[.。]")
+
+
+def _source_refused(source: str, out: str, err: str) -> bool:
+    error = f"Gateway does not support source {source!r}"
+    if not out.strip():      # no answer to mistake it for
+        return bool(re.search(rf"^\W*(?:error:\s*)?{re.escape(error)}", err, re.IGNORECASE | re.MULTILINE))
+    return bool(re.fullmatch(_NO_SOURCE.format(re.escape(re.sub(r"\s", "", error))), re.sub(r"\s", "", out), re.IGNORECASE))
+
+
 _SESSION_LINE = re.compile(r"^\s*session_id:\s*(\S+)\s*$", re.MULTILINE)
 _SESSION_GONE = re.compile(r"session not found|no session found|no conversation found", re.IGNORECASE)
 _AUTH_FAIL = re.compile(r"api[ _-]?key|unauthori[sz]ed|\b401\b|authentication|invalid.*credential|not logged in"
@@ -1162,7 +1175,7 @@ class HermesRunner:
             raise HandlerFailure("agent_not_running", tr(f"Hermes not found: {self.binary}", f"找不到 Hermes：{self.binary}"))
         said = f"{p.stderr or ''}\n{p.stdout or ''}"
         if self.source and not _SESSION_LINE.search(said) and (p.returncode == 2 and "unrecognized arguments" in said and "--source" in said
-                                                               or p.returncode and _NO_SOURCE.fullmatch(said.strip())):
+                                                               or p.returncode and _source_refused(self.source, p.stdout or "", p.stderr or "")):
             # An older Hermes without --source, or a newer one that takes only the names it knows. Neither
             # has started a turn yet, so nothing is done twice: drop it for good and try again.
             self.source = ""

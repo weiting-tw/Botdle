@@ -161,9 +161,28 @@ def main():
     hg(event("再一則", eid=10), FakeCtx())
     check("from then on it is left out", "--source" not in calls()[-1]["argv"] and len(calls()) == before + 3)
 
-    before = len(calls())
-    why = failure(handler("quotes"), event("怎麼了", eid=11))
-    check("a turn that fails after an answer with such a line in it isn't run again", why and len(calls()) == before + 1, (why, len(calls()) - before))
+    # What Hermes 1.0.8 prints, wrapped at the terminal's width, and the same notice in others of its languages.
+    raw = "Hermes 無法建立模型連線：Gateway does not support source \n'botdle'。你的訊息未送出。執行 `hermes doctor` 檢查設定，或用 /model \n選擇其他提供方。\n"
+    for n, says in enumerate((
+            raw, raw.replace("\n", ""), raw.replace("does not support", "does\nnot support"),
+            "Hermes couldn't start the model connection: Gateway does not support\nsource 'botdle'. Your message was not sent. Run `hermes\ndoctor` to check the setup, or /model to pick a different provider.",
+            "O Hermes não conseguiu iniciar a conexão com o modelo: Gateway does not support source 'botdle'. Sua mensagem não foi enviada. Execute `hermes doctor` para verificar a configuração ou /model para escolher outro fornecedor.")):
+        os.environ.update(FAKE_HERMES_SAYS=says, FAKE_HERMES_WARNS="Warning: an old setting\n" * (n == 1))
+        h, before = handler("says"), len(calls())
+        why = failure(h, event("新版", eid=20 + n))
+        argvs = [c["argv"] for c in calls()[before:]]
+        check(f"refused inside its own notice ({n}): asked once more without the source", why is None and ["--source" in a for a in argvs] == [True, False], (why, argvs))
+
+    for n, says in enumerate((
+            "The reason was in the log:\nGateway does not support source 'botdle'\nI could not finish.",
+            "Gateway does not support source 'botdle' 是舊的設定造成的，我沒有做完。",
+            "紀錄裡寫 Hermes：Gateway does not support source 'botdle'。我沒有做完。",
+            "我查到的原因：\n" + raw, raw + "上面是紀錄裡的錯誤，我沒有做完。",
+            raw.replace("'botdle'", "'other'"))):
+        os.environ["FAKE_HERMES_SAYS"] = says
+        h, before = handler("quotes"), len(calls())
+        why = failure(h, event("怎麼了", eid=30 + n))
+        check(f"a failed turn whose answer has the refusal in it ({n}) isn't run again", why and len(calls()) == before + 1, (why, len(calls()) - before))
 
     hr = botdle.hermes_handler(botdle.HermesRunner(FAKE), raw=True, log=lambda *_: None)
     os.environ["FAKE_HERMES_MODE"] = ""
