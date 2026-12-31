@@ -17,25 +17,25 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v135/theme.js">
-<link rel="preload" as="script" href="v135/early.js">
-<link rel="modulepreload" href="v135/config.js">
-<link rel="preload" as="style" href="v135/style.css">
-<link rel="preload" as="script" href="v135/boot.js">
-<link rel="modulepreload" href="v135/i18n.js">
-<link rel="modulepreload" href="v135/locales/zh-Hant.js">
-<link rel="modulepreload" href="v135/locales/en.js">
-<link rel="modulepreload" href="v135/phone.js">
-<link rel="modulepreload" href="v135/sound.js">
-<link rel="modulepreload" href="v135/faces.js">
-<link rel="modulepreload" href="v135/supabase.js">
-<link rel="preload" as="script" href="v135/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v135/app.js?v=135">
-<script src="v135/theme.js"></script>
+<link rel="preload" as="script" href="v136/theme.js">
+<link rel="preload" as="script" href="v136/early.js">
+<link rel="modulepreload" href="v136/config.js">
+<link rel="preload" as="style" href="v136/style.css">
+<link rel="preload" as="script" href="v136/boot.js">
+<link rel="modulepreload" href="v136/i18n.js">
+<link rel="modulepreload" href="v136/locales/zh-Hant.js">
+<link rel="modulepreload" href="v136/locales/en.js">
+<link rel="modulepreload" href="v136/phone.js">
+<link rel="modulepreload" href="v136/sound.js">
+<link rel="modulepreload" href="v136/faces.js">
+<link rel="modulepreload" href="v136/supabase.js">
+<link rel="preload" as="script" href="v136/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v136/app.js?v=136">
+<script src="v136/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v135/early.js"></script>
-<link rel="stylesheet" href="v135/style.css">
+<script src="v136/early.js"></script>
+<link rel="stylesheet" href="v136/style.css">
 <meta name="botdle-news" content="Botdle%20%E6%90%AC%E5%88%B0%20app.botdle.com%20%E4%BA%86"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v135/boot.js"></script>
+<script src="v136/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -174,7 +174,6 @@
     </div>
     <ol id="messages"></ol>
     <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
-    <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <div id="paused-note" role="status" hidden></div>
@@ -205,6 +204,14 @@
     </section>
     </div>
     <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
+  </section>
+
+  <!-- One thread: on the right, or over the whole page. Its list and its box are made from #talk (app.js) -->
+  <section id="thread" aria-labelledby="thread-title" hidden>
+    <div id="thread-head">
+      <button id="thread-close" type="button" class="icon-btn" data-i18n-label="thread.close" data-i18n-title="thread.close"><span class="i i-x"></span></button>
+      <div><h2 id="thread-title" tabindex="-1" data-i18n="thread.title"></h2><span id="thread-where"></span></div>
+    </div>
   </section>
 
   <!-- A file: on the right, or over everything (app.js, layout) -->
@@ -524,6 +531,7 @@
 <div id="channel-menu" role="menu" hidden></div>
 <!-- 一則訊息的選單，從它的 ⋯ 打開 -->
 <div id="msg-menu" role="menu" hidden></div>
+<div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
 
 <!-- 把一則訊息加入任務 -->
 <dialog id="task-add-sheet" class="sheet" aria-labelledby="task-add-heading">
@@ -633,11 +641,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v135/i18n.js"></script>
-<script type="module" src="v135/phone.js"></script>
-<script type="module" src="v135/sound.js"></script>
+<script type="module" src="v136/i18n.js"></script>
+<script type="module" src="v136/phone.js"></script>
+<script type="module" src="v136/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v135/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v135/app.js?v=135"></script>
+<script defer src="v136/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v136/app.js?v=136"></script>
 </body>
 </html>
