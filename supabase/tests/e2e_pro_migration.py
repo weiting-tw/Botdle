@@ -44,7 +44,7 @@ def inside(text):
 
 back = inside(block("take it back"))
 # A later migration that writes one of the same functions ("Bots in both kinds of channel"): it is taken back first.
-newer = (SUPABASE / "migrations/20261227090000_e2e_bots_in_both.sql").read_text()
+newer = (SUPABASE / "migrations/20261231010000_e2e_bots_in_both.sql").read_text()
 newer_back = inside(block("take it back", "e2e_bots_in_both"))
 plan_status = re.search(r"CREATE OR REPLACE FUNCTION public\.hub_plan_status\(.*?\n\$function\$;\n", migration, re.S)[0]
 listed, plain, deleted, anonymous, guest, later, early = (str(uuid.uuid4()) for _ in range(7))

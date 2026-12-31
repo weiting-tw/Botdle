@@ -316,7 +316,8 @@ check("restored: one can write again", !$("composer").hidden && $("archived-note
 $("channel-gear").click(); await wait(200);
 const keyRow = (who) => [...$("channel-people").querySelectorAll(".rows > *")].find((x) => x.textContent.includes(who));
 check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1, $("channel-people").innerHTML.slice(0, 400));
-check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("channel-guard").children.length && !$("channel-brief").children.length);
+check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("room-bots") && !$("room-brief") && !$("channel-brief").children.length);
+check("who can open it is the first row and the page that is open", $("channel-nav").querySelector("button").id === "room-people" && !$("channel-people").hidden && $("channel-heading").textContent === "誰打得開這個頻道", $("channel-nav").textContent);
 check("with only a bot besides: still the only manager, and a bot can't be one", SOLE.every((x) => sole().includes(x)) && sole().includes("bot 不能當管理者") && !sole().includes("已經在這裡"), sole());
 keyRow("helper").querySelector(".remove-bot").click(); await wait();
 check("taking one out asks first", $("ask").open && $("ask-title").textContent.includes("helper"), $("ask-title").textContent); $("ask-no").click(); await wait();
@@ -373,6 +374,16 @@ check("with it she reads what was said before", hist && (await annChannel.open(r
   T.e2e_identities = keysOf.map((i) => i.user_id === ANN ? { ...i, enc: helper.contact.enc, sig: helper.contact.sig } : i);
   const { can } = await S.secret.candidates(ROOM); T.e2e_identities = keysOf; S.secret.outdated = was;
   check("in it, with new keys since: she can be compared and added again", can.some((m) => m.id === ANN && m.enc === helper.contact.enc), JSON.stringify(can));
+  // The first page of the settings says that someone in the list needs a look, before their page is opened.
+  $("channel-sheet").close(); S.secret.outdated = null; server.outdated = [{ ref: ann.ref, reason: "keys" }]; $("channel-gear").click();
+  const needs = () => $("channel-nav").textContent;
+  await until(() => needs().includes("有 1 位成員要處理")); check("she has other keys: the first page of the settings says that one member needs a look", needs().includes("有 1 位成員要處理"), needs());
+  const listed = S.secret.rooms.roster(ROOM), people = listed.filter((m) => m.kind === "person").length;
+  T.channel_members.push({ id: "no-key", kind: "human", user_id: "u-no-key", channel_id: ROOM, workspace_id: T.channel_members[0].workspace_id }); globalThis.__page.refreshSoon(); await until(() => S.members.some((m) => m.id === "no-key"));
+  check("someone in the channel without the key is not counted: the page behind it lists who has it", S.members.some((m) => m.id === "no-key") && needs().includes(`${people} 人和 ${listed.length - people} 個 bot`), needs());
+  T.channel_members.pop(); globalThis.__page.refreshSoon(); await until(() => !S.members.some((m) => m.id === "no-key"));
+  $("channel-sheet").close(); S.secret.outdated = null; server.outdated = []; $("channel-gear").click(); await wait(300);
+  check("... and nothing when all is well", !needs().includes("要處理"), needs()); $("channel-sheet").close(); S.secret.outdated = was;
 }
 
 // --- late: an old key, and a message that wasn't there when it changed

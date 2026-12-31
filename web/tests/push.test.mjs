@@ -65,7 +65,7 @@ const reply = (more = {}) => padded({ web_push: 8030, notification: { title: "Bo
 {
   const to = `${SITE}/#c=${CH}`, say = { botdle: "open", channel: CH };
   let w = worker();
-  check("pressed with no page open: opens the channel, and the notification goes", await w.press(to) && w.opened.join() === to, w.opened);
+  check("pressed with no page open: opens the channel, says that a notification did, and the notification goes", await w.press(to) && w.opened.join() === `${to}&told`, w.opened);
   w = worker(); await w.press("https://evil.example/");
   check("pressed: another site is not opened", w.opened.join() === `${SITE}/`, w.opened);
   let p = page(`${SITE}/?lang=en#c=${CH2}`); w = worker({ pages: [p] }); await w.press(to);
@@ -113,7 +113,7 @@ function subscription(D, key) {
   return s;
 }
 // opts: state, the answer of push_state (an Error: the hub has none). hub: { path: answer or Error }.
-async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = "app", signOut, messages = [], approvals = [], work = null } = {}) {
+async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = "app", signOut, messages = [], approvals = [], work = null, wide = false } = {}) {
   const w = new JSDOM(html, { url: `${origin}/`, pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window, d = w.document, P = { w, d, D, calls: [], rpcs: [], sounds: 0, hidden: false, focus: true, session: user && person(user), $: (id) => d.getElementById(id) };
   for (const [k, v] of Object.entries(D.stored)) w.localStorage.setItem(k, v);
   if (user) w.localStorage.setItem("sb-x-auth-token", "{}");
@@ -124,7 +124,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   w.HTMLElement.prototype.scrollIntoView = () => {};
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
-  globalThis.matchMedia = w.matchMedia = () => ({ matches: false, addEventListener() {} });
+  globalThis.matchMedia = w.matchMedia = (q) => ({ matches: wide && q.includes("min-width"), addEventListener() {} });
   const reg = { pushManager: { getSubscription: async () => D.sub, subscribe: async (o) => { D.log.push("subscribe"); if (D.refuses) throw D.refuses; D.options = o; return D.sub = subscription(D, Buffer.from(o.applicationServerKey).toString("base64url")); } }, getNotifications: async () => D.shown };
   const sw = Object.assign(new w.EventTarget(), { register: async (...a) => { D.registered++; D.registration = a; return reg; }, getRegistration: async () => D.registered ? reg : undefined, ready: Promise.resolve(reg) });
   P.sw = sw;
@@ -133,7 +133,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   delete globalThis.Notification;
   if (D.can) { w.PushManager = class {}; w.Notification = globalThis.Notification = Notification; }
 
-  const said = (id, ago, x = {}) => ({ id, channel_id: CH, type: "text", body: id, hop: 0, attachments: [], mentioned_agent_ids: [], sender_kind: "agent", sender_agent_id: "a1", created_at: new Date(Date.now() - ago * 1000).toISOString(), ...x });
+  const said = (id, ago, x = {}) => ({ id, channel_id: CH, thread_root_id: null, type: "text", body: id, hop: 0, attachments: [], mentioned_agent_ids: [], sender_kind: "agent", sender_agent_id: "a1", created_at: new Date(Date.now() - ago * 1000).toISOString(), ...x });
   const T = P.T = { workspaces: [{ id: WS, name: "W", owner_id: ME }], channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }, { id: CH2, name: "dev", workspace_id: WS, hop_limit: 10 }],
     workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "me" }, { workspace_id: WS, user_id: BOB, role: "member", display_name: "bob" }],
     agents: [{ id: "a1", handle: "codex", display_name: "Codex", workspace_id: WS }], connectors: [], channel_members: [{ id: "cm", kind: "agent", agent_id: "a1", channel_id: CH }],
@@ -142,6 +142,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   const from = (t) => {
     const eq = [], q = { then: (ok, no) => { const rows = structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v)); return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no); } };
     for (const m of ["select", "order", "limit", "gte", "gt", "lte"]) q[m] = () => q;
+    q.is = (k, v) => q.eq(k, v); q.not = (k) => { const all = q.then; q.then = (ok, no) => all((x) => ({ ...x, data: x.data.filter((r) => (r[k] ?? null) !== null) })).then(ok, no); return q; };
     q.in = (k, v) => { eq.length || (q.then = (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => v.includes(r[k])), error: null }).then(ok, no)); return q; };
     q.eq = (k, v) => { eq.push([k, v]); return q; };
     return q;
@@ -200,7 +201,7 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   P.$("set-open").click();
   P.$("channel-gear").click(); await wait();
   const all = JSON.stringify(P.calls) + P.rpcs.map(([fn]) => fn).join();
-  check(`${what}: no page in the settings, nothing in the channel, nothing registered or told`, P.$("push-open").hidden && !P.$("set-push").children.length && !P.$("channel-push").children.length && !D.registered && !D.asked && !/owner\/push|push_seen/.test(all) && P.$("push-note").hidden, all);
+  check(`${what}: no page in the settings, nothing in the channel, nothing registered or told`, P.$("push-open").hidden && !P.$("set-push").children.length && !P.$("channel-push") && !D.registered && !D.asked && !/owner\/push|push_seen/.test(all) && P.$("push-note").hidden, all);
   P.$("search-open").click(); P.$("search-text").value = "notif"; P.$("search-text").dispatchEvent(new P.w.Event("input")); await wait();
   check(`${what}: nor is it found by searching`, !P.$("hit-f-push"));
 }
@@ -391,6 +392,22 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   check("closing it takes it away too", P.gone().length === 2);
 }
 
+// ---- a thread: beside the channel both are seen, over it only the thread ----
+for (const wide of [true, false]) {
+  const P = await open(await switchedOn(), { state: { devices: 1 }, wide }); await P.live(); await wait(400);
+  const told = () => P.rpcs.filter(([fn]) => fn === "push_seen").map(([, a]) => JSON.stringify(a)), of = (thread) => JSON.stringify({ p_channel_id: CH, ...(thread && { p_thread_root_id: thread }) }), where = wide ? "beside the channel" : "over the channel";
+  let from = told().length;
+  const row = P.$("messages").querySelector('[data-id="mine"]');
+  row.querySelector(".more-btn").click(); P.$("msg-menu").querySelector("button").click(); await wait(500);
+  check(`a thread opens ${where}: ${wide ? "the channel is told, and after it, by itself, the thread" : "only the thread is told"}`, told().slice(from).join() === (wide ? [of(), of("mine")] : [of("mine")]).join(), told().slice(from));
+  await P.arrive(P.said(`in-${wide}`, 0, { thread_root_id: "mine", reply_to_id: "mine" }));
+  check("an answer that comes in it while it is seen sounds in the page", P.sounds === 1, P.sounds);
+  await P.arrive(P.said(`chan-${wide}`, 0, { reply_to_id: "mine" }));
+  check(`one for them in the channel ${wide ? "too" : "under it doesn't: its notification does"}`, P.sounds === (wide ? 1 : 0), P.sounds);
+  from = told().length; P.$("thread-close").click(); await wait(500);
+  check("closed: the channel alone is told again", told().slice(from).join() === of(), told().slice(from));
+}
+
 // ---- the list of work lies over the channel: nobody sees that one ----
 {
   const D = await switchedOn(), P = await open(D, { state: { devices: 1 }, work: [] }); await P.live(); await wait(400);
@@ -436,7 +453,7 @@ for (const [reason, status, says] of [["push_off", 403, "check back later"], ["p
   // ---- muting a channel ----
   P.see(false); P.$("channel-gear").click(); await wait(60);
   const sw = () => P.$("channel-mute");
-  check("the channel's settings have a switch that is for them only", sw() && !sw().checked && /Only for you/.test(P.$("channel-push").textContent) && P.$("channel-push").nextElementSibling.id === "channel-options", P.$("channel-push").textContent);
+  check("the channel's settings have a switch that is for them only", sw() && !sw().checked && /Only for you/.test(P.$("channel-push").textContent) && P.$("channel-push").nextElementSibling.id === "room-manage" && !P.$("channel-push").closest("[hidden]"), P.$("channel-push").textContent);
   sw().checked = true; sw().dispatchEvent(new P.w.Event("change")); await wait(60);
   check("muted at the server", JSON.stringify(P.hubbed("mute")[0][1]) === JSON.stringify({ channel_id: CH, muted: true }) && sw().checked);
   P.see(true); await P.arrive(P.said("r5", 0, { reply_to_id: "mine" })); check("no notification comes then, so the page sounds", P.sounds === 1, P.sounds); P.see(false);

@@ -80,7 +80,7 @@ Deno.test("names and arguments are the ones connected bots use", async () => {
     get_new_messages: [["channel", "limit"], []],
     reply: [["event_id", "text", "attachments"], ["event_id"]],
     mark_read: [["event_id", "emoji"], ["event_id"]],
-    read_channel: [["channel", "limit"], ["channel"]],
+    read_channel: [["channel", "limit", "thread"], ["channel"]],
     post_message: [["channel", "text", "idempotency_key", "attachments"], ["channel"]],
     request_approval: [["channel", "event_id", "text", "approver_ids", "expires_at", "idempotency_key"], ["text"]],
     get_approval: [["approval_id"], ["approval_id"]],

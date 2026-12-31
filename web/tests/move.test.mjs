@@ -36,16 +36,17 @@ function build(kind, sites = SITES, env = {}) {
 }
 const plain = build(), old = build("old", { ...SITES, moved: false }), app = build("app"), www = build("www"), moved = build("old", { ...SITES, moved: true });
 
-check("until the move, GitHub Pages gets web/ as before, byte for byte, but not what shows notifications", unlike(plain, old).join() === "sw.js" && bytes(old, "sw.js") === null && files(old).length > 200, unlike(plain, old).join(" "));
+const HUMAN = ["human-check/index.html", "v81/human-check/check.css", "v81/human-check/check.js"];
+check("until the move, GitHub Pages gets web/ as before, byte for byte, but not what shows notifications nor the human check", unlike(plain, old).join() === [HUMAN[0], "sw.js", ...HUMAN.slice(1)].join() && bytes(old, "sw.js") === null && files(old).length > 200, unlike(plain, old).join(" "));
 
 check("notifications: only the app has sw.js, at the top, the same for every version", bytes(app, "sw.js") === fs.readFileSync(path.join(root, "web/sw.js"), "latin1") && [app, www, old, moved].every((dir) => !files(dir).some((f) => /\/sw\.js$/.test(f))) && [www, moved].every((dir) => bytes(dir, "sw.js") === null));
 
 // --- the new addresses
 for (const [name, dir] of [["app", app], ["www", www]]) {
-  const left = files(dir).filter((f) => /weiting-tw\.github\.io|"\/Botdle\//.test(bytes(dir, f)));
+  const left = files(dir).filter((f) => /weiting-tw\.github\.io|"\/Botdle\//.test(bytes(dir, f))).filter((f) => dir !== www || !["_headers", HUMAN[2]].includes(f)); // who may use the human check: below
   check(`${name}: nothing names the old address`, !left.length, left.join(" "));
 }
-const code = unlike(plain, app).filter((f) => f.startsWith("v81/"));
+const code = unlike(plain, app).filter((f) => f.startsWith("v81/") && !HUMAN.includes(f));
 check("app: of the program only these differ", code.join() === ["app.js", "icons/site.webmanifest", "install.sh", "licenses/sbom.json", "llms.txt"].map((f) => `v81/${f}`).join(), code.join(" "));
 check("app: the lines to copy name the new home of install.sh and llms.txt", bytes(app, "v81/app.js") === bytes(plain, "v81/app.js").replace(`const SITE = "${OLD}"`, `const SITE = "${WWW}"`));
 const llms = bytes(app, "llms.txt");
@@ -78,11 +79,35 @@ for (const [kind, dir] of [["app", app], ["www", www]]) {
   check(`${kind}: fits Cloudflare's free plan with 30 versions kept: 20,000 files, 25 MiB each`, files(dir).length * 30 < 20000 && !big.length, `${files(dir).length} ${big}`);
 }
 
+// --- the human check of the sign-in page: at an origin of its own, for our sign-in pages only
+const SIGN_INS = [new URL(APP).origin, new URL(OLD).origin], human = (dir) => files(dir).filter((f) => f.includes("human-check"));
+check("the human check is only at www, never beside the keys, and nothing sends people on to it", human(www).join() === HUMAN.join() && [app, old, moved].every((dir) => !human(dir).length) && !sent("/human-check/"), [app, old, moved].map(human).join(" "));
+const PARENTS = (dir) => /^const PARENTS = (.*?);/m.exec(bytes(dir, HUMAN[2]))?.[1];
+check("it listens to the app and the old address, and to nobody before publishing", PARENTS(www) === JSON.stringify(SIGN_INS) && PARENTS(plain) === "[]", PARENTS(www));
+check("its script and style come from the version folder, which stays for frames that are open", ["check.js", "check.css"].every((f) => bytes(www, HUMAN[0]).includes(`"../v81/human-check/${f}"`)));
+// The headers of an address as Cloudflare gives them: all rules that fit, by the bytes of their pattern, "!" first in each; a header set twice is joined.
+// https://developers.cloudflare.com/workers/static-assets/headers/
+function headersOf(dir, at) {
+  const rules = {}, got = {};
+  let lines;
+  for (const line of bytes(dir, "_headers").split("\n").filter(Boolean)) if (/^\S/.test(line)) lines = rules[line] ??= []; else lines.push(line.trim());
+  for (const pattern of Object.keys(rules).sort()) {
+    if (!new RegExp(`^${pattern.replaceAll("*", ".*")}$`).test(at)) continue;
+    for (const line of rules[pattern]) if (line.startsWith("! ")) delete got[line.slice(2)];
+    for (const [, name, value] of rules[pattern].map((line) => /^([\w-]+): (.*)$/.exec(line)).filter(Boolean)) got[name] = got[name] ? `${got[name]}, ${value}` : value;
+  }
+  return got;
+}
+const frames = (dir, at) => headersOf(dir, at)["Content-Security-Policy"];
+check("only the sign-in pages may show it in a frame, said once", ["/human-check/", "/human-check"].every((at) => frames(www, at) === `frame-ancestors ${SIGN_INS.join(" ")}` && headersOf(www, at)["X-Content-Type-Options"] === "nosniff"), JSON.stringify(headersOf(www, "/human-check/")));
+check("every other page stays closed to other sites", ["/", "/licenses/", "/human-checks", "/v81/app.js"].every((at) => frames(www, at) === "frame-ancestors 'self'") && ["/", "/human-check/", "/oauth/consent/"].every((at) => frames(app, at) === "frame-ancestors 'self'"));
+
 // --- all of it at one address, if that is what is wanted
 const { www: _, ...single } = { ...SITES, app: { ...SITES.app, url: WWW } };
 const one = build("app", single);
 check("without www in sites.json everything is at one address", bytes(one, "about/index.html")?.includes(`og:url" content="${WWW}about/"`) && bytes(one, "_redirects") === null && bytes(one, "v81/app.js").includes(`const SITE = "${WWW}"`)
-  && !files(one).some((f) => /weiting-tw\.github\.io/.test(bytes(one, f))));
+  && !files(one).some((f) => !["_headers", HUMAN[2]].includes(f) && /weiting-tw\.github\.io/.test(bytes(one, f))));
+check("and so is the human check, for the same pages", human(one).join() === HUMAN.join() && PARENTS(one) === JSON.stringify([new URL(WWW).origin, SIGN_INS[1]]) && frames(one, "/human-check/") === `frame-ancestors ${new URL(WWW).origin} ${SIGN_INS[1]}`, PARENTS(one));
 
 // --- the old address after the move
 const changed = unlike(old, moved);

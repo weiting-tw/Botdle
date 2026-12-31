@@ -44,7 +44,7 @@ function from(t) {
   const picked = (r) => cols ? Object.fromEntries(cols.map((k) => [k, r[k]])) : r;
   const test = [], q = { then: (ok, no) => Promise.resolve(t === failing ? { data: null, error: new Error("no") } : { data: structuredClone(T[t]).filter((r) => test.every((f) => f(r))).map(picked).sort((a, b) => (t === "messages" ? (a.created_at < b.created_at ? 1 : -1) : 0)), error: null }).then(ok, no) };
   q.select = (list) => { if (t === "approvals") cols = list.split(",").map((c) => c.split(":")[0]); return q; };
-  for (const k of ["gte", "gt", "lte", "order", "limit"]) q[k] = () => q;
+  for (const k of ["gte", "is", "gt", "lte", "order", "limit"]) q[k] = () => q;
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
   q.insert = (row) => { q.then = async (ok, no) => { await wait(30); inserts.push(row); return Promise.resolve({ data: null, error: null }).then(ok, no); }; return q; };
@@ -95,7 +95,7 @@ const submit = async () => { $("composer").dispatchEvent(new w.Event("submit", {
 const open = async (name) => { [...$("channels").children].find((x) => x.textContent.includes(name)).click(); await wait(); };
 
 // ---- the last step ----
-const steps = [...li("said").querySelectorAll(".steps")].map((x) => x.textContent);
+const steps = [...li("said").querySelectorAll(".steps")].map((x) => x.textContent).sort((a, b) => a.includes("已回覆") - b.includes("已回覆")); // in the order of what each bot did
 check("read without a reply: the last step says so", steps[0].includes("看過了，沒有回覆") && !steps[0].includes("已回覆"), steps[0]);
 check("a real reply is still called one", steps[1].includes("已回覆") && !steps[1].includes("看過了"), steps[1]);
 

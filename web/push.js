@@ -208,8 +208,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
       catch (e) { set(!want); unsaved(e); }
       changed();
     });
-    return [el("h3", {}, t("push.title")), el("div", { class: "rows", "data-row": "rows" }, el("label", { class: "limit", "data-row": "mute" },
-      el("span", {}, el("b", {}, t("push.mute")), el("span", { class: "help" }, t("push.mute.help"))), box))];
+    return el("label", { class: "limit" }, el("span", {}, el("b", {}, t("push.mute")), el("span", { class: "help" }, t("push.mute.help"))), box);
   }
 
   // ---- who is looking at what ----
@@ -218,13 +217,17 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   const EVERY = 60000, IDLE = 120000;
   let acted = Date.now(), told = null, toldAt = 0, next = 0, soon = 0;
   const looking = () => !document.hidden && document.hasFocus() && Date.now() - acted < IDLE;
+  // A thread beside the channel is told after it: the server keeps the last one said. Over the channel, only the thread is seen.
+  const where = ({ channel, thread, over } = around()) => channel ? [channel, thread, !!thread && over].join() : null;
   function seen() {
-    const { channel } = around();
+    const { channel, thread, over } = around();
     if (alive && !channel) return away();
     if (!alive || !(state.devices > 0) || !looking()) return;
-    told = channel; toldAt = Date.now();
+    told = where(); toldAt = Date.now();
     clearTimeout(next); next = setTimeout(seen, EVERY);
-    sb.rpc("push_seen", { p_channel_id: channel }).then(() => {}, () => {}); // the next one says it again
+    const say = (more) => sb.rpc("push_seen", { p_channel_id: channel, ...more }).then(() => {}, () => {}); // the next one says it again
+    const at = told, inside = () => { if (told === at) say({ p_thread_root_id: thread }); };
+    if (!thread) say(); else if (over) inside(); else say().then(inside);
   }
   function away() {
     clearTimeout(next);
@@ -241,7 +244,7 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
     if (!(state.devices > 0)) renew(300000); // until there is a device, nobody else asks while the page stays open
   }, { capture: true });
   function looks() {
-    const old = () => told !== around().channel || Date.now() - toldAt >= EVERY;
+    const old = () => told !== where() || Date.now() - toldAt >= EVERY;
     if (!soon && old()) soon = setTimeout(() => { soon = 0; if (old()) seen(); }, 300); // several quick ones are one
   }
   listen(document, ["visibilitychange"], async () => {
@@ -281,9 +284,10 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   return {
     // Messages came in while the page is open; forThem says of each whether the server notifies this person of it.
     // True: a notification says so, and the page needs no sound.
-    arrived(forThem, channel) {
+    arrived(forThem, channel, thread = null) {
       if (forThem.some(Boolean)) { seen(); offer(); }
-      return on && (document.hidden || !around().channel) && !muted.has(channel) && forThem.every(Boolean);
+      const now = around(), shows = thread ? now.thread === thread : now.channel && !now.over;
+      return on && (document.hidden || !shows) && !muted.has(channel) && forThem.every(Boolean);
     },
     looks, // another channel was opened, or something lies over it
     muteRow,

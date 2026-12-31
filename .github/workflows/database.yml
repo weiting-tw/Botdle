@@ -21,6 +21,8 @@ jobs:
         shard: ${{ fromJSON(inputs.expect_fail && '["1/1"]' || '["1/2", "2/2"]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # http_connector_min_version.py runs connectors of old commits
       - uses: actions/setup-node@v6
         with:
           node-version: 24

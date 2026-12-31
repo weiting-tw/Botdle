@@ -33,6 +33,10 @@
 
 開關：`botdle auto-update off`（這台全部關閉）、`on`、`status`、`retry`（清掉失敗紀錄再試）。
 
+## 太舊的版本
+
+0.15.0 以前的版本不會自動更新。hub 可以不讓它們連線（預設關著，怎麼開關見 [supabase/README.md](../supabase/README.md#connectors-that-are-too-old)）。被擋的程式會結束，原因寫在那台電腦的記錄裡；在那台執行 `curl -fsSL https://botdle.com/install.sh | sh` 就能連回來，不用重新配對。這行只換 `~/.botdle/botdle.py`，用別處的 `botdle.py` 啟動的 bot 要自己換掉那一份。
+
 ## 簽章與私鑰
 
 用 `ssh-keygen -Y sign`／`verify`。

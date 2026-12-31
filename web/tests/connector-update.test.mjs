@@ -98,7 +98,7 @@ function from(t) {
     if (slow === "fail") return Promise.resolve({ data: null, error: { message: "Failed to fetch" } }).then(ok, no);
     return (slow ? wait(slow) : Promise.resolve()).then(() => ({ data: rows, error: null })).then(ok, no);
   } };
-  for (const m of ["select", "order", "limit", "gte", "in"]) q[m] = () => q;
+  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   q.insert = async (row) => { if (insertError) return { error: { message: insertError } }; inserts.push([t, row]); return { error: null }; };
   return q;

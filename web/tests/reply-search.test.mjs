@@ -64,6 +64,7 @@ function from(t) {
   const has = (k, f) => (r) => !(k in r) || f(r[k]);
   q.select = (columns) => { if (t === "messages") selected.push(columns); return q; };
   q.eq = (k, v) => { test.push(has(k, (x) => x === v)); return q; };
+  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
   q.neq = (k, v) => { test.push(has(k, (x) => x !== v)); return q; };
   q.in = (k, v) => { if (t === "messages") { askedFor.push(...v); q.asked = true; } test.push(has(k, (x) => v.includes(x))); return q; };
   q.gte = (k, v) => { test.push(has(k, (x) => x >= v)); return q; };
