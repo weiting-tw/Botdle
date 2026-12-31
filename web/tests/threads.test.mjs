@@ -630,6 +630,8 @@ for (const link of ["told", "t="]) { // The same when the page has only just bee
   check("a link that is followed with the settings open still opens its thread", !P.$("channel-sheet").open && P.pane()?.thread === P.D.other.id, [P.$("channel-sheet").open, P.pane()?.thread, P.w.location.hash]);
   P = await load(); P.$("channels").querySelector(`[data-id="${ONE}"]`).click(); await wait(50); const chosen = P.w.location.hash; await P.up();
   check("or chose the same channel in the list: they want the channel", chosen === `#c=${ONE}` && !P.pane() && P.w.location.hash === chosen, [chosen, P.pane()?.thread]);
+  P = await load({ hash: `c=${TWO}` }); const trip = () => P.li(P.D.T.messages.find((m) => m.body === "a trip")), dull = !trip().matches(".opens"); await P.up();
+  check("a channel without threads: its messages can be pressed as soon as that is known", dull && P.S.threadsOn && trip().matches(".opens"), [dull, trip().className]);
   P = await load(); P.S.refreshedAt = 0; P.tick(); await wait(500); // everything is read once more, and threads fail again
   const twice = P.D.rpcs.filter(([fn]) => fn === "channel_threads").length, now = Date.now;
   Date.now = () => now() + 16000; P.tick(); await wait(500);
