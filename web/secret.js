@@ -111,7 +111,7 @@ class Secret {
   // What a refusal of the encryption says to a person, or null for any other error.
   why(e) { return e?.name === "E2EError" ? t(WHY[e.code] ?? "e2e.why.other") : e?.name === "StaleError" ? t("e2e.why.tab") : null; }
   stop() { this.over = true; this.held = this.asked = null; this.asking?.abort(); this.clear(); this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
-  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare"].includes(this.page)) this.showAgain(); } // a code that is shown stays: nothing else has it
+  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare", "room_rest"].includes(this.page)) this.showAgain(); } // a code that is shown stays: nothing else has it
   // The same page once more: what was unfolded on it stays so.
   showAgain() {
     const folds = () => [...this.body.querySelectorAll("details")], open = folds().map((d) => d.open);

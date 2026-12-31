@@ -199,7 +199,7 @@ export class Rooms {
     if (!now) { if (channel.latest) this.#hold(id, { code: "no_roster", key: "roster:none", who: null }); return; }
     if (now.epoch === channel.latest && now.grant_hash === channel.hash(channel.latest)) {
       // Ours was refused, and nobody else was first: the same one would be refused every time, and no other could be made.
-      if (refused && channel.pending) await this.#change(id, (c) => c.dropPending());
+      if (refused) await this.#giveUp(id, refused);
       this.#release(id, ofRoster);
       return;
     }
@@ -310,8 +310,8 @@ export class Rooms {
   add(id, contact, manage, digits) { return this.alter(id, { put: [{ contact, manage, digits }] }); }
   remove(id, refs) { return this.alter(id, { out: refs }); }
   // One change of the list. out: refs. put: [{ contact, manage, digits }], new or in place of the one with the same
-  // ref; this person has compared each contact, and the 30 digits they saw were these.
-  async alter(id, { out = [], put = [] }) {
+  // ref; this person has compared each contact, and the 30 digits they saw were these. seen: the list it was decided by, from listed().
+  async alter(id, { out = [], put = [], seen = null }) {
     const prints = new Map();
     for (const { contact, digits } of put) {
       const print = await fingerprint(contact);
@@ -323,8 +323,8 @@ export class Rooms {
       for (const { channel } of this.#rooms.values()) if (channel.pins[ref] !== undefined) channel.pin(ref, print);
     }
     if (prints.size) await this.#change(id, async (c) => { for (const [ref, print] of prints) c.pin(ref, print); });
-    const stay = this.roster(id).filter((m) => !out.includes(refOf(m)) && !prints.has(refOf(m)));
-    await this.#next(id, [...stay, ...put.map(({ contact, manage }) => ({ ...contact, manage }))]);
+    const from = seen ?? this.listed(id), stay = this.roster(id).filter((m) => !out.includes(refOf(m)) && !prints.has(refOf(m)));
+    await this.#next(id, [...stay, ...put.map(({ contact, manage }) => ({ ...contact, manage }))], from);
   }
   // Who can't be in the next list as they are in this one: the server takes none of it then. left: they went, or have
   // no keys any more. anew: [{ contact, manage }], the keys they have now, to be compared again.
@@ -341,13 +341,17 @@ export class Rooms {
     return { left: old.filter((m) => !now.some((x) => refOf(x.contact) === refOf(m))), anew: now };
   }
 
-  async #next(id, roster) {
-    const upload = await this.#change(id, (c) => c.prepareGrant(roster));
+  // from: the list that this one was made from. Another tab may have taken in a newer one, and what that changed must not be undone.
+  async #next(id, roster, from) {
+    const upload = await this.#change(id, (c) => {
+      if (`${c.latest}:${c.hash(c.latest)}` !== from) throw new E2EError("list_changed");
+      return c.prepareGrant(roster);
+    });
     try { must(await this.#sb.rpc("e2e_grant", { p_channel_id: id, p_upload: upload })); } catch (e) {
       if (!refusal(e)) throw e; // no answer: it is sent again by sync(), the very same one
       // Someone else was first, or it doesn't fit any more. Take theirs, and drop ours if it is still there.
       await this.sync(id);
-      if (this.#rooms.get(id)?.channel.pending) await this.#change(id, (c) => c.dropPending());
+      await this.#giveUp(id, upload);
       throw e;
     }
     await this.#taken(id, upload);
@@ -370,13 +374,18 @@ export class Rooms {
     await this.#saveState();
     await this.#payHistory(id).catch((e) => console.warn("🔒 history", code(e) ?? e?.code ?? e?.name)); // look() tries again
   }
-  // One whose answer never came. True when the server has said no to it now.
+  // The server won't take this one. Another tab may have made the next one meanwhile: that one stays.
+  async #giveUp(id, { h }) {
+    const is = (c) => c?.pending?.h === h;
+    if (is(this.#rooms.get(id)?.channel)) await this.#change(id, (c) => is(c) ? c.dropPending() : null);
+  }
+  // One whose answer never came. Given back when the server has said no to it now.
   async #sendPending(id) {
     const { channel } = this.#rooms.get(id), upload = channel.pending;
     if (!upload || !channel.latest) return;
     try { must(await this.#sb.rpc("e2e_grant", { p_channel_id: id, p_upload: upload })); } catch (e) {
       if (!refusal(e)) throw e;
-      return true; // sync() goes on to see which one the server has
+      return upload; // sync() goes on to see which one the server has
     }
     await this.#taken(id, upload);
   }
