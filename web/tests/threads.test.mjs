@@ -693,7 +693,7 @@ for (const [lang, words] of [["en", "The message this thread is about was just d
   const P = await page({ hash: (D) => `c=${TWO}`, before: (D) => { D.T.messages.push(D.say(TWO, 20, "in trips", { thread_root_id: D.T.messages.find((m) => m.body === "a trip").id })); } }), { D, S, w } = P;
   const trip = D.T.messages.find((m) => m.body === "a trip");
   check("an address with only the channel opens no thread", S.channelId === TWO && !P.pane());
-  w.location.hash = `#c=${ONE}&t=${D.root.id}`; await until(() => P.pane()); await wait(100);
+  w.location.hash = `#c=${ONE}&t=${D.root.id}`; await until(() => P.pane() && P.thread().includes("answer two"));
   check("a link to a thread opens it in its channel", S.channelId === ONE && P.pane()?.thread === D.root.id && P.thread().includes("answer two"), w.location.hash);
   w.location.hash = `#c=${TWO}&t=${trip.id}`; await until(() => P.pane()?.thread === trip.id); await wait(100);
   check("and one to a thread elsewhere leaves this one", S.channelId === TWO && P.thread().includes("in trips") && !P.thread().includes("answer two"), [S.channelId, w.location.hash, P.pane()?.thread, P.thread()]);

@@ -1244,7 +1244,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #thread .msg:is(:not(.me), .root) > .text :is(:not(pre) > code, pre) { background: var(--thread); }
 #thread [data-part="reply-to"] { background: var(--bubble); }
 #thread .day { background: var(--thread); }
-#thread :is(#thread-close, .reply-btn, .react-btn, .more-btn):hover { background: var(--chip); }
+#thread :is(#thread-close, #thread-copy, .reply-btn, .react-btn, .more-btn):hover { background: var(--chip); }
 /* The message it is about: one block, with no bubble in it. What it answers takes one line until it is opened. */
 #thread .root { --over: 0px; margin-inline: -12px; padding: 12px 12px 4px; border-radius: var(--r); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
 #thread .root > .text { padding: 4px 0; border-radius: 0; background: none; }

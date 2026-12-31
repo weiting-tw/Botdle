@@ -5464,7 +5464,7 @@ async function workList(b, size) {
   await shot(b, `task-menu-${size}`);
   if (phone) await fits(b, "the menu of a message", "#msg-menu", "button");
   await sweeper(b, size, ["light", "dark"])("the menu of a message", "#msg-menu", ["b"]); await page.emulateMedia({ colorScheme: "light" });
-  await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
   say("the title is there to be changed, without the name", await $("#task-add-title").inputValue() === "我看可以，@scout 你覺得呢？", await $("#task-add-title").inputValue());
   i = await inside(); say("the small window fits", !i.wide && i.on && !i.out.length, i);
   const reopen = async () => { await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" }); await more("m5").click(); await $("#msg-menu button:last-child").click(); await until(() => $("#task-add-bot option").count().then((n) => n > 2)); };
@@ -5475,7 +5475,7 @@ async function workList(b, size) {
   answers("/owner/tasks", (x) => { const made = { ...rows[0], task_id: "t-new", state: "open", agent_id: null, agent_handle: null, title: x.title, source_message_id: x.message_id, goal_id: x.goal_id, goal_name: "春季出遊", state_at: iso(0), also: [] }; if (!rows.some((r) => r.task_id === "t-new")) rows.push(made); return { ...made, duplicate: false }; });
   await $("#task-add-title").press("Enter"); await $("#task-add-sheet").waitFor({ state: "hidden" });
   say("added with Enter, to the goal of that name that is there", call("POST", "/functions/v1/api/owner/tasks").at(-1).postDataJSON().goal_id === "g-春季出遊" && !call("POST", "/functions/v1/api/owner/goals").length);
-  await more("m5").click(); say("now the menu opens it", await $("#msg-menu button:last-child").textContent() === "打開任務"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-sheet").waitFor(); await page.keyboard.press("Escape");
+  await more("m5").click(); say("now the menu opens it", await $("#msg-menu button:last-child").textContent() === "打開任務"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-sheet").waitFor(); await page.keyboard.press("Escape");
   // ---- nothing ----
   p.rpc.task_list = []; p.rpc.waiting_on_me = []; taskTold(p);
   await open(); await $("#work-none button").waitFor();
