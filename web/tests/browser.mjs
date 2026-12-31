@@ -464,6 +464,33 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   check("app window: no service worker", await page.evaluate(async () => !(await navigator.serviceWorker?.getRegistrations())?.length));
 });
 
+// Chrome on Android, on a phone: after a reload 100vh and 100dvh may still count a toolbar that an app's window doesn't
+// have, 56 px, while 100svh is right. No browser here does that by itself, so the styles of the new version say it.
+await part("app window, after an update", { app: true, viewport: { width: 390, height: 844 }, fine: /TypeError: (Load failed|Failed to fetch|NetworkError)|Context is stopped/ /* what the reload cuts off */ }, async (b) => {
+  const { page, $ } = b;
+  let tall = 0;
+  await page.route("**/v81/new.css", (route) => route.fulfill({ contentType: "text/css", body: readFileSync(join(site.root, "v81/style.css"), "utf8").replace(/\b100d?vh\b/g, (v) => { tall++; return `calc(${v} + 56px)`; }) }));
+  await enter(b);
+  const edges = () => page.evaluate(() => {
+    const at = (n) => { const r = n.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }, got = { page: at(document.body), composer: [0, at(document.getElementById("composer"))[1]] };
+    for (const id of ["viewer", "search-sheet", "settings-sheet", "channel-sheet"]) { const d = document.getElementById(id); d.showModal(); for (const a of d.getAnimations()) a.finish(); got[id] = at(d); d.close(); }
+    return got;
+  });
+  const before = await edges();
+  site.change = (path, body) => path === "index.html" ? String(body).replace(/(app\.js\?v=)\d+/, "$19001").replaceAll("/style.css", "/new.css") : body; // each version has its own address for it
+  try {
+    await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    check("after an update: left open while a new version comes out, it moves to that", await until(() => tall > 0 && page.evaluate(() => !!document.querySelector('link[rel=stylesheet][href$="new.css"]')).catch(() => false) /* between two pages */), site.seen);
+    await $("#messages .msg").first().waitFor();
+    const after = await edges();
+    check("after an update: the page, the text box and every full window still fill the screen and no more", Object.values(before).every(([top, bottom]) => top === 0 && bottom === 844) && JSON.stringify(after) === JSON.stringify(before), { before, after });
+    await shot(b, "after-update");
+    await page.setViewportSize({ width: 844, height: 390 });
+    const under = await page.evaluate(() => { const d = document.getElementById("search-sheet"); d.style.height = "999px"; d.showModal(); for (const a of d.getAnimations()) a.finish(); const y = d.getBoundingClientRect().bottom; d.close(); return y; });
+    check("after an update: on its side, a long list of what was found ends 32px above the edge", Math.abs(under - 358) < 1, under);
+  } finally { site.change = (path, body) => body; }
+});
+
 // The pictures of Botdle: each PNG and what is in favicon.ico is its SVG drawn at that size. favicon.ico has
 // one bot at every size: a browser that knows only that file may take the largest for its tab. Those for home screens are icon.svg at .74 of the width, its bots in the middle, on #f4f6ff.
 await part("icons", { signedIn: false }, async ({ page }) => {
