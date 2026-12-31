@@ -770,6 +770,7 @@ export default {
     "seats.add": "Add to a channel",
     "seats.paused": "Resume it first",
     "seats.locked": "Add or remove it in that channel's settings.",
+    "seats.nolock": "Bots can't join 🔒 channels yet",
     "seats.none": "Not in any channel yet",
     "seats.yours": "Only channels you can see are listed.",
     "seats.failed": "Couldn't read which channels it is in: {why}",
@@ -794,6 +795,7 @@ export default {
     "members.remove.ask": "Remove {who} from #{channel}?",
     "members.remove.text": "Mentions there won't wake it anymore. The bot itself isn't deleted, and you can add it back anytime.",
     "members.remove.failed": "Couldn't remove it: {why}",
+    "members.remove.none": "it may already be out of this channel, or you are not allowed to remove it",
     "limits.title": "Limits",
     "limits.sum": "At most {hops} turns · no daily limit",
     "limits.sum.max": "At most {hops} turns · {max} messages a day",
@@ -845,6 +847,7 @@ export default {
     "new.done": "#{channel} is ready",
     "new.done.nobots": "#{channel} is ready, but the bots weren't added: {why}",
     "new.failed": "Not created: {why}",
+    "new.again": "The channel is not created yet. Press “{button}” again.",
     "new.archived": "There is an archived channel called #{channel}. Restore it or delete it permanently under “{archived}” in “{settings}”, or pick another name.",
 
     // ---- add a bot ----

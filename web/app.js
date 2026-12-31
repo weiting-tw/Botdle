@@ -1739,7 +1739,7 @@ function renderBotSheet() {
   // preventScroll: a redraw must not pull the sheet back to this box.
   ((kind ? to(kind) ?? to("asked") ?? now[0] : at < 0 ? null : now[at] ?? now.at(-1)) ?? $(`bot-tab-${botTab}`)).focus({ preventScroll: true });
 }
-const writesUsual = (a) => a.created_by === S.session.user.id || (S.workspace.owner_id === S.session.user.id && !a.created_by);
+const writesUsual = (a) => botOwner(a) === S.session.user.id;
 const writesHere = () => runsWorkspace() || !!aboutHere()?.admin;
 const seatHere = (a) => S.members.find((x) => x.agent_id === a.id && x.channel_id === S.channelId);
 // Is it there, what is in the way and what to do about it; then where it is and what it is there for.
@@ -1768,7 +1768,7 @@ function steadyBox(id, kids) {
   return box;
 }
 const openFirst = (list) => [...list].sort((x, y) => (y.id === S.channelId) - (x.id === S.channelId));
-const channelTitle = (c) => [hashName(c), pausedPill(c), c.id === S.channelId && [" ", el("span", { class: "pill you" }, t("seats.here"))]].flat().filter(Boolean);
+const channelTitle = (c) => [hashName(c), pausedPill(c), c.archived_at && [" ", el("span", { class: "pill paused" }, t("archived.pill"))], c.id === S.channelId && [" ", el("span", { class: "pill you" }, t("seats.here"))]].flat().filter(Boolean);
 const managesThe = (c) => !onlyMember() || S.manages.has(c.id); // as private.is_channel_manager
 // What it usually does, then the channels it is in and what it does in each. Only who may change a thing has something to press.
 function channelsOf(a) {
@@ -1778,15 +1778,17 @@ function channelsOf(a) {
     el("h3", { "data-row": "title" }, t("seats.title"))];
   if (seats?.failed) box.push(el("p", { class: "help", "data-row": "failed" }, t("seats.failed", { why: friendly(seats.failed) })));
   if (!seats?.channels) { if (!seats) box.push(el("p", { class: "muted small", "data-row": "loading" }, t("loading"))); return steadyBox(`channels ${a.id}`, box); }
-  const inside = openFirst(S.channels.filter((c) => seats.channels.has(c.id)));
+  // An archived one only while it is open: there is nothing to change in it, but what the bot did there is still read.
+  const inside = openFirst([...S.channels, ...S.archived.filter((c) => c.id === S.channelId)].filter((c) => seats.channels.has(c.id)));
   // Who is in a 🔒 channel is signed on a device that has its key; a bot in one can't be in others.
   const others = openFirst(S.channels.filter((c) => !seats.channels.has(c.id) && managesThe(c) && (isLocked(c.id) || !inside.some((x) => isLocked(x.id)))));
   const rows = inside.map((c) => {
     const duty = seats.duties.get(c.id), locked = isLocked(c.id), out = managesThe(c) && !locked && outButton(a, c);
+    if (c.archived_at) return row(c.id, titled(channelTitle(c), says(duty, t("duty.same"))), []);
     return row(c.id, titled(channelTitle(c), says(duty, t("duty.same"))), [runsWorkspace() ? dutyForm(a, c, duty, t("duty.same.help"), out) : out, managesThe(c) && locked && el("p", { class: "help" }, t("seats.locked"))].filter(Boolean));
   });
   if (others.length) rows.push(foldRow("add", [el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("seats.add"))], others.map((c) => {
-    const no = isLocked(c.id) ? "seats.locked" : isPaused(c) ? "seats.paused" : null, why = no && `seat-no-${c.id}`;
+    const no = isLocked(c.id) ? "seats.nolock" : isPaused(c) ? "seats.paused" : null, why = no && `seat-no-${c.id}`;
     return el("div", { class: "member", "data-row": c.id }, titled(channelTitle(c), ...no ? [el("span", { id: why }, t(no))] : []),
       !isLocked(c.id) && el("button", { type: "button", class: "small-btn add-seat", "aria-label": t("members.add.label", { handle: a.handle, channel: c.name }), disabled: !!no, "aria-describedby": why, onclick: async () => { if (await addBot(a.id, c.id)) loadSeats(a.id); } }, t("members.add")));
   })));
@@ -2367,6 +2369,7 @@ function guardEach(a) {
   const id = `each ${a.id}`, seats = S.seats?.id === a.id ? S.seats : null, fresh = !document.querySelector(`#bot-body [data-id="${id}"]`);
   const inside = (c) => c.id === S.channelId ? seatHere(a) || seats?.channels?.has(c.id) : seats?.channels?.has(c.id);
   const list = openFirst(S.channels.filter((c) => (inside(c) && !isLocked(c.id)) || blocksOf(a).some((b) => b.channel_id === c.id)));
+  if (seats?.channels?.size && !seats.failed && !list.length) return null; // it is in some, but none where this can be set
   return steadyBox(id, [el("h3", { "data-row": "title" }, t("guard.each.title")),
     !seats ? el("p", { class: "muted small", "data-row": "loading" }, t("loading")) : seats.failed && el("p", { class: "help", "data-row": "failed" }, t("seats.failed", { why: friendly(seats.failed) })),
     seats?.channels && !list.length && el("p", { class: "muted small", "data-row": "none" }, t("seats.none")),
@@ -7102,11 +7105,11 @@ function newKind() {
   if (note.textContent !== next.map((n) => n.textContent).join("")) note.replaceChildren(...next); // the same again would be read out again
 }
 // The keys couldn't be read or loaded, or there are none yet.
-async function getKeys() {
+async function getKeys(then = keysMade) {
   if (!S.secret) await askLock();
   if (!$("new-sheet").open) return;
   if (!S.secret) { toast(t("e2e.still")); return; }
-  if (S.secret.rooms) keysMade(true); else S.secret.open(keysMade);
+  if (S.secret.rooms) then(true); else S.secret.open(then);
 }
 async function newChannel(e) {
   e.preventDefault();
@@ -7120,7 +7123,12 @@ async function newChannel(e) {
   const bots = [...$("new-channel-bots").querySelectorAll("input:checked")].map((i) => i.value);
   const locked = wantsLocked();
   if (locked && !S.secret?.rooms) { // the keys went since it was turned on
-    if (S.lock?.open) getKeys(); else msg.textContent = t("new.failed", { why: friendly({ message: "e2e_plan" }) });
+    msg.textContent = "";
+    if (!S.lock?.open) msg.textContent = t("new.failed", { why: friendly({ message: "e2e_plan" }) });
+    else getKeys((here) => { // here again, but nothing was made: whoever pressed is told, on the button to press
+      keysMade(here);
+      if (here && mayLock() && $("new-sheet").open) { msg.textContent = t("new.again", { button: t("new.title") }); btn.focus(); }
+    });
     return;
   }
   msg.textContent = ""; btn.disabled = true; say(btn, () => t("new.busy"));
@@ -7158,7 +7166,11 @@ async function addBot(agentId, channel = S.channelId) { // another may be open b
 }
 async function removeBot(m, a, c) {
   if (!m || !await ask(t("members.remove.ask", { who: `@${a.handle}`, channel: c.name }), t("members.remove.text"), t("members.remove"), false)) return;
-  try { must(await sb.from("channel_members").delete().eq("id", m.id)); refreshSoon(); return true; } catch (err) { toast(t("members.remove.failed", { why: friendly(err) })); }
+  try {
+    const gone = must(await sb.from("channel_members").delete().eq("id", m.id).select("id")); refreshSoon();
+    if (gone.length) return true;
+    toast(t("members.remove.failed", { why: t("members.remove.none") })); loadSeats(a.id); // no error: the hub only leaves out what one may not take away, or what is gone
+  } catch (err) { toast(t("members.remove.failed", { why: friendly(err) })); }
 }
 async function revoke(c, a, text = t("bot.revoke.text")) {
   if (!await ask(t("bot.revoke.ask", { handle: a.handle }), text, t("bot.revoke.yes"))) return;
@@ -7233,6 +7245,7 @@ function showAdd(view) {
   for (const v of Object.keys(ADD_TITLE)) $(`add-${v}`).hidden = v !== view;
   say($("add-title"), () => t(ADD_TITLE[view]));
   $("add-back").hidden = view === "pick" || !!S.connect; // a code that was made stays in view until it is connected
+  if (view === "mcp") for (const li of $("add-mcp").querySelectorAll("li.done")) li.classList.remove("done"); // ticked for the bot before
   if (view === "code") { say($("add-place"), addPlace); renderConnectPreview(); renderConnectStatus(); }
 }
 const addPlace = () => parts("add.place", { name: S.workspace?.name ?? "" });

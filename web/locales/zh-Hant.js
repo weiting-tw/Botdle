@@ -770,6 +770,7 @@ export default {
     "seats.add": "加入頻道",
     "seats.paused": "恢復後才能加入",
     "seats.locked": "要到這個頻道的設定加入或移出。",
+    "seats.nolock": "bot 還不能加入 🔒 頻道",
     "seats.none": "還沒加入任何頻道",
     "seats.yours": "只列出你看得到的頻道。",
     "seats.failed": "讀不到它在哪些頻道：{why}",
@@ -794,6 +795,7 @@ export default {
     "members.remove.ask": "把 {who} 移出 #{channel}？",
     "members.remove.text": "之後在那裡 @ 它不會叫醒它。bot 本身不會被刪掉，隨時可以再加回來。",
     "members.remove.failed": "移出失敗：{why}",
+    "members.remove.none": "它可能已經不在這個頻道，或你不能移出它",
     "limits.title": "上限",
     "limits.sum": "最多 {hops} 輪 · 每天則數不限制",
     "limits.sum.max": "最多 {hops} 輪 · 每天最多 {max} 則",
@@ -845,6 +847,7 @@ export default {
     "new.done": "#{channel} 建好了",
     "new.done.nobots": "#{channel} 建好了，但 bot 沒加進去：{why}",
     "new.failed": "沒有建成：{why}",
+    "new.again": "頻道還沒建立，請再按一次「{button}」。",
     "new.archived": "有一個封存的頻道叫 #{channel}。到「{settings}」的「{archived}」把它還原或永久刪除，或是換一個名字。",
 
     // ---- add a bot ----

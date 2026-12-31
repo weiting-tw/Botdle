@@ -445,6 +445,8 @@ check("closing once it is connected starts over next time", d.getElementById("co
   }
   $("mcp-copy").click(); await tick();
   check("copying the address ticks the first step", li[0].classList.contains("done"));
+  $("add-back").click(); $("pick-mcp").click();
+  check("... and the next bot starts without a tick", !li.some((x) => x.classList.contains("done")), li.map((x) => x.className).join("|"));
 
   tables.agents = tables.agents.filter((x) => x.id !== "id-other");
   $("add-sheet").open = false;

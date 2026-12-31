@@ -67,7 +67,7 @@ let authCb, signOuts = 0, leaving;
 globalThis.indexedDB = { databases: async () => [{ name: "botdle-e2e" }] };
 const passkey = { list: async () => (await db.listing, db.passkeys) ? { data: structuredClone(db.passkeys), error: null } : { data: null, error: { message: "Failed to fetch" } } };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { passkey, onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; }) },
+  auth: { passkey, onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; if (db.stays) return { error: { message: "Failed to fetch", status: 500 } }; authCb("SIGNED_OUT", null); return { error: null }; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ passkeys_enabled: true, workspace: { id: "ws1", name: "W", owner_id: ME } }) });
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
@@ -431,6 +431,16 @@ check("... and pressed now, it leads to the keys and comes back on", at() === PI
 await out(); db.down = true; await enters(); await until(() => $("me-e2e")); await opens("again");
 db.down = false; await press_(); await until(() => isOn());
 check("keys that couldn't be read: pressed, they are read again, and it is on with the name kept", at() === PICKED("again"), at());
+// The keys go while the new channel waits, as after a sign-out that failed: pressed, they are asked for, and then it says that nothing was made.
+await out(); closeAll(); await someone(); newOne("later"); const kept2 = await makeCode(); await enter(kept2); await until(() => isOn());
+const makes = () => $("new-channel").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })), told = () => $("new-channel-msg").textContent;
+db.stays = true; $("signout").click(); await wait(); $("ask-yes").click(); await until(() => $("toast").textContent.includes("登出失敗")); await wait(300); db.stays = false;
+if (!$("new-sheet").open) $("new-sheet").open = true;
+makes(); await until(() => $("e2e-sheet").open); const quiet = told(); goBack(); if ($("e2e-sheet").open) $("e2e-sheet").querySelector(".sheet-close").click(); await wait();
+check("the keys went: they are asked for, and whoever goes back is told nothing yet", !quiet && !told() && !kept.keys.size && at() === PICKED("later"), `${quiet} ${told()} ${at()}`);
+makes(); await until(() => $("e2e-sheet").open); await enter(kept2); await until(() => !$("e2e-sheet").open); await wait();
+check("... here again: it says that the channel isn't made yet, with the keyboard on the button to press", told() === "頻道還沒建立，請再按一次「新增頻道」。" && d.activeElement === $("new-channel-submit") && at() === PICKED("later"), `${told()} ${at()} ${d.activeElement?.id}`);
+closeAll(); await opens("other"); check("... and the next new channel starts without that line", !told()); closeAll();
 // Nothing known: nothing offered, and asked again the next time.
 await out(); db.mute = true; await enters(); await opens();
 check("no answer: a new channel is as it always was", $("new-channel-kind").hidden && !isOn() && !$("me-e2e"));

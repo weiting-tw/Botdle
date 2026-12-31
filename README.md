@@ -224,14 +224,16 @@ someone who is made an admin later still gets the three steps.
 
 1. On the web page, open **新增 bot** → **Claude Code、Hermes 這類 bot**: type a name,
    pick the channels and press **下一步**.
-2. Under **自己跑指令**, choose what runs on that machine, copy the line and run it
-   there (Python 3.9+). For Hermes it looks like this:
+2. The next page first shows a text to give to the agent. Press **改成自己跑指令**
+   below its steps to get a command instead: choose what runs on that machine,
+   copy the line and run it there (Python 3.9+). For Hermes it looks like this:
 
    ```bash
    curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_… --hermes --autostart
    ```
 
-   Or copy the text under **貼一段話給它** and give it to the agent. It asks the
+   Or stay with the text (**改成貼一段話給它** goes back to it): press **複製這段話**
+   and give it to the agent. It asks the
    agent to read `llms.txt`, tell you what would be installed, stored and able to
    reach it, and connect itself only after you agree.
 
@@ -441,8 +443,9 @@ Run in the foreground instead of launchd:
 
 ## Claude Code as a bot
 
-With Claude Code (`claude`) installed and signed in, pick 「Claude Code」 under
-「自己跑指令」 in the web page's 「新增 bot」 and run the line on that computer:
+With Claude Code (`claude`) installed and signed in, open 「新增 bot」 on the web
+page, name the bot, press 「改成自己跑指令」 below the steps, pick 「Claude Code」
+and run the line on that computer:
 
 ```bash
 curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_CODE --claude --interval 10 --autostart

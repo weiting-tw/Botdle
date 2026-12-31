@@ -15,7 +15,7 @@ globalThis.window = w;
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
-const WS = "ws1", ME = "u1", BOSS = "u9";
+const WS = "ws1", ME = "u1", BOSS = "u9"; let owner = BOSS;
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: BOSS, duty: null, ...x });
 const said = (id, who, body, ago, x = {}) => ({ id, channel_id: "ch1", sender_kind: "agent", sender_agent_id: who, type: "text", body, created_at: iso(ago), hop: 1, ...x });
 const T = {
@@ -36,7 +36,7 @@ const tables = {}, rpcs = [], hubCalls = []; let hubError = null, rpcError = nul
 function from(t) {
   const eq = []; let job = null;
   const q = { then: (ok, no) => {
-    if (job) return Promise.resolve({ data: [], error: job() }).then(ok, no);
+    if (job) { const was = T[t].filter((r) => eq.every(([k, v]) => r[k] === v)), error = job(); return Promise.resolve({ data: error ? null : was.filter((r) => !T[t].includes(r)), error }).then(ok, no); } // what went
     const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
     return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
   } };
@@ -54,7 +54,7 @@ globalThis.__mock = { createClient: () => ({
 globalThis.fetch = async (url, opts) => {
   const p = url.split("/functions/v1/api")[1];
   if (!p) return { ok: false };
-  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
+  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: owner } }) };
   const body = JSON.parse(opts.body);
   hubCalls.push([p, body]);
   if (hubError) return { ok: false, status: 403, json: async () => ({ message: hubError }) };
@@ -198,6 +198,14 @@ await answer("ask-no");
 check("no: nothing happens", !gone.length && !!row("ch3"));
 row("ch3").querySelector(".remove-bot").click(); await answer("ask-yes");
 check("yes: that seat goes, and the channel can be joined again", gone.join() === "new-ch3" && !!add("ch3") && [...row("ch1").parentElement.children].every((x) => x.dataset.row !== "ch3"), JSON.stringify(gone));
+{ // The hub leaves out what one may not take away, without an error.
+  const real = tables.delete; tables.delete = () => null; $("toast").textContent = "";
+  row("ch4").querySelector(".remove-bot").click(); await answer("ask-yes");
+  check("nothing was taken away: it says so and why, and the bot is still listed there", $("toast").textContent === "移出失敗：它可能已經不在這個頻道，或你不能移出它" && !!row("ch4")?.matches("details"), $("toast").textContent);
+  T.channel_members = T.channel_members.filter((x) => x.id !== "m6"); row("ch4").querySelector(".remove-bot").click(); await answer("ask-yes");
+  check("... and it goes from the list when it was gone already", !row("ch4")?.matches("details") && $("toast").textContent.includes("移出失敗"), first().textContent);
+  T.channel_members.push({ id: "m6", kind: "agent", agent_id: "a2", channel_id: "ch4", duty: null }); tables.delete = real; await settle(); await press(li("n1").querySelector("button"));
+}
 row("ch4").open = true;
 check("it can be taken out of a paused channel", !!row("ch4").querySelector(".remove-bot:not(:disabled)"));
 { // It is read again and that fails: what was known stays, and what is being typed.
@@ -210,7 +218,7 @@ check("it can be taken out of a paused channel", !!row("ch4").querySelector(".re
 }
 // Who is in a 🔒 channel is signed with its key, in its settings.
 T.channels.push(more("ch7", "vault", { e2e: true })); await settle(); await press(li("n1").querySelector("button"));
-check("a 🔒 channel is listed, with where to add it instead of a button", !!add("ch7") && !add("ch7").querySelector("button") && add("ch7").textContent.includes("這個頻道的設定"), row("add").textContent);
+check("a 🔒 channel is listed without a button: no bot can join one yet, and no word of a place to add it", !!add("ch7") && !add("ch7").querySelector("button") && add("ch7").textContent.includes("bot 還不能加入 🔒 頻道") && !add("ch7").textContent.includes("設定"), row("add").textContent);
 T.channel_members.push({ id: "m7", kind: "agent", agent_id: "a3", channel_id: "ch7", duty: null }); await press(li("b4").querySelector(".avatar button"));
 check("a bot in one: it says where it is taken out, without a button, and no other channel is offered", row("ch7")?.matches("details") && !row("ch7").querySelector(".remove-bot") && row("ch7").querySelector(".fold-body").textContent.includes("這個頻道的設定") && !row("add"), first().textContent);
 T.channels.pop(); T.channel_members = T.channel_members.filter((x) => x.id !== "m7");
@@ -220,6 +228,24 @@ await settle(); await press(li("n1").querySelector("button"));
 check("who manages a channel can take it out there, but not write what it does", !!row("ch1").querySelector(".remove-bot") && !first().querySelector("textarea"), row("ch1").innerHTML);
 check("in the others there is nothing to press, and only theirs is offered", !row("ch2").matches("details") && [...row("add").querySelectorAll(".member")].map((x) => x.dataset.row).join() === "ch3", first().textContent);
 T.channel_members = T.channel_members.filter((x) => x.kind === "agent"); T.workspace_members[0].role = "admin"; await settle();
+
+// --- an archived channel that is open: what a bot did there is read, and nothing is changed
+{ const here = T.channels[0], seat = T.channel_members.find((x) => x.id === "m1"); here.archived_at = iso(9); seat.duty = "看新聞"; await settle(); await press(li("b1").querySelector(".avatar button"));
+  check("the bot's duty in the archived channel is there, which says that it is archived", told("ch1") === "看新聞" && head("ch1").textContent.includes("已封存") && !says("還沒加入任何頻道"), first().textContent);
+  check("... to read only", !row("ch1").matches("details") && !row("ch1").querySelector("button, textarea, summary"), row("ch1").outerHTML);
+  await press(li("n1").querySelector("button"));
+  check("another bot there: the open one first, then those it can still be changed in", [...row("ch1").parentElement.children].map((x) => x.dataset.row).join().startsWith("ch1,ch2,ch4") && !!box("ch2") && !box("ch1"), first().textContent);
+  here.archived_at = null; seat.duty = null; await settle(); }
+
+// --- who added it has left: it is the workspace owner's, as the hub has it
+{ const again = async () => { authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(600); };
+  const a = T.agents.find((x) => x.id === "a2"); a.created_by = "u-left"; await settle(); await press(li("n1").querySelector("button"));
+  check("who added it has left: an admin still only reads the usual one", !box("usual") && !!head("usual"));
+  shut(); owner = ME; T.workspace_members[0].role = "owner"; await again(); await press(li("n1").querySelector("button"));
+  check("... and the workspace's owner writes it", !!box("usual"), first().textContent);
+  a.created_by = BOSS; T.workspace_members.push({ workspace_id: WS, user_id: BOSS, role: "member" }); await settle(); await press(li("n1").querySelector("button"));
+  check("... not while who added it is here", !box("usual") && !!head("usual"), first().textContent);
+  shut(); T.workspace_members.pop(); owner = BOSS; T.workspace_members[0].role = "admin"; await again(); }
 
 // --- and on from there
 await press(li("b1").querySelector(".avatar button"));
