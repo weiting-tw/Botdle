@@ -62,7 +62,7 @@ function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, 
     const from = (t) => {
       const who = T.session?.access_token; let insert = null;
       const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); if (T.reads?.table === t) { T.reads.asked = true; const r = T.reads; await r.until; if (r.cut) return ok({ data: null, error: { message: "TypeError: Load failed" } }); } return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
-      for (const m of ["select", "order", "limit", "gte", "lte", "gt", "in", "eq"]) q[m] = () => q;
+      for (const m of ["select", "order", "limit", "gte", "is", "lte", "gt", "in", "eq"]) q[m] = () => q;
       q.insert = (x) => { insert = x; return q; };
       return q;
     };

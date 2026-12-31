@@ -41,7 +41,7 @@ function from(t) {
     if (slow) await wait(slow);
     return Promise.resolve({ data: rows, error: null }).then(ok, no);
   } };
-  for (const m of ["select", "order", "limit", "gte", "in"]) q[m] = () => q;
+  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
 }

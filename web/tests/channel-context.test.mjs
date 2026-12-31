@@ -41,14 +41,14 @@ function from(t) {
     const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
     return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
   } };
-  for (const m of ["order", "limit", "gte", "in"]) q[m] = () => q;
+  for (const m of ["order", "limit", "gte", "is", "in"]) q[m] = () => q;
   q.select = (s) => { selects.push([t, s]); return q; };
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
 }
 let authCb, sub;
 globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { if (["task_list", "waiting_on_me", "task_quota"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state", "my_workspaces", "workspace_seen"].includes(fn)) return { data: false, error: null }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
+  from, rpc: async (fn, args) => { if (["task_list", "waiting_on_me", "task_quota", "channel_threads"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state", "my_workspaces", "workspace_seen"].includes(fn)) return { data: false, error: null }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
   auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
   channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
   removeChannel: () => {},

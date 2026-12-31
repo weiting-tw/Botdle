@@ -758,6 +758,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 another workspace you are in. The address follows the open channel, so it can be
 bookmarked or sent to someone who can read the channel; for anyone else it opens
 nothing. Opened before signing in, it waits on that device for up to an hour.
+With `&t=<message id>` after it, the thread under that message is open as well.
 
 ### Languages
 

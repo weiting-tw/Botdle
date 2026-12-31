@@ -59,7 +59,7 @@ async function open(url) {
   // allows a page to come to the front only for a moment.
   const have = channel && pages.length > 1 ? await Promise.all(pages.map((c) => ask(c, { botdle: "has", channel }, 300))) : [];
   const page = pages[Math.max(0, have.indexOf(true))];
-  if (!page) return self.clients.openWindow(url);
+  if (!page) return self.clients.openWindow(channel ? `${url}&told` : url); // the page then looks for what it was about
   await page.focus().catch(() => {}); // first: the press allows it only for a moment
   // It changes the channel itself and keeps what is typed. An older one that doesn't know the question is sent to the
   // address, where only the part after the # is new.

@@ -46,7 +46,7 @@ function from(t) {
     if (change) { writes.push([t, change]); for (const r of rows) Object.assign(r, change); }
     return Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no);
   } };
-  for (const m of ["select", "gte", "gt", "lte", "lt", "in", "order", "limit", "or", "not"]) q[m] = () => q;
+  for (const m of ["select", "gte", "is", "gt", "lte", "lt", "in", "order", "limit", "or", "not"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   q.update = (c) => { change = c; return q; };
   q.insert = (row) => { const r = { then: (ok, no) => { writes.push([t, "insert", row]); return Promise.resolve({ data: null, error: t === "channels" ? taken : t === "messages" ? unsent : null }).then(ok, no); }, select: () => r }; return r; };

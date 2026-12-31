@@ -44,7 +44,7 @@ function from(t) {
   const picked = (r) => cols ? Object.fromEntries(cols.map((k) => [k, r[k]])) : r;
   const test = [], q = { then: (ok, no) => Promise.resolve(t === failing ? { data: null, error: new Error("no") } : { data: structuredClone(T[t]).filter((r) => test.every((f) => f(r))).map(picked).sort((a, b) => (t === "messages" ? (a.created_at < b.created_at ? 1 : -1) : 0)), error: null }).then(ok, no) };
   q.select = (list) => { if (t === "approvals") cols = list.split(",").map((c) => c.split(":")[0]); return q; };
-  for (const k of ["gte", "gt", "lte", "order", "limit"]) q[k] = () => q;
+  for (const k of ["gte", "is", "gt", "lte", "order", "limit"]) q[k] = () => q;
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
   q.insert = (row) => { q.then = async (ok, no) => { await wait(30); inserts.push(row); return Promise.resolve({ data: null, error: null }).then(ok, no); }; return q; };

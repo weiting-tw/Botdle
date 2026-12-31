@@ -59,6 +59,7 @@ function from(t) {
   let what = ""; q.select = (x) => { what = x; return q; }; q.limit = (n) => { most = n; return q; };
   for (const [m, ok] of [["gte", (x) => x >= 0], ["gt", (x) => x > 0], ["lte", (x) => x <= 0]]) q[m] = (k, v) => { test.push((r) => !(k in r) || ok(less(r[k], v))); return q; };
   q.order = (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; };
+  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
   q.eq = (k, v) => { one ||= k === "id"; test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => v.includes(r[k])); return q; };
   return q;
@@ -110,7 +111,7 @@ const quietly = async (f) => { const { warn, error } = console; console.warn = c
 const toastSays = () => tidy(w.document.querySelector("#toast"));
 const count = () => $("work-count")?.hidden ? "" : $("work-count")?.querySelector("[aria-hidden]")?.textContent;
 const key = (n, k) => n.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
-const menuOf = (id) => $("messages").querySelector(`[data-id="${id}"] .more-btn`), item = () => $("msg-menu")?.querySelector("button");
+const menuOf = (id) => $("messages").querySelector(`[data-id="${id}"] .more-btn`), item = () => $("msg-menu")?.querySelector("button:last-child"); // a thread comes first, where there are any
 const options = (id) => [...$(id).options].map((o) => o.textContent).join("|");
 const sheet = (id) => !!$(id)?.open;
 const set = (id, value, event = "input") => { $(id).value = value; $(id).dispatchEvent(new w.Event(event, { bubbles: true })); };
@@ -279,7 +280,7 @@ key(item(), "Escape");
 TASKS = []; await show([]);
 check("every message has the menu, named after who wrote it", $("messages").querySelectorAll(".more-btn").length === $("messages").querySelectorAll(".msg:not(.system)").length && /你|小安/.test(menuOf("plain").getAttribute("aria-label")) && menuOf("plain").getAttribute("aria-haspopup") === "menu", menuOf("plain")?.outerHTML);
 menuOf("plain").focus(); menuOf("plain").click();
-check("it opens with the keyboard in it", !$("msg-menu").hidden && w.document.activeElement === item() && tidy(item()) === "加入任務" && item().getAttribute("role") === "menuitem" && menuOf("plain").getAttribute("aria-expanded") === "true", tidy($("msg-menu")));
+check("it opens with the keyboard in it", !$("msg-menu").hidden && w.document.activeElement === $("msg-menu").firstChild && tidy($("msg-menu").firstChild) === "開討論串" && tidy(item()) === "加入任務" && item().getAttribute("role") === "menuitem" && menuOf("plain").getAttribute("aria-expanded") === "true", tidy($("msg-menu")));
 key(item(), "Escape");
 check("Escape closes it, and the keyboard is back on its button", $("msg-menu").hidden && w.document.activeElement === menuOf("plain") && menuOf("plain").getAttribute("aria-expanded") === "false");
 menuOf("plain").click(); item().click(); await wait(60);
@@ -597,6 +598,8 @@ click("general"); await until(() => menuOf("plain"));
 says.waiting_on_me = () => ({ data: null, error: { code: "PGRST202", message: "no function" } }); await show([task("only", "review")]);
 check("only the second function is missing: the tasks are there all the same", count() === "1", count());
 says.task_list = () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function public.task_list" } });
+asked.channel_threads = []; says.channel_threads = () => ({ data: null, error: { code: "PGRST202", message: "no function" } }); // such a one has no threads either
+S.threadsOn = undefined;
 await quietly(async () => { again(); await until(() => $("work-open").hidden); });
 check("a database without it: no way to it, no number, no menu at a message, and the rest as it was", $("work-open").hidden && count() === "" && !$("menu").classList.contains("waits") && !$("messages").querySelector(".more-btn") && !!$("messages").querySelector(".reply-btn") && $("messages").textContent.includes("修好登入"));
 const last = asked.task_list.length; S.refreshedAt = 0; tick(); await wait(300);
