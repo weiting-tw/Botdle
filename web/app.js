@@ -3966,6 +3966,7 @@ function moveIn(ol, last, was, pane = S) {
   for (const li of rows) {
     if (pane.arriving.has(li.dataset.id)) break;
     const box = li.getBoundingClientRect();
+    if (li.matches(".day") && box.top - top < 9) continue; // held at the top
     if (box.bottom + by > top && box.top < bottom) pane.glides.push(li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: GLIDE, easing: OUT }));
   }
 }
@@ -4036,14 +4037,15 @@ function greetNew() {
 // little (--fit): the edge then falls before a message, or else between two lines. Its 24px become 12 to 60. That is less
 // than two lines more, and enough: the highest piece that must stay whole is a face with the room around it, 46px.
 const LESS = 12, MORE = 36;
-const highOf = ({ firstElementChild: a, lastElementChild: z }) => z ? z.offsetTop + z.offsetHeight - a.offsetTop : 0;
+const padOf = (box) => parseFloat(getComputedStyle(box).paddingTop) || 0;
+const highOf = (box) => { const z = box.lastElementChild; return z?.offsetHeight ? z.offsetTop + z.offsetHeight - box.offsetTop - padOf(box) : 0; }; // not from the first row: a day moves (oneDay)
 // How far to move an edge that is at y, counted from the start of what scrolls, so that it cuts nothing: to where a
 // message starts, if there is one so near, else as little as will do. Counted without what moves just now.
 function clearOf(box, y) {
-  const pad = parseFloat(getComputedStyle(box).paddingTop) || 0, pieces = [], starts = [], line = document.createRange();
+  const pad = padOf(box), pieces = [], starts = [], line = document.createRange();
   let end = 0; // of the row before
   for (const li of box.children) {
-    const top = pad + li.offsetTop - box.firstElementChild.offsetTop, bottom = top + li.offsetHeight, from = li.getBoundingClientRect().top - top;
+    const top = li.matches(".day") ? end ? end + 22 : pad : li.offsetTop - box.offsetTop, bottom = top + li.offsetHeight, from = li.getBoundingClientRect().top - top;
     if (top - 22 > y + MORE) break;
     if (top > end) starts.push([Math.max(end, top - 22), Math.max(end, top - 4)]);
     end = bottom;
@@ -4089,7 +4091,7 @@ function toBottom(fit, pane = S) {
 function toMiddle(li, pane = S) {
   if (pane.fitted) pane.$("messages").style.setProperty("--fit", `${pane.fitted = 0}px`);
   pane.opening = pane.unread.on = pane.unread.go = false;
-  li.scrollIntoView({ block: "center" });
+  li.scrollIntoView({ block: li.offsetHeight > pane.$("messages").clientHeight - 72 ? "start" : "center" }); // 72: scroll-padding
 }
 async function toLatest(pane = S) {
   pane.unread.on = pane.unread.go = false;
@@ -4144,9 +4146,9 @@ function findUnread(pane = S) {
 function toUnread(pane = S) {
   const box = pane.$("messages"), line = pane.unread.on && box.querySelector(".unread");
   if (!line) return false;
-  const first = line.previousElementSibling?.matches(".day") ? line.previousElementSibling : line;
+  const day = line.previousElementSibling, up = day?.matches(".day") ? day.offsetHeight + 22 : 0; // counted from the line: the day itself may be held at the top
   fitEnd(box, pane);
-  box.scrollTop = Math.min(box.scrollTop + first.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, box.scrollHeight - box.clientHeight);
+  box.scrollTop = Math.min(box.scrollTop + line.getBoundingClientRect().top - up - box.getBoundingClientRect().top - 8, box.scrollHeight - box.clientHeight);
   pane.endTop = box.scrollTop;
   pane.atEnd = box.scrollHeight - pane.endTop - box.clientHeight < 4; pane.stick = pane.atEnd || nearBottom(pane);
   pane.$("to-latest").hidden = !pane.at && fromEnd(pane) < 400;
@@ -4234,6 +4236,12 @@ function rowsInView(ol) {
   }
   return seen;
 }
+// Each day stays at the top once it gets there (.day in style.css), all at the same place. Only the last of them shows, and
+// none where it would lie on another one that comes, or on the line above what is unread.
+function oneDay(pane) {
+  const days = [...pane.$("messages").querySelectorAll(".day")].map((li) => ({ li, box: li.getBoundingClientRect() }));
+  days.forEach(({ li, box }, i) => li.classList.toggle("under", !li.matches(".unread") && days.slice(i + 1).some((x) => x.box.top < box.bottom && x.box.bottom > box.top)));
+}
 const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.dataset.id;
 const renderLists = () => { for (const pane of panes) renderMessages(pane); };
 function renderMessages(pane = S) {
@@ -4251,7 +4259,7 @@ function renderMessages(pane = S) {
   let last = null, above = null; // above: the last message that is no notice
   for (const m of all) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
-      if (!empty && (rows.length || !pane.thread || dayOf(m.created_at) !== dayOf(Date.now()))) rows.push(el("li", { class: "day" }, dayLabel(m.created_at))); // a thread of today begins with its message
+      if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
       last = null;
     }
     if (m.id === pane.unread.id && !empty) { rows.push(el("li", { class: "day unread" }, t("unread.line"))); last = null; }
@@ -4304,6 +4312,7 @@ function renderMessages(pane = S) {
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = pane.retried || !!on?.closest(".empty button");
   bareSwipe(pane); putRows(ol, rows); keepSwipe(pane); // bare, or its row would not be the same
+  queueMicrotask(() => oneDay(pane)); // once it is scrolled to its place, and before it is seen
   if (onRow && document.activeElement?.parentNode !== ol) [...ol.children].find((li) => li.dataset.id === onRow)?.focus({ preventScroll: true });
   if (here || pane.stale) pane.retried = false;
   if (retry && !here && pane.stale && document.activeElement === document.body) ol.querySelector(".empty button")?.focus({ preventScroll: true });
@@ -9183,7 +9192,7 @@ function wire(pane) {
   on("messages", "click", (e) => { if (Date.now() - pane.swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
   on("messages", "click", pressMessage);
   for (const id of ["to-latest", "old-latest"]) on(id, "click", () => toLatest(pane));
-  on("messages", "scroll", () => scrolled(pane));
+  on("messages", "scroll", () => { oneDay(pane); scrolled(pane); });
   // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
   on("messages", "click", (e) => {
     const line = e.target.closest("summary, .eyes-open"); if (!line) return;
@@ -9197,6 +9206,7 @@ function wire(pane) {
     const li = pane.held && pane.$("messages").querySelector(".found"); // first: it can be so near the end that both hold
     if (li) toMiddle(li, pane);
     else if (!toUnread(pane) && pane.atEnd) toBottom(undefined, pane);
+    oneDay(pane);
   });
   pane.sized = new ResizeObserver(() => { pane.size = sizeOf(pane.$("messages")); if (toUnread(pane)) return; if (pane.stick) toBottom(pane.opening, pane); else scrolled(pane); });
   pane.sized.observe(pane.$("messages"), { box: "border-box" });
@@ -9312,7 +9322,7 @@ function keepPlace(change) {
     const box = pane.$("messages"), view = box.getBoundingClientRect();
     const seen = (li) => li.getBoundingClientRect().bottom > view.top && top(li) < view.bottom;
     const pressed = [...box.children].find((li) => li.contains(document.activeElement));
-    const li = pane.stick ? null : pressed && seen(pressed) ? pressed : [...box.children].find(seen);
+    const li = pane.stick ? null : pressed && seen(pressed) ? pressed : [...box.children].find((x) => !x.matches(".day") && seen(x));
     return { pane, box, li, before: li && top(li), width: box.clientWidth };
   });
   change();

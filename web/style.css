@@ -519,7 +519,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 :is(#archived-note, [data-part="archived-note"]) { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--mist); color: var(--muted); }
 :is(#paused-note, [data-part="paused-note"]) { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; min-height: 44px; padding: 4px 20px; font-size: 14px; color: var(--warn); background: var(--warn-soft); }
 :is(#paused-note, [data-part="paused-note"]) button { min-height: 44px; }
-:is(#messages, [data-part="messages"]) { flex: 1; min-height: 0; overflow: hidden auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) calc(24px + var(--fit, 0px)); overscroll-behavior: contain; }
+:is(#messages, [data-part="messages"]) { flex: 1; min-height: 0; overflow: hidden auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) calc(24px + var(--fit, 0px)); overscroll-behavior: contain; scroll-padding-block: 36px; isolation: isolate; } /* 36px: under the day, and as much below, or the middle would not be it */
 :is(#messages, [data-part="messages"]) > li { margin-top: 22px; }
 :is(#messages, [data-part="messages"]) > li.cont { margin-top: 8px; }
 :is(#messages, [data-part="messages"]) > li:first-child { margin-top: 0; }
@@ -561,10 +561,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #task-log { display: grid; gap: 12px; } #task-log p { margin: 0; overflow-wrap: anywhere; } .task-said { padding-left: 10px; border-left: 3px solid var(--line); white-space: pre-wrap; }
 #work-none { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); }
 #work-none > .i { width: 40px; height: 40px; } #work-none .wait { animation: wait .6s; } #work-none button { max-width: 100%; overflow-wrap: anywhere; }
-.day { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
-.day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.unread { color: var(--accent-text); }
-.unread::before, .unread::after { background: currentColor; }
+.day { color: var(--muted); font-size: 13px; line-height: 20px; }
+/* A day goes no further than 8px under the edge, counted as --stop below. Only its words do: the line to both sides belongs
+   to the row after it, and is drawn as high above that as the middle of the words. */
+.day:not(.unread) { position: sticky; top: var(--day-top, -12px); z-index: 4; width: max-content; margin-inline: auto; padding: 0 12px; border-radius: 99px; background: var(--paper); pointer-events: none; }
+.day:not(.unread) + li { border-image: linear-gradient(var(--line) 1px, transparent 0) fill 0 / 0 / 32px 0 0; }
+.day.under { opacity: 0; }
+.unread { display: flex; align-items: center; gap: 12px; color: var(--accent-text); }
+.unread::before, .unread::after { content: ""; flex: 1; height: 1px; background: currentColor; }
 .notice-line { color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 .when { color: var(--muted); font-size: 13px; font-weight: 400; }
 .notice-line .when { margin-left: 6px; }
@@ -1382,7 +1386,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   /* Where the card begins doesn't depend on how much is in it: a button that comes late (passkeys, install) may not move the one being pressed. */
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: none; height: clamp(210px, 100svh - 582px, 44svh); }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
-  :is(#messages, [data-part="messages"]) { padding: 16px 16px calc(20px + var(--fit, 0px)); } .work-acts { padding-top: 6px; } #work { padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
+  :is(#messages, [data-part="messages"]) { --day-top: -8px; padding: 16px 16px calc(20px + var(--fit, 0px)); } .work-acts { padding-top: 6px; } #work { padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
   .msg:not(.me) > .text, .point[tabindex] { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */

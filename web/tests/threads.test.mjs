@@ -930,6 +930,11 @@ for (const wide of [true, false]) {
   check("a notification of the open channel, and its latest messages can't be read: its thread opens later", go === plain && held === told && P.pane()?.thread === P.D.root.id, [held, ...at(P)]);
   console.error = consoleError;
 }
+{ // Which day it is of is named in a thread as in the channel, also today.
+  const P = await page(); await P.openThread(P.D.root.id); await wait(100);
+  const list = P.pane().$("messages"), last = P.D.T.messages.filter((m) => m.thread_root_id === P.D.root.id).at(-1), day = (m) => new Date(m.created_at).toDateString(), names = [...list.querySelectorAll(".day")].map((n) => n.textContent);
+  check("a thread begins with its day, once for each day in it", list.firstElementChild.matches(".day") && names.length === new Set([P.D.root, last].map(day)).size && names.at(-1) === (day(last) === new Date().toDateString() ? "Today" : "Yesterday"), names);
+}
 { // Two at once: the last one that was pressed counts.
   const P = await page(), { D, S } = P, at = (body) => structuredClone(D.T.messages.find((m) => m.body === body));
   await P.openChannel(TWO); await wait(50);
