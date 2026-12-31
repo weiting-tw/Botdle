@@ -56,7 +56,7 @@ async function load(user = ME, stale) {
     const q = { then: (ok, no) => { const rows = made ?? structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v) && among.every(([k, v]) => v.includes(r[k])));
       const answer = () => ({ data: (["messages", "message_state_log"].includes(t) ? rows.reverse() : rows).slice(0, max), error: null });
       return (t === "messages" && (among.some(([k]) => k === "sender_agent_id") || eq.some(([k]) => k === "sender_user_id")) ? request("spoke", answer).catch((error) => ({ data: null, error })) : Promise.resolve(answer())).then(ok, no); } };
-    for (const m of ["select", "order", "gte", "gt", "lte"]) q[m] = () => q;
+    for (const m of ["select", "order", "gte", "is", "gt", "lte"]) q[m] = () => q;
     q.eq = (k, v) => { eq.push([k, v]); return q; };
     q.in = (k, v) => { among.push([k, v]); return q; };
     q.limit = (n) => { max = n; return q; };

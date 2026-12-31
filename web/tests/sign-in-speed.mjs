@@ -222,7 +222,8 @@ const MARKS = [["first", "first content"], ["words", "says it is loading"], ["si
 // No context.route(): with it Playwright answers every CORS preflight itself, which costs a round trip outside, and turns the cache off.
 const browser = await chromium.launch({ args: [
   "--ignore-certificate-errors", // for a connection opened ahead, where ignoreHTTPSErrors is not asked
-  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // the page asks GitHub for the connector's version
+  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // the page asks GitHub for the connector's version, and botdle.com for the check for robots
+  "--no-proxy-server", // that would look up the names itself
 ] }), all = {};
 for (const name of names) {
   const profile = line = PROFILES[name], runs = PLAIN ? { "signed in": [], "signed out": [], "invite link": [] } : { first: [], again: [] };

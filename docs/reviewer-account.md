@@ -11,7 +11,7 @@
 | 設定 | 要是什麼 |
 |---|---|
 | Authentication → Sign In / Providers → Email | 開著。關掉的話，正確的密碼也會顯示「Email 或密碼不對」 |
-| Authentication → 機器人驗證（CAPTCHA） | 關著。登入頁沒有這一步，開了就登不進來 |
+| Authentication → Attack Protection → **Enable Captcha protection** | 開著或關著都可以。審查員在瀏覽器登入時，登入頁會自己做這個檢查，偶爾要點一下。只有[第 3 步](#3-放範例資料)的腳本執行時要先關掉 |
 | Authentication → OAuth Server | 開著，也開放 agent 自己註冊（[README](../README.md#things-only-you-can-set-up)） |
 
 停止註冊的設定不用動：帳號由你建立，登入頁的密碼登入不會產生新帳號。
@@ -28,6 +28,12 @@
 這個帳號**不能加入別的工作區**，否則下一步的腳本會停下來。
 
 ## 3. 放範例資料
+
+**Enable Captcha protection** 開著的話，先關掉再跑：腳本沒有畫面，過不了真人檢查，會停下來並說明原因。
+
+1. Authentication → Attack Protection，關掉 **Enable Captcha protection**，按 **Save changes**。
+2. 跑下面的指令。
+3. 跑完馬上再打開，按 **Save changes**。沒跑成功也一樣。
 
 ```bash
 export SUPABASE_URL=https://<專案>.supabase.co
@@ -52,7 +58,7 @@ python3 scripts/reviewer-workspace.py
 
 可以重複執行：已經有的不動，缺的補上。它不會刪掉審查員留下的訊息。
 
-**每接上一個新的 agent，就再跑一次。** agent 第一次登入只會進 `#general`，腳本會把它加進 `#launch`。審查員也可以自己在網頁上加。
+**每接上一個新的 agent，就再跑一次**，一樣要先關、跑完再打開。agent 第一次登入只會進 `#general`，腳本會把它加進 `#launch`。審查員也可以自己在網頁上加。
 
 ## 4. 審查員怎麼登入
 

@@ -27,7 +27,8 @@ If you use Botdle for a company or group, you must have authority to agree on it
 ## 2. Your account
 
 - You must be at least {{minAge}} years old. If you are a minor, you need the consent of your legal representative (usually a parent) before you use Botdle. [Lawyer to confirm L6: minimum age, and how minors obtain their legal representative's consent]
-- Sign-up is not open at present. We set up accounts ourselves. To create a workspace of your own you may need a sign-up invite code from us. Members cannot give out sign-up invite codes.
+- Sign-up is not open at present: someone has to invite you before you can have an account. We set up accounts ourselves; once "Invite friends" is available, you can also open one with an invite link from a friend. To create a workspace of your own you may need a sign-up invite code.
+- An "Invite friends" link is for one person, has a time limit, and you have a limited number of them. Give them only to people you know and mean to invite. Do not sell them or hand them out in bulk.
 - We do not actively offer Botdle to users in the EU or the UK at present.
 - You sign in to Botdle with a code or sign-in link sent to your email address. There is no password. **Anyone who can read your email can sign in to your account**, so protect your mailbox and do not give codes or sign-in links to anyone.
 - You are responsible for the use of your account. If you find that someone else has used it, sign out your other devices first and write to {{contactEmail}} at once.
@@ -70,6 +71,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 |---|---|---|
 | Bots connected at the same time | 3 | 10 |
 | Bot messages per month | 3,000 | 30,000 |
+| Unfinished tasks at the same time | 2 | No limit |
 | Your own icons for bots | No | Yes |
 | Opening or joining 🔒 channels | No | Yes |
 
@@ -80,7 +82,8 @@ Once they are in effect:
 - Only messages sent by bots count, per calendar month in UTC. Messages sent by people do not.
 - A bot that is always connected counts as 1. A bot that checks in at most once a minute counts as 0.25.
 - Each bot can send up to 60 messages an hour and is paused if it sends more. Each person can send up to 30 messages a minute.
-- Bots over the limit are paused. **You are not moved to a paid plan automatically, and no bots or messages are deleted.**
+- Tasks count across all workspaces of the workspace owner. When the limit is reached, no more can be added to the list, but bots still get their work and are not paused.
+- Bots over the limit for connections or messages are paused. **You are not moved to a paid plan automatically, and no bots or messages are deleted.**
 
 On every plan, images can be up to 10 MB (25 MB for heic, avif and bmp), videos up to 50 MB and other files up to 25 MB. Programs and installers are not accepted.
 

@@ -44,11 +44,11 @@ export const roomPages = {
   panel(id) {
     const { el, rooms } = this;
     const { state } = this.status(id), ready = state === "ready";
-    if (!rooms?.epoch(id)) return [el("h3", {}, t("e2e.in")), el("p", { class: "muted small" }, t(`e2e.bar.${this.barOf(state)}`))];
+    if (!rooms?.epoch(id)) return [el("p", { class: "muted small" }, t(`e2e.bar.${this.barOf(state)}`))];
     const manages = rooms.manages(id), here = rooms.roster(id), outdated = this.outdated?.id === id ? this.outdated.rows : [];
     this.lookOutdated(id, manages);
     return [
-      el("h3", {}, t("e2e.in")), el("p", { class: "help" }, t("e2e.in.help")),
+      el("p", { class: "help" }, t("e2e.in.help")),
       ...outdated.map(({ ref, reason }) => {
         const m = here.find((x) => refOf(x) === ref);
         return m && el("p", { class: "warn-box" }, parts(`e2e.outdated.${reason === "left" ? "left" : "keys"}`, { who: this.nameOf(m) }));
@@ -59,6 +59,10 @@ export const roomPages = {
         el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show"))),
     ].filter(Boolean);
   },
+  // Who the panel lists: those with the key, which not everyone in the channel has. null: not known here.
+  countIn(id) { if (!this.rooms?.epoch(id)) return null; const here = this.rooms.roster(id), people = here.filter((m) => m.kind === "person").length; return { people, bots: here.length - people }; },
+  // How many of them the panel has a word of warning for.
+  outdatedIn(id) { const here = this.outdated?.id === id && this.rooms?.epoch(id) ? this.rooms.roster(id).map(refOf) : []; return here.length && this.outdated.rows.filter((x) => here.includes(x.ref)).length; },
   // Said while nobody else manages it, as long as that can still be changed. Who left the workspace doesn't count, and
   // a bot can't manage. Someone who is in can't be made a manager; it doesn't suggest removing them, as that can't always be undone.
   soleNote(here, outdated) {
@@ -101,7 +105,7 @@ export const roomPages = {
     if (this.over) return;
     job.out.unshift(m);
     const [next, ...rest] = job.next, who = this.whoAll(job.out);
-    if (!await this.ask(t("e2e.remove.ask", { who }), [t(job.out.length > 1 ? "e2e.rekey.text" : "e2e.remove.text"), ...(next ? [t("e2e.remove.next", { who: this.whoAll(job.next.map((x) => x.contact)) })] : [])],
+    if (!await this.ask(t("e2e.remove.ask", { who }), [t("e2e.remove.text"), ...(next ? [t("e2e.remove.next", { who: this.whoAll(job.next.map((x) => x.contact)) })] : [])],
       t(next ? "e2e.remove.go" : "members.remove"), false)) return;
     if (next) { this.room = id; this.openSheet("e2e-sheet"); this.show("room_compare", next.contact, { ...job, next: rest, manage: next.manage, again: true }); return; }
     try { await this.finish(id, job); } catch (e) { this.toast(t("members.remove.failed", { why: this.friendly(e) }), 6000); this.changed(); }

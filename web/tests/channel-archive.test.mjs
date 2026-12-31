@@ -45,7 +45,7 @@ function from(t) {
     if (change) { writes.push([t, change]); for (const r of rows) Object.assign(r, change); }
     return Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no);
   } };
-  for (const m of ["select", "gte", "gt", "lte", "lt", "in", "order", "limit", "or", "not"]) q[m] = () => q;
+  for (const m of ["select", "gte", "is", "gt", "lte", "lt", "in", "order", "limit", "or", "not"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   q.update = (c) => { change = c; return q; };
   q.insert = (row) => { const r = { then: (ok, no) => { writes.push([t, "insert", row]); return Promise.resolve({ data: null, error: t === "channels" ? taken : t === "messages" ? unsent : null }).then(ok, no); }, select: () => r }; return r; };
@@ -142,6 +142,7 @@ check("the settings have them after everything else, and deleting last of all, i
   && $("channel-panel").lastElementChild.querySelectorAll("button").length === 1 && $("channel-delete").className === "danger" && $("channel-delete").querySelector("b").textContent === "永久刪除", offered());
 const sections = [...$("channel-panel").children].filter((x) => x.children.length).map((x) => x.id).join();
 check("the bots come first", sections.startsWith("channel-bots,") && sections.endsWith(",channel-settings,channel-options,channel-end"), sections);
+check("a row for each kind, in that order, the last one naming what can be done", [...$("channel-nav").querySelectorAll("button")].map((x) => x.id).join() === "room-bots,room-brief,room-limits,room-manage" && $("room-manage").textContent === "管理頻道暫停、封存、永久刪除", $("channel-nav").textContent);
 $("channel-sheet").close(); $("channel-panel").scrollTop = 300; await settings();
 check("the settings open at their top, also after they were left further down", $("channel-panel").scrollTop === 0, $("channel-panel").scrollTop);
 $("channel-sheet").close(); await more("c-home");
@@ -185,7 +186,7 @@ check("it closes when its channel is gone", $("channel-menu").hidden && !li("c-d
 // ---- a paused one ----
 for (const role of ["admin", "member"]) {
   await again(role, "c-dev", (t) => { t.channels[0].paused_at = iso(60); }); await settings();
-  const top = [...$("channel-panel").children].find((x) => x.children.length);
+  const top = [...$("channel-side-body").children].find((x) => x.children.length);
   check(`${role}: that it is paused stands on top of the settings, not among what can be done with it`, top.id === "channel-state" && top.textContent.includes("已暫停") && !$("channel-options").querySelector("#channel-paused"), top.id);
 }
 
@@ -234,7 +235,7 @@ T.channels[0].archived_at = null; await reread();
 check("also when someone else restores the last one: it says that there are none", $("settings-sheet").open && !rows().length && !$("archived-none").hidden && $("archived-open").hidden, rows());
 
 // ---- reading an archived one ----
-await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = [{ id: 1, message_id: "t1", connector_id: "k1", state: "failed", reason_code: "channel_archived", detail: { agent_id: "a1" }, at: iso(500) }, { id: 2, message_id: "t1", connector_id: null, state: "replied", detail: { agent_id: "a1", no_reply: true }, at: iso(490) }]; });
+await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = [{ id: 1, message_id: "t2", connector_id: "k1", state: "failed", reason_code: "channel_archived", detail: { agent_id: "a1" }, at: iso(500) }, { id: 2, message_id: "t1", connector_id: null, state: "replied", detail: { agent_id: "a1", no_reply: true }, at: iso(490) }]; });
 await openArchived(); $("archived-list").querySelector("button").click(); await wait(100);
 check("pressing its name opens it", title() === "# trip" && !$("settings-sheet").open && $("messages").textContent.includes("t1 說的話"), title());
 check("it says that it can only be read, in place of the message box", $("composer").hidden && !$("archived-note").hidden && $("archived-note").textContent.includes("這個頻道已封存，只能看") && $("channel-sub").textContent === "已封存", $("archived-note").textContent);
@@ -248,7 +249,7 @@ const drop = new w.Event("drop", { bubbles: true, cancelable: true }); drop.data
 $("messages").dispatchEvent(drop); await wait();
 check("a file dropped on it is not taken", drop.defaultPrevented && !$("attach-list").children.length);
 await settings();
-check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-bots").querySelector("button, input") && !$("channel-settings").children.length && !$("channel-guard").children.length && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 2, offered());
+check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 3, offered());
 $("channel-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100);
 check("the card of a bot there can't mention it or change its duty", $("bot-sheet").open && !$("bot-page-state").querySelector(".primary, .small-btn"), $("bot-page-state").textContent);
 $("bot-sheet").close(); $("body").value = "";

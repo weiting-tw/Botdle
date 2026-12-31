@@ -80,7 +80,7 @@ function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
         return B.unreadable === t ? { data: null, error: { message: "unreadable" } } : { data: structuredClone(rows), error: null };
       }).then(ok, no) };
       q.select = (c) => { columns = c; return q; };
-      for (const m of ["order", "limit", "gte", "lte", "gt"]) q[m] = () => q;
+      for (const m of ["order", "limit", "gte", "is", "lte", "gt"]) q[m] = () => q;
       q.insert = (row) => { T.inserts.push([t, row]); return T.insert?.(t, row) ?? q; };
       q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
       q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
@@ -228,6 +228,28 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   const zh = tab(world({ benIn: {} }), { session: BEN, local: { "botdle.lang": "zh-Hant" } });
   check("... also in Chinese", await zh.at("from my place") && zh.did("/owner/bootstrap")[0]?.lang === "zh-Hant", JSON.stringify(zh.did("/owner/bootstrap")));
 }
+{ // how much of the plan the tasks take is asked anew: here of the owner of the other workspace
+  const PLAN = { enforced: true, plan: "free", source: "default", expires_at: null, choice: { plan: "free", units: 3, bots: [] }, bot_messages: { used: 0 }, light_per_bot: 4, tasks: { used: 2, limit: 2 }, plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, tasks: 2 }] };
+  const T = tab(world({ benIn: {} }), { session: BEN, rpc: { task_list: () => ({ data: [], error: null }), waiting_on_me: () => ({ data: [], error: null }),
+    task_quota: ({ p_workspace_id: id }) => ({ data: id === "wb" ? { used: 2, limit: 2, plan: "Free" } : { full: true }, error: null }) } });
+  T.hub["/owner/plan"] = () => PLAN;
+  const shown = (id) => T.$(id).hidden ? "" : T.$(id).textContent, OWN = "The Free plan has room for 2 tasks at a time. Finish one to add another", OTHERS = "The task list is full. You can add another once tasks are finished";
+  const work = async () => { await until(() => shown("work-full") || (T.$("work").hidden && !T.$("work-open").hidden && (T.$("work-open").click(), false))); return [shown("work-quota").includes("2 / 2"), shown("work-full"), !!shown("work-unlisted")].join("|"); };
+  const add = async () => { [...T.d.querySelectorAll("#channels li > :first-child")][0].click(); await until(() => T.d.querySelector(".more-btn")); T.d.querySelector(".more-btn").click(); T.$("msg-menu").querySelector("button:last-child").click(); const says = shown("task-add-full"); T.$("task-add-sheet").close(); return says; };
+  await T.at("from my place"); let list = await work(), window = await add();
+  check("tasks, in one's own workspace: how many of how many", list === `true|${OWN}|true` && window === OWN, [list, window]);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ann's lab”"); await T.at("from the lab");
+  const first = [shown("work-quota"), shown("work-full"), shown("work-unlisted")].join(""); list = await work(); window = await add();
+  check("... in someone else's: only that it is full, on the page and in the window, and nothing of before", !first.includes("Free") && list === `false|${OTHERS}|false` && window === OTHERS && !T.$("work-quota").textContent, [first, list, window]);
+  T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ben's place”"); await T.at("from my place"); list = await work();
+  check("... and back: the numbers of one's own", list === `true|${OWN}|true`, list);
+  T.$("ws-name").click(); T.$("ws-menu").querySelector('[data-key="add"]').click(); await wait();
+  check("... a new one counts toward the same plan, its bots and its tasks", !T.$("ws-new-plan").hidden && T.$("ws-new-plan").textContent === "The bots and tasks in all your workspaces count toward one plan.", T.$("ws-new-plan").outerHTML);
+  T.$("ws-new-sheet").close(); await add(); // and what the window says is there still
+  const d = T.d, left = () => ["work-quota", "work-full", "work-unlisted", "task-add-full"].map((id) => d.getElementById(id).textContent).join(""), was = left();
+  T.auth("SIGNED_OUT", null);
+  check("... signed out: not a word of it is left in the page", was.includes("2 / 2") && !left(), left());
+}
 {
   const B = world({ benIn: {} }); B.workspaces.pop(); B.workspace_members.splice(1, 1); B.channels.pop();
   const T = tab(B, { session: BEN }); await T.at("from the lab");
@@ -243,8 +265,8 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   check("a member isn't offered to connect a bot; the guide is about calling one", await until(() => !T.$("guide").hidden) && T.$("add-open").hidden && !T.$("guide-open").hidden && /Welcome to “Ann's lab”/.test(T.$("guide").textContent) && !/connect/i.test(T.$("guide").textContent), T.$("guide").textContent);
   [...T.$("bots").querySelectorAll("button")][0].click(); await until(() => T.$("bot-body").textContent);
   check("a bot's sheet: no revoking or deleting; it says whom the bot listens to", !T.$("bot-body").querySelector(".manage") && /listens only to Ann/.test(T.$("bot-body").textContent) && !T.$("bot-body").querySelector("input.audience"), T.$("bot-body").textContent);
-  T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait();
-  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
+  T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait(); T.$("channel-bots").querySelector("button[data-row]").click();
+  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-bot").hidden && T.$("channel-bot").textContent && !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
   T.$("channel-sheet").close(); T.$("ws-open").click(); await until(() => T.$("ws-people"));
   check("the members, but no links and no managing", /Ann/.test(T.$("ws-people").textContent) && !T.$("ws-links") && !T.$("ws-rename") && T.$("ws-people").querySelectorAll("details").length === 1 && !T.did("/owner/workspace-invites/list").length, T.$("ws-people").textContent);
   T.hub["/owner/members/u-ben/remove"] = () => { B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === "u-ben")); return {}; };

@@ -82,13 +82,13 @@ node scripts/policies.mjs
 
 ## 要在正式環境查的
 
-2026-12-26 查過一次，4、5、6 的結果由經營者在 2026-12-27 更新。4 和 6 還沒查完，11、13 還沒查，所以 `production` 還是 `false`。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。之後打開表裡任何一項功能前，也要先改政策。
+2026-12-26 查過一次，4、5、6 的結果由經營者在 2026-12-27 更新。4 和 6 還沒查完，11、13、14 還沒查，所以 `production` 還是 `false`。查完要核對隱私權政策和[資料清單](data-inventory.md)的寫法。之後打開表裡任何一項功能前，也要先改政策。
 
 | # | 項目 | 結果（2026-12-26） | 還沒查 | 去哪裡查 |
 |---|---|---|---|---|
 | 1 | 備份和紀錄 | Supabase Pro，[每天備份、保留 7 天](https://supabase.com/docs/guides/platform/backups)。沒有開 PITR 的紀錄可查，照 7 天寫。檔案不在備份裡 | 各種紀錄保留幾天，裡面有沒有 email | Supabase 的 Logs |
 | 2 | 伺服器端訊息加密 | 已開啟 | 開啟前的舊訊息有沒有補跑加密 | [supabase/README.md](../../supabase/README.md#message-encryption) |
-| 3 | 額度和註冊邀請碼 | 額度沒有啟用，沒有開始收費的日期。新帳號建立工作區時需要註冊邀請碼，成員不能發碼 | | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) |
+| 3 | 額度和註冊邀請碼 | 額度沒有啟用，沒有開始收費的日期。新帳號建立工作區時需要註冊邀請碼，成員不能發碼。「邀請朋友」（成員發邀請、對方自己開帳號）做好了但預設關閉，打開時政策草稿裡「功能開放後」的字要拿掉 | | [supabase/README.md](../../supabase/README.md#plans-and-invite-codes) |
 | 4 | **信件的收發** | 登入信由 SMTP2GO 寄出，支援信箱收得到信（經營者提供，2026-12-27） | 支援回信是不是也由 SMTP2GO 寄出；SMTP2GO 後台頁尾寫的資料地點；開信和點擊追蹤、信件封存都關閉；方案的紀錄保留幾天；要不要申請關閉千分之一的留存（L4） | Supabase 的 Authentication → Emails；SMTP2GO 和 Cloudflare 後台 |
 | 5 | 「看重點」 | 已開啟。按了才會把那則長訊息的文字交給 Cloudflare Workers AI（經營者提供，2026-12-27） | | [supabase/README.md](../../supabase/README.md#main-points-of-long-messages) |
 | 6 | 檔案放 Cloudflare R2 | 已改放。新檔案由後端加密後存到 R2，舊檔案也已經加密搬過去。鑰匙在 Supabase Vault，Cloudflare 沒有。搬移前的原檔還暫時留在 Supabase Storage（經營者提供，2026-12-27） | bucket 在哪個地區、有沒有關閉公開存取；舊的 bot 圖示有沒有搬完；原檔什麼時候刪，刪完要改隱私權政策和 `web/llms.txt` | [files-r2.md](../files-r2.md) |
@@ -99,6 +99,7 @@ node scripts/policies.mjs
 | 11 | AI 平台能不能從登入授權拿到使用者的 email | | 用測試帳號連一次，看 token 的內容 | 隱私權政策的 AI 助理一節 |
 | 12 | 測試 bot 的自動喚醒 | 有一個測試 bot 開著。會通知 Anthropic，不含訊息內容。隱私權政策的服務商清單寫了 | | [supabase/README.md](../../supabase/README.md#waking-a-test-bots-routine) |
 | 13 | 網址什麼時候切到 botdle.com | | 切換日。影響提供網頁的是 GitHub 還是 Cloudflare，和送件要填的網址 | [domain-move.md](../domain-move.md) |
+| 14 | 登入的真人檢查（Turnstile） | | Supabase 的 CAPTCHA 保護有沒有打開；widget 的 Pre-clearance 有沒有關著（開著會多一個 `cf_clearance` cookie） | [human-check.md](../human-check.md) |
 
 介紹頁寫「訊息和檔案存放時都會加密」。訊息和 R2 裡的檔案由 Botdle 加密；還留在 Supabase Storage 的原檔靠 Supabase，[它的說明](https://supabase.com/security)是所有客戶資料存放時都有加密，但沒有特別提到檔案。隱私權政策把兩層分開寫。
 

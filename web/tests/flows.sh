@@ -132,6 +132,11 @@ if [ "${KEEP:-}" = 1 ]; then
   echo "  node web/tests/files-r2.mjs chromium"
 fi
 
+# What the gateway says of its errors since then, when a run failed. Not what stands after a "?": that can have a token in it.
+gateway() {
+  docker logs --since "$1" "supabase_kong_$project" 2>&1 | grep -E '\[(error|crit|alert|emerg)\]|" 5[0-9][0-9] ' | sed -E 's/\?[^" ]*//g' | tail -n 40 | sed 's/^/  gateway: /' || true
+}
+
 status=0
 for engine in "$@"; do
   for ((run = 1; run <= ${REPEAT:-1}; run++)); do
@@ -139,8 +144,19 @@ for engine in "$@"; do
     if [ "${ONLY:-}" != move ]; then
       SECONDS=0
       result=passed
-      node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
+      since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      node web/tests/flows.mjs "$engine" || { result=failed; status=1; gateway "$since"; }
       echo "== $engine, run $run: $result in ${SECONDS}s"
+    fi
+    # What a person does with passkeys, once more where Auth wants to know that they are one (docs/human-check.md).
+    if [ "$engine" = chromium ] && [ "$run" = 1 ] && [ -z "${BREAK:-}" ]; then
+      for part in passkeys locked; do
+        case "${ONLY:-}" in ""|"$part") ;; *) continue ;; esac
+        SECONDS=0
+        result=passed
+        ONLY=$part python3 supabase/tests/support/with_captcha.py $project node web/tests/flows.mjs "$engine" || { result=failed; status=1; }
+        echo "== $engine, $part, with CAPTCHA protection on: $result in ${SECONDS}s"
+      done
     fi
     [ -z "${BREAK:-}" ] || continue # a fault in a page of flows.mjs
     case "${ONLY:-}" in ""|move) ;; *) continue ;; esac

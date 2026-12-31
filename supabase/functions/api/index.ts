@@ -5,13 +5,16 @@
 //     POST /api/v1/pair/start            {name, mode?, capabilities?, version?}   no auth
 //     POST /api/v1/pair/token            {device_code}                            no auth
 //     POST /api/v1/pair/cancel           {device_code}                            no auth
+//     POST /api/v1/invites/look          {code}         who invites                       no auth, the code is what counts
+//     POST /api/v1/invites/open          {code, email}  opens an account for the address  the same
 //     POST /api/v1/register              {version?, capabilities?, can_wake_session?, supports_thread_sessions?}
 //     POST /api/v1/heartbeat             {self_status?, error?}
 //     GET  /api/v1/events?cursor=&limit=&wait=   lease events (long-poll up to 25 s)
 //     POST /api/v1/events/ack            {event_ids: [..]}
 //     POST /api/v1/events/:id/status     {state: accepted|processing|failed|read, reason?, detail?}
 //     POST /api/v1/messages              {body, reply_to_event_id? | channel_id?, idempotency_key?, type?, attachments?, due_at?, goal?, done_when?}
-//                                        due_at, goal, done_when: of a task_request
+//                                        due_at, goal, done_when: of a task_request; task_listed false in the answer: it was
+//                                        sent, but the task list is full
 //     POST /api/v1/approvals             {text, channel_id? | reply_to_event_id?, approver_ids?, expires_at?, idempotency_key?}
 //                                        ask a person to approve something; the answer comes as an event
 //     GET  /api/v1/approvals/:id         how a request of this bot stands
@@ -48,10 +51,12 @@
 //     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
-//     POST /api/owner/tasks              {message_id, title, goal_id?, agent_id?, due_at?}  make a message a task
+//     POST /api/owner/tasks              {message_id, title, goal_id?, agent_id?, due_at?}  make a message a task;
+//                                        409 task_limit: the list is full; for the owner with limit and plan
 //     POST /api/owner/tasks/:id/edit     {title?, goal_id?}     goal_id null: in no goal
 //     POST /api/owner/tasks/:id/give     {agent_id, note?, due_at?}  to a bot, or from one bot to another
 //     POST /api/owner/tasks/:id/decide   {decision: done|return, note?}  only a person ends a task
+//     POST /api/owner/tasks/:id/delete   {}  off the list for good; its message and the answers stay
 //     POST /api/owner/goals              {channel_id, name, goal_id?}  a new goal, or another name for one
 //     POST /api/owner/approvals          {channel_id, text, approver_ids?, expires_at?, idempotency_key?}  a person asks
 //     POST /api/owner/approvals/:id      how a request stands
@@ -68,11 +73,12 @@
 //     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
 //     POST /api/owner/plan/choose        {agent_ids: [bot ids to keep] | null}  null takes the choice back
 //     POST /api/owner/plan/leave         {leave}                back to the default plan when the introductory price ends, or stay
-//     POST /api/owner/invites/redeem     {code}
+//     POST /api/owner/invites/redeem     {code?}  without: the one that opened this account
 //     POST /api/owner/invites/create     {kind: free|trial, count?, label?, max_uses?, valid_days?}  only the person in invite_settings.admin_user_id
 //     POST /api/owner/invites/list
 //     POST /api/owner/invites/mine       how many codes the person can still give away ({enabled: false} while that is off)
 //     POST /api/owner/invites/mine/create   makes one of them
+//     POST /api/owner/invites/mine/:id/take-back   an unused one
 //     POST /api/owner/invites/revoke     {ids | label, reason}
 //     POST /api/owner/hosted-echo        {workspace_id, channel_ids}  add the built-in echo bot
 //     POST /api/owner/connect            {workspace_id, handle, display_name?, channel_ids, capabilities?}
@@ -91,8 +97,9 @@
 //     POST /api/owner/workspaces/create  {name, request_id}  one more of your own; the same request_id again: the same one
 //     POST /api/owner/workspaces/rename  {workspace_id, name}  workspace owner only
 //     POST /api/owner/mcp/workspaces     {client_id | authorization_id}  where an AI assistant may get its bot: your workspaces,
-//                                        the one chosen earlier, the bot it has already
-//     POST /api/owner/mcp/workspace      {client_id, workspace_id}  choose it, before you allow the assistant; owner/admin there
+//                                        the one chosen earlier, the bot it uses now, and the one it left in each
+//     POST /api/owner/mcp/workspace      {client_id, workspace_id}  choose it, before you allow the assistant; owner/admin there. Its next
+//                                        sign-in moves it; the bot it had stays for when you choose that one again
 //     POST /api/owner/workspace-invites/create  {workspace_id, role?, channel_ids, max_uses?, valid_days?}  workspace owner/admin
 //     POST /api/owner/workspace-invites/list    {workspace_id}
 //     POST /api/owner/workspace-invites/:id/revoke
@@ -207,20 +214,27 @@ function sqlError(fn: string, error: { code?: string; message: string }): HttpEr
   if (mapped) {
     // Two bots went for one task: the later one is told who has it.
     const taken = error.message.match(/^task_taken: .*?@([\w-]+)/);
-    return new HttpError(mapped[0], mapped[1], error.message, taken ? { handle: taken[1] } : {});
+    // The task list is full: how many the plan has room for, which only the workspace's owner is told.
+    const full = error.message.match(/^task_limit: at most (\d+) .*?, on the plan (.+)$/);
+    return new HttpError(mapped[0], mapped[1], error.message,
+      taken ? { handle: taken[1] } : full ? { limit: Number(full[1]), plan: full[2] } : {});
   }
   console.error(fn, error);
   return new HttpError(500, "internal_error", "internal error");
 }
 
-async function rpc(fn: string, args: Record<string, unknown>, session?: string | null) {
+async function rpc(fn: string, args: Record<string, unknown>, session?: string | null, client?: string | null) {
   const call = admin.rpc(fn, args);
+  // Which version of the connector asks: SQL can refuse old ones (private.connector_too_old).
+  if (client && /^botdle-py\/[\d.]{1,30}$/.test(client)) call.setHeader("X-Botdle-Client", client);
   // Which run of a connector asks. SQL reads it from the request's headers.
   if (session) call.setHeader("X-Botdle-Session", session);
   const { data, error } = await call;
   if (error) throw sqlError(fn, error);
   return data;
 }
+const rpcOf = (client: string | null) =>
+  (fn: string, args: Record<string, unknown>, session?: string | null) => rpc(fn, args, session, client);
 // The same for push.ts. Of an error without a name only its code is logged: Postgres quotes the row in it, and with it
 // a device's push address and keys.
 async function pushRpc(fn: string, args: Record<string, unknown>) {
@@ -470,7 +484,45 @@ const INVITE_REFUSED: Record<string, [number, string, string]> = {
   trial_used: [409, "conflict", "this email address already had a trial"],
   no_email: [409, "conflict", "a trial needs a confirmed email address"],
   already_on_plan: [409, "conflict", "your account is already on a plan"],
+  off: [403, "forbidden", "this invite code does not open accounts"],
+  too_many: [429, "rate_limited", "this invite code was used with 3 email addresses already"],
+  full: [429, "rate_limited", "no more accounts are opened today, try again tomorrow"],
 };
+function invited(res: { status: string }) {
+  const no = INVITE_REFUSED[res.status];
+  if (no) throw new HttpError(no[0], no[1], `invite_${res.status}: ${no[2]}`);
+  return res;
+}
+
+// Opens the account of someone who got a person's invite code. Sign-up is closed in Auth,
+// so this is the one way in without somebody adding the account by hand, and SQL says yes
+// or no before anything is made. No password, and no session: whoever it is still has to
+// get the sign-in mail at that address. The answer is the same when there is an account.
+async function openAccount(code: string, email: string) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    throw new HttpError(400, "bad_request", "invite_email: that is no email address");
+  }
+  const ask = async () => invited(await rpc("hub_invite_open", { p_code: code, p_email: email })) as { status: string; opening?: string };
+  const { opening } = await ask();
+  if (!opening) return { status: "ok" };
+  // Confirmed, or Auth takes the first sign-in mail for a sign-up and refuses it. The account
+  // says itself that a code made it: the call after this one may never arrive.
+  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true, app_metadata: { invite_opening: opening } });
+  await rpc("hub_invite_opened", { p_opening: opening, p_user_id: data?.user?.id ?? null });
+  if (error) {
+    if (error.code === "validation_failed" || error.code === "email_address_invalid") {
+      throw new HttpError(400, "bad_request", "invite_email: that is no email address");
+    }
+    // Another request for the same address may have been first. Then there is an account, which is all that was asked.
+    const again = await ask();
+    if (again.opening) {
+      await rpc("hub_invite_opened", { p_opening: again.opening, p_user_id: null });
+      console.error("createUser", error.status, error.code); // its message may quote the address
+      throw new HttpError(500, "internal_error", "could not open the account");
+    }
+  }
+  return { status: "ok" };
+}
 
 // The same for a link into someone's workspace: "join_<status>", not "invite_",
 // which the web page reads as an invite code. already_member is an answer.
@@ -518,9 +570,18 @@ async function route(req: Request): Promise<Response> {
     }));
   }
 
+  // ---- an invite code, before there is an account (no credential yet) ----
+  if (m === "POST" && (path === "/v1/invites/look" || path === "/v1/invites/open")) {
+    const b = await body(req);
+    const code = String(b.code ?? "").slice(0, 200);
+    if (path.endsWith("/look")) return json(invited(await rpc("hub_invite_look", { p_code: code })));
+    return json(await openAccount(code, String(b.email ?? "").trim().toLowerCase()));
+  }
+
   // ---- connector routes ----
   if (path.startsWith("/v1/")) {
     const token = bearer(req);
+    const rpc = rpcOf(req.headers.get("user-agent")); // for every route below
     if (m === "POST" && path === "/v1/register") {
       const b = await body(req);
       const res = await rpc("hub_register", {
@@ -818,11 +879,14 @@ async function route(req: Request): Promise<Response> {
     if (path === "/owner/invites/mine" || path === "/owner/invites/mine/create") {
       return json(await rpc("hub_invite_mine", { p_user_id: uid, p_create: path.endsWith("/create") }));
     }
+    const tb = path.match(/^\/owner\/invites\/mine\/([0-9a-f-]{36})\/take-back$/);
+    if (tb) {
+      return json(await rpc("hub_invite_take_back", { p_user_id: uid, p_id: uuid(tb[1], "id") }));
+    }
     if (path === "/owner/invites/redeem") {
-      const res = await rpc("hub_invite_redeem", { p_user_id: uid, p_code: String(b.code ?? "").slice(0, 200) });
-      const no = INVITE_REFUSED[res.status];
-      if (no) throw new HttpError(no[0], no[1], `invite_${res.status}: ${no[2]}`);
-      return json(res);
+      // Without a code: the one that opened this account, if one did ("none" if not).
+      const p_code = b.code === undefined ? null : String(b.code ?? "").slice(0, 200);
+      return json(invited(await rpc("hub_invite_redeem", { p_user_id: uid, p_code })));
     }
     if (path === "/owner/invites/create") {
       return json(await rpc("hub_invite_create", {
@@ -909,7 +973,7 @@ async function route(req: Request): Promise<Response> {
         p_goal_id: maybeUuid(b.goal_id, "goal_id"), p_agent_id: maybeUuid(b.agent_id, "agent_id"), p_due_at: dueAt(b.due_at),
       }));
     }
-    const tk = path.match(/^\/owner\/tasks\/([^/]+)\/(edit|give|decide)$/);
+    const tk = path.match(/^\/owner\/tasks\/([^/]+)\/(edit|give|decide|delete)$/);
     if (tk) {
       const task = { p_user_id: uid, p_task_id: uuid(tk[1], "task id") };
       if (tk[2] === "edit") {
@@ -922,6 +986,7 @@ async function route(req: Request): Promise<Response> {
           ...task, p_agent_id: uuid(b.agent_id, "agent_id"), p_note: text(b, "note"), p_due_at: dueAt(b.due_at),
         }));
       }
+      if (tk[2] === "delete") return json(await rpc("hub_task_delete", task));
       return json(await rpc("hub_task_decide", { ...task, p_decision: text(b, "decision"), p_note: text(b, "note") }));
     }
     if (path === "/owner/goals") {

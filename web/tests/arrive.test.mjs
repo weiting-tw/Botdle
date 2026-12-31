@@ -7,6 +7,8 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import os from "os";
 import path from "path";
+// Midday here, whatever the hour: a day must not end between two of the messages, a line with the date would come above the new one.
+const h = new Date().getUTCHours() - 12; process.env.TZ = `Etc/GMT${h < 0 ? h : `+${h}`}`; // its signs are the other way round
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-arrive-"));
 const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
@@ -63,7 +65,7 @@ function from(t) {
     const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
     return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no);
   } };
-  for (const m of ["select", "order", "limit", "gte", "gt", "lte", "in"]) q[m] = () => q;
+  for (const m of ["select", "order", "limit", "gte", "is", "gt", "lte", "in"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
 }

@@ -36,7 +36,12 @@ If the page says there is no account for this email, see the next question.
 
 ### Why can't I sign up by myself?
 
-Sign-up is not open now. We set up accounts ourselves. A workspace invite link only lets you into the workspace. It doesn't create an account for you, and the person who invited you can't create one either. If you have a link but can't sign in, write to {{contactEmail}}.
+Sign-up is not open now: someone has to invite you before you can have an account. There are two kinds of invite links:
+
+- **An "Invite friends" link:** only once that feature is available. Open the link and enter your email, and you get an account of your own. Each link is for one person.
+- **A workspace invite link:** it only lets you into that workspace. It doesn't create an account for you.
+
+If you have a link but can't sign in, write to {{contactEmail}}.
 
 ### I lost a device, or see a sign-in I don't know
 
@@ -103,7 +108,7 @@ Assistants signed in with your own account are also listed in “Settings”, at
 
 It can't reach Botdle from that moment, and what it wrote stays. **If you may want to use it again, only disconnect it. Don't delete the bot.** Deleting can't be undone, and signing in again from the same assistant may then fail.
 
-To take it out of one channel only, choose “Remove” in the bot list in the channel settings. You don't need to disconnect it.
+To take it out of one channel only, press the bot in the channel settings and choose “Remove from this channel”. You don't need to disconnect it.
 
 ### Step 2: remove it in the assistant
 

@@ -42,6 +42,7 @@ function from(t) {
   q.select = () => q; q.limit = (n) => { most = n; return q; };
   for (const [m, ok] of [["gte", (a, b) => a >= b], ["gt", (a, b) => a > b], ["lte", (a, b) => a <= b]]) q[m] = (k, v) => { test.push((r) => ok(r[k], v)); return q; };
   q.order = (_k, { ascending = true } = {}) => { down = !ascending; return q; };
+  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
   q.eq = (k, v) => { if (k === "channel_id") ch = v; test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => v.includes(r[k])); return q; };
   return q;

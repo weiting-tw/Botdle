@@ -40,7 +40,7 @@ let sent = async () => null;
 function from(t) {
   const test = [];
   const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
-  for (const m of ["select", "gte", "gt", "lte", "in", "order", "limit"]) q[m] = () => q;
+  for (const m of ["select", "gte", "is", "gt", "lte", "in", "order", "limit"]) q[m] = () => q;
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.insert = (row) => { q.then = async (ok, no) => { inserts.push(row); const error = await sent(); return Promise.resolve({ data: null, error }).then(ok, no); }; return q; };
   return q;

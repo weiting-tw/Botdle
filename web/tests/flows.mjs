@@ -3,7 +3,7 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, tabs, menu, switch,
-// phone, bots, rename, password, devices, passkeys, locked (both Chromium), update or pro. Leaves its throwaway users in the scratch database.
+// threads, phone, bots, rename, password, devices, passkeys, locked (both Chromium), update, limit or pro. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
+import { CHECK_HOSTS, standIn } from "./turnstile.mjs";
 import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
 
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
@@ -20,12 +21,12 @@ const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
   "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
   "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
-  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", ";"],
+  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });", ";"],
   "tab-forgets": ["tabs", "app.js", "const KEEPERS = [() => sessionStorage, () => localStorage];", "const KEEPERS = [() => localStorage];"],
   "new-key-after-reload": ["tabs", "app.js", "      S.outbox.push(o);", "      o.key = crypto.randomUUID(); S.outbox.push(o);"],
   "sent-to-open-workspace": ["tabs", "app.js", "insert({ workspace_id: out.workspace_id,", "insert({ workspace_id: S.workspace.id,"],
-  "draft-follows": ["drafts", "app.js", 'fillBox(""); S.replyTo = null; S.files = [];', ""],
-  "draft-stored": ["drafts", "app.js", "S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo });", '{ S.drafts.set(S.channelId, { body, people: inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
+  "draft-follows": ["drafts", "app.js", 'fillBox("", undefined, pane); pane.replyTo = null; pane.files = [];', ""],
+  "draft-stored": ["drafts", "app.js", "S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });", '{ S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
   // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
   "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
   // ... and without that reload, what was not cleared.
@@ -88,7 +89,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "tabs", "menu", "switch", "phone", "bots", "rename", "password", "devices", "passkeys", "locked", "update", "pro"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, tabs, menu, switch, phone, bots, rename, password, devices, passkeys, locked, update or pro)`);
+if (only && !["mail", "channel", "drafts", "tabs", "menu", "switch", "threads", "phone", "bots", "rename", "password", "devices", "passkeys", "locked", "update", "limit", "pro"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, tabs, menu, switch, threads, phone, bots, rename, password, devices, passkeys, locked, update, limit or pro)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -169,7 +170,10 @@ async function fixtures(page) {
 }
 
 // ---- the browser ----
+// An Auth with CAPTCHA protection on, for the same accounts (with_captcha.py): the pages talk to that one then.
+const captcha = process.env.CAPTCHA_AUTH, wanted = { refused: 0, passed: 0 };
 const tried = []; // the hosts a browser asked the proxy for: none should
+const broke = []; // the answers of 500 and up, shown at the end when a check failed: the console says neither the method nor when
 const proxy = createServer((req, res) => { tried.push(req.url); res.writeHead(502).end(); });
 proxy.on("connect", (req, socket) => { tried.push(req.url); socket.on("error", () => {}); socket.end("HTTP/1.1 502 no\r\n\r\n"); });
 await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
@@ -179,6 +183,9 @@ const REFUSED = "securitypolicyviolation";
 const NOISE = /^error: Viewport argument key "interactive-widget" not recognized and ignored\.$/;
 const URLS = "/functions/v1/api/owner/attachments/urls";
 
+// Cloudflare's check for robots at the sign-in, played here: everybody passes, and the stack doesn't ask for it.
+const playCheck = (context) => standIn(context, [origin, process.env.PASSKEY_ORIGIN].filter(Boolean));
+
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
 async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW", userAgent }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
@@ -187,8 +194,11 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused: the session is gone before the page is.
-  const note = (text) => { if (!NOISE.test(text) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !(b.twice && /status of 409/.test(text))) log.push(text); };
-  context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`); });
+  // where: for the reader of the log, without the query: that can have a token in it.
+  const note = (text, where) => { if (!NOISE.test(text) && !(captcha && /status of 400/.test(text)) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text)) && !(b.cut && /ERR_INTERNET_DISCONNECTED|Failed to load resource|Load failed|Failed to fetch|access control checks|websocket/i.test(text)) && !(b.gone && /status of 400/.test(text))) log.push(where ? `${text} (${where.split(/[?#]/)[0]})` : text); };
+  // The record of a task that is gone: the database says so with P0002, which comes here as a 500, and the page tells it.
+  context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`, m.location().url); });
+  context.on("response", (r) => { if (r.status() >= 500) broke.push(`${new Date().toISOString()} ${r.request().method()} ${r.url().split(/[?#]/)[0]}: ${r.status()}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
   await context.addInitScript(([name, off]) => {
     addEventListener(name, (e) => console.error(`${name}: ${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber}`), true);
@@ -201,22 +211,24 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.href === "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed") return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     if (url.origin !== stack) { strays.push(url.href); return route.abort(); }
+    if (captcha && url.pathname.startsWith("/auth/v1/")) return b.offline ? route.abort("internetdisconnected") : route.fetch({ url: captcha + url.pathname.slice("/auth/v1".length) + url.search }).then((response) => route.fulfill({ response }), () => route.abort().catch(() => {}));
     if (url.pathname !== URLS || route.request().method() !== "POST") return route.continue();
     // Only on a local stack: the function knows Storage by its name inside Docker, and signs links with that.
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
   };
-  // page.unroute() lets go of what is on its way through the page's own route by then, also when it has come as far as
-  // here. The answer given here is then one too many, and nothing is wrong. Any other error still ends the test.
-  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), (route) => outside(route).catch((e) => {
-    if (!/^route\.\w+: Route is already handled!/.test(e.message)) throw e;
-  }));
+  await context.route((url) => url.origin !== origin && url.origin !== process.env.PASSKEY_ORIGIN && /^https?:$/.test(url.protocol), outside);
+  const human = await playCheck(context);
+  if (captcha) context.on("response", async (r) => {
+    if (!/"captcha_token":/.test(r.request().postData() ?? "") && r.status() !== 400) return;
+    if (r.ok()) wanted.passed++; else if ((await r.text().catch(() => "")).includes("captcha_failed")) wanted.refused++;
+  });
   const page = await context.newPage();
   page.on("websocket", (ws) => {
     if (!ws.url().startsWith(`${stack.replace("http:", "ws:")}/realtime/`)) strays.push(ws.url());
     ws.on("framereceived", ({ payload }) => { const id = String(payload).includes("Subscribed to PostgreSQL") && /botdle-([0-9a-f-]{36})-/.exec(payload)?.[1]; if (id) live.add(id); });
   });
-  Object.assign(b, { page, $: (...s) => page.locator(...s), press: (where) => touch ? where.tap() : where.click() });
+  Object.assign(b, { page, human, $: (...s) => page.locator(...s), press: (where) => touch ? where.tap() : where.click() });
   return b;
 }
 async function part(name, options, walk) {
@@ -357,7 +369,9 @@ const mail = (locale) => async (b) => {
     };
   });
   // Another device waits for the code while the button is pressed here.
-  const far = await browser.newContext({ locale }), there = await far.newPage();
+  const far = await browser.newContext({ locale });
+  await playCheck(far);
+  const there = await far.newPage();
   await there.goto(home);
   await there.evaluate((to) => localStorage.setItem("botdle.mailed", JSON.stringify({ email: to, at: Date.now() })), email);
   await there.reload();
@@ -735,7 +749,7 @@ async function channel(b) {
   // The first message becomes a task for the bot. Its answer brings it to what waits, and a person says that it is done.
   const mine = $("#messages .msg.human").filter({ hasText: plain }).first(), /* what gives it to the bot quotes it */ task = $("#work li").filter({ hasText: plain }), waiting = () => $("#work-count [aria-hidden]").allTextContents().then((x) => x.join());
   check("work: nothing waits yet, and no number says so", await $("#work-open").isVisible() && await $("#work-count").isHidden());
-  await mine.hover(); await mine.locator(".more-btn").click(); await $("#msg-menu button").click();
+  await mine.hover(); await mine.locator(".more-btn").click(); await $("#msg-menu button:last-child").click();
   await until(() => $("#task-add-bot option", { hasText: "flowbot" }).count());
   check("work: the title is filled in", await $("#task-add-title").inputValue() === `good morning ${plain}`, await $("#task-add-title").inputValue());
   await $("#task-add-goal").selectOption("new"); await $("#task-add-goal-name").fill("Spring trip");
@@ -744,7 +758,7 @@ async function channel(b) {
   const inTable = async () => api(f.token, "POST", "/rest/v1/rpc/task_list", { p_workspace_id: f.ws });
   check("work: the bot replies, and by itself the side says that one waits", await until(async () => await waiting() === "1", 30000), { task: await inTable(), bot: bot.said });
   await mine.hover(); await mine.locator(".more-btn").click();
-  check("work: the message knows its task", await $("#msg-menu").innerText() === "打開任務", await $("#msg-menu").innerText()); await page.keyboard.press("Escape");
+  check("work: the message knows its task", await $("#msg-menu button:last-child").innerText() === "打開任務", await $("#msg-menu button:last-child").innerText()); await page.keyboard.press("Escape");
   await $("#work-open").click(); await task.waitFor();
   const row = await task.innerText();
   check("work: it waits for me, by reply, with its bot and its channel", ["回覆了，請看是不是做完", "待你確認", "@flowbot", "launch"].every((x) => row.includes(x)) && await $('#work [data-group="you"] li').count() === 1, row);
@@ -762,6 +776,303 @@ async function channel(b) {
   await $("#channels button", { hasText: "general" }).first().click(); await until(async () => await $("#channel-title").innerText() === "# general");
   const [again] = await inTable(); await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/decide`, { decision: "return", note: "once more" });
   check("work: sent back elsewhere, the number comes here too", await until(async () => await waiting() === "1", 30000), await inTable());
+  // Deleted elsewhere while its window is open here. The database tells no page of a row that is gone, only the note it writes.
+  const said = async () => (await api(f.token, "GET", `/rest/v1/messages?channel_id=eq.${again.channel_id}&select=id`)).length, before = await said();
+  await $("#work-open").click(); await task.locator(".work-more").click(); await until(() => $("#task-log li").count().then((n) => n > 2));
+  b.taskGone = true;
+  await api(f.token, "POST", `/functions/v1/api/owner/tasks/${again.task_id}/delete`, {});
+  check("work: deleted elsewhere: the open window closes and says so, and the row and the number go", await until(async () => await $("#task-sheet").isHidden() && await $("#toast").innerText() === "這個任務看不到了" && !await task.count() && await $("#work-count").isHidden(), 10000), await $("#work").innerText());
+  b.taskGone = false;
+  // The same message again, and this time it is deleted here.
+  await api(f.token, "POST", "/functions/v1/api/owner/tasks", { message_id: again.source_message_id });
+  check("work: its message is still there and becomes a task again, which comes here by itself", await until(() => task.count(), 10000) && (await inTable())[0].state === "open");
+  await task.locator(".work-more").click(); await $('#task-acts [data-do="delete"]').click(); await $("#ask").waitFor();
+  check("work: it asks first", await $("#ask").innerText().then((x) => x.split(/\s*\n\s*/).join("|")) === "刪除這個任務？|原訊息會留著。|取消|刪除", await $("#ask").innerText());
+  await $("#ask-no").click();
+  check("work: not deleted when they think better of it", await $("#task-sheet").isVisible() && (await inTable()).length === 1);
+  await $('#task-acts [data-do="delete"]').click(); await $("#ask-yes").click();
+  check("work: deleted: the window and the row are gone, the messages are not", await until(async () => await $("#task-sheet").isHidden() && !await task.count()) && (await inTable()).length === 0 && await said() === before, await inTable());
+}
+
+// ---- a thread: opened from a message, answered, left, come back to, and read on another device ----
+async function threads(b) {
+  const { page, $, press, touch, width, height } = b, say = `threads ${width}`;
+  const sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const f = await ready(b, `flows-threads${width}-${run}@example.test`);
+  const post = async (body, more) => (await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id: f.general, sender_kind: "human", sender_user_id: f.uid, body, ...more }))[0];
+  const rows = (where = "") => api(f.token, "GET", `/rest/v1/messages?channel_id=eq.${f.general}&select=id,body:body_text,thread_root_id,sender_kind${where}`);
+  const title = word("title "), inLab = word("lab "), root = await post(title);
+  await post(inLab, { channel_id: f.lab });
+  // Messages to press on. Before the bot is here, so that the one with its name is not handed to it.
+  const second = word("second "), choose = `pick a wonderful word ${word("choose ")}`, asksBot = word("named "), linked = word("linked ");
+  const nextOne = await post(second);
+  await post(choose); await post(`@flowbot ${asksBot}`); await post(`${linked} https://example.com/a`);
+  await post([word("tall "), ...Array(30).fill("one more line")].join("\n"));
+  const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general], capabilities: ["echo"] });
+  const bot = startBot(connect_code);
+  const up = await until(async () => bot.child.exitCode !== null || (await api(f.token, "GET", `/rest/v1/connectors?workspace_id=eq.${f.ws}&select=last_poll_at`)).some((c) => c.last_poll_at), 30000);
+  if (!up || bot.child.exitCode !== null) throw new Error(`the connector did not come up:\n${bot.said}`);
+  await page.evaluate((id) => localStorage.setItem(`botdle.passkey-tip.${id}`, "off"), f.uid); // it would push the messages down under the mouse
+  await loadAgain(b);
+  await until(() => b.live.has(f.general), 15000);
+
+  const said = (text) => $("#messages .msg").filter({ hasText: text }), under = (text) => $("#second-messages .msg").filter({ hasText: text });
+  const row = said(title).locator(".thread-row"), pane = $("#thread"), box = $("#second-body");
+  const shows = (what, ms = 15000) => until(async () => await what.count() === 1 && await what.isVisible(), ms);
+  const opened = () => until(async () => await pane.isVisible() && await under(title).count() === 1, 15000);
+  const closed = () => until(async () => await pane.isHidden() && await $("#body").isVisible(), 15000);
+  const write = async (text, where = "#second-") => { await press($(`${where}body`)); await page.keyboard.type(text); };
+  const answer = async (text) => { await write(text); await press($("#second-send-btn")); };
+  const go = async (name) => { if (touch) await press($("#menu")); await press($("#channels button", { hasText: name }).first()); await until(async () => await $("#channel-title").innerText() === `# ${name}`, 15000); };
+
+  // --- a press on the words of a message
+  const bubble = (text) => said(text).locator(":scope > .text"), active = () => page.evaluate(() => document.activeElement?.id ?? "");
+  const openedOn = (text, id) => until(async () => await pane.isVisible() && await under(text).count() === 1 && page.url() === `${home}#c=${f.general}&t=${id}`, 15000);
+  const shut = async () => { await press($("#thread-close")); await closed(); };
+  const stays = async () => { await page.waitForTimeout(600); return await pane.isHidden() && !page.url().includes("&t="); }; // longer than the page waits before it opens one
+  const draft = word("kept ");
+  await write(draft, "#");
+  if (touch) await $("#body").blur();
+  await press(bubble(title));
+  check(`${say}: a press on its words opens the thread, and what was being written stays`, await openedOn(title, root.id) && await $("#body").inputValue() === draft, [page.url(), await $("#body").inputValue()]);
+  if (!touch) {
+    check(`${say}: with the cursor in the thread's box, and the channel still in use`, await until(async () => await active() === "second-body") && !await $("#channel").evaluate((x) => x.inert), await active());
+    await press(bubble(second));
+    check(`${say}: a press on another message changes to its thread`, await openedOn(second, nextOne.id), page.url());
+    const size = await bubble(title).boundingBox();
+    await bubble(title).click({ position: { x: 5, y: size.height / 2 } });
+    check(`${say}: the bubble beside the words opens it too`, await openedOn(title, root.id), page.url());
+  }
+  await shut();
+  await $("#body").fill("");
+
+  if (!touch) {
+    // Where a word of the message is on the screen.
+    const at = async (word) => {
+      await bubble(choose).scrollIntoViewIfNeeded();
+      return bubble(choose).evaluate((x, word) => {
+        const walk = document.createTreeWalker(x, NodeFilter.SHOW_TEXT);
+        let n = walk.nextNode();
+        while (!n.data.includes(word)) n = walk.nextNode();
+        const range = document.createRange();
+        range.setStart(n, n.data.indexOf(word)); range.setEnd(n, n.data.indexOf(word) + word.length);
+        const r = range.getBoundingClientRect();
+        return { x: r.x, y: r.y + r.height / 2, width: r.width };
+      }, word);
+    };
+    const picked = () => page.evaluate(() => getSelection().toString().trim());
+    let w = await at("wonderful");
+    await page.mouse.dblclick(w.x + w.width / 2, w.y);
+    check(`${say}: two presses select the word, and open nothing`, await stays() && await picked() === "wonderful", await picked());
+    await page.mouse.click(w.x + w.width / 2, w.y);
+    check(`${say}: the press that puts the selection away opens nothing`, await stays() && await picked() === "", await picked());
+    w = await at("wonderful");
+    await page.mouse.move(w.x, w.y); await page.mouse.down(); await page.mouse.move(w.x + w.width, w.y, { steps: 5 }); await page.mouse.up();
+    check(`${say}: nor does a drag over its words`, await stays() && await picked() !== "", await picked());
+    await page.evaluate(() => getSelection().removeAllRanges());
+
+    const looks = (what) => what.evaluate((x) => [getComputedStyle(x).backgroundColor, getComputedStyle(x).cursor]);
+    const hovered = async (what) => {
+      await page.mouse.move(0, 0);
+      const before = await looks(what);
+      await what.hover();
+      await page.waitForTimeout(300); // a change of colour would be over
+      return [before, await looks(what)];
+    };
+    const [was, is] = await hovered(bubble(second));
+    check(`${say}: under the mouse, a message that opens changes colour and shows a hand`, was[0] !== is[0] && is[1] === "pointer", [was, is]);
+    const notice = $("#messages .notice-line").first(), [n0, n1] = await hovered(notice);
+    check(`${say}: a notice does neither`, String(n0) === String(n1) && n1[1] !== "pointer", [n0, n1]);
+    await press(bubble(second)); await openedOn(second, nextOne.id);
+    const [t0, t1] = await hovered($("#second-messages .msg > .text").first());
+    check(`${say}: nor does a message that is in a thread`, String(t0) === String(t1) && t1[1] !== "pointer", [t0, t1]);
+    await shut();
+  }
+
+  await press(bubble(asksBot).locator(".at-bot"));
+  check(`${say}: the name of a bot opens the bot, not the thread`, await until(() => $("#bot-sheet").isVisible()) && await stays());
+  await page.keyboard.press("Escape");
+  await until(() => $("#bot-sheet").isHidden());
+  // Kept from going there: no other host is asked.
+  await page.evaluate(() => addEventListener("click", (e) => { if (e.target.closest("a")) e.preventDefault(); }, { capture: true, once: true }));
+  await press(bubble(linked).locator("a"));
+  check(`${say}: a link opens no thread`, await stays(), page.url());
+
+  if (touch) {
+    await press($("#body"));
+    await press(bubble(second));
+    check(`${say}: with the keyboard up, a press on a message only puts it away`, await stays() && await active() !== "body", await active());
+    await press(bubble(second));
+    check(`${say}: and the next one opens its thread`, await openedOn(second, nextOne.id), page.url());
+    await shut();
+  }
+  if (touch && engine === "chromium") { // a finger that is held or moved: only Chromium's protocol can play it
+    const cdp = await b.context.newCDPSession(page);
+    const finger = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await bubble(second).scrollIntoViewIfNeeded();
+    const held = await bubble(second).boundingBox();
+    await finger("touchStart", held.x + held.width / 2, held.y + held.height / 2);
+    await page.waitForTimeout(800); // held down
+    await finger("touchEnd");
+    check(`${say}: a finger held on a message opens nothing`, await stays(), page.url());
+    await page.evaluate(() => getSelection().removeAllRanges());
+    if (await $("#msg-menu").isVisible()) await page.keyboard.press("Escape");
+
+    const list = $("#messages"), top = () => list.evaluate((x) => x.scrollTop);
+    await list.evaluate((x) => { x.scrollTop = x.scrollHeight; });
+    const from = await top(), r = await list.boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 3;
+    await finger("touchStart", x, y);
+    for (let i = 1; i <= 8; i++) await finger("touchMove", x, y + i * 25);
+    await finger("touchEnd");
+    check(`${say}: a finger that scrolls the list opens nothing`, await until(async () => await top() < from) && await stays(), [from, await top()]);
+    await cdp.detach();
+  }
+  // Gone again: what follows looks at a channel with the one message.
+  sql(`delete from public.messages where channel_id = '${f.general}' and sender_kind = 'human' and id <> '${root.id}'`);
+  b.live.clear(); await loadAgain(b);
+  await until(() => b.live.has(f.general), 15000);
+
+  // --- from a message
+  check(`${say}: a message without answers has no row under it`, await shows(said(title)) && !await row.count());
+  if (!touch) await said(title).hover();
+  await press(said(title).locator(".more-btn"));
+  const first = $("#msg-menu > *").first();
+  check(`${say}: the menu of a message begins with it`, await first.innerText() === "開討論串", await $("#msg-menu").innerText());
+  await press(first);
+  check(`${say}: the thread opens with its message, and the address has it`, await opened() && page.url() === `${home}#c=${f.general}&t=${root.id}`, page.url());
+  const at = await pane.boundingBox(), talk = await $("#talk").boundingBox(), reachable = () => $("#channel").evaluate((x) => !x.inert);
+  check(`${say}: ${touch ? "over the whole page" : "beside the channel, which can still be written in"}`, touch
+    ? at.x === 0 && at.y === 0 && at.width === width && at.height === height && !await reachable()
+    : at.x + at.width === width && at.width >= 320 && talk.x + talk.width <= at.x + 1 && talk.width >= 320 && await reachable(), [at, talk]);
+
+  // --- answers: only there, and a bot only when it is named
+  const plain = word("plain "), asked = word("asked ");
+  await answer(plain);
+  check(`${say}: my answer shows in it`, await shows(under(plain)));
+  check(`${say}: and is under that message in the database`, await until(async () => (await rows()).find((m) => m.body === plain)?.thread_root_id === root.id), await rows());
+  await answer(`@flowbot ${asked}`);
+  const echo = under("echo（收到");
+  check(`${say}: the bot that is named answers in it, without a reload`, await until(async () => await echo.filter({ hasText: asked }).count() === 1, 30000), { rows: await rows(), bot: bot.said });
+  const bots = (await rows("&sender_kind=eq.agent")).filter((m) => m.body?.includes("echo（收到"));
+  check(`${say}: once, and it heard nothing of the answer without its name`, bots.length === 1 && bots[0].thread_root_id === root.id && !bots[0].body.includes(plain), bots);
+  check(`${say}: none of it is in the channel`, !await said(plain).count() && !await said(asked).count(), await $("#messages").innerText());
+
+  // --- what a finger or a mouse has to hit, and that the second box and list look like the first
+  // The clear edge around a small button (::before) can be pressed too.
+  const small = await page.evaluate((least) => [...document.querySelectorAll("#thread button, #thread textarea, .thread-row")].flatMap((x) => {
+    const r = x.getBoundingClientRect(), edge = getComputedStyle(x, "::before"), more = edge.position === "absolute" && edge.content !== "none";
+    const [w, h] = ["width", "height"].map((k) => Math.max(r[k], more ? parseFloat(edge[k]) : 0));
+    return r.width && r.height && (w < least - 0.5 || h < least - 0.5) ? [[x.id || x.className, w, h]] : [];
+  }), touch ? 44 : 24);
+  check(`${say}: everything to press in it is large enough`, !small.length, small);
+  if (!touch) {
+    const unlike = await page.evaluate(() => {
+      const looks = ["display", "position", "flexDirection", "alignItems", "gap", "paddingTop", "paddingBottom", "paddingLeft", "paddingRight", "fontSize", "fontWeight", "lineHeight", "color", "backgroundColor", "borderTopWidth", "borderTopColor", "borderRadius", "overflowY", "zIndex", "listStyleType"], off = [];
+      for (const x of document.querySelectorAll("#thread [data-part]")) {
+        const like = document.getElementById(x.dataset.part);
+        if (!like) { off.push(`${x.id}: nothing like it`); continue; }
+        if (like.hidden !== x.hidden || [x, like].some((y) => y.matches(":focus-within"))) continue; // the one written in has its ring
+        const a = getComputedStyle(like), c = getComputedStyle(x);
+        for (const k of looks) if (a[k] !== c[k]) off.push(`${x.id} ${k}: ${a[k]} / ${c[k]}`);
+      }
+      return off;
+    });
+    check(`${say}: the second list and box look like those of the channel`, !unlike.length, unlike);
+  }
+
+  // --- Back, and the row
+  await page.goBack();
+  check(`${say}: Back closes it and stays in the channel`, await closed() && page.url() === `${home}#c=${f.general}`, page.url());
+  check(`${say}: the message says how many answers it has, none of them new`, await until(async () => /3 則回覆/.test(await row.innerText())) && !/則新/.test(await row.innerText()), await row.innerText());
+  await press(row);
+  check(`${say}: the row opens it`, await opened() && await shows(under(plain)));
+
+  if (touch) { // the page is made lower than the window, as where a browser counts a bar of its own that isn't there
+    const ends = () => page.evaluate(() => ["body", "#thread", '#thread [data-part="composer"]'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().bottom)));
+    const whole = await ends();
+    await page.evaluate(() => { document.body.style.height = `${innerHeight - 56}px`; });
+    const lower = await ends();
+    await page.evaluate(() => { document.body.style.height = ""; });
+    check(`${say}: the thread and its text box end where the page ends, also when that is lower`, whole.every((y) => y === height) && lower.every((y) => y === height - 56), { whole, lower });
+  }
+
+  // --- drafts: one for the channel, one for the thread
+  const mine = word("draft"), theirs = word("channel");
+  await write(mine);
+  if (touch) { await press($("#thread-close")); await closed(); }
+  await write(theirs, "#");
+  await go("lab");
+  check(`${say}: another channel closes the thread and has none of its text`, await closed() && await shows(said(inLab)) && await $("#body").inputValue() === "", await $("#body").inputValue());
+  await go("general");
+  check(`${say}: back again: the text for the channel is there`, await until(async () => await $("#body").inputValue() === theirs), await $("#body").inputValue());
+  await shows(row); await press(row); await opened();
+  check(`${say}: and that for the thread is in the thread`, await until(async () => await box.inputValue() === mine), await box.inputValue());
+  b.leaving = true; await loadAgain(b);
+  check(`${say}: loaded again, the thread is open, with its answers and its text`, await opened() && await shows(under(plain)) && await box.inputValue() === mine && await $("#body").inputValue() === theirs, [page.url(), await box.inputValue(), await $("#body").inputValue()]);
+  check(`${say}: and the channel still has none of the answers`, await said(title).count() === 1 && !await said(plain).count() && !await said(asked).count(), await $("#messages").innerText());
+  await box.fill("");
+
+  // --- the connection is gone for a while
+  const away = word("away "), other = word("meanwhile ");
+  b.cut = true; await b.context.setOffline(true);
+  await answer(away);
+  const again = under(away).locator(".out-failed button").first();
+  check(`${say}: without a connection the answer says that it wasn't sent`, await until(() => again.isVisible(), 20000), await $("#second-messages").innerText());
+  await post(other, { thread_root_id: root.id });
+  await b.context.setOffline(false);
+  await until(async () => !await again.count() || await again.click({ timeout: 1000 }).then(() => true, () => false));
+  check(`${say}: connected again, it goes out, once`, await until(async () => (await rows()).filter((m) => m.body === away && m.thread_root_id === root.id).length === 1) && await until(async () => !await under(away).locator(".out-failed").count() && await under(away).count() === 1), await rows());
+  check(`${say}: and what was said meanwhile comes in, here only`, await shows(under(other), 30000) && !await said(other).count() && !await said(away).count(), await $("#second-messages").innerText());
+  b.cut = false;
+
+  // --- read on one device is read on the other
+  const m = await open({ width, height, touch, noTick: true });
+  try {
+    await m.page.goto(home);
+    const session = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => /^sb-.+-auth-token$|^botdle\.(guide|passkey-tip)\./.test(k)));
+    await m.page.evaluate((all) => { for (const [k, v] of all) localStorage.setItem(k, v); }, session);
+    m.leaving = true; await m.page.reload(); await signedIn(m); m.leaving = false;
+    const theirRow = m.$("#messages .msg").filter({ hasText: title }).locator(".thread-row"), says = () => theirRow.innerText();
+    check(`${say}: another device: nothing is new there`, await until(async () => /5 則回覆/.test(await says())) && !/則新/.test(await says()), await says());
+    await until(() => m.live.has(f.general), 15000);
+    if (touch) await press($("#thread-close")); else await page.keyboard.press("Escape");
+    await closed();
+    await post(`@flowbot ${word("more ")}`, { thread_root_id: root.id });
+    check(`${say}: the bot answers while the thread is closed: both say that one is new`, await until(async () => /1 則新/.test(await row.innerText()) && /1 則新/.test(await says()), 30000), [await row.innerText(), await says(), bot.said]);
+    await press(row); await opened(); await until(async () => await echo.count() === 2);
+    await until(async () => sql(`select count(*) from private.thread_reads where root_id = '${root.id}' and seen_at >= (select max(created_at) from public.messages where thread_root_id = '${root.id}' and sender_kind = 'agent')`) !== "0", 10000);
+    await m.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    check(`${say}: read here, the other device says so when it is looked at again`, await until(async () => !/則新/.test(await says()), 10000), await says());
+    check(`${say}: another device: no error in its console`, !m.log.length && !m.strays.length, [...m.log, ...m.strays]);
+  } finally { await m.context.close(); }
+
+  // --- a hit of the search is opened in its thread
+  await page.goBack(); await closed();
+  await press($("#search-open")); await $("#search-text").waitFor(); await page.keyboard.type(plain.trim());
+  const hit = $("#search-results .hit").filter({ hasText: plain.trim() }); await hit.first().waitFor(); await press(hit.first());
+  check(`${say}: found by the search, an answer is shown in its thread`, await opened() && await until(() => $("#second-messages .msg.found").filter({ hasText: plain }).count()), page.url());
+  await picture(b, "found");
+
+  // --- another workspace, and back
+  await page.goBack(); await closed();
+  b.leaving = true; // going to a workspace loads the page again
+  const names = async () => { if (touch) await press($("#menu")); await press($("#ws-name")); }, named = (want) => until(async () => await $("#app").isVisible() && (await $("#ws-name").textContent() === want), 15000);
+  const here = await $("#ws-name").textContent();
+  await press(row); await opened();
+  if (touch) { await press($("#thread-close")); await closed(); }
+  await names(); await press($('#ws-menu [data-key="add"]')); await page.keyboard.type("Second one"); await press($("#ws-new-go"));
+  check(`${say}: another workspace: no thread is open there`, await named("Second one") && await closed() && !page.url().includes("&t="), page.url());
+  await names(); await press($(`#ws-menu [data-key="${f.ws}"]`));
+  check(`${say}: and back, the message still has its answers`, await named(here) && await until(async () => /7 則回覆/.test(await row.innerText())), page.url());
+  b.leaving = false;
+
+  // --- the message is deleted while an answer to it is being written
+  await press(row); await opened(); await shows(under(plain));
+  await write(word("late "));
+  b.gone = true; // the database refuses the answer
+  sql(`delete from public.messages where id = '${root.id}'`);
+  await press($("#second-send-btn"));
+  check(`${say}: its message deleted this moment: said in words`, await until(async () => /原訊息(剛被刪除|已刪除)/.test(await $("#second-messages").innerText())), await $("#second-messages").innerText());
 }
 
 // ---- a phone ----
@@ -1124,16 +1435,15 @@ async function several(b) {
   const mine = $("#messages .msg.human").filter({ hasText: first });
   const reply = (token) => $("#messages .msg.agent").filter({ has: page.locator(".text", { hasText: token }) });
   const counts = async (turn) => Promise.all(BOTS.map((h) => reply(`${h}-${turn}`).count()));
-  const summary = mine.locator(".chain > details.all > summary"), alone = mine.locator(":scope > .chain > .target"), inside = mine.locator("details.all .target");
+  const summary = mine.locator(".chain > details.box > summary"), alone = mine.locator(":scope > .chain > .target, .eyes"), inside = mine.locator("details.box .target");
   const line = async () => (await summary.allInnerTexts()).join("|").trim();
 
   check(`${say}: the replies of those that are done arrive without a reload`, await until(async () => (await counts("one")).join() === "1,1,0", 30000), [await counts("one"), said()]);
-  const eyes = mine.locator(".acts > .eyes > .eyes-open"), words = async () => (await eyes.evaluateAll((all) => all.map((n) => n.getAttribute("aria-label")))).join("|");
-  check(`${say}: while one works, it has 👀, and those that answered are one line`, await until(async () => await line() === "查看 2 個 bot 狀態：2 已回覆" && await words() === "看細節：@cyd 處理中", 15000), [await line(), await words()]);
-  check(`${say}: and no other bot has a line of its own`, await alone.count() === 0 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
+  check(`${say}: one line for all three, which counts the one at work and those that answered`, await until(async () => await line() === "3 個 bot：1 個處理中 · 2 個看過或結束", 15000), await line());
+  check(`${say}: and no bot has a line or a 👀 of its own`, await alone.count() === 0 && !await inside.filter({ visible: true }).count(), [await alone.count(), await inside.filter({ visible: true }).count()]);
   writeFileSync(join(started.cyd.dir, "go"), "");
   check(`${say}: the last reply arrives without a reload`, await until(() => reply("cyd-one").count(), 30000), said());
-  check(`${say}: and the line's count follows`, await until(async () => await line() === "查看 3 個 bot 狀態：3 已回覆" && !await alone.count() && !await eyes.count(), 15000), [await line(), await words()]);
+  check(`${say}: and the line's count follows`, await until(async () => await line() === "3 個 bot 看過或結束" && !await alone.count(), 15000), [await line(), await alone.count()]);
   check(`${say}: each bot's reply is there once`, (await counts("one")).join() === "1,1,1", await counts("one"));
 
   const own1 = mine.locator(":scope > .text");
@@ -1160,12 +1470,13 @@ async function several(b) {
 
   await send("to all three again", [`${mention} ${second}`]);
   const again = $("#messages .msg.human").filter({ hasText: second });
-  const failed = again.locator(":scope > .chain > .target.fail");
+  const failed = again.locator(".box .target.fail");
   check(`${say}: the two that can still answer do`, await until(async () => (await counts("two")).join() === "1,0,1", 30000), [await counts("two"), said()]);
-  const rest = async () => (await again.locator(".chain > details.all > summary").allInnerTexts()).join("|").trim();
-  check(`${say}: the line counts only the two`, await until(async () => await rest() === "查看 2 個 bot 狀態：2 已回覆", 15000), await rest());
+  const rest = async () => (await again.locator(".chain > details.box > summary").allInnerTexts()).join("|").trim();
+  check(`${say}: the line counts the one that failed first`, await until(async () => await rest() === "3 個 bot：1 個失敗 · 2 個看過或結束", 15000), await rest());
+  await tap("the line for the second round", again.locator(".chain > details.box > summary"));
   const why = async () => (await failed.filter({ visible: true }).allInnerTexts()).join("|");
-  check(`${say}: the one that failed is listed by itself, with its reason`, await until(async () => { const t = await why(); return await failed.count() === 1 && t.includes("@bob") && t.includes("失敗：bot 回報失敗") && !t.includes("看 bot 那邊的日誌"); }, 15000), [await why(), await again.innerText()]);
+  check(`${say}: opened, the one that failed is there with its reason`, await until(async () => { const t = await why(); return await failed.count() === 1 && t.includes("@bob") && t.includes("bot 回報失敗") && !t.includes("看 bot 那邊的日誌"); }, 15000), [await why(), await again.innerText()]);
   await tap("the line of the one that failed", failed.locator("summary"));
   check(`${say}: opening it says what to do`, await until(async () => (await why()).includes("看 bot 那邊的日誌"), 5000), await why());
   await walk.fits("at the end", $("#send-btn"));
@@ -1311,9 +1622,10 @@ async function devices(b) {
     await asked(b, "devices-asked");
     // Whichever comes first takes the phone to the sign-in page: a refused request, or the page's own question to Auth.
     // Here that has to be the message, so all that the page asks by itself waits for it.
-    let sent = false;
+    let sent = false, over = false;
     const own = [], itself = (url) => url.origin === stack && /^\/(rest|functions|auth)\/v1\//.test(url.pathname), toAuth = (route) => new URL(route.request().url()).pathname.startsWith("/auth/");
     await phone.page.route(itself, async (route) => {
+      if (over) return route.fallback();
       if (route.request().method() === "POST" && new URL(route.request().url()).pathname === "/rest/v1/messages") {
         sent = true;
         for (const r of own.filter(toAuth)) await r.fallback();
@@ -1327,7 +1639,9 @@ async function devices(b) {
     await Promise.race([phone.press(phone.$("#send-btn")).catch(() => {}), phone.$("#login").waitFor()]);
     const why = async (x) => await until(async () => await x.$("#login").isVisible() && /已經登出/.test(await x.$("#login-msg").innerText()), 15000);
     check("devices: the phone, whose page was open, is at the sign-in page and told why", await why(phone), await phone.$("body").innerText());
-    await phone.page.unroute(itself); for (const route of own) await route.abort().catch(() => { /* let go before, or its page is gone */ });
+    // Not page.unroute(): Playwright then sends every request of the page that is still being answered straight to the
+    // network, past context.route. For the check for robots of the sign-in page that is the proxy, and its 502.
+    over = true; for (const route of own) await route.fallback().catch(() => { /* let go before, or its page is gone */ });
     check("devices: the message never arrived", sql(`select count(*) from public.messages where sender_user_id = '${uid}'`) === "0");
     check("devices: what was typed there and not sent is gone, as after any signing out", !await phone.$("#body").inputValue() && !await phone.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes("not sent yet")));
     await picture(phone, "devices-phone-out");
@@ -1457,9 +1771,9 @@ async function passkeys(b) {
   check("passkeys: cancelled: says how to start again", (await text("#passkeys-msg")).includes("再按一次") && inAuth() === "2", await text("#passkeys-msg"));
   await shots("stopped");
   b.leaving = true; const noise = b.log.length;
-  await context.setOffline(true); await idle(); await press(add);
+  await context.setOffline(b.offline = true); await idle(); await press(add);
   check("passkeys: no network: says that", await said("檢查網路", "#passkeys-msg"), await text("#passkeys-msg"));
-  await context.setOffline(false); b.log.length = noise; b.leaving = false;
+  await context.setOffline(b.offline = false); b.log.length = noise; b.leaving = false;
 
   // --- renaming, a long name, many
   const long = "放在客廳書桌左邊抽屜裡的那台很舊但還能用的筆記型電腦 the-old-laptop-in-the-left-drawer";
@@ -1536,7 +1850,7 @@ async function update(b) {
   // version has its own address: under one address, a browser that keeps files would go on with the old one.
   const file = /vendor\/supabase-js-[^/"]+\/supabase\.js/g, address = `vendor/supabase-js-${BEFORE.version}/supabase.js`, answer = site.answer;
   site.change = (path, body) => path === "index.html" ? String(change(path, body)).replace(file, address)
-    : path === "app.js" ? once(String(change(path, body)), "showHome(true); offering = offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
+    : path === "app.js" ? once(String(change(path, body)), "showHome(true); checkHere(); offering = offerPasskey();", "showHome(true);", "the page as it was, without passkeys") : change(path, body);
   site.answer = (path, req, res) => path.endsWith(`/${address}`) ? (res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "max-age=600" }).end(old), true) : answer(path, req, res);
   let was, uid;
   try {
@@ -1544,7 +1858,10 @@ async function update(b) {
     was = await kept();
     check(`update: signed in with supabase-js ${BEFORE.version}`, was?.refresh_token && !await newer(), Object.keys(was ?? {}));
   } finally { Object.assign(site, { change, answer }); }
+  const forLogin = b.human.asked.splice(0).length;
   await loadAgain(b);
+  await page.waitForLoadState("networkidle");
+  check("update: the check for robots is asked for on the sign-in page, and nothing of it once signed in", forLogin && !b.human.asked.length && !await $("#login-check iframe").count(), [forLogin, b.human.asked]);
   check("update: the new version opens signed in, with the same sign-in", await newer() && of(await kept()) === of(was) && await mine(uid), [await newer(), of(await kept()) === of(was)]);
   // Closed for longer than a token lasts, as over a night: the old one kept is over when the new version opens.
   await page.evaluate((s) => localStorage.setItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)), JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 })), was);
@@ -1571,6 +1888,43 @@ async function update(b) {
   await press($("#me")); await press($("#signout")); await $("#login-form").waitFor();
   check("update: signed out here, the sign-in is over on the server", await until(() => sql(`select count(*) from auth.sessions where user_id = '${uid}'`) === "0", 3000));
   check("update: and nothing of it is kept", !await kept());
+}
+
+// ---- a plan with room for two tasks: limits are on for the whole database meanwhile, and off again after it ----
+async function limit(b) {
+  const sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim();
+  const { page, $ } = b, f = await ready(b, `flows-limit-${run}@example.test`), FULL = "Free 方案同時最多 2 個任務，完成一個就能再加";
+  await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general], capabilities: ["echo"] });
+  const post = async (channel_id, body, more) => (await api(f.token, "POST", "/rest/v1/messages", { workspace_id: f.ws, channel_id, sender_kind: "human", sender_user_id: f.uid, body, ...more }))[0];
+  const one = word("one"), two = word("two"), three = word("three"), off = word("off");
+  for (const [channel, body] of [[f.general, one], [f.lab, two]]) await api(f.token, "POST", "/functions/v1/api/owner/tasks", { message_id: (await post(channel, body)).id });
+  await post(f.general, three);
+  const quota = () => $("#work-quota [aria-hidden]").innerText(), row = (text) => $("#work li").filter({ hasText: text }), said = (text) => $("#messages .msg").filter({ hasText: text });
+  const work = async () => { await loadAgain(b); await $("#work-open").click(); await row(one).waitFor(); };
+  await work();
+  check("limit: limits are off: both tasks, and nothing of a limit", await row(two).count() === 1 && await $("#work-quota").isHidden() && await $("#work-full").isHidden());
+  try {
+    sql("update private.plan_settings set enforce = true");
+    await work(); await $("#work-quota").waitFor();
+    check("limit: on: how many of how many, on which plan, all of them listed", await quota() === "未完成的任務 2 / 2" && await $("#work-full").innerText() === FULL && await $("#work-unlisted").isHidden(), await $("#work").innerText());
+    await picture(b, "limit-full");
+    await $("#channels button", { hasText: "general" }).first().click();
+    await said(three).hover(); await said(three).locator(".more-btn").click(); await $("#msg-menu button:last-child").click();
+    b.full = true; await $("#task-add-go").click(); // the hub answers 409, and the browser notes that
+    check("limit: a third is refused, in the same words, and the window stays", await until(async () => await $("#task-add-msg").textContent() === FULL) && await $("#task-add-title").inputValue() === three, await $("#task-add-msg").textContent());
+    await page.keyboard.press("Escape");
+    await post(f.general, `@flowbot ${off}, then tell <@${f.uid}>`, { type: "task_request" });
+    const card = said(off).locator(".card").first(), text = async () => await card.count() ? card.innerText() : "";
+    check("limit: a hand-off comes all the same: its card says that it is not in the list, and whom it calls", await until(async () => (await text()).includes("沒有進任務清單"), 15000) && /then tell @\S/.test(await text()), await text());
+    await api(f.token, "POST", `/functions/v1/api/owner/channels/${f.lab}/archive`, { archived: true });
+    await work(); await $("#work-quota").waitFor();
+    check("limit: what is in an archived channel counts, and that is said", await quota() === "未完成的任務 2 / 2" && await row(two).count() === 0 && (await $("#work-unlisted").innerText()).includes("封存頻道"), await $("#work").innerText());
+    await row(one).locator(".work-more").click(); await $('#task-acts [data-do="done"]').click(); await page.keyboard.press("Escape");
+    check("limit: one is done: there is room again", await until(async () => await quota() === "未完成的任務 1 / 2") && await $("#work-full").isHidden(), await $("#work").innerText());
+    await $("#channels button", { hasText: "general" }).first().click();
+    await said(off).first().hover(); await said(off).first().locator(".more-btn").click(); await $("#msg-menu button:last-child").click(); await $("#task-add-go").click();
+    check("limit: the hand-off is added after all, and its card says no more of it", await until(async () => await $("#task-add-sheet").isHidden() && !(await text()).includes("沒有進任務清單"), 15000), [await text(), await $("#task-add-msg").textContent()]);
+  } finally { sql("update private.plan_settings set enforce = false"); }
 }
 
 // ---- a reviewer: an account with a password, an agent that asks for access, and Auth's own answers ----
@@ -1658,7 +2012,7 @@ async function pro(b) {
     check("pro: free, in a workspace with a 🔒 channel: nothing about keys in the settings", !await guest.$("#me-e2e button").count());
     const refused = [await asks("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} }), await asks("e2e_joinable", { p_channel_id: room })];
     check("pro: ... the server gives them no keys, and doesn't tell them who could be in the channel", refused[0].includes("e2e_plan:") && /42501|only who manages/.test(refused[1]), refused);
-    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) await press($("#channel-gear")); await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
+    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) { await press($("#channel-gear")); if (!await $("#e2e-add").isVisible()) await press($("#room-people")); } await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
     let says = await lists();
     check("pro: who manages the channel sees that they need Pro, and has no button for them", says.includes("要 Pro 方案") && !await mei.locator("button").count(), says);
     plan(true); await guest.press(guest.$("#settings-sheet .sheet-close:visible")); await guest.press(guest.$("#new-open")); await guest.press(guest.$("#new-kind-keys")); await makesKeys(guest);
@@ -1896,6 +2250,10 @@ if (engine === "chromium" && (!only || only === "passkeys")) await part("passkey
 if (engine === "chromium" && (!only || only === "locked")) await part("locked", { width: 1280, height: 800 }, locked);
 if (!only || only === "pro") await part("pro", { width: 1280, height: 800 }, pro);
 if (!only || only === "update") await part("update", { width: 1280, height: 800 }, update);
+if (!only || only === "limit") await part("limit", { width: 1280, height: 800 }, limit);
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]]) {
+  if (!only || only === "threads") await part(`threads ${width}`, { width, height, touch, noTick: true }, threads);
+}
 for (const [width, height] of [[360, 740], [390, 844]]) {
   if (only && (only !== "phone" || width !== 390)) continue;
   await part(`phone ${width}`, { width, height, touch: true, noTick: true }, phone);
@@ -1907,9 +2265,12 @@ for (const [width, height, touch] of [[390, 844, true], [1440, 900, false]]) {
 
 await browser.close(); server.close(); proxy.close();
 // The page asks this one for the connector's version. The answer above is missed now and then, when the page is loaded
-// again at that moment; any other address there still ends up in strays.
-const out = tried.filter((host) => host !== "raw.githubusercontent.com:443");
+// again at that moment; any other address there still ends up in strays. So
+// is one of the check for robots when its page is let go: the proxy sees only the host, any other address there is in strays too.
+const out = tried.filter((host) => !["raw.githubusercontent.com:443", ...CHECK_HOSTS].includes(host));
 check("nothing tried to leave this computer", !out.length, out);
+if (captcha) check("Auth wanted a token of the check, and got one", wanted.refused > 0 && wanted.passed > 0, wanted);
 check("every file the pages ask for is there", !site.missing.length, site.missing);
+if (results.includes(false) && broke.length) console.log(`answers of 500 and up:\n  ${broke.join("\n  ")}`);
 console.log(`${results.filter(Boolean).length}/${results.length} passed (${engine}${broken ? `, BREAK=${broken}` : ""}, ${Math.round((Date.now() - started) / 1000)} s)`);
 process.exit(results.every(Boolean) ? 0 : 1);

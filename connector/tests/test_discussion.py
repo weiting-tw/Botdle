@@ -9,7 +9,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 os.environ["LC_ALL"] = "zh_TW.UTF-8"    # the checks below read the Chinese texts
@@ -55,7 +58,7 @@ def main():
     e = ev("@hermes 跟 jobs 討論午餐")
     ctx = botdle.channel_context(e, first_turn=True)
     check("lists the other bots, not itself", "@echo" in ctx and "@jobs（離線）" in ctx and "@hermes" not in ctx, ctx)
-    check("explains how to bring in another bot", "@它的名字" in ctx and "5 輪" in ctx, ctx)
+    check("explains how to bring in another bot", "半形的 @ 接著它的名字" in ctx and "5 輪" in ctx, ctx)
 
     e = ev("@hermes 你覺得呢", hop=1, sender={"kind": "agent", "agent_handle": "jobs", "display_name": "Jobs"},
            recent=[{"body": "@jobs 先查一下 @echo", "sender": {"kind": "human", "display_name": "owner"}},
@@ -63,7 +66,7 @@ def main():
     ctx = botdle.channel_context(e, first_turn=False)
     check("recent messages are shown with @ neutralised", "＠jobs 先查一下 ＠echo" in ctx and "@jobs 先查" not in ctx, ctx)
     check("recent bot messages are labelled as bots", "@jobs（bot）：我查好了" in ctx, ctx)
-    check("a bot's message reminds about mentioning", "@它的名字" in ctx, ctx)
+    check("a bot's message reminds about mentioning", "半形的 @ 接著它的名字" in ctx, ctx)
 
     e = ev("@hermes 最後一輪", hop=4, sender={"kind": "agent", "agent_handle": "jobs"})
     check("at the hop limit the reply cannot wake bots", not e.can_wake_bots)
@@ -138,6 +141,15 @@ def main():
         time.sleep(0.05)
     check("a pairing that waits has kept its code", kept.exists() and p.poll() is None)
     p.kill(); p.wait()
+    # Its last question may still be on the way. Answered after the approval, it would use up the code for a
+    # process that is gone. Connections are taken in turn, so after one of ours only running answers are left.
+    try:
+        urllib.request.urlopen(url + "/nothing", timeout=20)
+    except urllib.error.HTTPError:
+        pass
+    for t in threading.enumerate():
+        if "process_request_thread" in t.name:
+            t.join(20)
     starts = st.pair_starts
     st.approve_all()
     r = run_bot(env, "pair", "--profile", "k", "--name", "K", "--hub", url)

@@ -34,7 +34,7 @@ function from(t) {
     }
     return Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no);
   } };
-  for (const m of ["order", "limit", "gte", "in", "select"]) q[m] = () => q;
+  for (const m of ["order", "limit", "gte", "is", "in", "select"]) q[m] = () => q;
   q.update = (c) => { change = c; return q; };
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
