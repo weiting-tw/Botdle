@@ -4252,6 +4252,8 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`chan
   await page.goBack(); await shut(); say("the browser's back button: the list, on that bot, where it was", await until(async () => await on() === id) && await $("#channel-bots").isVisible() && await steps() === 1 && await $("#channel-panel").evaluate((n) => n.scrollTop) === far, [await on(), await steps()]);
   await row.press("Enter"); await $("#bot-sheet").waitFor(); await page.keyboard.press("Escape"); await shut(); say("Esc, with the keyboard: the same", await on() === id && await $("#channel-sheet").isVisible() && await steps() === 1, [await on(), await steps()]);
   const add = $("#channel-bots [data-row=add]");
+  await row.press("Enter"); await $("#bot-sheet").waitFor();
+  say("closed, and at once on to another row: the keyboard stays there", await page.evaluate(() => new Promise((done) => { const sheet = document.getElementById("bot-sheet"); sheet.addEventListener("close", () => setTimeout(() => done(document.activeElement.dataset.row === "add"))); sheet.close(); document.querySelector("#channel-bots [data-row=add]").focus(); })), await on());
   await add.press("Enter"); await $("#channel-back").press("Enter"); say("adding one is a page: the arrow goes back to its row", await until(async () => await on() === "add") && await until(async () => await steps() === 1), [await on(), await steps()]);
   if (small) {
     await add.press("Enter"); await page.keyboard.press("Escape"); say("Esc goes one step too", await until(async () => await on() === "add") && await $("#channel-sheet").isVisible() && await until(async () => await steps() === 1), [await on(), await steps()]);

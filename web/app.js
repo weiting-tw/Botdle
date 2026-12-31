@@ -2869,7 +2869,7 @@ function renderChannelBots(ch) {
   const seat = (a) => S.members.find((x) => x.agent_id === a.id && x.channel_id === S.channelId) ?? S.members.find((x) => x.agent_id === a.id);
   const flagsOf = (a, no) => { const c = liveConnector(a.id), all = [c && isMcp(c) && el("span", { class: "pill" }, viaText(c)), a.human_only && el("span", { class: "pill only" }, t("bot.humanonly")), planPill(a),
     no.length > 0 && el("span", { class: "pill warn" }, t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }))].filter(Boolean); return all.length > 0 && el("span", { class: "flags" }, all); };
-  const row = (a) => { const h = botHealth(a); return rowNext({ "data-row": a.id, "aria-haspopup": "dialog", onclick: () => openBot(a.id) },
+  const row = (a) => { const h = botHealth(a); return rowNext({ "data-row": a.id, "aria-haspopup": "dialog", onclick: (e) => { e.currentTarget.focus(); openBot(a.id); } }, // Safari doesn't by itself, and the browser goes back to it
     whoText(a, h, el("span", { class: "row-sub" }, stateText(h), " · ", seat(a)?.duty || a.duty || t("duty.none")), flagsOf(a, cantDo(ch, a)))); };
   const human = (p) => el("div", { class: "member", "data-row": p.user_id }, el("span", { class: "person", "aria-hidden": "true" }, personLetter(p.user_id)),
     el("span", { class: "row-text" }, el("span", {}, el("b", {}, p.display_name || personName(p.user_id)), isMe(p.user_id) && p.display_name && [" ", el("span", { class: "muted" }, t("you"))])), p.role !== "member" && el("span", { class: "pill" }, roleName(p.role)));
@@ -9130,10 +9130,12 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
   d.addEventListener("click", (e) => { if (e.target === d) closeSheet(d.id); });
 }
 $("bot-sheet").addEventListener("close", () => {
+  // This comes a moment after it closed: where the keyboard has gone since, it stays.
+  if (!$("bot-sheet").contains(document.activeElement) && ![document.body, $("channel-sheet")].includes(document.activeElement)) { S.botId = null; return; }
   // The list of members may have been drawn anew under it.
   if ($("channel-sheet").open) ([...$("channel-bots").querySelectorAll("button[data-row]")].find((x) => x.dataset.row === S.botId) ?? $("channel-heading")).focus({ preventScroll: true });
-  // So may its row in the list at the side, which the browser then no longer finds to go back to: the keyboard is still in here, or nowhere.
-  else if ($("bot-sheet").contains(document.activeElement) || document.activeElement === document.body) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
+  // So may its row in the list at the side, which the browser then no longer finds to go back to.
+  else $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
   S.botId = null;
 });
 for (const x of BOT_TABS) $(`bot-tab-${x}`).addEventListener("click", () => showBotTab(x));
