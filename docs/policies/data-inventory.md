@@ -67,7 +67,7 @@
 **檔案放 Cloudflare R2。** 預設關閉，檔案在 Supabase Storage，Botdle 不另外加密。開啟後，新檔案先由 Botdle 的後端程式加密（AES-256-GCM）才送到 R2，設定不完整時拒收，不會改存沒加密的。正式環境**已開啟**：新檔案加密後存到 R2，舊檔案也已經加密搬過去；搬移前的原檔還暫時留在 Supabase Storage，還沒刪（經營者提供，2026-12-27）。這不是端對端加密，經營者技術上仍讀得到。R2 的 bucket 在哪個地區、有沒有關閉公開存取：**未確認**。
 
 - 預設、鑰匙：`M/20261226120000_files_r2.sql:3-15`。鑰匙在 Supabase Vault，每個工作區、每個檔案各自導出一把，不交給 Cloudflare。加密方式 `F/_shared/seal.ts:1-9`；拒收 `F/_shared/files.ts:142-148`。
-- Cloudflare 看得到：加密後的內容，和由工作區、頻道、檔案編號組成的名稱，不含原檔名（`M/20261226120000_files_r2.sql:314-322`）。大約大小和存取時間也看得出來。
+- Cloudflare 看得到：加密後的內容，和由工作區、頻道、檔案編號組成的名稱，不含原檔名（`M/20261226120000_files_r2.sql:314-322`）。大約大小和存取時間也看得出來。網頁可以直接向 R2 下載密文、在瀏覽器解密（`web/files.js`），這時 Cloudflare 會收到使用者的 IP、瀏覽器資訊和所在的網站；預設關閉（`R2_DIRECT`，見 [files-r2.md](../files-r2.md)）。
 - 資料庫的 `private.files` 記路徑、型別、大小和時間（`M/20261226120000_files_r2.sql:46-66`）。
 - 刪除：每小時的工作清掉，期限和 Supabase Storage 相同；工作區刪除後，下一次就清（`M/20261226120000_files_r2.sql:387-402`）。
 - 搬移：經營者可以把舊檔案搬到 R2 或搬回來。搬到 R2 時**不會**刪掉 Supabase Storage 裡的原檔（`M/20261226120000_files_r2.sql:726-748`）。原檔沒有由 Botdle 加密，會留到經營者手動刪除；所在的訊息先刪除的話，由每小時的工作清掉（`M/20261222052256_attachment_followups.sql:41-48`），和 R2 那份分開清（`F/api/index.ts` 的 `/internal/attachments/sweep`）。

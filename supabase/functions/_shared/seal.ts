@@ -1,5 +1,6 @@
 // How Botdle encrypts a file before it leaves for R2 (docs/files-r2.md). No storage and no
-// database in here, only Web Crypto, so the same code could run in the page or in a Worker.
+// database in here, only Web Crypto. web/files.js opens the same format in the page, with the key of
+// one file (keyFor); web/tests/files.test.mjs holds the two together.
 //
 //   "BDL1" | salt (32 bytes) | block 0 | block 1 | ...
 //
@@ -19,12 +20,24 @@ export function fromHex(hex: string): Uint8Array {
   return Uint8Array.from(hex.match(/../g)!, (x) => parseInt(x, 16));
 }
 
-async function fileKey(workspaceKey: Uint8Array, salt: Uint8Array, place: string, size: number): Promise<CryptoKey> {
+async function fileKey(workspaceKey: Uint8Array, salt: Uint8Array, place: string, size: number, out = false): Promise<CryptoKey> {
   if (workspaceKey.length !== 32) throw new BadSeal("not a key");
   const base = await crypto.subtle.importKey("raw", workspaceKey as BufferSource, "HKDF", false, ["deriveKey"]);
   const info = new TextEncoder().encode(`botdle file 1\n${place}\n${size}`);
   return await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info }, base,
-    { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    { name: "AES-GCM", length: 256 }, out, ["encrypt", "decrypt"]);
+}
+
+// The salt, out of the first HEAD bytes of a file.
+function saltOf(head: Uint8Array): Uint8Array {
+  if (head.length !== HEAD || MAGIC.some((x, i) => head[i] !== x)) throw new BadSeal("not a file Botdle encrypted");
+  return head.slice(MAGIC.length);
+}
+
+// The key of one file and no other, for whoever may read that file. Neither the workspace's key nor
+// that of another file can be made from it.
+export async function keyFor(head: Uint8Array, size: number, workspaceKey: Uint8Array, place: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.exportKey("raw", await fileKey(workspaceKey, saltOf(head), place, size, true)));
 }
 
 function nonce(block: number): Uint8Array {
@@ -71,8 +84,7 @@ export function stored(part: Part, size: number): Part {
 // Decrypts a part. `head`: the first HEAD bytes of the file; `body`: the bytes of stored(part).
 // Yields nothing that was not checked, and throws BadSeal where a block is not what was sealed.
 export async function* open(head: Uint8Array, body: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, part: Part, size: number, workspaceKey: Uint8Array, place: string): AsyncGenerator<Uint8Array> {
-  if (head.length !== HEAD || MAGIC.some((x, i) => head[i] !== x)) throw new BadSeal("not a file Botdle encrypted");
-  const key = await fileKey(workspaceKey, head.slice(MAGIC.length), place, size), whole = new Uint8Array(BLOCK + TAG);
+  const key = await fileKey(workspaceKey, saltOf(head), place, size), whole = new Uint8Array(BLOCK + TAG);
   const last = Math.floor(part.end / BLOCK);
   let n = Math.floor(part.start / BLOCK), filled = 0;
   const length = () => Math.min(BLOCK, size - n * BLOCK) + TAG;
