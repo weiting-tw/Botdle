@@ -4,6 +4,7 @@ same accounts, same mails, same keys. The stack itself, and every other test, ke
     with SecondAuth("botdle-dbtests", GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_ENABLED="true", ...) as url:
         ...  # url/otp, url/token: without the /auth/v1 of the gateway
 
+mounts: files it needs, as docker -v takes them.
 Needs Docker. Standard library only.
 """
 import json
@@ -21,9 +22,10 @@ def docker(*args, check=True):
 
 
 class SecondAuth:
-    def __init__(self, project, port=25592, **settings):
+    def __init__(self, project, port=25592, mounts=(), **settings):
         self.first, self.name = f"supabase_auth_{project}", f"second_auth_{project}"
         self.network, self.port, self.settings = f"supabase_network_{project}", port, settings
+        self.mounts = [x for m in mounts for x in ("-v", m)]
 
     def __enter__(self):
         docker("rm", "-f", self.name, check=False)
@@ -31,7 +33,7 @@ class SecondAuth:
         env = {**dict(x.split("=", 1) for x in config["Env"]), **self.settings}
         flags = [x for k, v in env.items() for x in ("-e", f"{k}={v}")]
         try:
-            docker("run", "-d", "--name", self.name, "--network", self.network, "-p", f"127.0.0.1:{self.port}:9999", *flags, config["Image"], *(config["Cmd"] or []))
+            docker("run", "-d", "--name", self.name, "--network", self.network, "-p", f"127.0.0.1:{self.port}:9999", *self.mounts, *flags, config["Image"], *(config["Cmd"] or []))
             url, end = f"http://127.0.0.1:{self.port}", time.time() + 30
             while True:
                 try:

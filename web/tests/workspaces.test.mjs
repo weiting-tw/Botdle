@@ -80,7 +80,7 @@ function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
         return B.unreadable === t ? { data: null, error: { message: "unreadable" } } : { data: structuredClone(rows), error: null };
       }).then(ok, no) };
       q.select = (c) => { columns = c; return q; };
-      for (const m of ["order", "limit", "gte", "lte", "gt"]) q[m] = () => q;
+      for (const m of ["order", "limit", "gte", "is", "lte", "gt"]) q[m] = () => q;
       q.insert = (row) => { T.inserts.push([t, row]); return T.insert?.(t, row) ?? q; };
       q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
       q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
@@ -235,7 +235,7 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   T.hub["/owner/plan"] = () => PLAN;
   const shown = (id) => T.$(id).hidden ? "" : T.$(id).textContent, OWN = "The Free plan has room for 2 tasks at a time. Finish one to add another", OTHERS = "The task list is full. You can add another once tasks are finished";
   const work = async () => { await until(() => shown("work-full") || (T.$("work").hidden && !T.$("work-open").hidden && (T.$("work-open").click(), false))); return [shown("work-quota").includes("2 / 2"), shown("work-full"), !!shown("work-unlisted")].join("|"); };
-  const add = async () => { [...T.d.querySelectorAll("#channels li > :first-child")][0].click(); await until(() => T.d.querySelector(".more-btn")); T.d.querySelector(".more-btn").click(); T.$("msg-menu").querySelector("button").click(); const says = shown("task-add-full"); T.$("task-add-sheet").close(); return says; };
+  const add = async () => { [...T.d.querySelectorAll("#channels li > :first-child")][0].click(); await until(() => T.d.querySelector(".more-btn")); T.d.querySelector(".more-btn").click(); T.$("msg-menu").querySelector("button:last-child").click(); const says = shown("task-add-full"); T.$("task-add-sheet").close(); return says; };
   await T.at("from my place"); let list = await work(), window = await add();
   check("tasks, in one's own workspace: how many of how many", list === `true|${OWN}|true` && window === OWN, [list, window]);
   T.$("ws-open").click(); await until(() => T.$("ws-mine")); T.press("Switch to “Ann's lab”"); await T.at("from the lab");
@@ -265,8 +265,8 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   check("a member isn't offered to connect a bot; the guide is about calling one", await until(() => !T.$("guide").hidden) && T.$("add-open").hidden && !T.$("guide-open").hidden && /Welcome to “Ann's lab”/.test(T.$("guide").textContent) && !/connect/i.test(T.$("guide").textContent), T.$("guide").textContent);
   [...T.$("bots").querySelectorAll("button")][0].click(); await until(() => T.$("bot-body").textContent);
   check("a bot's sheet: no revoking or deleting; it says whom the bot listens to", !T.$("bot-body").querySelector(".manage") && /listens only to Ann/.test(T.$("bot-body").textContent) && !T.$("bot-body").querySelector("input.audience"), T.$("bot-body").textContent);
-  T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait();
-  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
+  T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait(); T.$("channel-bots").querySelector("button[data-row]").click();
+  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-bot").hidden && T.$("channel-bot").textContent && !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
   T.$("channel-sheet").close(); T.$("ws-open").click(); await until(() => T.$("ws-people"));
   check("the members, but no links and no managing", /Ann/.test(T.$("ws-people").textContent) && !T.$("ws-links") && !T.$("ws-rename") && T.$("ws-people").querySelectorAll("details").length === 1 && !T.did("/owner/workspace-invites/list").length, T.$("ws-people").textContent);
   T.hub["/owner/members/u-ben/remove"] = () => { B.workspace_members = B.workspace_members.filter((m) => !(m.workspace_id === "wa" && m.user_id === "u-ben")); return {}; };

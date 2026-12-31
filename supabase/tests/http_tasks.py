@@ -189,6 +189,33 @@ def main():
     st, r = rest("POST", "rpc/waiting_on_me", {"p_workspace_id": ws}, owner)
     check("waiting_on_me answers", st == 200 and r == [], (st, r))
 
+    # A person deletes one, while a bot is at it.
+    before = add("to be deleted")
+    gone, source = before["task_id"], before["source_message_id"]
+    claim(one, gone)
+    st, r = post(f"/owner/tasks/{gone}/delete", {}, member)
+    check("a member can't delete someone else's task (403)", says((st, r), 403, "task_not_yours"), (st, r))
+    st, r = post(f"/owner/tasks/{gone}/delete", {}, outsider)
+    check("someone from outside is told there is none (404)", st == 404, (st, r))
+    st, r = post(f"/owner/tasks/{gone}/delete", {}, one)
+    check("a bot's token cannot delete (401)", st == 401, (st, r))
+    st, r = post(f"/owner/tasks/{gone}/delete", {})
+    check("deleted", st == 200 and r == {"task_id": gone, "deleted": True}, (st, r))
+    st, r = listed(one)
+    check("it is off the bot's list", st == 200 and gone not in r, (st, r))
+    st, r = rest("POST", "rpc/task_list", {"p_workspace_id": ws}, owner)
+    check("... and off the person's", st == 200 and gone not in {x["task_id"] for x in r}, (st, r))
+    a = claim(one, gone)
+    check("the bot's claim is told that it was deleted", says(a, 404, "task_deleted"), a)
+    a = report(one, gone, {"state": "progress", "text": "still at it"})
+    check("... and its report", says(a, 404, "task_deleted"), a)
+    a = claim(far, gone)
+    check("a bot outside the channel only that there is none", a[0] == 404 and "task_deleted" not in json.dumps(a[1]), a)
+    st, r = post(f"/owner/tasks/{gone}/delete", {})
+    check("a second time: 404", st == 404, (st, r))
+    st, r = post("/owner/tasks", {"message_id": source, "title": "to be deleted"})
+    check("the message can be added again", st == 200 and r.get("task_id") != gone and r.get("state") == "open" and r.get("duplicate") is False, (st, r))
+
     # 7. What is refused.
     no = str(uuid.uuid4())
     for name, path, body, user, want in (

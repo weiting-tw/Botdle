@@ -66,6 +66,7 @@ const cases = [
   [entry("channel.daily_budget_changed", { target_type: "channel", target_id: "ch1", detail: { from: null, to: 50, failed_events: 0 } }), "ann 把 #general 的 bot 每天最多發幾則改成 50"],
   [entry("channel.daily_budget_changed", { actor_kind: "system", actor_user_id: null, target_type: "channel", target_id: "ch1", detail: { from: 50, to: null, failed_events: 0 } }), "系統 拿掉了 #general 的 bot 每日則數限制"],
   [entry("task.reassigned", { actor_agent_id: "a2", target_type: "message", target_id: "m1", detail: { from_agent_id: "a1", to_agent_id: "a2" } }), "ann 把 @scout 的任務改交給 @coder"],
+  [entry("task.deleted", { target_type: "task", target_id: "t1", detail: { channel_id: "ch1", message_id: "m1", state: "doing" } }), "ann 刪除了 #general 的一個任務"],
   [entry("approval.requested", { ...asks, actor_kind: "agent", actor_user_id: null, actor_agent_id: "a1", detail: { channel_id: "ch1", message_id: "m1", approver_ids: [], expires_at: null } }), "@scout 在 #general 請人核准一件事"],
   [entry("approval.requested", { ...asks, detail: { channel_id: "ch1", message_id: "m2", approver_ids: [ME], expires_at: null } }), "ann 在 #general 請人核准一件事"],
   [entry("approval.cancelled", { ...asks, actor_kind: "agent", actor_user_id: null, actor_agent_id: "a1", detail: { channel_id: "ch1", message_id: "m1" } }), "@scout 收回了在 #general 的核准請求"],
@@ -100,7 +101,7 @@ function from(t) {
     const answer = t === "audit_log" && logError ? { data: null, error: { message: logError } } : { data: rows.slice(0, max), error: null };
     return wait(late).then(() => answer).then(ok, no);
   };
-  for (const m of ["select", "in", "gte", "lt", "not", "or"]) q[m] = (...a) => { q.log.push([m, ...a]); return q; };
+  for (const m of ["select", "in", "gte", "is", "lt", "not", "or"]) q[m] = (...a) => { q.log.push([m, ...a]); return q; };
   q.eq = (k, v) => { q.log.push(["eq", k, v]); tests.push((r) => !(k in r) || r[k] === v); return q; };
   q.order = (k, o) => { desc = o?.ascending === false; return q; };
   q.limit = (n) => { max = n; return q; };

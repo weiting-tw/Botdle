@@ -23,6 +23,20 @@ create function pg_temp.code(p_admin uuid, p_kind text, p_uses int default 1, p_
   select public.hub_invite_create(p_admin, p_kind, 1, p_label, p_uses, null)->'codes'->0->>'code';
 $$;
 
+-- The person's own bot has answered them: only then they have codes to give away.
+create function pg_temp.answered(p_user uuid) returns void language plpgsql as $$
+declare w uuid; ch uuid; bot uuid; con uuid; msg uuid;
+begin
+  select x.id into w from public.workspaces x where x.owner_id = p_user;
+  select c.id into ch from public.channels c where c.workspace_id = w and c.name = 'general';
+  insert into public.agents (workspace_id, handle, display_name, created_by) values (w, 'own', 'Own', p_user) returning id into bot;
+  insert into public.channel_members (workspace_id, channel_id, kind, agent_id) values (w, ch, 'agent', bot);
+  insert into public.connectors (workspace_id, agent_id, mode, status, paired_by) values (w, bot, 'polling', 'connected', p_user) returning id into con;
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body) values (w, ch, 'human', p_user, 'hi') returning id into msg;
+  insert into public.messages (workspace_id, channel_id, sender_kind, sender_agent_id, sender_connector_id, reply_to_id, body) values (w, ch, 'agent', bot, con, msg, 'hello');
+end;
+$$;
+
 do $test$
 declare
   boss uuid := pg_temp.person('boss@example.test', now() - interval '1 day');
@@ -93,7 +107,7 @@ begin
   checks := checks + 1;
   if pg_temp.redeem(q, c) <> 'expired' then failures := failures || 'an expired code is refused'::text; end if;
   checks := checks + 1;
-  if pg_temp.redeem(q, 'BCDF-GHJK-BCDF-GHJK-BCDF-GHJK') <> 'invalid' or pg_temp.redeem(q, null) <> 'invalid' then failures := failures || 'a made-up code is refused'::text; end if;
+  if pg_temp.redeem(q, 'BCDF-GHJK-BCDF-GHJK-BCDF-GHJK') <> 'invalid' or pg_temp.redeem(q, '') <> 'invalid' then failures := failures || 'a made-up code is refused'::text; end if;
 
   -- 5. Trials -------------------------------------------------------------------------
   c := pg_temp.code(boss, 'trial', 3);
@@ -204,6 +218,7 @@ begin
      or public.hub_invite_mine(p, false) <> '{"enabled": false}' or pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', p)) not like '42501%' then
     failures := failures || 'off: nobody has codes of their own'::text; end if;
   update private.invite_settings set member_codes_enabled = true;
+  perform pg_temp.answered(p), pg_temp.answered(old);
   q := pg_temp.person('uninvited@example.test');
   checks := checks + 1;
   if pg_temp.outcome(format('select public.hub_invite_mine(%L, true)', q)) not like '42501%' then failures := failures || 'someone who still needs a code can''t make one'::text; end if;

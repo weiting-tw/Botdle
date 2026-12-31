@@ -8,7 +8,7 @@
      config.js, and the newest connector (loadLatestVersion in app.js). Nothing
      from another site runs here. GitHub Pages can't send headers, and a <meta>
      can't say frame-ancestors (who may show this page in a frame). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; media-src blob: https://rccnjvmhmorgtmeymwti.supabase.co/storage/v1/ https://rccnjvmhmorgtmeymwti.supabase.co/functions/v1/api/files/; connect-src 'self' https://rccnjvmhmorgtmeymwti.supabase.co wss://rccnjvmhmorgtmeymwti.supabase.co https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed; frame-src 'self' https://botdle.com; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Botdle</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icons/tab.svg" type="image/svg+xml">
@@ -40,7 +40,7 @@
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
-  <div class="f-side" aria-hidden="true"><div><span class="face f1 e0"><i></i><i></i></span><strong>Botdle</strong></div><i></i><i></i><i></i></div>
+  <div class="f-side" aria-hidden="true"><div><img src="icons/icon.svg" alt="" width="36" height="36"><strong>Botdle</strong></div><i></i><i></i><i></i></div>
   <div class="f-main">
     <div class="f-head" aria-hidden="true"><i></i></div>
     <div class="f-words"><strong>Botdle</strong><p id="loading-text" role="status" data-i18n="loading"></p></div>
@@ -60,6 +60,7 @@
     <h1 data-i18n="login.title"></h1>
     <p class="muted"><span class="whole" data-i18n="login.lead1"></span><wbr><span class="whole" data-i18n="login.lead2"></span></p>
     <div id="login-invited" class="status-box" hidden><b data-i18n="join.signin"></b></div>
+    <div id="login-friend" class="status-box" role="status" hidden></div>
     <form id="login-form">
       <label class="field"><span data-i18n="login.email"></span><input id="email" type="email" required placeholder="you@example.com" autocomplete="email webauthn" inputmode="email"></label>
       <button class="primary wide" id="login-send" data-i18n="login.send"></button>
@@ -92,6 +93,8 @@
       <p class="help" data-i18n="login.link.else"></p>
       <button type="button" class="wide" id="login-link-no" data-i18n="login.link.no"></button>
     </form>
+    <!-- human.js: the words, the frame, and the button for when it didn't work -->
+    <div id="login-check" class="human-check shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
     <!-- policies -->
@@ -171,7 +174,6 @@
     </div>
     <ol id="messages"></ol>
     <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
-    <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <div id="paused-note" role="status" hidden></div>
@@ -202,6 +204,14 @@
     </section>
     </div>
     <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
+  </section>
+
+  <!-- One thread: on the right, or over the whole page. Its list and its box are made from #talk (app.js) -->
+  <section id="thread" aria-labelledby="thread-title" hidden>
+    <div id="thread-head">
+      <button id="thread-close" type="button" class="icon-btn" data-i18n-label="thread.close" data-i18n-title="thread.close"><span class="i i-x"></span></button>
+      <div><h2 id="thread-title" tabindex="-1" data-i18n="thread.title"></h2><span id="thread-where"></span></div>
+    </div>
   </section>
 
   <!-- A file: on the right, or over everything (app.js, layout) -->
@@ -406,6 +416,7 @@
         <button type="button" id="people-open" data-set="people"><span class="i i-people" aria-hidden="true"></span><span data-i18n="people.title"></span><span id="people-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="archived-open" data-set="archived" hidden><span class="i i-archive" aria-hidden="true"></span><span data-i18n="archived.title"></span><span id="archived-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="plan-open" data-set="plan" hidden><span class="i i-card" aria-hidden="true"></span><span data-i18n="plan.title"></span><span id="plan-name" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
+        <button type="button" id="friends-open" data-set="friends" hidden><span class="i i-share" aria-hidden="true"></span><span data-i18n="friends.title"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="audit-open" data-set="audit" hidden><span class="i i-log" aria-hidden="true"></span><span data-i18n="audit.title"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
       <div>
@@ -465,6 +476,7 @@
         <p id="archived-none" class="muted" data-i18n="archived.none" hidden></p>
       </section>
       <section id="set-plan" hidden><div id="plan-body"></div></section>
+      <section id="set-friends" hidden><div id="friends-body"></div></section>
       <!-- 只給工作區的擁有者和管理員看，資料庫也只給他們 -->
       <section id="set-audit" hidden>
         <p class="help" data-i18n="audit.help"></p>
@@ -491,19 +503,27 @@
   </div>
 </dialog>
 
-<!-- 頻道設定 -->
+<!-- 頻道設定：和「設定」同一種排法，左邊（手機是第一頁）是幾列摘要，按一列看那一頁（app.js, showRoom） -->
 <dialog id="channel-sheet" class="sheet" aria-labelledby="channel-sheet-title">
-  <div class="sheet-head"><h2 id="channel-sheet-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
-  <div id="channel-panel" class="sheet-body">
-    <div id="channel-state"></div>
-    <div id="channel-bots"></div>
-    <div id="channel-guard"></div>
-    <div id="channel-brief"></div>
-    <div id="channel-settings"></div>
-    <div id="channel-people"></div>
-    <div id="channel-push"></div>
-    <div id="channel-options"></div>
-    <div id="channel-end"></div>
+  <div id="channel-side">
+    <div class="sheet-head"><h2 id="channel-sheet-title" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div id="channel-side-body">
+      <div id="channel-state"></div>
+      <nav id="channel-nav" data-i18n-label="channel.settings"></nav>
+    </div>
+  </div>
+  <div id="channel-main">
+    <div class="sheet-head"><button id="channel-back" type="button" class="icon-btn" data-i18n-label="e2e.back" data-i18n-title="e2e.back"><span class="i i-back"></span></button><div class="head-words"><p id="channel-crumb"></p><h2 id="channel-heading" tabindex="-1"></h2></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div id="channel-panel" class="sheet-body">
+      <div id="channel-bots" data-page="bots"></div>
+      <div id="channel-add" data-page="add"></div>
+      <div id="channel-bot" data-page="bot"></div>
+      <div id="channel-people" data-page="people"></div>
+      <div id="channel-brief" data-page="brief"></div>
+      <div id="channel-settings" data-page="limits"></div>
+      <div id="channel-options" data-page="manage"></div>
+      <div id="channel-end" data-page="manage"></div>
+    </div>
   </div>
 </dialog>
 
@@ -511,6 +531,7 @@
 <div id="channel-menu" role="menu" hidden></div>
 <!-- 一則訊息的選單，從它的 ⋯ 打開 -->
 <div id="msg-menu" role="menu" hidden></div>
+<div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
 
 <!-- 把一則訊息加入任務 -->
 <dialog id="task-add-sheet" class="sheet" aria-labelledby="task-add-heading">
@@ -603,6 +624,7 @@
     <p id="confirm-text"></p>
     <label id="confirm-field" class="field" hidden><span data-i18n="login.code"></span><input id="confirm-digits" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="confirm-msg"></label>
     <p id="confirm-msg" class="error" role="alert"></p>
+    <div id="confirm-check" class="human-check shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <div class="row"><button id="confirm-no" type="button" data-i18n="cancel"></button><button id="confirm-go" class="primary"></button></div>
     <button id="confirm-again" type="button" class="link-btn" hidden></button>
   </form>

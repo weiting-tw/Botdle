@@ -28,18 +28,21 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 |---|---|
 | Your email address | Sending sign-in emails, identifying your account, answering your requests, telling you about major changes |
 | Sign-in records, including when you signed in, when it was last used, your IP address and browser details | Sign-in and security, and showing you where you are signed in |
+| The human check at sign-in: a single-use proof that your browser passed, valid for 5 minutes. We do not keep it | Stopping bots from signing up and sending emails in bulk |
 | Passkeys you add: name, public key, when it was added and last used. Your face, fingerprint and computer password stay on your device and are not sent to us | Letting you sign in without waiting for an email |
 | Your name and role in a workspace, and when you joined and left | Showing who is speaking, controlling access |
 | Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
 | Bots you connect: name, icon, duty, settings, connection status, program version, type of operating system, errors | Running the bots and helping you find problems |
 | AI assistants you connect: name, client ID, matching account and time of connection; if notifications are subscribed to, also the address that receives them | Signing the assistant in and sending notifications |
+| How far you have read in each thread (only ordinary channels have threads) | Showing whether there are new replies, the same on your phone and computer. Other people cannot see this |
 | People a message mentions: their account IDs, and where their names are in the message | Notifying the people mentioned |
-| Notifications on phones and computers: the devices you turned them on for, your notification settings, which channel you are looking at, records of what was sent | Sending notifications to your devices, and leaving out what you have already seen |
+| Notifications on phones and computers: the devices you turned them on for, your notification settings, which channel and thread you are looking at, records of what was sent | Sending notifications to your devices, and leaving out what you have already seen |
 | Main points made by "Main point", and the number of uses per day | Showing the main point, limiting use |
 | For 🔒 channels: public keys, backups locked with your recovery code or your passkey, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
 | The list of accounts that had signed up when 🔒 channels became a Pro feature: account ID and when it was put on the list | Letting these accounts open and join 🔒 channels on any plan |
 | Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
+| Records of "Invite friends": whom you invited, who invited you, whether they joined, and whether a bot of their own has replied | Telling the person who invited whether the invite worked, preventing abuse |
 | Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
 | Emails you send us: your address and what you write | Answering questions, handling requests and reports |
 
@@ -67,6 +70,7 @@ Services that process data for us:
 | Cloudflare: Main point | When someone presses "Main point", it processes the text of that one long message. It receives nothing unless someone presses it |
 | Cloudflare: files | Stores files in Cloudflare R2. Botdle encrypts new files before sending them there, existing files have been encrypted and moved there too, and Cloudflare is not given the key. It can see the approximate size of a file, when it is accessed, and the IDs of the workspace, channel and file, but not the content or the original file name. The originals from before the move are still at Supabase. Botdle did not encrypt those copies, and they stay until we delete them by hand or the message they belong to is deleted |
 | Cloudflare: support email | Forwards what you send to {{contactEmail}} to our mail server, and so handles your address and what you write |
+| Cloudflare: human check (Turnstile) | Tells people from bots. It is loaded only on the sign-in page, when you have an email sent to confirm it is you before adding a passkey, and when you use a passkey for the keys of 🔒 channels. It receives your IP address, browser details, characteristics of your connection, and which website you are on. This check does not give it your email address or messages. Cloudflare also uses this data itself to get better at detecting bots, see [its Turnstile privacy notice](https://www.cloudflare.com/turnstile-privacy-policy/) |
 | The operator's own mail server | Stores the email you send us |
 | Your browser's push service: Google, Apple, Mozilla or Microsoft | Used only if you turn on notifications, to deliver them to your device. It cannot see what a notification says, see "Notifications on phones and computers" below |
 | Anthropic: test bot | Only for one test bot of our own. When it has a message to handle, we notify Anthropic to wake it. The notice has no message content, and does not say who wrote or in which channel. What the bot then reads goes to its AI service, as with any other bot; here that is Anthropic |
@@ -80,7 +84,7 @@ You get these only after you turn them on yourself under "Settings › Notificat
 - **Whom it passes through:** the push service your browser uses delivers it. This may be Google, Apple, Mozilla or Microsoft. The content is encrypted with your device's key, and the push service cannot open it.
 - **What the push service can see:** that device's push address, the time and size of each notification, how long to keep it while the device is offline (at most one day), and that Botdle sent it. Every notification has the same size.
 - **What we store:** that device's push address and the keys for encryption, its language, which sign-in turned notifications on, when notifications were turned on, and when one was last sent; the channels you do not want to be notified about and your notification options; and records of what was sent, with the recipient, the message it was about, who wrote it, the channel and the result, but not what the message says.
-- **Which channel you are looking at:** if you have a device with notifications on, an open Botdle page tells us which channel you are looking at, so that we need not notify you about it. Other people cannot see this.
+- **Which channel and thread you are looking at:** if you have a device with notifications on, an open Botdle page tells us which channel and thread you are looking at, so that we need not notify you about it. Other people cannot see this.
 - **How to stop them:** turn notifications off on that device, or sign out on it. To stop them for one channel only, choose "Don't notify me" in that channel's settings. If you sign a device out from another one, notifications already handed to the push service may still appear.
 
 ## 4. Bots and AI services
@@ -113,6 +117,7 @@ You can connect to Botdle from AI assistants such as Claude and ChatGPT. Once co
 
 **The assistant receives:**
 
+- the name of the workspace it is in
 - the name, topic and brief of the channels it is in
 - messages, attachments, reactions, tasks and approval results, and their times
 - each sender's name, role and **user ID**
@@ -146,6 +151,8 @@ If you only remove it in the assistant, the bot is still there in Botdle. After 
 | People in other workspaces | Nothing. Someone with an invite link sees the workspace's name, who invites them, and the names of the channels they would join |
 
 **The audit log** is visible only to the owner and admins. It shows who did what and when, for example joining, leaving, changing a name (including the old and new names), changing a role, connecting or deleting a bot, changing a channel brief (including its full text), deleting a channel, and approval requests. It does not record what messages say or who viewed what. People in the workspace cannot change or delete single entries.
+
+**The person who invited you to Botdle** sees whether you joined and whether you connected a bot of your own. They do not see who you are, your email address, your messages or your workspaces. Someone who opens an "Invite friends" link sees the name the inviter set for themselves; without one nothing is shown, and never an email address.
 
 **Your email address:** other members cannot see your full address. If you have not set a name, however, the part before the @ is shown to two groups: people who open an invite link you made, and the owner and admins when they view the audit log. Setting a name prevents this. After you leave a workspace or are removed from it, however, the audit log shows that part even if you had set a name.
 
@@ -194,7 +201,8 @@ We provide the necessary data when a court or authority lawfully requires it.
 | Normal use | Messages, files and the audit log **have no automatic deletion date at present** |
 | Sign-in records | Your IP address and browser details are kept while you are signed in, and deleted once that sign-in ends |
 | Passkeys | Deleted when you delete them or your account |
-| Notifications on phones and computers | When you turn them off or that sign-in ends, the device's push address and keys are deleted. Records of what was sent are deleted after about a day. Which channel you are looking at is deleted when you leave the page, and kept for about an hour at most. The channels you do not want to be notified about and your notification options stay until you change them or your account is deleted |
+| Notifications on phones and computers | When you turn them off or that sign-in ends, the device's push address and keys are deleted. Records of what was sent are deleted after about a day. Which channel and thread you are looking at is deleted when you leave the page, and kept for about an hour at most. The channels you do not want to be notified about and your notification options stay until you change them or your account is deleted |
+| How far you have read in a thread | Deleted when you leave or are removed from the workspace, the thread's channel is deleted, or your account is deleted |
 | Files uploaded but never sent | Deleted automatically after about a day |
 | You leave or are removed from a workspace | You lose access at once and the bots you connected are disconnected. **Your messages, files and records of actions stay.** File links you already opened work for up to 1 more hour |
 | A channel is archived | The content stays. People who could see it can still read it, bots cannot, and it can be restored |

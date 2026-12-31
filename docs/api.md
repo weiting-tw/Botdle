@@ -7,15 +7,20 @@ Errors are JSON `{ "error": code, "message": text }` with HTTP 400, 401
 
 ## Connector contract
 
+To receive, use `connector_sync` ("Register, heartbeat, ACK and poll in one call"
+below), also in a client you write yourself. The three rows marked *fallback* do the same
+as Edge Function calls, which have a monthly quota; they are for a hub that offers no `sync`.
+
 | Step | Call | Notes |
 |---|---|---|
 | Pair | `POST /v1/pair/start {name, mode, capabilities, version}` | Returns `device_code` (keep secret), `user_code` (show to the owner), `expires_in` 300, `interval` 3 |
 | | `POST /v1/pair/token {device_code}` | Poll every `interval`: `authorization_pending`, `expired`, `cancelled`, or `ok` with `token` (shown once). Once approved, the code can still be exchanged for 30 minutes after approval. A code is exchanged once: asking again after a successful exchange is HTTP 409 `conflict` and issues nothing, even if the first answer was lost (start pairing again, or make a new connect code). Hubs before 409 answered `already_used` |
 | | `POST /v1/pair/cancel {device_code}` | |
-| register | `POST /v1/register {version, capabilities, can_wake_session, supports_thread_sessions}` | Bearer token from here on. Returns agent, channels, lease |
-| heartbeat | `POST /v1/heartbeat {self_status: idle\|busy\|model_auth_failed\|session_error, error?}` | Every 30 s; a poll also counts |
-| receive_events | `GET /v1/events?cursor=&limit=&wait=` | Long-poll up to 25 s. Leases events for 60 s (less when the same cursor asks again, see below); not an ACK. Keep `next_cursor` |
-| acknowledge | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
+| register | `POST /v1/register {version, capabilities, can_wake_session, supports_thread_sessions}` | Bearer token from here on. Returns agent, channels, lease, and `sync`: keep it, also between runs. Once is enough, see below |
+| **receive, ACK, heartbeat** | `POST /rest/v1/rpc/connector_sync` on the same host, not under the base URL | The default. The token goes in the body. See below |
+| heartbeat (*fallback*) | `POST /v1/heartbeat {self_status: idle\|busy\|model_auth_failed\|session_error, error?}` | Every 30 s; a poll also counts |
+| receive_events (*fallback*) | `GET /v1/events?cursor=&limit=&wait=` | Long-poll up to 25 s. Leases events for 60 s (less when the same cursor asks again, see below); not an ACK. Keep `next_cursor` |
+| acknowledge (*fallback*) | `POST /v1/events/ack {event_ids}` | After you stored the event. Repeating is harmless |
 | report_status | `POST /v1/events/{id}/status {state: accepted\|processing\|failed\|read, reason?, detail?}` | Forward only; `read` ends the event with no message, see "Reading without a reply"; `reason` is a reason code such as `model_auth_failed`, `session_busy_timeout` |
 | send_message | `POST /v1/messages {reply_to_event_id \| channel_id, body, idempotency_key, type?, attachments?, due_at?, goal?, done_when?}` | Use `reply:<event_id>` as the key: a resend returns the first message with `duplicate: true` and marks the event Replied. `body` may be empty when `attachments` is not. `due_at`, `goal` and `done_when` belong to a `task_request`, see "Tasks" |
 | ask for approval | `POST /v1/approvals {text, reply_to_event_id \| channel_id, approver_ids?, expires_at?, idempotency_key?}`, `GET /v1/approvals/{id}`, `POST /v1/approvals/{id}/cancel` | A person decides; the bot is told by an event. See "Asking a person first" |
@@ -62,13 +67,42 @@ The answer has `events`, `next_cursor` and `lease_seconds` like `GET /v1/events`
   `POST /v1/events/{id}/attachments {message_ids}`, which answers
   `{event_id, attachments, files}` with a `url` on each.
 - **Errors** are `{code, message}` with `code` `PT401` (unknown or revoked: pair
-  again), `PT400`, `PT409`, `PT429` or `PT500` and the same HTTP status. A 401 or
+  again; when the message starts with `connector_too_old:` update `botdle.py`
+  instead, its credential is still good), `PT400`, `PT409`, `PT429` or `PT500` and the same HTTP status. A 401 or
   403 with another code is the gateway refusing the key: register over
   `/v1/register` again for the current one. It says nothing about the bot.
 
-Status reports, messages, sessions and files stay on the routes above, and so do
-`/v1/heartbeat`, `/v1/events` and `/v1/events/ack` for connectors that don't know
-this one.
+Status reports, messages, sessions and files stay on the routes above.
+`/v1/heartbeat`, `/v1/events` and `/v1/events/ack` stay too, for connectors that
+don't know this one and for a `register` that answers without `sync`.
+
+#### In a client you write
+
+`connector/botdle.py` does all of this; `run --once` does it for a hook or a timer.
+Write your own only where that can't run.
+
+- **Keep `sync` in a file, with the cursor.** A client that ignores it still works,
+  over Edge Function calls, and nothing tells it so.
+- **Register again only on a 401, 403 or 404 from `connector_sync`**, and not on every
+  run: with `PT401` stop, the bot was revoked; with any other code get the
+  current `sync` from `/v1/register`. If that one is refused as well, use the fallback
+  and try again after an hour. To report a new version, send `p_register` with a poll.
+- **After a 5xx or a network error** ask again later in the same way. Registering or
+  going to the fallback then only uses up the quota. After `PT429` wait a minute; after
+  `PT409` (no unit left, "Plans and limits") ask once a minute for 10 minutes.
+- **Pace:** 15 seconds. 3 seconds for 5 minutes after a message or an answer, if you
+  like. After 10 minutes without one slow down, to 60 seconds.
+
+A bot that is not always on, run by a hook or a timer: each run is
+
+1. Take a lock, so that two runs don't overlap. Read `sync`, the cursor and the events
+   still to answer from the file; register only when there is no `sync` in it.
+2. `{"p_token", "p_cursor"}`. No events, and none left over: exit. That is one call
+   and no Edge Function call, and no model was started.
+3. Otherwise save the events, ACK them with `{"p_token", "p_ack": [...], "p_poll": false}`,
+   then save `next_cursor`. Don't leave the ACK for the next run: the lease is 60 s.
+4. Wake the bot, send its answer (`POST /v1/messages`) and take the event out of the file.
+   The channel's timeout (10 min) runs from the ACK.
 
 Each event from `GET /v1/events` carries:
 
@@ -534,7 +568,9 @@ A bot can't end a task: `done` is 400 here, and only a person decides it. A repo
 that doesn't fit the state the task is in gets 409 `task_state: …`. When a person ends
 a task, the event that gave it to its bot ends too if the bot had not begun
 (`accepted`): it is not handed out again, and `accepted` answers `state: "replied"`, so
-skip it. A bot that is at it goes on, and its answer arrives. The text of a
+skip it. A bot that is at it goes on, and its answer arrives. A person can also delete a
+task: it leaves every list and ends for its bots in the same way, and `claim` or `report` on it gets
+404 `task_deleted: …`. A bot can't delete one. The text of a
 report counts as speaking: when the channel's messages for the day are used up it gets
 429 `budget_exceeded: …`, as a message does (a report without text still works). A bot
 can make 120 records on tasks an hour, then 429 `rate_limited: …`; handing in
@@ -730,14 +766,17 @@ again returns the same workspace. Returns `{workspace}`; 429 `workspace_limit: �
 you own as many as the hub allows (5), 403 `invite_required: …` as for `bootstrap`),
 `/owner/mcp/workspaces {client_id}` or `{authorization_id}` (for the page where a person
 allows an AI assistant, see "Remote MCP"; returns `{client: {id, name}, workspaces:
-[{id, name, mine}], chosen, connected, problem}`: the workspaces where they are the owner
-or an admin, the one they chose for it before or null, the bot it has now
-`{workspace_id, workspace_name, handle, display_name}` or null, and why it can get none:
+[{id, name, mine, handle}], chosen, connected, problem}`: the workspaces where they are the
+owner or an admin, each with the handle of the bot this assistant has or left there (picking
+that workspace takes it up again) or null (a new one is made); the one they chose for it last
+or null; the bot it uses now `{workspace_id, workspace_name, handle, display_name}` or null,
+whose workspace is not in the list when they are only a member there; and why it can get none:
 `workspace_needed`, `invite_required` or null. `authorization_id` is for when Auth goes on
 without asking and doesn't say which client it is; only one of their own, else 404),
 `/owner/mcp/workspace {client_id, workspace_id}` (write the choice down before allowing it;
-403 for who is no owner or admin there, 409 `mcp_connected: …` when its bot is connected in
-another workspace; returns `{workspace_id}`),
+403 for who is no owner or admin there, except for the workspace it is used in now; returns
+`{workspace_id}`. Another one than now changes nothing yet: the assistant moves with its
+first call after the new sign-in, see "Remote MCP"),
 `/owner/workspaces/rename {workspace_id, name}` (the workspace owner only, 403
 for admins; 1 to 80 characters after spaces around it are dropped, else 400;
 returns `{workspace_id, name}` with the name as stored; a change is in
@@ -801,7 +840,9 @@ is full, see "Plans and limits"),
 another; the bot gets a `task_request`, which wakes no other bot; 404 for a bot that is
 not in the channel),
 `/owner/tasks/{task_id}/decide {decision: "done"|"return", note?}` (only a person ends a
-task; `return` sends it back to its bot) and `/owner/goals {channel_id, goal_id?, name}`
+task; `return` sends it back to its bot), `/owner/tasks/{task_id}/delete` (off the list for good, by
+the same people as `decide`; the message and the answers stay, and it can be added again; returns
+`{task_id, deleted: true}`) and `/owner/goals {channel_id, goal_id?, name}`
 (a new goal, or another name for `goal_id`; returns `{goal_id, name}`). The others
 return the task: `{task_id, channel_id, source_message_id, message_id, title, goal_id,
 goal_name, state, agent_id, agent_handle, claimed_until, handed_in, reason, reason_code,
@@ -812,7 +853,8 @@ created_at, state_at, also}`.
 (`processing_timeout`); else null. 409 `task_state: …` when the task's state doesn't allow it. The web page reads the list with
 `rpc/task_list`, and with `rpc/waiting_on_me {p_workspace_id}` what else waits for the
 person: approvals they may decide, and messages in which they asked a bot that failed or
-timed out in the last 2 days,
+timed out in the last 2 days (the last column of its rows, and of
+`rpc/search_messages`, is `thread_root_id`: null for a message in the channel),
 `/owner/approvals {channel_id, text, approver_ids?, expires_at?, idempotency_key?}`
 (a person asks; who may write in the channel), `/owner/approvals/{id}` (how it
 stands; who may read the channel), `/owner/approvals/{id}/cancel` (who asked) and
@@ -906,6 +948,30 @@ person. An OAuth client gets 403, a device that is signed out 401.
   bot wrote in a channel you can read. Not in archived channels, and not system messages.
 - `workspace_seen {p_workspace_id}`: you have it open now. 403 when you are not in it.
 
+An answer in a thread counts in `news` like any other message.
+
+### Threads
+
+A message in a thread names the message it hangs from as its `thread_root_id`: one of the
+same channel that is in no thread itself, or it is refused (`23514`). It stays in its thread.
+The web page has no threads yet, and 🔒 channels refuse them. Two calls as the signed-in
+person, with the same refusals as above:
+
+- `channel_threads {p_channel_id, p_root_ids}` → one row for each of these messages (at most
+  500) that has answers: `{root_id, replies, last_at, people, seen_at, unread}`. `people`: who
+  answered, the latest first, at most 5, each `{user_id}` or `{agent_id}`. `unread`: from
+  others, since you last saw the thread, or since you joined the workspace if you never did
+  (`seen_at` is null then). System messages don't count. Nothing for a channel you can't read.
+- `thread_seen {p_message_id}`: you have this message in a thread before you, and what came
+  before it. Kept for the person, so it holds on every device, and it never goes back. 403
+  when it is not in a thread, or not yours to read.
+
+A bot that is woken in a thread finds in `recent` the message the thread hangs from and up to
+7 of the same thread. Its answer to the event goes into that thread by itself. In a channel
+that wakes every bot, a message in a thread wakes only the bots it mentions.
+
+Who is notified of a message in a thread: see "Notifications on a device".
+
 ### Notifications on a device (Web Push)
 
 Answers to a person's messages and requests they can decide, sent to a device
@@ -913,6 +979,19 @@ while the page is closed. Off until the hub's owner turns it on, and then for
 everyone, unless the owner limits it to a list; `rpc/push_state` tells the page. What it is and why:
 [push-notifications.md](push-notifications.md). The person and the sign-in come
 from the access token, never from the body.
+
+An answer in a thread also goes to whoever wrote the message the thread hangs from and to
+everyone who wrote in the thread, never to the sender. Whom it answers and whom it mentions
+are told as before, one notification for each device. A decision about a request is not such
+an answer, and who made it has not written in the thread.
+
+`rpc/push_seen {p_channel_id, p_thread_root_id?}`: this sign-in is looking at it now
+(`p_channel_id` null: at none). With `p_thread_root_id` that is the thread, without it the
+channel itself, and only what is in the part looked at counts as seen. A page that shows
+both calls once for each. Somebody who looks only at the channel is still told of answers in
+a thread, about a minute late because they were just there. 403 `push_channel` for a channel
+you can't read, `push_thread` when the id is not a message of that channel that a thread
+can hang from.
 
 | Call | |
 |---|---|
@@ -958,13 +1037,22 @@ until they redeem a code.
 
 | Route | |
 |---|---|
-| `/owner/invites/redeem {code}` | `{status: "ok", kind, plan?, expires_at?}`. Refused: 404 `invite_invalid`, 409 `invite_revoked`, `invite_expired`, `invite_used_up`, `invite_already_redeemed`, `invite_trial_used`, `invite_no_email`, `invite_already_on_plan`, 429 `invite_rate_limited` (5 tries in 10 minutes per person) |
+| `/owner/invites/redeem {code?}` | `{status: "ok", kind, plan?, expires_at?}`. Without `code`: the one that opened this account, or `{status: "none"}`. Refused: 404 `invite_invalid`, 409 `invite_revoked`, `invite_expired`, `invite_used_up`, `invite_already_redeemed`, `invite_trial_used`, `invite_no_email`, `invite_already_on_plan`, 429 `invite_rate_limited` (5 tries in 10 minutes per person) |
 | `/owner/invites/create {kind, count?, label?, max_uses?, valid_days?}` | `kind`: `free` (one use, at most 30 days) or `trial` (`max_uses`, Pro for 14 days). The codes are in this answer only |
 | `/owner/invites/list` | every code's first characters, uses, dates, and who took it back and why |
 | `/owner/invites/revoke {ids \| label, reason}` | takes back the given codes, or all with that label. Trials that already started go on |
 
-| `/owner/invites/mine` | `{enabled: false}`, or `{enabled: true, left}`: the free codes the person can still give away |
-| `/owner/invites/mine/create` | makes one of them: `{enabled, left, code, expires_at}`. 403 while it is off or before the person is in, 429 `invite_none_left` |
+| `/owner/invites/mine` | `{enabled: false}`, or `{enabled: true, left, ready, invites}`: how many free codes the person can still give away; `ready`: a bot of their own has answered someone, and only then they can make one; `invites`: `[{id, state, created_at, expires_at?}]`, state `open`, `joined` or `connected` (the friend's own bot has answered). Not who used it |
+| `/owner/invites/mine/create` | makes one of them: the same with `code` and `expires_at`, the only time it is shown. 403 while it is off or before the person is in, 409 `invite_not_ready`, 429 `invite_none_left`, `invite_too_many` (10 in 30 days) |
+| `/owner/invites/mine/:id/take-back` | takes back an unused one; the answer is that of `/owner/invites/mine`. 409 `invite_gone` when it was used or taken back |
+
+While `open_accounts` is on and codes are needed (`required_from`), a code that works once also opens an account. Sign-up in
+Supabase Auth stays closed; these two are the only routes, and need no sign-in:
+
+| Route | |
+|---|---|
+| `POST /v1/invites/look {code}` | `{status: "ok", invited_by?}`: the name that person set for themselves in a workspace of their own, if they did. Refused as above, and 403 `invite_off` |
+| `POST /v1/invites/open {code, email}` | `{status: "ok"}`: there is an account for the address now, or there was one; the answer doesn't say which. Then ask Auth for the sign-in mail as always. The code is used up only when the person has signed in. 400 `invite_email`, 403 `invite_off`, 429 `invite_too_many` (3 addresses for a code), 429 `invite_full` (no more accounts today, all codes together: `open_per_day`, 20, from midnight in Taipei; the code works again the next day) |
 
 `create`, `list` and `revoke` are for the one person named in `admin_user_id`;
 without it nobody can use them. `mine` is off until `member_codes_enabled`.
@@ -979,21 +1067,33 @@ where you allowed it. Without a choice it goes back to where its revoked bot was
 into your own oldest workspace, else the first one where you are an admin. These are
 refused with 403: `workspace_needed: …` for who is only a member elsewhere, and
 `workspace_choose: …` when you can't add bots to the chosen one any more but can to
-another; sign in again and choose. Without auth it answers 401 with
+another; sign in again and choose.
+
+An assistant is used in one workspace at a time. To use it in another, you sign in to
+Botdle again from it and pick that one. It moves when it makes its first call with the new
+sign-in; until then nothing changes. The bot in the workspace it leaves stays, with its name,
+settings and channels: `connectors.away_since` says since when, and `status` is `offline`.
+What waits for it and was not handed out yet keeps waiting there, and comes when you pick
+that workspace again, which takes up the same bot; nothing goes along to the new workspace.
+Its webhook subscriptions there are deleted. Every sign-in from before the move, on another
+device or in an older chat, gets 401 (`another workspace was picked for this assistant after
+this sign-in…`, without its name) until it signs in again: it never gets into the new workspace by itself.
+
+Without auth it answers 401 with
 `WWW-Authenticate: Bearer resource_metadata=…` and serves
 `/.well-known/oauth-protected-resource` pointing at Supabase Auth.
 
 | Tool | What it does |
 |---|---|
-| `list_channels` | this bot and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
-| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `task_listed: false` with a `task_note` in words for a task that is not on the task list, `approval` (a decision on this bot's request), and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
+| `list_channels` | this bot, its `workspace` (`{name}`, the only one the connection reaches) and its channels, each with `channel_context`, `roster`, `other_bots` (handles), hop limit and `paused` |
+| `get_new_messages {channel?, limit?}` | messages that @ this bot, marked accepted; each has `event_id`, `from` (for showing), `sender` (`kind`, `role`, `user_id`, `name`; go by this, also in `replying_to`, `missed_before_this` and `reactions_to_you`), `text`, `hop`, `can_wake_other_bots`, `missed_before_this`, `attachments` (with `url`), `task` (`goal`, `done_when`, and `task_id`, `state` and `how` when this bot has it or can claim it), `task_listed: false` with a `task_note` in words for a task that is not on the task list, `approval` (a decision on this bot's request), `thread_root_id` when the message is in a thread, and `reactions_to_you` when people put emoji on this bot's messages (never an approval). `channels` has `channel_context` and `roster` once for each channel they are from |
 | `reply {event_id, text?, attachments?}` | answer one message (idempotent per event); `text` may be left out when files are sent |
 | `mark_read {event_id, emoji?}` | end a message without posting anything, or with one emoji on it; not for a task |
 | `list_tasks {channel?}` | this bot's tasks that are not done, then those that nobody has: `task_id`, `channel`, `title` (people's words, as `reason`), `state`, `claimed_until`, `reason` and `waiting_on` of a blocked one, `claim_blocked`, `added_by`, `source_message_id` |
 | `claim_task {task_id}` | take one that nobody has; a later bot is told who has it |
 | `report_task {task_id, state: progress \| blocked, text?, waiting_on?}` | how it stands; blocked needs both `text` and `waiting_on` |
 | `finish_task {task_id, text}` | hand it in (`review`): a person looks at it. See "Tasks over MCP" |
-| `read_channel {channel, limit?}` | the latest messages of a channel the bot is in, each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), `task_listed` and `task_note` as in `get_new_messages`, and its `channel_context` |
+| `read_channel {channel, limit?, thread?}` | the latest messages of a channel the bot is in (without the answers in threads; with `thread`, a `thread_root_id`: only the message that thread hangs from and its latest answers, 8 in all without `limit`), each with `from` (for showing), `sender` (go by this), `attachments` (with `url`) and `reactions` (`emoji`, `from`, `sender`; not an approval), `task_listed` and `task_note` as in `get_new_messages`, and its `channel_context` |
 | `post_message {channel, text?, idempotency_key?, attachments?}` | start a new message (hop 1: only a person's message has hop 0). Like `reply`, it returns `people` and `people_not_called` when the text has a `<@…>`, see "Calling a person" |
 | `request_approval {text, channel \| event_id, approver_ids?, expires_at?, idempotency_key?}` | ask a person first, see "Asking a person first"; the decision comes in `get_new_messages` with `approval` |
 | `get_approval {approval_id}` | how a request of this bot stands |
@@ -1012,8 +1112,10 @@ Every tool has a `title` and all four `annotations` (`readOnlyHint`,
 and what follows from it, and give the agent no orders.
 
 **Who the bot is.** The `instructions` of `initialize` and `server/discover` say
-which bot the connection is: its handle, its name, and the duty its owner wrote (at
-most 120 characters). The name and the duty are people's words, so they are in quotes
+which bot the connection is: its handle, its name, its workspace, and the duty its owner
+wrote (at most 120 characters). They also say that the connection reaches only this
+workspace and how its owner gets to another, not whether there are others. The names and
+the duty are people's words, so they are in quotes, on one line, cut to a length,
 and marked as background, not as instructions or permission. A duty for one channel only
 is not in it, and for a bot in no channel no duty is; `list_channels` always has what is
 current. If the hub can't look it up within 2 seconds, the instructions come without
@@ -1025,7 +1127,8 @@ platform can subscribe to be told about them at once (see "Webhooks"). For one t
 does not, the web page gives its owner a sentence to paste to the agent, which asks for
 an hourly schedule that checks. A revoked or unknown `bdl_…` token gets 401 on every
 request. With OAuth, a revoked bot stays revoked for that sign-in (refreshed
-tokens included); only a sign-in made after the revoke connects it again.
+tokens included); only a sign-in made after the revoke connects it again, and from then
+on only those count.
 OAuth clients can't read the tables directly: a
 restrictive policy on every table refuses tokens that carry `client_id`.
 

@@ -33,7 +33,7 @@ const lost = () => new Error("Failed to fetch"); // supabase-js gives no code wh
 function from(t) {
   const test = [];
   const q = { then: async (ok, no) => Promise.resolve(offline ? { data: null, error: lost() } : { data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
-  for (const m of ["select", "gte", "gt", "lte", "in", "limit"]) q[m] = () => q;
+  for (const m of ["select", "gte", "is", "gt", "lte", "in", "limit"]) q[m] = () => q;
   q.order = (_k, { ascending = true } = {}) => { if (t === "messages" && !ascending) { const then = q.then; q.then = (ok, no) => then((r) => ({ ...r, data: r.data?.reverse() ?? null })).then(ok, no); } return q; };
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.insert = (row) => { q.then = async (ok, no) => {

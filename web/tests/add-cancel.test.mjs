@@ -27,7 +27,7 @@ const T = {
 };
 function from(t) {
   const q = { then: async (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const m of ["select", "gte", "gt", "lte", "in", "limit", "order", "eq"]) q[m] = () => q;
+  for (const m of ["select", "gte", "is", "gt", "lte", "in", "limit", "order", "eq"]) q[m] = () => q;
   return q;
 }
 let authCb;

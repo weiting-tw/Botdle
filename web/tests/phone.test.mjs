@@ -45,8 +45,15 @@ check("the pictures have a number, and are the ones it was given for: when they 
 for (const [page, ...places] of [["web/index.html", ""], ["web/about/index.html", "about/"], ["web/oauth/consent/index.html", "oauth/consent/"], ["scripts/moved/index.html", "", "about/", "oauth/consent/"], ["scripts/policies/page.html", "privacy/"], ["scripts/licenses/page.html", "licenses/"]]) for (const place of places) {
   const text = fs.readFileSync(`${dir}../${page}`, "utf8").replaceAll("{{up}}", "../".repeat(place.split("/").length - 1));
   const links = [...text.matchAll(/<link rel="(icon|apple-touch-icon)" href="([^"]+)"/g)].map(([, , href]) => new URL(href, HOME + place).href);
+  const beside = [...text.matchAll(/<img src="([^"]*icons\/[^"]+)" alt="" width="(\d+)" height="\2">(?:<b>|<strong>)?Botdle/g)].map(([, src, size]) => `${new URL(src, HOME + place).href} ${size >= 24}`);
+  check(`${page}${places.length > 1 ? ` at /${place}` : ""}: beside the name are the three bots, large enough to be told apart`, beside.join() === `${HOME}icons/icon.svg true`, beside.join());
   check(`${page}${places.length > 1 ? ` at /${place}` : ""}: the tab has the picture of one bot, and every picture is where the page says`, links.join() === ["favicon.ico", "icons/tab.svg", "icons/apple-touch-icon.png"].map((f) => HOME + f).join() && links.every((l) => fs.existsSync(dir + l.slice(HOME.length))), links.join());
 }
+// Safari and others know only favicon.ico: that one stays at one bot too, whatever the pictures beside the name are.
+// browser.mjs compares what is in it with tab.svg; a new hash here needs a look at it in a tab.
+const heads = (f) => fs.readFileSync(`${dir}icons/${f}`, "utf8").match(/<rect width="28"/g).length - (f === "icon.svg"); // in icon.svg one more, in the mask
+check("tab.svg has one bot, icon.svg three", heads("tab.svg") === 1 && heads("icon.svg") === 3, [heads("tab.svg"), heads("icon.svg")]);
+check("favicon.ico is the one with one bot", createHash("sha256").update(fs.readFileSync(`${dir}favicon.ico`)).digest("hex") === "fe09f272c7bc4e85ed4ab6f712e7e23b2b0fa85eba8c95bbc792f8781fe574dd");
 for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"]) {
   const href = fs.readFileSync(dir + page, "utf8").match(/<link rel="manifest" href="([^"]+)">/)?.[1];
   check(`${page} points at it, at an address that never changes`, new URL(href, HOME + page).href === at, href);
