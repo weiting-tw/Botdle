@@ -1063,8 +1063,8 @@ def command_handler(command: str, timeout: int = 600) -> Handler:
 # How Hermes refuses a source before a turn starts, with the spaces out as it wraps lines anywhere: the bare
 # error, or its own notice around it ("Hermes couldn't start the model connection: ... `hermes doctor` ... /model
 # ...", in any of its languages). On stdout that must be all there is: an answer may quote the error.
-_NO_SOURCE = (r"\W*(?:error:)?{0}\W*|(?:A|O|Níorbhfhéidirle|[\u0600-\u06ff]+)?Hermes[^:：.。]*[:：]{0}[.。][^.。]+[.。]"
-              r"[^.。]*`hermesdoctor`[^.。]*/model[^.。]*[.。]")
+_NO_SOURCE = (r"\W*(?:error:)?{0}\W*|(?:A|O|Níorbhfhéidirle|[\u0600-\u06ff]+)?Hermes[^:\uff1a.\u3002]*[:\uff1a]{0}[.\u3002][^.\u3002]+[.\u3002]"
+              r"[^.\u3002]*`hermesdoctor`[^.\u3002]*/model[^.\u3002]*[.\u3002]")
 
 
 def _source_refused(source: str, out: str, err: str) -> bool:
