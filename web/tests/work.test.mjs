@@ -1,4 +1,4 @@
-// "工作": what waits for this person and the tasks by goal, as task_list() and waiting_on_me() give them, how a message
+// "任務": what waits for this person and the tasks by goal, as task_list() and waiting_on_me() give them, how a message
 // becomes a task, and what can be done with one. web/app.js with a mocked Supabase client and hub.
 //   cd web/tests && npm install jsdom@25 && node work.test.mjs
 import { JSDOM } from "jsdom";
@@ -139,10 +139,12 @@ check("the live signs: tasks of this workspace, on a connection of its own; the 
 $("work-open")?.click();
 
 // --- groups, the number
-check("nothing waits: no number", count() === "" && !$("work-count").textContent && !$("menu").classList.contains("waits"));
+const badge = () => $("menu-count").hidden ? "" : $("menu-count").textContent;
+check("nothing waits: no number", count() === "" && !$("work-count").textContent && !$("menu").classList.contains("waits") && $("menu-count").hidden && !$("menu-count").textContent);
 await show([task("t1", "doing"), task("t2", "open")]);
 check("only what goes on: still no number", heads() === "沒有目標" && ids(0) === "t1,t2" && count() === "" && $("work-none").hidden, heads());
 const G1 = { goal_id: "g1", goal_name: "春遊" }, G2 = { goal_id: "g2", goal_name: "新網站" };
+const readsOf = () => [asked.task_list.length, asked.waiting_on_me.length], readsBefore = readsOf();
 await show([task("mine", "review", G1), task("stuck", "blocked", { reason: "缺帳號", waiting_user_id: U, ...G1 }), task("late", "open", { reason_code: "task_overdue" }), task("g1a", "doing", { ...G1, state_at: iso(500) }), task("g1b", "done", G1), task("g2a", "open", { ...G2, state_at: iso(100) }), task("g3", "done", { goal_id: "g3", goal_name: "舊的" }), task("free", "doing", { state_at: iso(1) }),
   task("theirs", "review", { confirm_user_id: "u2", ...G1, state_at: iso(550) }), task("waitsbot", "blocked", { reason: "等資料", waiting_agent_id: "a2", ...G1, state_at: iso(560) })],
   [row("ask", [{ agent_id: "a3" }], { kind: "approval", body: "要訂票" }), row("miss", [bot(1, "timeout", { reason: "processing_timeout" }), bot(2, "replied")])]);
@@ -152,8 +154,10 @@ check("nothing is in it and in its goal's group too", ids(2) === "g1a,theirs,wai
 check("what is done is folded behind its group, and how many", doneIds(2) === "g1b" && tidy(groups()[2].querySelector("summary")) === "30 天內完成 1 件" && !groups()[2].querySelector("details").open && !groups()[2].querySelector("details").hidden && groups()[1].querySelector("details").hidden);
 check("the number counts only what waits for me, and is said in words", count() === "5" && $("work-count").querySelector(".sr").textContent === "5 件等你處理", tidy($("work-count")));
 check("with the side bar put away the button for it says so too", $("menu").classList.contains("waits") && $("menu").getAttribute("aria-describedby") === "menu-waits" && $("menu-waits").textContent === "5 件等你處理");
+check("and shows the number, which is not read out a second time", $("menu").contains($("menu-count")) && badge() === "5" && $("menu-count").getAttribute("aria-hidden") === "true", $("menu").outerHTML);
+check("one read gave both numbers: the button asks for nothing of its own", readsOf().join() === readsBefore.map((n) => n + 1).join(), [readsBefore, readsOf()]);
 const active = w.document.querySelector("#channels .active, #channels [aria-current]");
-check("it is a page, not a window: its name on top, no channel is the current one, the button is", $("channel-title").textContent === "工作" && !active && $("work-open").getAttribute("aria-current") === "true" && $("channel-gear").hidden && !$("work").closest("dialog"));
+check("it is a page, not a window: its name on top, no channel is the current one, the button is", $("channel-title").textContent === "任務" && !active && $("work-open").getAttribute("aria-current") === "true" && $("channel-gear").hidden && !$("work").closest("dialog"));
 check("what is under it can't be reached", $("talk").inert === true && $("channel").classList.contains("working"));
 check("the way to it is above the channels", !!($("work-open").compareDocumentPosition($("channels")) & 4));
 
@@ -182,7 +186,7 @@ check("many that failed for the same reason: five names, and how many more", tid
 await show([], [row("lock", [bot(1, "failed")], { channel_id: "ch4", body: "祕密的事" })]);
 check("of a 🔒 channel no word is shown, and it can't be added from there", reads("lock").startsWith("🔒 頻道的訊息") && !tidy($("work")).includes("祕密") && acts("lock") === "", reads("lock"));
 await show(Array.from({ length: 120 }, (_, i) => task(`r${i}`, "review")));
-check("more than 99: 99+", count() === "99+" && $("work-count").querySelector(".sr").textContent === "超過 99 件等你處理");
+check("more than 99: 99+", count() === "99+" && badge() === "99+" && $("work-count").querySelector(".sr").textContent === "超過 99 件等你處理");
 check("below the limits nothing is said of them", !tidy($("work-most")));
 await show([...Array.from({ length: 500 }, (_, i) => task(`o${i}`, "open")), ...Array.from({ length: 200 }, (_, i) => task(`d${i}`, "done"))], Array.from({ length: 101 }, (_, i) => row(`w${i}`, [bot(1, "failed")])));
 check("at the limits: that only the latest are here", tidy($("work-most")) === "等你核准的，和你叫了 bot 但它沒做成的，只列最近 100 則未完成的只列最近 500 件完成的只列最近 200 件" && ids(0).split(",").length === 100, tidy($("work-most")));
@@ -590,7 +594,7 @@ await quietly(async () => {
 
 // --- English
 setLang("en"); await wait(30); await show([task("e1", "review", { handed_in: "reply" }), task("e2", "blocked", { waiting_user_id: U, reason: "no account" }), task("e3", "done")]);
-check("in English", heads() === "Waiting on you,No goal" && reads("e1").includes("For you to check") && reads("e1").includes("It replied. See whether it is done") && reads("e2").includes("waiting for you") && acts("e1") === "Mark done,Send back" && $("channel-title").textContent === "Work" && !/[\u4e00-\u9fff]/.test(tidy($("work")).replace(/做/g, "")), tidy($("work")));
+check("in English", heads() === "Waiting on you,No goal" && reads("e1").includes("For you to check") && reads("e1").includes("It replied. See whether it is done") && reads("e2").includes("waiting for you") && acts("e1") === "Mark done,Send back" && $("channel-title").textContent === "Tasks" && !/[\u4e00-\u9fff]/.test(tidy($("work")).replace(/做/g, "")), tidy($("work")));
 setLang("zh-Hant");
 
 // --- signed out, nothing stays; and a database from before

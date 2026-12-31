@@ -205,13 +205,37 @@ check("in the settings it asks as well", $("ask").open && !writes.length);
 // ---- archiving ----
 await again("admin");
 await more("c-dev"); await pick("archive");
-check("archiving asks first, and says where it goes and that nobody can post", $("ask").open && !calls.length && $("ask-text").textContent.includes(ARCHIVE) && $("ask-text").textContent.includes("不能發言") && $("ask-text").textContent.includes("「已封存」") && $("ask-yes").textContent === "封存", $("ask-text").textContent);
+check("archiving asks first, and says where it goes and that nobody can post", $("ask").open && !calls.length && $("ask-text").textContent.includes(ARCHIVE) && $("ask-text").textContent.includes("不能發言") && $("ask-text").textContent.includes("到「設定」的「封存頻道」") && !$("ask-text").querySelector("button") && $("ask-yes").textContent === "封存", $("ask-text").textContent);
 $("ask-no").click(); await wait();
 check("cancel sends nothing", !calls.length && li("c-dev"));
 await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(300);
 check("yes sends exactly that", JSON.stringify(calls) === '[["/owner/channels/c-dev/archive",{"archived":true}]]', calls);
 check("it leaves the list, the open channel stays, and the page says so", listed() === "c-home,c-mine,c-trip" && title() === "# lobby" && toast().includes("#dev 已封存"), [listed(), title(), toast()]);
 check("the row of the archived ones comes, with how many", !$("archived-open").hidden && $("archived-count").textContent === "1", $("archived-open").textContent);
+const toArchived = $("toast").querySelector("button");
+check("the toast has a button to where it is restored, by that page's name", toArchived?.textContent === "打開「封存頻道」" && toArchived.type === "button" && $("toast").getAttribute("role") === "status", $("toast").innerHTML);
+toArchived.click(); await wait(10);
+check("pressing it opens the archived channels with that one in the list, and the toast goes", $("settings-sheet").open && !$("set-archived").hidden && $("set-heading").textContent === "封存頻道" && $("archived-list").textContent.includes("# dev") && $("toast").hidden, $("set-body").textContent);
+$("settings-sheet").close();
+// The time is run by hand: the keyboard on the button keeps the toast.
+await again("admin");
+const timers = [], real = globalThis.setTimeout;
+await more("c-dev"); await pick("archive");
+globalThis.setTimeout = (f, ms, ...x) => ms === 8000 && f.name === "hide" ? timers.push(f) : real(f, ms, ...x);
+$("ask-yes").click(); await wait(300);
+globalThis.setTimeout = real;
+$("toast").querySelector("button").focus(); timers.at(-1)?.();
+check("the toast stays 8 seconds, and longer while the keyboard is in it", timers.length >= 1 && !$("toast").hidden, [timers.length, $("toast").hidden]);
+d.activeElement.blur(); await wait(10);
+await again("admin");
+await more("c-dev"); await pick("archive");
+globalThis.setTimeout = (f, ms, ...x) => ms === 8000 && f.name === "hide" ? timers.push(f) : real(f, ms, ...x);
+$("ask-yes").click(); await wait(300);
+globalThis.setTimeout = real;
+timers.at(-1)();
+check("without it, it goes when its time is over", $("toast").hidden);
+await again("admin");
+await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(300);
 await go("c-trip"); await settings(); $("channel-archive").click(); await wait(); $("ask-yes").click(); await wait(300);
 check("archiving the open one leads to the default channel, whatever it is called", title() === "# lobby" && !$("channel-sheet").open && !$("composer").hidden && $("archived-count").textContent === "2", title());
 await again("admin", "c-dev"); refuse = "last_channel: the workspace's last channel";
@@ -374,9 +398,12 @@ await again("member", "c-home", old("c-trip"));
 const create = async (name) => { $("new-open").click(); $("new-channel-name").value = name; $("new-channel").dispatchEvent(new Event("submit", { cancelable: true })); await wait(100); return $("new-channel-msg").textContent; };
 taken = Object.assign(new Error('duplicate key value violates unique constraint "channels_workspace_id_name_key"'), { code: "23505" });
 let why = await create("trip");
-check("a new channel with the name of an archived one: says so, and what to do", why.includes("有一個封存的頻道叫 #trip") && why.includes("還原") && why.includes("永久刪除") && why.includes("換一個名字"), why);
+check("a new channel with the name of an archived one: says so, and what to do", why.includes("有一個封存的頻道叫 #trip") && why.includes("「設定」的「封存頻道」") && why.includes("還原") && why.includes("永久刪除") && why.includes("換一個名字"), why);
+$("new-channel-msg").querySelector("button")?.click(); await wait(10);
+check("its button closes the sheet and opens the archived channels", !$("new-sheet").open && $("settings-sheet").open && !$("set-archived").hidden && $("archived-list").textContent.includes("# trip"), [$("new-sheet").open, $("settings-sheet").open]);
+$("settings-sheet").close();
 why = await create("dev");
-check("the name of one in use is only taken", why.includes("已經有人用了") && !why.includes("封存"), why);
+check("the name of one in use is only taken", why.includes("已經有人用了") && !why.includes("封存") && !$("new-channel-msg").querySelector("button"), why);
 
 // ---- the audit log ----
 await again("admin", "c-home", (t) => { old("c-trip")(t); t.audit_log = [

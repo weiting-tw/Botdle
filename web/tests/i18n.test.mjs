@@ -70,6 +70,28 @@ const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, 
 const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("secret-share.js"), read("home.js"), read("devices.js"), read("passkeys.js"), read("phone.js"), read("push.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
 
+// --- one word for each thing
+// A task is 任務 / task, never 工作. 工作區 (workspace), 工作表 (sheet) and 工作階段 (session) are other things.
+const WORK = /工作(?![區表]|階段)/;
+const ALLOWED = [ // the key, the words in it that may stay, and why
+  ["search.words.work", " 工作 ", "not shown: who types the old word still finds the tasks"],
+  ["devices.assistants.help", "在頻道裡工作", "the verb: bots work in channels"],
+];
+const zhText = LOCALES["zh-Hant"].text;
+const stale = Object.keys(zhText).filter((k) => forms(zhText[k]).some((s) => WORK.test(ALLOWED.reduce((left, [key, words]) => key === k ? left.replace(words, "") : left, s))));
+check("no text calls a task 工作", !stale.length, stale.join(" "));
+check("... and every exception is still needed", ALLOWED.every(([k, words]) => zhText[k]?.includes(words)));
+const shown = [...pages, "office-view.html", "pdf-view.html", "human-check/index.html", "llms.txt"].filter((f) => fs.existsSync(path.join(web, f)));
+const staleIn = shown.filter((f) => WORK.test(read(f).replace(/<!--[\s\S]*?-->/g, "")));
+check("... nor does a page written outside locales/", shown.length >= 5 && !staleIn.length, staleIn.join(" "));
+// In English "work" is also a verb, so only where the list and its tasks are named. "didn't work" is the verb there.
+const named = keys.filter((k) => forms(en[k]).some((s) => /^Work$|[“"]Work[”"]|\bwork (cards?|lists?|items?)\b/i.test(s) || (/^(work|about\.relay)(\.|$)/.test(k) && /(?<!n't )\bwork\b/i.test(s))));
+check("no English text calls the tasks Work", en["work.title"] === "Tasks" && !named.length, named.join(" "));
+check("searching for the old word finds the tasks, in both languages", /工作/.test(zhText["search.words.work"]) && /\bwork\b/.test(en["search.words.work"]));
+// A phone has nothing at the bottom left: what it speaks of is in the drawer.
+const corner = names.flatMap((n) => Object.entries(LOCALES[n].text).filter(([, v]) => forms(v).some((s) => /左下|(bottom|lower)[ -]left/i.test(s))).map(([k]) => `${n}:${k}`));
+check("no text sends the reader to the bottom left", !corner.length, corner.join(" "));
+
 // --- which language
 const lang = async (o) => (await open(o)).lang;
 for (const [d, want] of [[["zh-TW"], "zh-Hant"], [["zh-Hant-HK", "en"], "zh-Hant"], [["zh-CN"], "zh-Hant"], [["en-GB"], "en"], [["ja-JP"], "en"], [["ja-JP", "zh-TW"], "zh-Hant"], [["fr"], "en"], [[], "en"]]) {
