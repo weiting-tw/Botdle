@@ -464,8 +464,8 @@ await part("app window", { signedIn: false, app: true, viewport: { width: 390, h
   check("app window: no service worker", await page.evaluate(async () => !(await navigator.serviceWorker?.getRegistrations())?.length));
 });
 
-// The pictures of Botdle: each PNG and what is in favicon.ico is its SVG drawn at that size, one bot up to 32 px, three from
-// 48 px. Those for home screens are icon.svg at .74 of the width, its bots in the middle, on #f4f6ff.
+// The pictures of Botdle: each PNG and what is in favicon.ico is its SVG drawn at that size. favicon.ico has
+// one bot at every size: a browser that knows only that file may take the largest for its tab. Those for home screens are icon.svg at .74 of the width, its bots in the middle, on #f4f6ff.
 await part("icons", { signedIn: false }, async ({ page }) => {
   await page.goto(home);
   const got = await page.evaluate(async (favicon) => { // read here, as Playwright refuses its name in the page
@@ -498,7 +498,7 @@ await part("icons", { signedIn: false }, async ({ page }) => {
     const icon = await svg("icons/icon.svg", 512), tab = await svg("icons/tab.svg", 512);
     return { small, large, bots: [[2, 10], [30, 10], [16, 25]].map(([x, y]) => at(icon, 512, x, y).join()), gaps: [[6.6, 16.4], [25.4, 16.4], [16, 7.6]].map(([x, y]) => at(icon, 512, x, y)[3]), tab: [[4, 18], [28, 18], [16, 25]].map(([x, y]) => at(tab, 512, x, y).join()) };
   }, [...readFileSync(join(built, "favicon.ico"))]);
-  check("icons: favicon.ico has one bot at 16 and 32 px, three at 48", got.small.map(([size, says]) => `${size} ${says}`).join() === "16 16,32 32,48 48" && got.small.every(([size, , one, three]) => (size > 32 ? three : one) < 5 && (size > 32 ? one : three) > 20), got.small);
+  check("icons: favicon.ico has one bot at every size, 16, 32 and 48 px", got.small.map(([size, says]) => `${size} ${says}`).join() === "16 16,32 32,48 48" && got.small.every(([, , one, three]) => one < 5 && three > 20), got.small);
   check("icons: every PNG is icon.svg", got.large.every((i) => i.off < 2), got.large);
   check("icons: icon.svg is orange, green and blue, and what is between the bots is see-through", got.bots.join(" ") === "232,139,46,255 24,169,142,255 74,92,240,255" && got.gaps.every((a) => a === 0), got);
   check("icons: tab.svg is the blue one alone", got.tab.every((c) => c === "74,92,240,255"), got.tab);
