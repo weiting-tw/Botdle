@@ -803,6 +803,11 @@ async function threads(b) {
   const rows = (where = "") => api(f.token, "GET", `/rest/v1/messages?channel_id=eq.${f.general}&select=id,body:body_text,thread_root_id,sender_kind${where}`);
   const title = word("title "), inLab = word("lab "), root = await post(title);
   await post(inLab, { channel_id: f.lab });
+  // Messages to press on. Before the bot is here, so that the one with its name is not handed to it.
+  const second = word("second "), choose = `pick a wonderful word ${word("choose ")}`, asksBot = word("named "), linked = word("linked ");
+  const nextOne = await post(second);
+  await post(choose); await post(`@flowbot ${asksBot}`); await post(`${linked} https://example.com/a`);
+  await post([word("tall "), ...Array(30).fill("one more line")].join("\n"));
   const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "flowbot", channel_ids: [f.general], capabilities: ["echo"] });
   const bot = startBot(connect_code);
   const up = await until(async () => bot.child.exitCode !== null || (await api(f.token, "GET", `/rest/v1/connectors?workspace_id=eq.${f.ws}&select=last_poll_at`)).some((c) => c.last_poll_at), 30000);
@@ -819,6 +824,113 @@ async function threads(b) {
   const write = async (text, where = "#second-") => { await press($(`${where}body`)); await page.keyboard.type(text); };
   const answer = async (text) => { await write(text); await press($("#second-send-btn")); };
   const go = async (name) => { if (touch) await press($("#menu")); await press($("#channels button", { hasText: name }).first()); await until(async () => await $("#channel-title").innerText() === `# ${name}`, 15000); };
+
+  // --- a press on the words of a message
+  const bubble = (text) => said(text).locator(":scope > .text"), active = () => page.evaluate(() => document.activeElement?.id ?? "");
+  const openedOn = (text, id) => until(async () => await pane.isVisible() && await under(text).count() === 1 && page.url() === `${home}#c=${f.general}&t=${id}`, 15000);
+  const shut = async () => { await press($("#thread-close")); await closed(); };
+  const stays = async () => { await page.waitForTimeout(600); return await pane.isHidden() && !page.url().includes("&t="); }; // longer than the page waits before it opens one
+  const draft = word("kept ");
+  await write(draft, "#");
+  if (touch) await $("#body").blur();
+  await press(bubble(title));
+  check(`${say}: a press on its words opens the thread, and what was being written stays`, await openedOn(title, root.id) && await $("#body").inputValue() === draft, [page.url(), await $("#body").inputValue()]);
+  if (!touch) {
+    check(`${say}: with the cursor in the thread's box, and the channel still in use`, await until(async () => await active() === "second-body") && !await $("#channel").evaluate((x) => x.inert), await active());
+    await press(bubble(second));
+    check(`${say}: a press on another message changes to its thread`, await openedOn(second, nextOne.id), page.url());
+    const size = await bubble(title).boundingBox();
+    await bubble(title).click({ position: { x: 5, y: size.height / 2 } });
+    check(`${say}: the bubble beside the words opens it too`, await openedOn(title, root.id), page.url());
+  }
+  await shut();
+  await $("#body").fill("");
+
+  if (!touch) {
+    // Where a word of the message is on the screen.
+    const at = async (word) => {
+      await bubble(choose).scrollIntoViewIfNeeded();
+      return bubble(choose).evaluate((x, word) => {
+        const walk = document.createTreeWalker(x, NodeFilter.SHOW_TEXT);
+        let n = walk.nextNode();
+        while (!n.data.includes(word)) n = walk.nextNode();
+        const range = document.createRange();
+        range.setStart(n, n.data.indexOf(word)); range.setEnd(n, n.data.indexOf(word) + word.length);
+        const r = range.getBoundingClientRect();
+        return { x: r.x, y: r.y + r.height / 2, width: r.width };
+      }, word);
+    };
+    const picked = () => page.evaluate(() => getSelection().toString().trim());
+    let w = await at("wonderful");
+    await page.mouse.dblclick(w.x + w.width / 2, w.y);
+    check(`${say}: two presses select the word, and open nothing`, await stays() && await picked() === "wonderful", await picked());
+    await page.mouse.click(w.x + w.width / 2, w.y);
+    check(`${say}: the press that puts the selection away opens nothing`, await stays() && await picked() === "", await picked());
+    w = await at("wonderful");
+    await page.mouse.move(w.x, w.y); await page.mouse.down(); await page.mouse.move(w.x + w.width, w.y, { steps: 5 }); await page.mouse.up();
+    check(`${say}: nor does a drag over its words`, await stays() && await picked() !== "", await picked());
+    await page.evaluate(() => getSelection().removeAllRanges());
+
+    const looks = (what) => what.evaluate((x) => [getComputedStyle(x).backgroundColor, getComputedStyle(x).cursor]);
+    const hovered = async (what) => {
+      await page.mouse.move(0, 0);
+      const before = await looks(what);
+      await what.hover();
+      await page.waitForTimeout(300); // a change of colour would be over
+      return [before, await looks(what)];
+    };
+    const [was, is] = await hovered(bubble(second));
+    check(`${say}: under the mouse, a message that opens changes colour and shows a hand`, was[0] !== is[0] && is[1] === "pointer", [was, is]);
+    const notice = $("#messages .notice-line").first(), [n0, n1] = await hovered(notice);
+    check(`${say}: a notice does neither`, String(n0) === String(n1) && n1[1] !== "pointer", [n0, n1]);
+    await press(bubble(second)); await openedOn(second, nextOne.id);
+    const [t0, t1] = await hovered($("#second-messages .msg > .text").first());
+    check(`${say}: nor does a message that is in a thread`, String(t0) === String(t1) && t1[1] !== "pointer", [t0, t1]);
+    await shut();
+  }
+
+  await press(bubble(asksBot).locator(".at-bot"));
+  check(`${say}: the name of a bot opens the bot, not the thread`, await until(() => $("#bot-sheet").isVisible()) && await stays());
+  await page.keyboard.press("Escape");
+  await until(() => $("#bot-sheet").isHidden());
+  // Kept from going there: no other host is asked.
+  await page.evaluate(() => addEventListener("click", (e) => { if (e.target.closest("a")) e.preventDefault(); }, { capture: true, once: true }));
+  await press(bubble(linked).locator("a"));
+  check(`${say}: a link opens no thread`, await stays(), page.url());
+
+  if (touch) {
+    await press($("#body"));
+    await press(bubble(second));
+    check(`${say}: with the keyboard up, a press on a message only puts it away`, await stays() && await active() !== "body", await active());
+    await press(bubble(second));
+    check(`${say}: and the next one opens its thread`, await openedOn(second, nextOne.id), page.url());
+    await shut();
+  }
+  if (touch && engine === "chromium") { // a finger that is held or moved: only Chromium's protocol can play it
+    const cdp = await b.context.newCDPSession(page);
+    const finger = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await bubble(second).scrollIntoViewIfNeeded();
+    const held = await bubble(second).boundingBox();
+    await finger("touchStart", held.x + held.width / 2, held.y + held.height / 2);
+    await page.waitForTimeout(800); // held down
+    await finger("touchEnd");
+    check(`${say}: a finger held on a message opens nothing`, await stays(), page.url());
+    await page.evaluate(() => getSelection().removeAllRanges());
+    if (await $("#msg-menu").isVisible()) await page.keyboard.press("Escape");
+
+    const list = $("#messages"), top = () => list.evaluate((x) => x.scrollTop);
+    await list.evaluate((x) => { x.scrollTop = x.scrollHeight; });
+    const from = await top(), r = await list.boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 3;
+    await finger("touchStart", x, y);
+    for (let i = 1; i <= 8; i++) await finger("touchMove", x, y + i * 25);
+    await finger("touchEnd");
+    check(`${say}: a finger that scrolls the list opens nothing`, await until(async () => await top() < from) && await stays(), [from, await top()]);
+    await cdp.detach();
+  }
+  // Gone again: what follows looks at a channel with the one message.
+  sql(`delete from public.messages where channel_id = '${f.general}' and sender_kind = 'human' and id <> '${root.id}'`);
+  b.live.clear(); await loadAgain(b);
+  await until(() => b.live.has(f.general), 15000);
 
   // --- from a message
   check(`${say}: a message without answers has no row under it`, await shows(said(title)) && !await row.count());

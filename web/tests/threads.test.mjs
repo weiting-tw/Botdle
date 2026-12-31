@@ -61,7 +61,7 @@ async function page({ before = () => {}, hash = "", wide = true, touch = false, 
   globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") ? true : q.includes("min-width") ? wide : q.includes("max-width") ? !wide : q === "(hover: none)" ? touch : false, addEventListener() {}, addListener() {} });
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   w.HTMLElement.prototype.scrollIntoView = () => {};
-  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.show = w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event("close")); };
   const isList = (n) => n?.id === "messages" || n?.dataset?.part === "messages", tops = new WeakMap(), usual = Object.fromEntries(["clientHeight", "scrollHeight"].map((k) => [k, () => 0]));
   const tall = (li) => 40 + 22 * Math.ceil(li.textContent.length / 30), total = (ol) => [...ol.children].reduce((sum, li) => sum + tall(li), 0);
@@ -90,7 +90,7 @@ async function page({ before = () => {}, hash = "", wide = true, touch = false, 
       order: (k, { ascending = true } = {}) => { order.push([k, ascending ? 1 : -1]); return q; },
       insert: async (row) => {
         D.inserts.push(structuredClone(row));
-        const error = D.refuse?.(row);
+        const error = await D.refuse?.(row);
         if (error) return { data: null, error };
         if (t === "messages") T.messages.push(say(row.channel_id, (Date.now() - start) / 60000, row.body, { ...mine, ...row }));
         return { data: null, error: null };
@@ -112,7 +112,7 @@ async function page({ before = () => {}, hash = "", wide = true, touch = false, 
     channel: () => { let live = false; const c = { on: (_e, f, cb) => { if (f.table) D.subs.push([f.table, cb]); live ||= f.table === "messages"; return c; }, subscribe: (cb) => { if (live) D.states.push(cb); setTimeout(() => cb?.("SUBSCRIBED")); return c; } }; return c; }, removeChannel: () => {},
     storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
   }) };
-  globalThis.fetch = async (url, how) => { D.hub.push([String(url), how?.body && JSON.parse(how.body)]); return { ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) }; };
+  globalThis.fetch = async (url, how) => { D.hub.push([String(url), how?.body && JSON.parse(how.body)]); if (String(url).includes("/object/sign/")) return new Response("abc"); return { ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U }, urls: { "x/a.txt": "https://x.supabase.co/storage/v1/object/sign/x/a.txt", "x/a.png": "https://x.supabase.co/storage/v1/object/sign/x/a.png" } }) }; };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-threads-"));
   fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
   for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
@@ -186,6 +186,122 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
   await P.goTo(many[121]); await wait();
   check("older messages: fifty before and fifty after, and none of a thread", S.at && S.messages.length === 100 && S.messages.every((m) => !m.thread_root_id) && !leaks(P).length, [S.at, S.messages.length, leaks(P).slice(0, 3)]);
   check("every reading of the channel leaves them out", D.asked.filter((a) => a.table === "messages" && a.by.channel_id && !a.by.id && !a.by.thread_root_id).length === 0, D.asked.filter((a) => a.table === "messages" && a.by.channel_id && !a.by.id && !a.by.thread_root_id));
+}
+
+// ---------------------------------------------------------------------------
+// a press on a message
+// ---------------------------------------------------------------------------
+{
+  const words = `see [the page](https://example.com/a) @echo @all @Ben\n\n\`\`\`\nnpm start\n\`\`\``;
+  const make = async (wide, before = () => {}) => {
+    const P = await page({ wide, touch: !wide, before: (D) => { D.rich = D.say(ONE, 13, words, { ...D.mine, mentioned_agent_ids: ["a1"], mentioned_people: [{ id: "u2", at: words.indexOf("@Ben"), len: 4 }], attachments: [{ path: "x/a.txt", name: "a.txt", mime: "text/plain", size: 3 }, { path: "x/a.png", name: "a.png", mime: "image/png", size: 3 }] }); D.T.messages.push(D.rich); before(D); } });
+    const { w, fire } = P, text = (m) => P.li(m).querySelector(".text");
+    const at = { pointerType: wide ? "mouse" : "touch", button: 0, isPrimary: true, clientX: 100, clientY: 100 };
+    const down = (n, more) => { if (!n.isConnected) throw new Error("drawn anew since"); fire(n, "pointerdown", { ...at, ...more }); }, up = (n, more) => fire(n, "click", { ...at, detail: 1, ...more });
+    const press = (n, more) => { down(n, more); return up(n, more); };
+    const pick = (n) => { const s = w.getSelection(), r = w.document.createRange(); r.selectNodeContents(n); s.removeAllRanges(); s.addRange(r); };
+    const later = () => wait(450), none = () => w.getSelection().removeAllRanges();
+    // Afterwards a plain press on the same message opens it: what was pressed before was no message that can't be.
+    const not = async (what, act, back = () => {}) => {
+      await act(); await later(); const open = P.pane()?.thread; await back(); none(); w.document.activeElement?.blur();
+      if (open) { P.$("thread-close").click(); w.document.activeElement?.blur(); }
+      check(`${what}: no thread opens${wide ? "" : " (phone)"}`, !open, open);
+    };
+    return Object.assign(P, { text, down, up, press, pick, none, later, not });
+  };
+  for (const wide of [true, false]) {
+    const P = await make(wide), { D, $, w, fire, text, down, up, press, pick, none, later, not } = P, on = wide ? "" : " (phone)", doc = w.document;
+    check(`a message is no button itself${on}`, P.li(D.other).matches(".opens") && !P.li(D.other).matches("[role], [tabindex]") && !text(D.other).matches("[role], [tabindex], [title], [aria-label]"), P.li(D.other).outerHTML);
+
+    await until(() => P.li(D.rich).querySelector(".attachments img"));
+    const rich = (what) => text(D.rich).querySelector(what), link = () => rich("a"), bot = () => rich(".at-bot"), person = () => rich(".at-person"), code = () => rich("pre");
+    check(`a message with all there is in one${on}`, link() && bot() && person() && code() && P.li(D.rich).querySelectorAll(".attachments > *").length === 2 && P.li(D.rich).querySelector(".attachments img"), P.li(D.rich).outerHTML);
+    doc.addEventListener("click", (e) => { if (e.target.closest("a")) e.preventDefault(); }); // the test DOM can't go there
+    await not("a link", () => press(link()));
+    await not("the name of a bot", () => press(bot()), () => { for (const d of doc.querySelectorAll("dialog[open]")) d.close(); });
+    await not("@all", () => { const all = [...text(D.rich).querySelectorAll(".at-bot")].find((n) => n.textContent === "@all"); press(all); });
+    await not("the name of a person", () => press(person()));
+    const shut = () => { for (const d of doc.querySelectorAll("dialog[open]")) d.close(); };
+    for (const what of ["a file", "a picture"]) await not(what, () => { const all = P.li(D.rich).querySelector(".attachments"); press(what === "a file" ? all.firstChild.querySelector("button, a") : all.querySelector("img")); }, shut);
+    await not("a button in the text", () => { const btn = doc.createElement("button"); code().append(btn); press(btn); btn.remove(); });
+    await not("words selected in code, to copy them", () => { down(code()); pick(code()); up(code()); });
+    await not("words selected with a drag", () => { down(text(D.other)); pick(text(D.other)); up(text(D.other), { clientX: 104 }); });
+    await not("a press that only puts a selection away", () => { pick(text(D.other)); down(text(D.other)); none(); up(text(D.other)); });
+    await not("selected just after the press, as with a key", () => { press(text(D.other)); pick(text(D.other)); });
+    await not("a drag that selects nothing", () => { down(text(D.other)); up(text(D.other), { clientX: 130 }); });
+    await not("pressed on one, let go on another", () => { down(text(D.other)); up(text(D.root)); });
+    await not("pressed on a link, let go beside it", () => { down(link()); up(text(D.rich)); });
+    await not("two presses, to select a word", async () => { press(text(D.other)); await wait(150); down(text(D.other)); pick(text(D.other)); up(text(D.other), { detail: 2 }); none(); });
+    await not("the second of two that says so", () => press(text(D.other), { detail: 2 }));
+    for (const key of ["shiftKey", "ctrlKey", "metaKey", "altKey"]) await not(`with ${key}`, () => press(text(D.other), { [key]: true }));
+    await not("a second finger", () => { down(text(D.other), { isPrimary: false }); up(text(D.other)); });
+    await not("a message that is gone by then", () => { press(text(D.other)); P.S.messages = P.S.messages.filter((m) => m.id !== D.other.id); P.redraw(); }, async () => { await P.openChannel(TWO); await P.openChannel(ONE); await wait(100); });
+    await not("the wheel right after it", () => { press(text(D.other)); fire(text(D.other), "wheel"); });
+    await not("their words come in without a key right after it", () => { press(text(D.other)); P.type($("body"), "spoken"); }, () => P.type($("body"), ""));
+    await not("beside the words, at the name and the time", () => { for (const n of [P.li(D.other), P.li(D.other).querySelector(".msg-head")]) press(n); });
+    await not("they type right after it", () => { press(text(D.other)); fire(doc.body, "keydown", { key: "a" }); });
+    await not("a scroll, where the browser takes the finger over", () => { down(text(D.other)); fire(text(D.other), "pointercancel"); up(text(D.other)); });
+    await not("the menu of a held finger", () => { down(text(D.other)); fire(text(D.other), "contextmenu"); up(text(D.other)); });
+    await not("the menu of a message is open", () => { P.li(D.root).querySelector(".more-btn").click(); if ($("msg-menu").hidden) throw new Error("no menu"); press(text(D.other)); });
+    await not("the emoji are open", () => { P.li(D.root).querySelector(".react-btn").click(); if ($("emoji-pick").hidden) throw new Error("no emoji"); press(text(D.other)); });
+    await not("the names are open", () => { P.type($("body"), "@e"); if ($("mention-list").hidden) throw new Error("no names"); press(text(D.other)); }, () => P.type($("body"), ""));
+    await not("another channel is opened right after it", async () => { press(text(D.other)); await P.openChannel(TWO); }, async () => { await P.openChannel(ONE); await wait(100); });
+    if (!wide) {
+      await not("the keyboard is up", () => { $("body").focus(); down(text(D.other)); $("body").blur(); up(text(D.other)); });
+      await not("a finger held down", async () => { down(text(D.other)); await wait(600); up(text(D.other)); });
+      for (const [what, dx] of [["a swipe that answers", -80], ["one that makes a task", 80], ["one that stops halfway", 30]]) await not(what, () => {
+        const n = text(D.other), touches = (x) => ({ touches: [{ clientX: x, clientY: 100 }] });
+        down(n, { clientX: 200 }); fire(n, "touchstart", touches(200)); fire(n, "touchmove", touches(200 + dx / 2)); fire(n, "touchmove", touches(200 + dx)); fire(n, "touchend", { touches: [] }); up(n, { clientX: 200 });
+      }, () => { $("reply-to").querySelector("button")?.click(); for (const d of doc.querySelectorAll("dialog[open]")) d.close(); });
+    }
+
+    // And what does.
+    P.type($("body"), "half a thought"); $("body").blur();
+    press(text(D.other)); await until(() => P.pane());
+    check(`a press on its words opens the thread of a message${on}`, P.pane()?.thread === D.other.id && !$("thread").hidden && w.location.hash === `#c=${ONE}&t=${D.other.id}`, w.location.hash);
+    check(`the keyboard goes ${wide ? "to its box" : "to its title: no keyboard comes up"}`, doc.activeElement === (wide ? P.box("body") : $("thread-title")), doc.activeElement?.outerHTML.slice(0, 80));
+    check(`the text for the channel is still there${on}`, $("body").value === "half a thought" && P.box("body").value === "", [$("body").value, P.box("body").value]);
+    const mine = P.pane(), asked = D.asked.length, inside = mine.$("messages").querySelector(".msg");
+    check(`its messages are not to be pressed${on}`, inside && !inside.matches(".opens"), inside?.className);
+    press(inside.querySelector(".text")); await later();
+    check(`nor does a press there do anything${on}`, P.pane() === mine && D.asked.length === asked);
+    if (!wide) continue; // it lies over the channel
+    P.type(P.box("body"), "for this one"); P.box("body").blur();
+    const read = () => D.asked.slice(asked).filter((a) => a.by.thread_root_id && a.by.thread_root_id !== "is null").length;
+    press(text(D.other)); await later();
+    check("the same one again: it stays, and is not read again", P.pane() === mine && !read() && P.box("body").value === "for this one", [P.pane()?.thread, read()]);
+    press(text(D.root)); await until(() => P.pane()?.thread === D.root.id && P.thread().includes("answer two"));
+    check("another one: that is open instead", P.pane().thread === D.root.id && P.thread().includes("answer two") && P.box("body").value === "" && $("body").value === "half a thought", P.thread());
+    press(text(D.other)); await until(() => P.pane()?.thread === D.other.id);
+    check("and back: what was written for it is there", P.box("body").value === "for this one", P.box("body").value);
+    $("body").focus(); down(text(D.root)); $("body").blur(); up(text(D.root)); await until(() => P.pane()?.thread === D.root.id);
+    check("with a mouse the box may have the keyboard before", P.pane().thread === D.root.id);
+    press(code()); await until(() => P.pane()?.thread === D.rich.id);
+    check("code that is only pressed is words like the others", P.pane().thread === D.rich.id);
+  }
+
+  { // Those that have none.
+    const P = await make(true, (D) => {
+      D.notice = D.say(ONE, 14, "echo joined", { sender_kind: "system", sender_agent_id: null, type: "system", meta: { event: "bot_joined", agent_id: "a1", handle: "echo", display_name: "echo" } });
+      D.asks = D.say(ONE, 15, "may I", { type: "approval_request" }); D.T.messages.push(D.notice, D.asks);
+      D.T.channels.push({ ...D.T.channels[0], id: id(4), name: "old", archived_at: new Date(start).toISOString() }); D.dead = D.say(id(4), 10, "long ago", D.mine); D.T.messages.push(D.dead);
+    }), { D, $, press, not, li } = P;
+    const plain = async (what, row) => { check(`${what} does not look as if it could be pressed`, row && !row.matches(".opens") && !row.querySelector(".opens"), row?.outerHTML); await not(what, () => { for (const n of [row, ...row.querySelectorAll("*")]) if (!n.closest("button, a")) press(n); }); };
+    await plain("a notice", [...$("messages").children].find((x) => x.textContent.includes("joined")));
+    await plain("a question for approval", li(D.asks));
+    D.refuse = () => ({ code: "42501", message: "no" });
+    P.type($("body"), "not sent"); P.fire($("composer"), "submit"); await until(() => $("messages").querySelector(".msg.out.failed"));
+    await plain("one that was not sent", $("messages").querySelector(".msg.out.failed"));
+    D.refuse = () => new Promise(() => {}); // never answered
+    P.type($("body"), "on its way"); P.fire($("composer"), "submit"); await until(() => $("messages").querySelector(".msg.out.sending"));
+    await plain("one on its way", $("messages").querySelector(".msg.out.sending"));
+    await P.openChannel(LOCKED); await until(() => P.S.shown === LOCKED); await wait(100);
+    P.S.messages[0].body = "a secret that is read"; P.redraw(); // as with its key
+    check("a 🔒 message with its words", $("messages").querySelector(".msg.talk > .text")?.textContent.includes("a secret that is read"), $("messages").innerHTML);
+    await plain("one in a 🔒 channel", li(D.T.messages.find((m) => m.channel_id === LOCKED)));
+    await P.openChannel(id(4)); await until(() => P.S.shown === id(4)); await wait(100);
+    await plain("one without answers in an archived channel", li(D.dead));
+  }
 }
 
 // ---------------------------------------------------------------------------

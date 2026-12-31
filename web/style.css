@@ -655,6 +655,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg.me { display: flex; flex-direction: column; align-items: flex-end; }
 .msg.me > .text { max-width: min(86%, 560px); background: var(--accent-soft); padding: 10px 15px; border-radius: 20px 20px 6px 20px; }
 .msg.me .text :not(pre) > code, .msg.me .text pre { background: var(--paper); }
+/* Pressed, it opens its thread. Links get darker (lighter) with what is behind them, to stay as easy to read. */
+@media (hover: hover) and (pointer: fine) {
+  body:not(.touching) .msg.opens { --bubble-on: color-mix(in srgb, var(--text) 5%, var(--bubble)); }
+  body:not(.touching) .msg.opens.me { --bubble-on: color-mix(in srgb, var(--text) 5%, var(--accent-soft)); }
+  body:not(.touching) .msg.opens > .text { cursor: pointer; } .msg.opens .at-person { cursor: auto; }
+  body:not(.touching) .msg.opens > .text:hover { background: var(--bubble-on); }
+  body:not(.touching) .msg.opens:has(> .text:hover) > .avatar > *::after { border-right-color: var(--bubble-on); }
+  body:not(.touching) .msg.opens > .text:hover :is(a, .at-bot, .at-person, .fold-btn):not(.at-me) { color: color-mix(in srgb, var(--text) 20%, var(--accent-text)); }
+}
 .msg.me .msg-head { order: 5; margin: 4px 4px 0; }
 .msg.me .who { display: none; }
 .msg.me.cont .msg-head { display: flex; }

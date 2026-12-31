@@ -4222,7 +4222,8 @@ function renderMessages(pane = S) {
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above, pane), point = pointView(m, pane), { eyes, chain, agents: told } = chainFor(m, pane) ?? {};
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === pane.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1" },
+    const opens = talk && !m.out && mayThread(pane) && (!isArchived(pane.channelId) || pane.threads.has(m.id)); // where a button for it is too
+    const li = el("li", { class: `msg ${m.sender_kind}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === pane.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1" },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
@@ -6391,6 +6392,29 @@ const msgMenuButton = (id, pane = S) => [...pane.$("messages").children].find((x
 const mayThread = (pane) => !pane.thread && threadsHere(pane.channelId); // open one from its messages
 const moreOnMessage = (m, pane = S) => (!work.off || mayThread(pane)) && !isArchived(pane.channelId) && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id && msgMenuIn === pane),
   "aria-label": t("msg.more", { who: senderName(m) }), title: t("msg.more.short"), onclick: () => openMsgMenu(m, pane) }, icon("more"));
+// A press on the words of a message opens its thread; the keyboard has the menu and the row for that. Not a press on
+// something in them that does something itself, one that only puts away what is open or a selection, or one that became
+// something else: a drag, a selection, a finger held down. It waits a moment, as a second press is there to select a word.
+const TWICE = 300, HELD = 500;
+const OPENED = ["emoji-pick", "msg-menu", "channel-menu", "ws-menu", "account-menu"];
+let pressed = null, soon = 0; // the press that is down, and the thread that is about to open
+const opensAt = (n) => n?.closest?.("a, button, [role=button], summary, input, textarea, select, audio, video, .at-bot, .at-person") ? null : n?.closest?.(".msg.opens > .text")?.parentNode;
+const picksAny = () => { const s = getSelection(); return !!s && !s.isCollapsed; };
+function pressDown(e) {
+  clearTimeout(soon);
+  const shuts = OPENED.some((id) => !$(id).hidden) || [...panes].some((p) => !p.$("mention-list").hidden) || picksAny()
+    || (touch && document.activeElement?.matches("input, textarea")); // the keyboard of a phone
+  pressed = !shuts && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: Date.now(), finger: e.pointerType !== "mouse" };
+}
+const pressOff = () => { clearTimeout(soon); pressed = null; };
+function pressMessage(e) {
+  const was = pressed, id = opensAt(e.target)?.dataset.id;
+  pressed = null;
+  if (!was || !id || was.id !== id || e.detail > 1 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey
+    || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 10 || (was.finger && Date.now() - was.at >= HELD) || threadPane()?.thread === id) return;
+  const same = asItWas();
+  soon = setTimeout(() => { if (same() && !picksAny() && S.messages.some((m) => m.id === id)) openThread(id); }, TWICE);
+}
 // Why a message can't be made a task, for the menu and for a swipe: its channel is 🔒, or it is one already.
 const noTask = (m) => isLocked(m.channel_id) ? "sealed" : taskOf(m.id) ? "had" : null;
 function openMsgMenu(m, pane = S) {
@@ -8852,6 +8876,9 @@ $("task-body").addEventListener("click", taskPressed);
 $("task-bot").addEventListener("change", drawTask);
 $("task-give").addEventListener("submit", giveTask);
 $("task-edit").addEventListener("submit", saveTask);
+// Before what is open is closed by the same press.
+document.addEventListener("pointerdown", pressDown, { capture: true, passive: true });
+for (const type of ["pointercancel", "wheel", "keydown", "contextmenu"]) document.addEventListener(type, pressOff, { capture: true, passive: true });
 $("task-edit").addEventListener("input", () => { $("task-save").disabled = task.saving.has(task.x?.task_id) || !taskEdited(); });
 $("task-goal").addEventListener("change", () => goalPicked("task"));
 $("task-sheet").addEventListener("close", () => { const { x } = task; task.x = null; focusBack(x?.task_id, x?.source_message_id); });
@@ -9034,6 +9061,7 @@ function wire(pane) {
   on("messages", "click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, { capture: true });
   on("messages", "touchstart", (e) => swipeStart(e, pane), { passive: true });
   on("messages", "click", (e) => { if (Date.now() - pane.swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
+  on("messages", "click", pressMessage);
   for (const id of ["to-latest", "old-latest"]) on(id, "click", () => toLatest(pane));
   on("messages", "scroll", () => scrolled(pane));
   // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
