@@ -605,6 +605,7 @@ export default {
     "thread.last": "最後 {time}",
     "thread.row": "討論串：{what}",
     "thread.body": "回覆討論串",
+    "thread.body.at": "@ bot 才會回答",
     "thread.gone": "原訊息已刪除或看不到了，不能再回覆這個討論串",
     "thread.unread": "讀不到這個討論串",
     "thread.drop": "放開就附加到討論串",

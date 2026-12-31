@@ -2900,7 +2900,7 @@ function limitRow(ch) {
 // Typing @ on a phone takes a second keyboard, so there is a button for it, where the box keeps room to write.
 function renderAtBtn(pane = S) {
   if (pane.channelId && pane.shown !== pane.channelId) return; // its bots aren't read yet: as it was, so that the box doesn't jump
-  const btn = pane.$("at-btn"), box = pane.$("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere(pane).length + peopleHere(pane).length > 0, says = pane.thread ? "thread.body" : on ? "body.placeholder.short" : "body.placeholder";
+  const btn = pane.$("at-btn"), box = pane.$("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere(pane).length + peopleHere(pane).length > 0, says = pane.thread ? botsHere(pane).length && !isPaused(channelById(pane.channelId)) ? "thread.body.at" : "thread.body" : on ? "body.placeholder.short" : "body.placeholder";
   btn.hidden = !on;
   box.setAttribute("data-i18n-placeholder", says); box.placeholder = t(says); // the words about @ have no room beside it
 }

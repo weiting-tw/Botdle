@@ -428,7 +428,7 @@ let left;
   const P = await page(), { D, S, $ } = P;
   P.type($("body"), "for all");
   await P.open(D.root);
-  check("the box of the channel keeps its words", $("body").value === "for all" && P.box("body").value === "" && P.box("body").placeholder === "Reply in thread", P.box("body").placeholder);
+  check("the box of the channel keeps its words", $("body").value === "for all" && P.box("body").value === "" && P.box("body").placeholder === "@ a bot to ask", P.box("body").placeholder);
   P.type(P.box("body"), "for the thread"); P.fire(P.box("composer"), "submit"); await wait(100);
   check("an answer is sent to the thread, and calls no bot by itself", D.inserts.length === 1 && D.inserts[0].thread_root_id === D.root.id && D.inserts[0].channel_id === ONE && !D.inserts[0].reply_to_id && !(D.inserts[0].mentioned_agent_ids ?? []).length, D.inserts);
   await until(() => P.thread().includes("for the thread") && !P.box("messages").querySelector(".out"));
@@ -472,6 +472,26 @@ let left;
   check("and what it was still sending goes to its channel", D.inserts.length === 1 && D.inserts[0].idempotency_key === key && D.inserts[0].channel_id === ONE && !D.inserts[0].thread_root_id, D.inserts);
   await P.open(D.root); const inside = P.box("body").value; await P.openChannel(TWO); await wait(50);
   check("of the other channel too, and none of it in a thread", inside === "" && $("body").value === "there too", [inside, $("body").value]);
+}
+
+{ // In a thread only an @ wakes a bot: the box says so, where there is a bot that could be woken.
+  const P = await page(), { D, S, $ } = P, [ch] = D.T.channels, joined = D.T.channel_members.filter((m) => m.channel_id === ONE);
+  await P.open(D.root);
+  const says = () => P.box("body").placeholder, label = () => P.box("body").getAttribute("aria-label");
+  const becomes = async (want) => { S.refreshedAt = 0; await P.tick(); return until(() => says() === want); };
+  check("the box of a thread says that a bot wants an @", says() === "@ a bot to ask", says());
+  check("its name for a screen reader stays, and so does the box of the channel", label() === "Reply in thread" && $("body").placeholder === "Message, or @ anyone", [label(), $("body").placeholder]);
+  D.T.channel_members = D.T.channel_members.filter((m) => !joined.includes(m));
+  check("the last bot leaves: nothing about @", await becomes("Reply in thread"), says());
+  D.T.channel_members.push(joined[0]);
+  check("a bot comes in: it says it again", await becomes("@ a bot to ask"), says());
+  ch.paused_at = new Date().toISOString();
+  check("the bots of the channel are paused, so an @ gets no answer: it is not said", await becomes("Reply in thread"), says());
+  ch.paused_at = null;
+  check("and it is when they go on", await becomes("@ a bot to ask"), says());
+  const pick = $("thread").ownerDocument.querySelector("select[data-lang]");
+  pick.value = "zh-Hant"; P.fire(pick, "change");
+  check("in the other language when that is chosen", says() === "@ bot 才會回答" && label() === "回覆討論串", [says(), label()]);
 }
 
 // ---------------------------------------------------------------------------

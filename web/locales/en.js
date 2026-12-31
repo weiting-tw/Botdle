@@ -605,6 +605,7 @@ export default {
     "thread.last": "Last {time}",
     "thread.row": "Thread: {what}",
     "thread.body": "Reply in thread",
+    "thread.body.at": "@ a bot to ask",
     "thread.gone": "The original message was deleted or can't be seen anymore. This thread can't be answered",
     "thread.unread": "Couldn't read this thread",
     "thread.drop": "Drop to attach to the thread",

@@ -1366,6 +1366,22 @@ await part("message buttons, a tablet", { viewport: { width: 1180, height: 820 }
   check("message buttons: a tap there replies", await $("#reply-to").isVisible());
 });
 
+// What the box of a thread says of @ must be whole: a textarea wraps what has no room, and the box shows one line.
+for (const locale of ["zh-TW", "en-US"]) for (const width of [360, 390, 960, 1280]) await part(`thread hint, ${width} ${locale}`, { locale, viewport: { width, height: 800 }, ...(width < 960 && { hasTouch: true, ...(engine !== "firefox" && { isMobile: true }) }) }, async (b) => {
+  const { page, $ } = b; await enter(b);
+  await $('#messages [data-id="m1"] .more-btn').evaluate((n) => n.click());
+  await $("#msg-menu button").first().evaluate((n) => n.click()); // on a phone the menu is still coming up
+  const says = (locale === "zh-TW" ? zhHant : en).text["thread.body.at"];
+  await until(async () => await $("#second-body").getAttribute("placeholder") === says);
+  const got = await $("#second-body").evaluate((n) => {
+    const s = getComputedStyle(n), pen = document.createElement("canvas").getContext("2d");
+    pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    return { says: n.placeholder, at: !document.getElementById("second-at-btn").hidden, words: Math.ceil(pen.measureText(n.placeholder).width), room: n.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), high: n.offsetHeight };
+  });
+  console.log(`thread hint, ${width} ${locale}: ${got.words}px of ${got.room}px`);
+  check(`thread hint, ${width} ${locale}: it says that a bot wants an @, whole, on one line`, got.says === says && got.at === width < 960 && got.words <= got.room && got.high === 44, got);
+  await shot(b, `thread-hint-${width}-${locale}`);
+});
 await part("approvals", {}, async (b) => {
   const { $, p, call } = b;
   for (const [id, ago] of [["yes", 50], ["no", 40]]) {
