@@ -1249,7 +1249,7 @@ await part("sound and faces", {}, async (b) => {
   await bot("Coder").click(); await $("#bot-tab-set").click();
   // Only a browser lays it out: the buttons once had no height at all here.
   const acts = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = [...document.querySelectorAll("#bot-body .set-rows button")].map((x) => x.getBoundingClientRect()), g = r("#bot-body .set-rows"), f = r("#bot-face .face"), t = r("#bot-title"); return { high: Math.min(g.height, ...b.map((x) => x.height)), apart: b.every((x, i) => !i || x.top >= b[i - 1].bottom - 1), n: b.length, beside: t.left > f.right && t.top >= f.top - 4 && t.bottom < f.bottom }; });
-  check("faces: a bot's window has its settings in rows, 44px high, and its name beside its face", acts.high >= 44 && acts.apart && acts.n === 4 && acts.beside, acts);
+  check("faces: a bot's window has its settings in rows, 44px high, and its name beside its face", acts.high >= 44 && acts.apart && acts.n === 3 && acts.beside, acts);
   await $("#bot-body .dress-open").click();
   const face = () => $(".dress-stage svg").innerHTML(), was = await face();
   await $(".dress-any").click();
@@ -2241,7 +2241,7 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) for (const local
   say("... two lines of it at most, though there are 24", await lines() <= (phone ? 2 : 1), await lines());
   say("closed, it is as wide as what it says, and nothing of it is off the screen", !await rows.filter({ visible: true }).count() && !(await misplaced($)).length && await box.evaluate((n) => { const a = n.getBoundingClientRect(), m = n.closest(".msg").getBoundingClientRect(); return a.left >= m.left - .5 && a.right <= m.right + .5; }), await misplaced($));
   say("a person's 👀 stays an emoji like any other, without the bots and without an arrow", (await row.locator(":scope > .acts [data-emoji]").allInnerTexts()).length === 1 && !(await flat(row.locator(":scope > .acts"))).includes("@") && !await row.locator(".eyes, .badge").count(), await flat(row.locator(":scope > .acts")));
-  say("what one press solves is in sight", await add.isVisible() && await flat(add) === (zh ? "把 @helper-2 加進這個頻道" : "Add @helper-2 to this channel"), await add.allInnerTexts());
+  say("what one press solves is in sight", await add.isVisible() && await flat(add) === (zh ? "把 @helper-2 加入 #general" : "Add @helper-2 to #general"), await add.allInnerTexts());
   await shot(b, `several-${size}-${locale}`);
   const told = async () => { const { nodes } = await (await page.context().newCDPSession(page)).send("Accessibility.getFullAXTree"); return nodes.filter((n) => n.properties?.some((x) => x.name === "expanded")).map((n) => [n.name?.value.replace(/\s+/g, " ").trim(), n.properties.find((x) => x.name === "expanded").value.value]).find(([name]) => name?.startsWith("24 "))?.join("|"); };
   if (engine === "chromium") say("a screen reader hears the same numbers, and that it is closed", await told() === `${says}|false`, await told());
@@ -4195,7 +4195,7 @@ if (engine === "chromium") await part("pressed while it moves, a finger", PHONE,
   to = await press(seen, async () => { step("k1", "processing", { message_id: "solo" }); await anew("solo", eyes); await into("solo", eyes, seen); });
   check("pressed: a finger on the eyes, and a bot takes it on meanwhile: they are", to === "👀" && await eyes.getAttribute("class") !== looks && await until(() => sent() === had + 1), [to, looks, sent() - had]);
   await sheet("");
-  const [left, right] = ["left", "right"].map((x) => mine.locator(".adds").getByRole("button", { name: `把 @${x} 加進這個頻道`, exact: true })), added = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/channel_members")).length;
+  const [left, right] = ["left", "right"].map((x) => mine.locator(".adds").getByRole("button", { name: `把 @${x} 加入 #general`, exact: true })), added = () => p.calls.filter((r) => r.method() === "POST" && r.url().includes("/channel_members")).length;
   await show(left);
   const add = await middle(left);
   to = await press(add, async () => { await anew("mine", left); await into("mine", right, add); }); await sheet(""); await page.waitForTimeout(100);
@@ -4265,6 +4265,8 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`chan
     p.tables.channels[0].name = name; await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await until(async () => (await $("#channel-title").innerText()).includes(name));
     const [title, sub, faces] = [await $("#channel-title").boundingBox(), await $("#channel-sub-text").boundingBox(), await $("#channel-gear").boundingBox()];
     say(`${name.length} letters: the name opens it, the words below it too, and neither lies under the faces`, await press(title.x + 6, title.y + 4) && await press(sub.x + sub.width - 4, sub.y + sub.height - 3) && Math.max(title.x + title.width, sub.x + sub.width) <= faces.x, { title, sub, faces });
+    const taken = await page.evaluate(() => [...document.querySelectorAll("#channel-head > button")].filter((x) => x.offsetWidth).flatMap((x) => { const r = x.getBoundingClientRect(), y = r.top + r.height / 2; return [r.left + 1, r.right - 1].filter((at) => !x.contains(document.elementFromPoint(at, y))).map((at) => `${x.id} at ${at}`); }));
+    say(`${name.length} letters: it takes no press from the buttons beside it`, !taken.length, taken);
     say(`${name.length} letters: nothing goes past the side`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await $("#channel-sub").focus(); await page.keyboard.press("Enter"); await $("#channel-sheet").waitFor(); await page.waitForLoadState("networkidle");

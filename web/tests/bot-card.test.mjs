@@ -60,6 +60,7 @@ globalThis.fetch = async (url, opts) => {
   if (hubError) return { ok: false, status: 403, json: async () => ({ message: hubError }) };
   const m = /bots\/(\w+)\/duty$/.exec(p), duty = body.duty?.trim() || null;
   if (m) T.channel_members.find((x) => x.agent_id === m[1] && p.includes(`/${x.channel_id}/`)).duty = duty;
+  else if (p.endsWith("/duty")) T.agents.find((x) => p === `/owner/agents/${x.id}/duty`).duty = duty;
   return { ok: true, json: async () => ({ duty }) };
 };
 const src = fs.readFileSync(dir + "app.js", "utf8")

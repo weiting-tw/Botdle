@@ -2840,12 +2840,12 @@ function dropSteps() { if (history.state) history.replaceState(null, ""); roomSt
 function roomPopped() {
   const at = history.state?.room ?? 0, sheet = $("channel-sheet");
   if (roomLeaving && stepLeaving && at > roomSteps) return; // only the step of a file beside it is out yet: ours are still on their way
-  const back = at < roomSteps;
+  const back = at < roomSteps, late = roomLeaving; // late: the step of one that was closed, and it has been opened again since
   // The step may be from before another channel was opened, or name a thread that is not waited for any more.
   if ((roomLeaving || (back && (at || history.state?.under))) && S.session) setAddress(S.channelId);
   roomLeaving = false;
   roomSteps = at;
-  if (back && sheet.open) {
+  if (back && sheet.open && !late) {
     const over = [...document.querySelectorAll(MODAL)].filter((d) => d !== sheet);
     if (over.length) closeSheet((over.find((d) => d.contains(document.activeElement)) ?? over.at(-1)).id); // what is open on top of it goes first
     else if (!at) closeSheet("channel-sheet"); // page by page would add steps, on top of where a link has led by now
@@ -5679,7 +5679,7 @@ function redraw() {
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
   const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.about, S.threadsOn,
     [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.decides, p.assignments, p.reactions, [...p.threads], p.rootGone, p.total, S.secret?.status(p.channelId)])]);
-  if (sig !== S.sig) { S.sig = sig; renderAll(); if (S.botId) loadSeats(S.botId); }
+  if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
 // read, of everything if any of them asked for that; a call during a read
@@ -5706,7 +5706,7 @@ async function readNow() {
     const threads = [...panes].filter((p) => p.thread).map((p) => readThread(p).catch((e) => { if (S.session) console.error(e); S.refreshedAt = Date.now() - 45000; }));
     await loadChannel();
     await Promise.all(threads);
-    redraw();
+    redraw(); if (S.botId) loadSeats(S.botId); // its other channels too; not for one event, which reads nothing
     ensureUrls();
   } catch (e) {
     if (S.session) { // or they signed out while it read

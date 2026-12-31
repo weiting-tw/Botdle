@@ -492,10 +492,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #channel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 64px; padding: 6px 16px 6px 28px; border-bottom: 1px solid var(--line); }
 #menu { margin: 0 4px 0 -14px; }
 #menu.waits { position: relative; } #menu-count { position: absolute; top: 0; right: 0; min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--text); color: var(--paper); font-size: 12px; line-height: 16px; font-weight: 650; font-variant-numeric: tabular-nums; } /* how many wait, above the icon: the side bar that says so is put away */
-#channel-name { position: relative; margin-right: auto; min-width: 0; line-height: 1.3; } #channel-head > button { flex: none; }
+#channel-name { position: relative; margin-right: auto; min-width: 0; line-height: 1.3; }
 #channel-title { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #channel-sub { display: flex; align-items: center; gap: 2px; max-width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--muted); } #channel-sub[hidden] { display: none; }
-#channel-sub::after { content: ""; position: absolute; inset: -4px -12px -4px -8px; } /* the name above it as well, however long it is */
+#channel-sub::after { content: ""; position: absolute; inset: -4px; } /* the name above it as well, however long it is; no further than the gap, or it takes presses from the buttons beside it */
 #channel-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #channel-sub .i { flex: none; width: 14px; height: 14px; }
 @media (hover: hover) { #channel-sub:hover { background: none; color: var(--text); } }
 #channel-gear { display: flex; align-items: center; gap: 12px; border: 0; padding: 0 10px; flex: none; }

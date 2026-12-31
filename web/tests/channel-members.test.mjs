@@ -155,5 +155,14 @@ for (phone of [false, true]) for (const role of ["admin", "member"]) {
 }
 $("channel-sheet").close(); phone = false;
 
+// ---- closed and opened again at once: closing takes its step out of the history, and a browser does that a moment later ----
+// Where it goes was settled when it was closed, so the step that was added meanwhile is one more to go back over.
+await again("admin", "c-dev", boss); $("channel-sub").click(); await wait();
+{ const { go: goes } = w.history; let out; w.history.go = (n) => { out = () => goes.call(w.history, n - 1); };
+  $("channel-sheet").close(); await wait(20); $("channel-sub").click(); w.history.go = goes;
+  check("closed and opened again at once: the step of the first is still on its way", !!out && $("channel-sheet").open); out?.(); await wait(100); }
+check("when it is out, the list that is open now stays, with a step of its own", $("channel-sheet").open && w.history.state?.room === 1, JSON.stringify([$("channel-sheet").open, w.history.state]));
+w.history.back(); await wait(100); check("and Back closes it", !$("channel-sheet").open);
+
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);
