@@ -22,7 +22,7 @@ import * as e2e from "../e2e/e2e.js";
 
 const engine = process.argv[2] ?? "chromium";
 const ONLY = process.env.ONLY; // part of a name: only the parts that have it
-// 1/2: the first of every two parts, 2/2: the second. With ONLY, of those that it leaves. The run on GitHub needs two computers.
+// 1/3: the first of every three parts, 2/3: the second. With ONLY, of those that it leaves. The run on GitHub needs three computers: a slow one takes a third longer.
 const PART = process.env.PART || "1/1", [mine, of] = /^[1-9]\d*\/[1-9]\d*$/.test(PART) ? PART.split("/").map(Number) : [];
 if (!(mine <= of)) { console.error(`PART is not one share of all, such as 1/2: ${PART}`); process.exit(1); }
 const built = mkdtempSync(join(tmpdir(), "botdle-web-"));

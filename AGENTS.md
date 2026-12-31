@@ -27,7 +27,7 @@
 | 資料庫 | `.github/run-supabase-tests.sh` | 4 分，要 Docker |
 | 函式 | `deno test --allow-env --allow-net supabase/functions/` | 幾秒 |
 | 網頁 | `.github/run-tests.sh node web/tests/*.test.mjs`，可分批：前面加 `SHARD=1/3`、`2/3`、`3/3` | 每批 2 到 6 分 |
-| 瀏覽器 | `node web/tests/browser.mjs`，可分兩批：前面加 `PART=1/2`、`2/2`；只跑一段：`ONLY=名稱的一部分` | 10 分，每批 5 分 |
+| 瀏覽器 | `node web/tests/browser.mjs`，可分批：前面加 `PART=1/3`、`2/3`、`3/3`；只跑一段：`ONLY=名稱的一部分` | 10 分，每批 3 到 4 分 |
 | 加密 | `tests/e2e/run.sh` | 15 秒 |
 | 加密加資料庫 | 見下方 | 15 秒，要 Docker |
 | 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `mail`、`drafts`、`tabs`、`menu`、`switch`、`threads`、`phone`、`bots`、`rename`、`password`、`devices`、`passkeys`、`locked`、`update`、`limit`、`pro`；`move` 是搬到 botdle.com） | 2 分，要 Docker |
