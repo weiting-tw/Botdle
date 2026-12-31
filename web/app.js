@@ -71,7 +71,8 @@ const S = {
   newLink: null, // the invite link that was just made: its address is shown this once
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet or a failed message that shows it does
-  guardFor: null, guardAt: 0, // the workspace it was last asked about, and when
+  guardFor: null, guardAt: 0, // the workspace it was last asked about, and the newest failure it was asked for, by the hub's clock
+  guardRun: 0, guardDone: 0, // which time that was, and the one that was answered: not the same while it is on its way
   outbox: [], // what was sent and is not among the messages yet, see send()
   drafts: new Map(), // by place (keyOf): { body, files, replyTo } left in the box, or that was taken back, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
@@ -571,20 +572,18 @@ function failure(state, reason, sealed, by) {
   return { code, why, summary: t("chain.failed", { state: stepLabel(state), why }) };
 }
 
-// Who keeps the sender of this message from waking bots, as the hub wrote it down: "" in an old log. It names one
-// side, the owner first, and not whether that was for this channel only: what is set is read for that, again only when
-// a message failed since.
-function deniedBy(msg, { detail, at }) {
-  const by = detail?.denied_by;
-  if (by !== "workspace" && by !== "bot_owner") return "";
-  if (S.guardFor !== S.workspace.id || S.guardAt < Date.parse(at)) loadGuard(Date.parse(at)).then(renderLists);
-  const off = S.guard?.blocks?.filter((b) => b.agent_id === msg.sender_agent_id && b.action === "wake_bots" && b.layer === "workspace" && [null, msg.channel_id].includes(b.channel_id)) ?? [];
-  if (by === "bot_owner") return off.length ? "both" : by;
-  return off.length && off.every((b) => b.channel_id) ? "channel" : by;
-}
-// How to get past that, by who reads it: the one who can switch it back on is told so.
-function deniedFix(msg, by) {
-  if (by === "both") return t("why.bot_permission.both.fix");
+// Who kept the sender of this message from waking bots, as the hub wrote it down then: "" in an old log. It names one
+// side, the owner first. What is set may have changed since: that is only for deniedFix.
+const deniedBy = ({ detail }) => ["workspace", "bot_owner"].includes(detail?.denied_by) ? detail.denied_by : "";
+// How to get past that, by what is set now and by who reads it: the one who can switch it back on is told so. What is
+// set is read again only when a message failed since. at: when this one did.
+function deniedFix(msg, { at }) {
+  if (S.guardFor !== S.workspace.id || S.guardAt < Date.parse(at)) loadGuard(Date.parse(at));
+  if (S.guardDone !== S.guardRun || !S.guard?.blocks) return t("why.bot_permission.fix"); // on its way, or it could not be read
+  const off = S.guard.blocks.filter((b) => b.agent_id === msg.sender_agent_id && b.action === "wake_bots" && [null, msg.channel_id].includes(b.channel_id));
+  const [owner, workspace] = ["bot_owner", "workspace"].map((layer) => off.filter((b) => b.layer === layer));
+  if (!off.length || (owner.length && workspace.length)) return t(`why.bot_permission.${off.length ? "both" : "allowed"}.fix`);
+  const by = owner.length ? "bot_owner" : workspace.every((b) => b.channel_id) ? "channel" : "workspace";
   const sender = [...S.agents, ...S.goneAgents].find((a) => a.id === msg.sender_agent_id);
   const mine = by === "bot_owner" ? !!sender && botOwner(sender) === S.session.user.id : !onlyMember();
   return t(`why.bot_permission.${by}.${mine ? "mine" : "fix"}`, { who: sender ? personName(botOwner(sender)) : t("member") });
@@ -635,11 +634,11 @@ function chainFor(msg, pane = S) {
     let cls, icon, summary, short, out = false, hint = "", seen = null; // seen: one of SEEN or ASKED, for a bot that has the message and has not answered it in words
     if (again) { cls = "ok"; icon = "↻"; summary = t("chain.again"); }
     else if (terminal) {
-      const by = terminal.reason_code === "bot_permission" ? deniedBy(msg, terminal) : "";
+      const by = terminal.reason_code === "bot_permission" ? deniedBy(terminal) : "";
       const { code, why, summary: says } = failure(terminal.state, terminal.reason_code, terminal.detail?.e2e, by);
       cls = "fail"; icon = "✗"; summary = says; short = why;
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
-      if (by) hint = t("chain.fix", { fix: deniedFix(msg, by) });
+      if (by) hint = t("chain.fix", { fix: deniedFix(msg, terminal) });
       if (terminal.reason_code === "not_in_channel" && agent && pane.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) { hint = addItHint(agent, pane) ?? hint; out = true; }
@@ -2281,8 +2280,9 @@ function audienceSetting(a) {
 // change the two layers, each its own: the bot's owner, and the workspace's
 // owner or admins, who can also do it for one channel.
 const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
-async function loadGuard(since = 0) { // since: when the message failed that asks, by the hub's clock, which may be ahead
-  const ws = S.guardFor = S.workspace.id; S.guardAt = Math.max(Date.now(), since);
+async function loadGuard(failedAt = 0) { // failedAt: when the message failed that asks
+  const run = ++S.guardRun; S.guardAt = Math.max(S.guardFor === S.workspace.id ? S.guardAt : 0, failedAt); S.guardFor = S.workspace.id;
+  if (failedAt) { await null; if (S.guardRun !== run) return; } // several messages drawn at once ask once
   let guard;
   try {
     const [blocks, people] = await Promise.all([
@@ -2290,10 +2290,11 @@ async function loadGuard(since = 0) { // since: when the message failed that ask
       sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
     guard = { blocks, people };
   } catch (err) { guard = { failed: err }; } // said where the settings would be
-  if (S.guardFor !== ws) return; // signed out meanwhile, or in another workspace
-  S.guard = guard;
+  if (S.guardRun !== run) return; // asked again meanwhile, or signed out
+  S.guard = guard; S.guardDone = run;
   const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
   renderBotSheet(); if ($("channel-sheet").open) renderRoom(channelById()); // it is also read for a failed message
+  renderLists(); // which says whom to ask
   if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
 }
 const isAdmin = () => S.workspace.owner_id === S.session.user.id
@@ -5821,7 +5822,7 @@ function subscribe() {
   if (channelById(ch)?.e2e) sub.on("postgres_changes", { event: "*", schema: "public", table: "e2e_channels", filter: `channel_id=eq.${ch}` }, () => refreshSoon());
   const down = (why) => { S.downSince ||= Date.now(); S.follow.live = false; console.warn("realtime:", why); };
   // Up, for the first time or again: read what happened while it was not.
-  const up = () => { S.downSince = 0; refreshSoon(true); };
+  const up = () => { S.downSince = 0; refreshSoon(true); if (S.guardFor && (S.guard?.failed || S.guardDone !== S.guardRun)) loadGuard(); };
   // Join as the person who is signed in. The first time supabase-js still holds the key
   // of the page, with which nobody may read these tables, and after a sleep a token that
   // has run out; this gets the one of now. Without one it is tried all the same.
@@ -8578,7 +8579,7 @@ function signedOut() {
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   closePanes(); $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
   seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
-  S.archived = []; S.guard = S.guardFor = null; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
+  S.archived = []; S.guard = S.guardFor = null; S.guardRun++; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();

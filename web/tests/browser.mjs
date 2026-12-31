@@ -3689,6 +3689,12 @@ async function tour(b, sweep) {
   const { page, $, p } = b;
   const drawer = async () => { if (await $("body.side-drawer:not(.menu-open)").count()) await $("#menu").click(); };
   const unfold = (within) => $(`${within} details`).evaluateAll((list) => list.forEach((n) => { n.open = true; }));
+  // A bot's page may be drawn anew at any time, with its <details> shut: they are opened in the same step, then and from
+  // then on, before anything can look.
+  const keepUnfolded = (within) => page.evaluate((within) => {
+    const root = document.querySelector(within), open = () => { for (const n of root.querySelectorAll("details:not([open])")) n.open = true; };
+    new MutationObserver(open).observe(root, { childList: true, subtree: true }); open();
+  }, within);
   const shut = (id) => $(`#${id} .sheet-close:visible`).click(), bot = async (name) => { await drawer(); await $("#bots li.bot").filter({ hasText: name }).click(); };
   busy(p);
   const [, coder, , ada, planner] = p.tables.connectors; // with Scout, who is well, and Writer, who is away: every dot there is
@@ -3725,9 +3731,9 @@ async function tour(b, sweep) {
   await $("#pick-code").click(); await sweep("adding a bot, its name", "#add-sheet", ["#add-steps li", "#connect-name", "#connect-submit"]);
   await $("#connect-name").fill("Newcomer"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
   await sweep("adding a bot, what to tell it", "#add-sheet", [".status-box", "[role=tab]", "#connect-prompt"]); await shut("add-sheet");
+  await keepUnfolded("#bot-sheet");
   for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", ".duty-here"], ["Ada", "#bot-state", ".fix"]]) {
-    await bot(name); for (const x of must) await $(`#bot-sheet ${x}`).first().waitFor({ state: "attached" }); // the new version is read meanwhile
-    await unfold("#bot-sheet");
+    await bot(name); for (const x of must) await $(`#bot-sheet ${x}`).first().waitFor(); // in sight: the new version is read meanwhile
     await sweep(`a bot, ${name}`, "#bot-sheet", must);
     for (const [page, what] of [["set", ".set-rows .now"], ["rights", ".guard th"], ["link", ".danger-zone button"]]) { await $(`#bot-tab-${page}`).click(); await $(`#bot-page-${page} ${what}`).first().waitFor(); await sweep(`a bot, ${name}, ${page}`, "#bot-sheet", [what]); }
     await shut("bot-sheet");
