@@ -137,7 +137,7 @@
 
   <section id="channel">
     <div id="channel-head">
-      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" aria-describedby="menu-waits" hidden><span class="i i-menu"></span></button><span id="menu-waits" hidden></span>
+      <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" aria-describedby="menu-waits" hidden><span class="i i-menu"></span><span id="menu-count" aria-hidden="true" hidden></span></button><span id="menu-waits" hidden></span>
       <div id="channel-name">
         <h1 id="channel-title"></h1>
         <span id="channel-sub"></span>
@@ -406,20 +406,23 @@
   <div id="set-side">
     <div class="sheet-head"><h2 id="settings-title" data-i18n="set.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
     <nav id="set-nav" data-i18n-label="set.title">
-      <div>
+      <div role="group" aria-labelledby="set-g-you">
+        <h3 id="set-g-you" data-i18n="set.group.you"></h3>
         <button type="button" id="me-open" data-set="me"><span class="i i-user" aria-hidden="true"></span><span data-i18n="set.me"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="look-open" data-set="look"><span class="i i-look" aria-hidden="true"></span><span data-i18n="look.title"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="push-open" data-set="push" hidden><span class="i i-bell" aria-hidden="true"></span><span data-i18n="push.title"></span><span class="i i-next" aria-hidden="true"></span></button>
+        <button type="button" id="plan-open" data-set="plan" hidden><span class="i i-card" aria-hidden="true"></span><span data-i18n="plan.title"></span><span id="plan-name" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
+        <button type="button" id="friends-open" data-set="friends" hidden><span class="i i-share" aria-hidden="true"></span><span data-i18n="friends.title"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
-      <div>
+      <div role="group" aria-labelledby="set-g-ws">
+        <h3 id="set-g-ws" data-i18n="set.group.ws"></h3>
         <button type="button" id="ws-open" data-set="ws"><span class="i i-space" aria-hidden="true"></span><span data-i18n="set.ws"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="people-open" data-set="people"><span class="i i-people" aria-hidden="true"></span><span data-i18n="people.title"></span><span id="people-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="archived-open" data-set="archived" hidden><span class="i i-archive" aria-hidden="true"></span><span data-i18n="archived.title"></span><span id="archived-count" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
-        <button type="button" id="plan-open" data-set="plan" hidden><span class="i i-card" aria-hidden="true"></span><span data-i18n="plan.title"></span><span id="plan-name" class="set-note"></span><span class="i i-next" aria-hidden="true"></span></button>
-        <button type="button" id="friends-open" data-set="friends" hidden><span class="i i-share" aria-hidden="true"></span><span data-i18n="friends.title"></span><span class="i i-next" aria-hidden="true"></span></button>
         <button type="button" id="audit-open" data-set="audit" hidden><span class="i i-log" aria-hidden="true"></span><span data-i18n="audit.title"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
-      <div>
+      <div role="group" aria-labelledby="set-g-help">
+        <h3 id="set-g-help" data-i18n="set.group.help"></h3>
         <button type="button" id="help-open" data-set="help"><span class="i i-help" aria-hidden="true"></span><span data-i18n="set.help"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
     </nav>
