@@ -101,7 +101,7 @@ check("and shows it, with the reason on the other side", box("a1", "bot_owner", 
   && box("a1", "workspace", "wake_bots").closest("tr").textContent.includes("bot 的主人關掉了"), text());
 check("what was unfolded stays open when a box is changed", more().open);
 check("tasks need waking: the page says they are stopped too, as the hub does", ["bot_owner", "workspace"].every((l) => box("a1", l, "create_tasks")?.checked && box("a1", l, "create_tasks").closest("tr").textContent.includes("不能叫醒其他 bot，所以現在不行")), text());
-check("the first page begins with what it can't do and why", state().includes("有 2 件事現在不能做") && state().includes("叫醒其他 bot：bot 的主人關掉了") && state().includes("交任務給其他 bot：不能叫醒其他 bot") && !!($("bot-page-state").querySelector(".limits").compareDocumentPosition($("bot-page-state").querySelector(".duty-here")) & 4), state());
+check("the first page begins with what it can't do and why", state().includes("有 2 件事現在不能做") && state().includes("叫醒其他 bot：bot 的主人關掉了") && state().includes("交任務給其他 bot：不能叫醒其他 bot") && !!($("bot-page-state").querySelector(".limits").compareDocumentPosition($("bot-page-state").querySelector(".mention-bot")) & 4), state());
 check("the tab of permissions has a dot, in words too", dot() && $("bot-tab-rights").textContent.replace(/\s+/g, " ") === "權限 （有事情被關掉）", $("bot-tab-rights").textContent);
 $("bot-page-state").querySelector(".limits button").click();
 check("and from there one press leads to them", !$("bot-page-rights").hidden && $("bot-page-state").hidden && d.activeElement === $("bot-tab-rights"));
@@ -116,7 +116,7 @@ T.workspace_members[0].role = "admin";
 await bot("jobs");
 check("as an admin: the workspace's side, not the owner's", box("a2", "workspace", "wake_bots")?.disabled === false && box("a2", "bot_owner", "wake_bots")?.disabled === true);
 $("bot-sheet").close(); $("channel-gear").click(); await wait();
-const line = (id) => d.querySelector(`#channel-bots button[data-row="${id}"]`), page = $("channel-bot"), idle = (action) => box("a1", "workspace", action, "ch1");
+const line = (id) => d.querySelector(`#channel-bots button[data-row="${id}"]`), page = $("bot-page-rights"), each = () => page.querySelector('[data-id^="each"]'), row = (id) => each().querySelector(`details[data-row="${id}"]`), idle = (action) => box("a1", "workspace", action, "ch1");
 check("channel settings: a line per bot in it, with what it can't do, in words", line("a1")?.querySelector(".pill")?.textContent === "不能：叫醒其他 bot、交任務給其他 bot" && line("a2") && !line("a2").querySelector(".pill.warn") && !line("a3"), $("channel-bots").textContent);
 check("the first page counts them", $("room-bots").textContent.includes("1 個 bot 有事情不能做"), $("room-bots").textContent);
 {
@@ -127,23 +127,31 @@ check("the first page counts them", $("room-bots").textContent.includes("1 個 b
   now = await said(); check("and one that is used elsewhere", now.includes("2 個 bot 有事情不能做"), now);
   T.connectors.at(-1).away_since = null; now = await said(); check("and not once it is back", now.includes("1 個 bot 有事情不能做"), now);
 }
-line("a1").click();
-check("its three switches are on a page of its own, and nowhere else", page.querySelectorAll("[data-guard]").length === 3 && d.querySelectorAll("#channel-panel [data-guard]").length === 3 && $("channel-heading").textContent === "MINE", $("channel-heading").textContent);
-check("one that is set but stopped elsewhere keeps its tick, in grey, and says so in its own name", ["wake_bots", "create_tasks"].every((x) => idle(x).checked && idle(x).matches(".idle") && idle(x).closest("label").textContent.includes("現在沒有作用")) && idle("wake_bots").closest("label").textContent.includes("bot 的主人關掉了") && idle("create_tasks").closest("label").textContent.includes("不能叫醒其他 bot"), page.textContent);
+line("a1").click(); await wait(); $("bot-tab-rights").click();
+check("its three switches for a channel are with the others, the open channel's unfolded and marked", $("bot-title").textContent === "MINE" && !d.querySelector("#channel-panel [data-guard]") && row("ch1").open && row("ch1").querySelectorAll("[data-guard]").length === 3 && row("ch1").querySelector("summary").textContent.includes("目前") && each().querySelectorAll("details").length === 1, each().innerHTML);
+check("its line says what it can't do there", row("ch1").querySelector("summary").textContent.includes("不能：叫醒其他 bot、交任務給其他 bot"), row("ch1").textContent);
+check("one that is set but stopped elsewhere keeps its tick, in grey, and says so in its own name", ["wake_bots", "create_tasks"].every((x) => idle(x).checked && idle(x).matches(".idle") && idle(x).closest("label").textContent.includes("現在沒有作用")) && idle("wake_bots").closest("label").textContent.includes("bot 的主人關掉了") && idle("create_tasks").closest("label").textContent.includes("不能叫醒其他 bot"), each().textContent);
 check("one that works says nothing of the kind", idle("attach_files").checked && !idle("attach_files").matches(".idle") && !idle("attach_files").closest("label").textContent.includes("沒有作用"));
-check("and that no setting was changed", page.textContent.includes("沒有被改掉"), page.textContent);
-check("what the permissions reach is under them", page.querySelector("details:not([open])")?.textContent.includes("Botdle 管不到"));
-$("channel-back").click(); check("back: on its line", d.activeElement === line("a1") && $("channel-bot").hidden && !$("channel-bots").hidden, d.activeElement?.outerHTML.slice(0, 120));
-line("a2").click(); page.querySelector("details").open = true;
-box("a2", "workspace", "attach_files", "ch1")?.focus();
-await set(box("a2", "workspace", "attach_files", "ch1"), false);
-check("for this channel only", hubCalls.at(-1)?.[1].channel_id === "ch1" && hubCalls.at(-1)[1].layer === "workspace", JSON.stringify(hubCalls.at(-1)));
-check("the keyboard stays on that switch, and what was unfolded stays so", d.activeElement === box("a2", "workspace", "attach_files", "ch1") && page.querySelector("details").open, d.activeElement?.outerHTML.slice(0, 120));
-check("the page stays, the switch is off and not called without effect, and its line says it", !page.hidden && !box("a2", "workspace", "attach_files", "ch1").checked && !box("a2", "workspace", "attach_files", "ch1").matches(".idle") && line("a2").textContent.includes("不能：傳檔案") && $("room-bots").textContent.includes("2 個 bot"), line("a2")?.textContent);
+check("and that no setting was changed", row("ch1").textContent.includes("沒有被改掉"), row("ch1").textContent);
+$("bot-sheet").close(); await wait(); check("closed: back in the list, on its line", $("channel-sheet").open && d.activeElement === line("a1") && !$("channel-bots").hidden, d.activeElement?.outerHTML.slice(0, 120));
+T.channel_members.push({ id: "m3", kind: "agent", agent_id: "a2", channel_id: "ch2" });
+line("a2").click(); await wait(); $("bot-tab-rights").click(); more().open = true;
+check("the other channels it is in are there too, folded", [...each().querySelectorAll("details")].map((x) => `${x.dataset.row} ${x.open}`).join() === "ch1 true,ch2 false", each().innerHTML);
+row("ch1").open = false; row("ch2").open = true;
+box("a2", "workspace", "attach_files", "ch2").focus();
+await set(box("a2", "workspace", "attach_files", "ch2"), false);
+check("for this channel only", hubCalls.at(-1)?.[1].channel_id === "ch2" && hubCalls.at(-1)[1].layer === "workspace", JSON.stringify(hubCalls.at(-1)));
+check("the keyboard stays on that switch, and what was unfolded or folded stays so", d.activeElement === box("a2", "workspace", "attach_files", "ch2") && more().open && row("ch2").open && !row("ch1").open, d.activeElement?.outerHTML.slice(0, 120));
+await set(box("a2", "workspace", "attach_files", "ch2"), true); await set(box("a2", "workspace", "attach_files", "ch1"), false);
+check("the switch is off and not called without effect, and its lines say it", !box("a2", "workspace", "attach_files", "ch1").checked && !box("a2", "workspace", "attach_files", "ch1").matches(".idle") && row("ch1").querySelector("summary").textContent.includes("不能：傳檔案") && !row("ch2").querySelector("summary").textContent.includes("不能") && line("a2").textContent.includes("不能：傳檔案") && $("room-bots").textContent.includes("2 個 bot"), line("a2")?.textContent);
+$("bot-sheet").close();
 $("channel-sheet").close(); await bot("jobs");
 check("off in one channel only: on the first page and with a dot as well", dot() && state().includes("在 #general 另外關掉了：傳檔案") && !state().includes("件事現在不能做"), state());
-check("the bot's page names the channel; its own boxes stay ticked", text().includes("在 #general 另外關掉了：傳檔案") && box("a2", "workspace", "attach_files")?.checked === true
+check("the page of permissions names the channel; the boxes for all channels stay ticked", row("ch1").querySelector("summary").textContent.includes("不能：傳檔案") && box("a2", "workspace", "attach_files")?.checked === true
   && !box("a2", "workspace", "attach_files").closest("tr").textContent.includes("已關掉"), text());
+
+T.workspace_members[0].role = "member"; w.dispatchEvent(new w.Event("focus")); await wait(400); await bot("jobs");
+check("a plain member reads what is off in one channel, without its switches", $("bot-page-rights").textContent.includes("在 #general 另外關掉了：傳檔案") && !each() && !box("a2", "workspace", "attach_files", "ch1"), $("bot-page-rights").textContent);
 
 owner = ME; T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "owner" }];
 authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);

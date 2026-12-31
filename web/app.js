@@ -560,7 +560,7 @@ const addItButton = (agent, more, pane = S) => el("button", { type: "button", cl
   now(true);
   if (await addBot(agent.id, pane.channelId)) joinedAt = Date.now();
   now(false);
-} }, t("members.add.label", { handle: agent.handle }));
+} }, t("members.add.label", { handle: agent.handle, channel: channelById(pane.channelId)?.name }));
 
 // Why it ended with a bot without an answer: under the message, and in the list of work. sealed: what the bot's own computer said of a 🔒 one.
 function failure(state, reason, sealed) {
@@ -1633,15 +1633,11 @@ async function loadPlan() {
   try { plan = await hub("/owner/plan"); } catch { return; } // the page works without it
   if (S.session?.user.id === id) { setPlan(plan); renderPlan(); renderPlanSheet(); }
 }
-// A bot's one window, however it is reached. It opens on how the bot is; from "duty" of the
-// channel's settings it opens where that is written. here: pressed in the conversation.
-const botFrom = { here: false, settings: false };
-function openBot(id, { here = false, duty = false } = {}) {
+// A bot's one window, however it is reached. It opens on how the bot is.
+function openBot(id) {
   S.botId = id; cardWhy = S.seats = null; // both are read again
-  Object.assign(botFrom, { here, settings: duty });
   for (const x of BOT_TABS) $(`bot-page-${x}`).replaceChildren();
   botTab = "state"; renderBotSheet(); showBotTab("state"); openSheet("bot-sheet"); fromTop("bot-body");
-  if (duty) writeDuty(true);
   loadGuard(); loadSeats(id); sayHi("bot-sheet");
   if (S.channelId) loadAbout().catch((err) => { if (S.botId === id) cardWhy = err; }).then(() => { if (S.botId === id) renderBotSheet(); });
 }
@@ -1702,11 +1698,10 @@ function renderBotSheet() {
   const stops = () => !page ? [] : [...page.querySelectorAll(!row ? ".fix.update" : `[data-id="${row}"]`)].flatMap((n) => [...n.querySelectorAll(STOPS)]);
   const at = stops().indexOf(was);
   putRows($("bot-page-state"), stateRows(a, h, all, live, limits, edits));
-  const form = $("bot-page-set").querySelector("form"); // someone is writing
-  if (form) form.more?.(); else putRows($("bot-page-set"), edits ? settingRows(a, mine, owner) : []);
-  putRows($("bot-page-rights"), [S.guard ? guardSection(a) : el("p", { class: "muted small" }, t("loading"))]);
+  if (!$("bot-page-set").querySelector("form")) putRows($("bot-page-set"), edits ? settingRows(a, owner) : []); // else someone is writing
+  putRows($("bot-page-rights"), S.guard ? [guardSection(a), guardEach(a)].filter(Boolean) : [el("p", { class: "muted small" }, t("loading"))]);
   putRows($("bot-page-link"), onlyMember() ? [] : linkRows(a, live, all.length - live.length));
-  if (!page || was.isConnected) return;
+  if (!page || was.isConnected || page.contains(document.activeElement)) return;
   const now = stops(), to = (k) => now.find((n) => n.dataset.upd === k);
   // preventScroll: a redraw must not pull the sheet back to this box.
   ((kind ? to(kind) ?? to("asked") ?? now[0] : at < 0 ? null : now[at] ?? now.at(-1)) ?? $(`bot-tab-${botTab}`)).focus({ preventScroll: true });
@@ -1714,7 +1709,7 @@ function renderBotSheet() {
 const writesUsual = (a) => a.created_by === S.session.user.id || (S.workspace.owner_id === S.session.user.id && !a.created_by);
 const writesHere = () => runsWorkspace() || !!aboutHere()?.admin;
 const seatHere = (a) => S.members.find((x) => x.agent_id === a.id && x.channel_id === S.channelId);
-// Is it there, what is in the way and what to do about it; then what it is here for.
+// Is it there, what is in the way and what to do about it; then where it is and what it is there for.
 function stateRows(a, h, all, live, limits, edits) {
   const main = liveConnector(a.id), box = [];
   if (a.plan_pause) box.push(el("div", { class: "fix", "data-id": "plan" }, el("div", {}, t(PLAN_PAUSE[a.plan_pause])),
@@ -1727,22 +1722,79 @@ function stateRows(a, h, all, live, limits, edits) {
   if (S.guard?.failed) box.push(guardFailed());
   const stale = botUpdate(a);
   if (stale) box.push(updateBox(a, ...stale, edits && (a.audience !== "owner" || botOwner(a) === S.session.user.id))); // it would not hear them ask
-  box.push(dutyHere(a), factsOf(a, h, main));
+  box.push(factsOf(a, h, main));
   const ch = channelById(), m = seatHere(a);
-  if (ch && !m) box.push(el("p", { class: "help" }, t("botcard.away", { channel: ch.name })));
-  if (m && ch && !ch.archived_at) box.push(el("button", { type: "button", class: "primary wide mention-bot", "data-id": "mention", onclick: () => { closeSheet("bot-sheet"); mention(a.handle); } }, t("search.mention")));
+  if (m && ch && !ch.archived_at) box.push(el("button", { type: "button", class: "primary wide mention-bot", "data-id": "mention", onclick: () => { closeSheet("bot-sheet"); closeSheet("channel-sheet"); mention(a.handle); } }, t("search.mention")));
+  box.push(channelsOf(a));
   return box;
 }
-// What it does in the open channel: the sentence written for this channel, else its
-// owner's. The same text the channel's roster has.
-function dutyHere(a) {
-  const ch = channelById(), m = seatHere(a), duty = m?.duty || a.duty;
-  const here = m && writesHere(), may = !ch?.archived_at && (here || (writesUsual(a) && !m?.duty));
-  return el("div", { class: "section duty-here", "data-id": "duty" }, el("h3", {}, m && ch ? [t("botcard.here", { channel: ch.name }), ...[pausedPill(ch)].flat()] : t("duty.title")),
-    el("p", { class: duty ? "duty" : "unset" }, duty || t("duty.none")),
-    duty ? el("p", { class: "help" }, t(m?.duty ? "botcard.by.channel" : "botcard.by.owner")) : m && aboutHere() && !may && !ch.archived_at ? el("p", { class: "help" }, t("botcard.none.who")) : null,
-    m?.duty && a.duty && m.duty !== a.duty ? el("p", { class: "help" }, t("duty.default", { duty: a.duty })) : null,
-    may ? el("button", { type: "button", class: "small-btn write-duty", onclick: () => writeDuty() }, t(duty ? "botcard.edit" : "duty.write")) : null);
+// A section that is drawn again in place: what is open or half-written in it stays.
+function steadyBox(id, kids) {
+  const box = document.querySelector(`#bot-body [data-id="${id}"]`) ?? el("div", { class: "section", "data-id": id });
+  fill(box, kids);
+  return box;
+}
+const openFirst = (list) => [...list].sort((x, y) => (y.id === S.channelId) - (x.id === S.channelId));
+const channelTitle = (c) => [hashName(c), pausedPill(c), c.id === S.channelId && [" ", el("span", { class: "pill you" }, t("seats.here"))]].flat().filter(Boolean);
+const managesThe = (c) => !onlyMember() || S.manages.has(c.id); // as private.is_channel_manager
+// What it usually does, then the channels it is in and what it does in each. Only who may change a thing has something to press.
+function channelsOf(a) {
+  const seats = S.seats?.id === a.id ? S.seats : null, says = (text, none) => el("span", { class: text ? "" : "unset" }, text || none);
+  const row = (key, head, body) => body.length ? foldRow(key, head, body) : el("div", { class: "member", "data-row": key }, head);
+  const box = [el("div", { class: "rows", "data-row": "usual box" }, row("usual", titled(t("duty.usual.title"), says(a.duty, t("duty.none"))), writesUsual(a) ? [dutyForm(a, null, a.duty, t("duty.usual.help"))] : [])),
+    el("h3", { "data-row": "title" }, t("seats.title"))];
+  if (seats?.failed) box.push(el("p", { class: "help", "data-row": "failed" }, t("seats.failed", { why: friendly(seats.failed) })));
+  if (!seats?.channels) { if (!seats) box.push(el("p", { class: "muted small", "data-row": "loading" }, t("loading"))); return steadyBox(`channels ${a.id}`, box); }
+  const inside = openFirst(S.channels.filter((c) => seats.channels.has(c.id)));
+  // Who is in a 🔒 channel is signed on a device that has its key; a bot in one can't be in others.
+  const others = openFirst(S.channels.filter((c) => !seats.channels.has(c.id) && managesThe(c) && (isLocked(c.id) || !inside.some((x) => isLocked(x.id)))));
+  const rows = inside.map((c) => {
+    const duty = seats.duties.get(c.id), locked = isLocked(c.id), out = managesThe(c) && !locked && outButton(a, c);
+    return row(c.id, titled(channelTitle(c), says(duty, t("duty.same"))), [runsWorkspace() ? dutyForm(a, c, duty, t("duty.same.help"), out) : out, managesThe(c) && locked && el("p", { class: "help" }, t("seats.locked"))].filter(Boolean));
+  });
+  if (others.length) rows.push(foldRow("add", [el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("seats.add"))], others.map((c) => {
+    const no = isLocked(c.id) ? "seats.locked" : isPaused(c) ? "seats.paused" : null, why = no && `seat-no-${c.id}`;
+    return el("div", { class: "member", "data-row": c.id }, titled(channelTitle(c), ...no ? [el("span", { id: why }, t(no))] : []),
+      !isLocked(c.id) && el("button", { type: "button", class: "small-btn add-seat", "aria-label": t("members.add.label", { handle: a.handle, channel: c.name }), disabled: !!no, "aria-describedby": why, onclick: async () => { if (await addBot(a.id, c.id)) loadSeats(a.id); } }, t("members.add")));
+  })));
+  if (!inside.length) box.push(el("p", { class: "muted small", "data-row": "none" }, t("seats.none")));
+  if (rows.length) box.push(el("div", { class: "rows", "data-row": "rows" }, rows));
+  if (onlyMember()) box.push(el("p", { class: "help", "data-row": "yours" }, t("seats.yours")));
+  return steadyBox(`channels ${a.id}`, box);
+}
+const outButton = (a, c) => el("button", { type: "button", class: "small-btn remove-bot", onclick: async () => { if (await removeBot(S.seats?.rows?.get(c.id), a, c)) loadSeats(a.id); } }, t("members.remove.here"));
+// One sentence: the usual one (c: null), which the bot's owner writes, or the one of a channel, which the workspace's owner and admins write.
+function dutyForm(a, c, value, help, out) {
+  const id = `duty-help-${c?.id ?? "usual"}`, box = el("textarea", { rows: 2, maxlength: 120, "aria-label": c ? t("botcard.here", { channel: c.name }) : t("duty.usual.title"), "aria-describedby": id }, value ?? "");
+  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary small-btn" }, t("brief.save"));
+  const form = el("form", { class: "duty-form" }, box, el("p", { class: "help", id }, help, " ", t("duty.unchecked")), msg, el("div", { class: "row" }, out, save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (save.disabled) return;
+    const sent = box.value;
+    save.disabled = true; msg.textContent = "";
+    try {
+      if (sent.trim() !== box.defaultValue.trim()) {
+        const { duty } = await hub(c ? `/owner/channels/${c.id}/bots/${a.id}/duty` : `/owner/agents/${a.id}/duty`, { duty: sent });
+        if (!c) for (const x of S.agents) { if (x.id === a.id) x.duty = duty; }
+        else {
+          if (S.seats?.id === a.id) S.seats.duties?.set(c.id, duty);
+          for (const x of S.members) if (x.agent_id === a.id && x.channel_id === c.id) x.duty = duty;
+        }
+        box.defaultValue = duty ?? "";
+        toast(t("duty.saved", { handle: a.handle })); refreshSoon(true);
+        if (c && S.botId === a.id) loadSeats(a.id); // and not what a read from before it still brings
+      }
+      if (box.value === sent) { // else more was typed since
+        const fold = form.closest("details"), had = form.contains(document.activeElement) || document.activeElement === document.body;
+        box.value = box.defaultValue;
+        if (fold) fold.open = false;
+        if (had) fold?.querySelector("summary").focus({ preventScroll: true });
+      }
+    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
+    save.disabled = false; renderBotSheet();
+  });
+  return form;
 }
 // What the connection tells, then what the hub knows of it in this channel.
 function factsOf(a, h, main) {
@@ -1765,15 +1817,14 @@ function factsOf(a, h, main) {
   return el("ul", { class: "facts", "data-id": "facts" }, list.map((x) => el("li", {}, x)));
 }
 // Rows to press for what is written or drawn, switches for the rest.
-function settingRows(a, mine, owner) {
+function settingRows(a, owner) {
   // These buttons stay the same elements (putRows), so what they open is looked up when pressed.
   const asNow = (open) => () => { const now = S.agents.find((x) => x.id === a.id); if (now) open(now); };
   const row = (cls, open, label, value, more = {}) => el("button", { type: "button", class: cls, ...more, onclick: asNow(open) }, el("span", {}, label), value, icon("next"));
   const box = [el("div", { class: "set-rows", "data-id": `rows ${a.id}` }, row("rename", renameBot, t("rename"), el("span", { class: "now" }, a.display_name)),
     // Its own picture covers the built-in face: another one of those would not be seen.
     a.icon ? null : row("dress-open", dressBot, t("face.change")),
-    iconPlan() ? row("change-icon", openIcon, t("icon.change"), null, { "aria-haspopup": "dialog" }) : null,
-    row("write-duty", () => writeDuty(false), t("duty.title"), el("span", { class: a.duty ? "now" : "now unset" }, a.duty || t("duty.none"))))];
+    iconPlan() ? row("change-icon", openIcon, t("icon.change"), null, { "aria-haspopup": "dialog" }) : null)];
   if (hearsSome(a) && botOwner(a) === S.session.user.id) box.push(el("div", { class: "section", "data-id": `audience ${a.id}` }, audienceSetting(a)));
   if (owner) box.push(el("div", { class: "section", "data-id": `people ${a.id}` }, humanOnlySetting(a)));
   return box;
@@ -1793,68 +1844,6 @@ function linkRows(a, live, revoked) {
     live.length ? live.map((c) => el("button", { class: "danger revoke", type: "button", onclick: () => revoke(c, a) }, t("bot.revoke"), live.length > 1 ? ` ${id(c)}` : null))
       : el("button", { class: "danger", type: "button", onclick: () => deleteBot(a) }, t("bot.delete"))));
   return box;
-}
-// What it is there for, in the one place it is written: the usual sentence, which its owner
-// writes, and the one of a channel, which the workspace's owner and admins write.
-// atChannel: begin with the open channel's.
-function writeDuty(atChannel = botFrom.here || !!seatHere(S.agents.find((x) => x.id === S.botId) ?? {})?.duty) {
-  const a = S.agents.find((x) => x.id === S.botId), from = botTab, page = $("bot-page-set");
-  if (!a) return;
-  const open = page.querySelector("form.duties"); // half-written, and left for another page
-  if (open) { showBotTab("set"); return open.querySelector("textarea").focus(); }
-  page.querySelector("form")?.remove(); // one thing at a time
-  const mine = writesUsual(a), boss = writesHere(), ch = channelById(), m = seatHere(a), fields = [];
-  const field = (label, value, path, keep, none, help) => {
-    const box = el("textarea", { rows: 2, maxlength: 120, "aria-describedby": help && `duty-help-${fields.length}` }), tag = el("span", { class: "unset" }, none);
-    const show = () => { tag.hidden = !!box.value; };
-    box.value = value ?? ""; box.addEventListener("input", show); show();
-    fields.push({ box, path, keep, was: box.value });
-    return [el("label", { class: "field" }, el("span", {}, label, " ", tag), box), help && el("p", { class: "help", id: `duty-help-${fields.length - 1}` }, help)];
-  };
-  const read = (label, text) => el("p", { class: "duty-read" }, el("span", { class: "muted small" }, label), " ", text ? el("span", {}, text) : el("span", { class: "unset" }, t("duty.unset")));
-  const channel = (c, value, help) => field(t("duty.in", { channel: c.name }), value, `/owner/channels/${c.id}/bots/${a.id}/duty`, (duty) => {
-    for (const x of S.members) if (x.agent_id === a.id && x.channel_id === c.id) x.duty = duty;
-    if (S.seats?.id === a.id) S.seats.duties.set(c.id, duty);
-  }, t("duty.same"), help);
-  const usual = mine ? field(t("duty.usual"), a.duty, `/owner/agents/${a.id}/duty`, (duty) => { for (const x of S.agents) if (x.id === a.id) x.duty = duty; }, t("duty.unset"), t("duty.usual.help"))
-    : read(t("duty.usual"), a.duty);
-  const usualBox = fields[0]?.box;
-  const here = !m || !ch || ch.archived_at ? null : boss ? channel(ch, m.duty, t("duty.in.help")) : m.duty ? read(t("duty.in", { channel: ch.name }), m.duty) : null;
-  const hereBox = fields.at(-1)?.box, others = el("div", {});
-  const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary" }, t("brief.save"));
-  const done = () => {
-    form.remove();
-    if (botFrom.settings) return closeSheet("bot-sheet");
-    backInBot(from, ".write-duty");
-  };
-  const form = el("form", { class: "duties" }, el("h3", {}, t("duty.title")), usual, here, others, el("p", { class: "help" }, t("duty.unchecked")), msg,
-    el("div", { class: "row" }, el("button", { type: "button", onclick: done }, t("cancel")), save));
-  // The channels it is in besides, once they are read.
-  form.more = () => {
-    if (!boss || others.firstChild || S.seats?.id !== a.id) return;
-    if (S.seats.failed) return others.append(el("p", { class: "help" }, t("duty.others.failed", { why: friendly(S.seats.failed) })));
-    const more = S.channels.filter((c) => S.seats.channels.has(c.id) && !(here && c.id === ch.id));
-    if (more.length) others.append(el("details", {}, el("summary", {}, t("duty.others", { n: more.length })), more.flatMap((c) => channel(c, S.seats.duties.get(c.id)))));
-    save.hidden = !fields.length; // only to read: someone else's bot that is in no channel
-  };
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    save.disabled = true; msg.textContent = "";
-    const changed = fields.filter((f) => f.box.value.trim() !== f.was.trim());
-    try {
-      for (const f of changed) {
-        const sent = f.box.value, { duty } = await hub(f.path, { duty: sent });
-        f.keep(duty); f.was = sent; // more may be typed since
-      }
-      if (changed.length) toast(t("duty.saved", { handle: a.handle }));
-      if (form.isConnected) done();
-    } catch (err) { msg.textContent = t("save.failed", { why: friendly(err) }); }
-    if (changed.length) refreshSoon(true); // also when only some were taken
-    save.disabled = false;
-  });
-  save.hidden = !fields.length;
-  page.prepend(form); form.more(); showBotTab("set");
-  ((atChannel ? hereBox : usualBox) ?? fields[0]?.box ?? save).focus();
 }
 // The name people see. The @handle stays, so old mentions and connections keep working.
 function renameBot(a) {
@@ -2213,9 +2202,9 @@ async function saveMe(e) {
 // ---- pressing a bot in the conversation ----
 // A button that opens its window. In the middle of a sentence it is a span, so that the
 // words around it still wrap and can be selected.
-const pressBot = (a, cls, ...kids) => el("button", { type: "button", class: cls, "aria-haspopup": "dialog", title: t("botcard.open", { name: a.display_name }), onclick: () => openBot(a.id, { here: true }) }, kids);
-const atBot = (a, text) => el("span", { class: "at-bot", role: "button", tabindex: "0", "aria-haspopup": "dialog", title: t("botcard.open", { name: a.display_name }), onclick: () => openBot(a.id, { here: true }),
-  onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBot(a.id, { here: true }); } } }, text);
+const pressBot = (a, cls, ...kids) => el("button", { type: "button", class: cls, "aria-haspopup": "dialog", title: t("botcard.open", { name: a.display_name }), onclick: () => openBot(a.id) }, kids);
+const atBot = (a, text) => el("span", { class: "at-bot", role: "button", tabindex: "0", "aria-haspopup": "dialog", title: t("botcard.open", { name: a.display_name }), onclick: () => openBot(a.id),
+  onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBot(a.id); } } }, text);
 // Only the workspace owner may change it; the hub checks again.
 function humanOnlySetting(a) {
   const inp = el("input", { type: "checkbox", class: "human-only", checked: a.human_only });
@@ -2329,7 +2318,23 @@ function guardSection(a) {
         return el("tr", {}, el("th", { scope: "row" }, t(`guard.${action}`), why ? el("span", { class: "why" }, t(why)) : el("span", { class: "help" }, t("guard.can"))),
           layers.map((l) => el("td", {}, el("label", {}, guardBox(a, l, null, action, may[l], { "aria-label": t("guard.box", { what: t(`guard.${action}`), who: t(`guard.${l}`) }) })))));
       }))),
-    guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardLine("guard.claim"), more);
+    !may.workspace && guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardLine("guard.claim"), more);
+}
+// What an owner or admin of the workspace allows it in one channel only; the others read above what was taken away there.
+function guardEach(a) {
+  if (S.guard.failed || !isAdmin()) return null;
+  const id = `each ${a.id}`, seats = S.seats?.id === a.id ? S.seats : null, fresh = !document.querySelector(`#bot-body [data-id="${id}"]`);
+  const inside = (c) => c.id === S.channelId ? seatHere(a) || seats?.channels?.has(c.id) : seats?.channels?.has(c.id);
+  const list = openFirst(S.channels.filter((c) => (inside(c) && !isLocked(c.id)) || blocksOf(a).some((b) => b.channel_id === c.id)));
+  return steadyBox(id, [el("h3", { "data-row": "title" }, t("guard.each.title")),
+    !seats ? el("p", { class: "muted small", "data-row": "loading" }, t("loading")) : seats.failed && el("p", { class: "help", "data-row": "failed" }, t("seats.failed", { why: friendly(seats.failed) })),
+    seats?.channels && !list.length && el("p", { class: "muted small", "data-row": "none" }, t("seats.none")),
+    list.length > 0 && el("div", { class: "rows", "data-row": "rows" }, list.map((c) => {
+      const no = GUARDED.filter((x) => cannot(a, x, c.id)).map((x) => t(`guard.${x}`));
+      const row = foldRow(c.id, titled(channelTitle(c), ...no.length ? [t("guard.no", { what: no.join(t("list.comma")) })] : []), guardRows(a, c.id, true));
+      if (fresh && c.id === S.channelId) row.open = true;
+      return row;
+    }))]);
 }
 // The newest connector for install.sh, git and a fresh download is the one on
 // main. If it can't be read, they get no update hint.
@@ -2425,15 +2430,17 @@ function askedFor(a, version) {
   return x?.version === version && Number.isFinite(x.at) ? x : null;
 }
 // The channels the bot is in, for where to ask it, and what was written there of what it does.
+let seatsRead = 0;
 async function loadSeats(id) {
+  const run = ++seatsRead;
   try {
-    const rows = await sb.from("channel_members").select("channel_id,agent_id,duty").eq("workspace_id", S.workspace.id).eq("agent_id", id).then(must);
-    if (S.botId !== id) return; // another bot was opened meanwhile
-    S.seats = { id, channels: new Set(rows.map((r) => r.channel_id)), duties: new Map(rows.map((r) => [r.channel_id, r.duty])) };
+    const rows = await sb.from("channel_members").select("id,channel_id,agent_id,duty").eq("workspace_id", S.workspace.id).eq("agent_id", id).then(must);
+    if (S.botId !== id || run !== seatsRead) return; // another bot was opened meanwhile, or it is read again
+    S.seats = { id, channels: new Set(rows.map((r) => r.channel_id)), duties: new Map(rows.map((r) => [r.channel_id, r.duty])), rows: new Map(rows.map((r) => [r.channel_id, r])) };
   } catch (e) { // not known, which is not the same as in none
     console.error(e);
-    if (S.botId !== id) return;
-    S.seats = { id, failed: e };
+    if (S.botId !== id || run !== seatsRead) return;
+    S.seats = { ...S.seats, id, failed: e }; // what was read before stays, and what is typed in it
   }
   renderBotSheet();
 }
@@ -2629,6 +2636,7 @@ function rosterLines(r) {
 // Drawn again in place, as the news comes in: what says the same, and a row that
 // is being typed in, stays the very element it was; a row that was opened stays
 // open, and the keyboard stays where it is.
+const halfWritten = (n) => [...n.querySelectorAll(".duty-form textarea")].some((x) => x.value !== x.defaultValue);
 const typingIn = (n) => n.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]), textarea");
 function asItStands(n) { // what it says, with what is ticked and filled in
   const copy = unstyled(n), now = n.querySelectorAll("input");
@@ -2643,7 +2651,9 @@ function fill(box, kids) {
     if (was?.tagName !== kid.tagName || was.dataset.row !== kid.dataset.row) return kid;
     if (kid.matches(".rows, #channel-limits, section") && was.className === kid.className) { fill(was, [...kid.children]); return was; }
     if (was.open) kid.open = true;
-    return (typingIn(was) && !isArchived()) || asItStands(was).isEqualNode(asItStands(kid)) ? was : kid;
+    if (!halfWritten(was) && !(typingIn(was) && !(isArchived() && $("channel-sheet").contains(box)))) return asItStands(was).isEqualNode(asItStands(kid)) ? was : kid;
+    if (kid.matches("details")) was.firstChild.replaceChildren(...kid.firstChild.childNodes); // the row says the news, over what is being typed
+    return was;
   });
   const stays = new Set(next);
   // A browser says "change" of a field that goes while it is typed in: half a word is not to be sent.
@@ -2652,7 +2662,7 @@ function fill(box, kids) {
   next.forEach((x, i) => { if (box.children[i] !== x) box.insertBefore(x, box.children[i] ?? null); });
   if (!at || at.isConnected) return;
   const all = [...box.querySelectorAll("summary, button, input")].filter((x) => !x.disabled);
-  (all.find((x) => spotOf(x) === spot) ?? all.find((x) => row && x.closest("[data-row]")?.dataset.row === row) ?? all.findLast((x) => x.matches("summary, .rows > button")) ?? $($("channel-main").contains(box) ? "channel-heading" : "channel-sheet-title")).focus({ preventScroll: true });
+  (all.find((x) => spotOf(x) === spot) ?? all.find((x) => row && x.closest("[data-row]")?.dataset.row === row) ?? all.findLast((x) => x.matches("summary, .rows > button")) ?? $($("bot-sheet").contains(box) ? `bot-tab-${botTab}` : $("channel-main").contains(box) ? "channel-heading" : "channel-sheet-title")).focus({ preventScroll: true });
 }
 const foldRow = (key, head, ...body) => el("details", { "data-row": key }, el("summary", {}, head), el("div", { class: "fold-body" }, body.flat()));
 // What a button does is for the channel it was drawn for: of another channel's, nothing stays, however alike it looks.
@@ -2664,10 +2674,10 @@ function panelFor(ch) {
 let aboutWhy = null; // why the brief and the roster could not be read
 const notYet = () => aboutWhy ? t("about.failed", { why: friendly(aboutWhy) }) : t("loading");
 // ---- its pages ----
-// On the left is a row for each kind, with how it stands; pressing one opens its page. A bot has one of its own behind
-// the list, and so has adding one. On a phone the pages stand one below the other, as one: only those two are apart there.
-const room = { page: "bots", bot: null, scroll: 0 };
-const UNDER = { bot: "bots", add: "bots" }; // the page they are reached from
+// On the left is a row for each kind, with how it stands; pressing one opens its page. Adding a bot has one
+// of its own behind the list. On a phone the pages stand one below the other, as one: only that one is apart there.
+const room = { page: "bots", scroll: 0 };
+const UNDER = { add: "bots" }; // the page they are reached from
 const ROOM_TITLE = { bots: "members.in", add: "members.join", people: "members.in", brief: "brief.title", limits: "limits.title", manage: "channel.manage" };
 const joinable = (ch) => managesChannel() && !ch.archived_at ? S.agents.filter((a) => !botsHere().includes(a)) : [];
 const roomGuard = (ch) => !ch.archived_at && S.guard && !S.guard.failed;
@@ -2726,9 +2736,9 @@ function renderRoom(ch) {
   renderChannelBots(ch); drawRoomRows(ch);
   if (!ch) return;
   const there = roomRows(ch).map(([id]) => id), had = $("channel-main").contains(document.activeElement) || document.activeElement === document.body;
-  const gone = room.page === "bot" ? !botsHere().some((a) => a.id === room.bot) : room.page === "add" && !joinable(ch).length;
+  const gone = room.page === "add" && !joinable(ch).length;
   if (gone || !there.includes(roomTop())) {
-    room.page = there.includes(roomTop()) ? roomTop() : there[0]; room.bot = null;
+    room.page = there.includes(roomTop()) ? roomTop() : there[0];
     drawRoomRows(ch); drawRoomPage(ch); $("channel-panel").scrollTop = 0;
     if (had && $("channel-sheet").open) $("channel-heading").focus({ preventScroll: true });
     return keepSteps();
@@ -2742,24 +2752,24 @@ function drawRoomPage(ch) {
   fill($("channel-push-page"), flat && there.includes("push") ? [el("div", { class: "rows", "data-row": "rows" }, el("div", { id: "channel-push", "data-row": "push" }, S.push.muteRow(ch)))] : []);
   $("channel-sheet").classList.toggle("flat", flat);
   put($("channel-sheet-title"), hashName(ch));
-  put($("channel-heading"), page === "bot" ? S.agents.find((a) => a.id === room.bot)?.display_name ?? "" : flat ? hashName(ch) : t(ROOM_TITLE[page]));
+  put($("channel-heading"), flat ? hashName(ch) : t(ROOM_TITLE[page]));
   put($("channel-crumb"), el("span", { class: "crumb-room" }, hashName(ch), up && " › "), up && t(ROOM_TITLE[up]));
   $("channel-sheet").classList.toggle("under", !!up);
 }
-function showRoom(page, { bot = null, focus = true } = {}) {
+function showRoom(page, { focus = true } = {}) {
   const list = $("channel-panel"), ch = channelById();
   if (UNDER[page] && room.page === UNDER[page]) room.scroll = list.scrollTop;
-  Object.assign(room, { page, bot });
+  room.page = page;
   renderRoom(ch); list.scrollTop = 0;
   if (focus && (narrow.matches || UNDER[page])) $("channel-heading").focus(); // what was pressed is out of sight now
   keepSteps();
 }
 // One step back, to the row that was pressed.
 function backInRoom() {
-  const { page, bot } = room, up = UNDER[page];
+  const { page } = room, up = UNDER[page];
   if (!up) return closeSheet("channel-sheet");
-  Object.assign(room, { page: up, bot: null }); renderRoom(channelById()); $("channel-panel").scrollTop = room.scroll;
-  ([...$("channel-bots").querySelectorAll("[data-row]")].find((x) => x.dataset.row === (page === "bot" ? bot : page) && x.matches("button")) ?? $("channel-heading")).focus();
+  room.page = up; renderRoom(channelById()); $("channel-panel").scrollTop = room.scroll;
+  ([...$("channel-bots").querySelectorAll("[data-row]")].find((x) => x.dataset.row === page && x.matches("button")) ?? $("channel-heading")).focus();
   keepSteps();
 }
 async function openRoom(page = null) {
@@ -2767,7 +2777,7 @@ async function openRoom(page = null) {
   if (!ch) return;
   for (const x of $("channel-panel").querySelectorAll("details")) x.open = false;
   aboutWhy = null; unfolded.clear();
-  Object.assign(room, { page: isLocked(ch.id) ? "people" : "bots", bot: null, scroll: 0 });
+  Object.assign(room, { page: isLocked(ch.id) ? "people" : "bots", scroll: 0 });
   renderChannelHead(); openSheet("channel-sheet"); $("channel-panel").scrollTop = $("channel-side-body").scrollTop = 0;
   if (page) showRoom(page);
   else { if (narrow.matches) $("channel-heading").focus(); keepSteps(); }
@@ -2803,19 +2813,19 @@ function roomPopped() {
   }
   keepSteps(); // also after the browser's forward button
 }
-// Each bot is one row, with what keeps it from working in words; the rest is on its page.
+// Each bot is one row, with what keeps it from working in words; the rest is in its window.
 const whoText = (a, h, ...more) => [face(a.handle, h), el("span", { class: "row-text" }, el("span", {}, el("b", {}, a.display_name), " ", el("span", { class: "muted" }, `@${a.handle}`)), more)];
 const stateText = (h) => el("span", { class: h.cls === "bad" ? "bad" : "" }, h.label);
 const rowNext = (attrs, ...kids) => el("button", { type: "button", ...attrs }, kids, icon("next"));
 const titled = (title, ...says) => el("span", { class: "row-text" }, el("b", {}, title), says.map((x) => el("span", {}, x)));
 function renderChannelBots(ch) {
-  const boxes = [$("channel-bots"), $("channel-add"), $("channel-bot")];
+  const boxes = [$("channel-bots"), $("channel-add")];
   if (!ch || isLocked(ch.id)) return boxes.forEach((x) => fill(x, [])); // there it is who has the key: #channel-people
   const inBots = botsHere(), others = joinable(ch), paused = isPaused(ch);
   const seat = (a) => S.members.find((x) => x.agent_id === a.id && x.channel_id === S.channelId) ?? S.members.find((x) => x.agent_id === a.id);
   const flagsOf = (a, no) => { const all = [a.human_only && el("span", { class: "pill only" }, t("bot.humanonly")), planPill(a),
     no.length > 0 && el("span", { class: "pill warn" }, t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }))].filter(Boolean); return all.length > 0 && el("span", { class: "flags" }, all); };
-  const row = (a) => { const h = botHealth(a); return rowNext({ "data-row": a.id, onclick: () => showRoom("bot", { bot: a.id }) },
+  const row = (a) => { const h = botHealth(a); return rowNext({ "data-row": a.id, "aria-haspopup": "dialog", onclick: () => openBot(a.id) },
     whoText(a, h, el("span", { class: "row-sub" }, stateText(h), " · ", seat(a)?.duty || a.duty || t("duty.none")), flagsOf(a, cantDo(ch, a)))); };
   const human = (p) => el("div", { class: "member", "data-row": p.user_id }, el("span", { class: "person", "aria-hidden": "true" }, personLetter(p.user_id)),
     el("span", { class: "row-text" }, el("span", {}, el("b", {}, p.display_name || personName(p.user_id)), isMe(p.user_id) && p.display_name && [" ", el("span", { class: "muted" }, t("you"))])), p.role !== "member" && el("span", { class: "pill" }, roleName(p.role)));
@@ -2826,23 +2836,7 @@ function renderChannelBots(ch) {
       el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("members.join")), el("span", { class: "muted small" }, paused ? t("limits.paused") : t("members.join.n", { n: others.length }))))]);
   fill($("channel-add"), [paused && others.length > 0 && el("p", { class: "help", id: "others-paused" }, t("paused.nobots")), others.length > 0 && el("div", { class: "rows", "data-row": "rows" }, others.map((a) => { const h = botHealth(a);
     return el("div", { class: "member", "data-row": a.id }, whoText(a, h, el("span", { class: "row-sub" }, h.label)),
-      el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle }), disabled: paused, "aria-describedby": paused && "others-paused", onclick: () => addBot(a.id) }, t("members.add"))); }))]);
-  const a = inBots.find((x) => x.id === room.bot);
-  fill($("channel-bot"), a ? botPage(ch, a, seat(a), flagsOf(a, [])) : []);
-}
-// A bot in this channel: what it may do, what it is for, what the hub knows of it, and taking it out.
-function botPage(ch, a, m, flags) {
-  const h = botHealth(a), about = aboutHere(), r = about?.roster.find((x) => x.agent_id === a.id), duty = m?.duty || (a.duty && t("duty.default", { duty: a.duty }));
-  const part = (id, title, ...kids) => el("section", { "data-row": id }, el("h3", {}, title), kids);
-  return [el("div", { class: "member", "data-row": "who" }, whoText(a, h, el("span", { class: "row-sub" }, stateText(h)), flags)),
-    ch.archived_at || !S.guard ? null : S.guard.failed ? part("guard", t("guard.channel.title"), guardFailed())
-      : part("guard", t("guard.channel.title"), guardRows(a, ch.id, isAdmin()), el("details", { "data-row": "about" }, el("summary", {}, t("guard.about")), el("div", { class: "fold-body" }, guardLine("guard.claim"), guardMore()))),
-    !r ? !about && el("p", { class: "muted small" }, notYet()) : [
-      about.admin && !ch.archived_at ? part("duty", t("duty.title"), el("div", { class: "rows" }, rowNext({ "data-duty": a.id, "aria-haspopup": "dialog", onclick: () => openBot(a.id, { duty: true }) }, titled(duty || t("duty.none"), t("duty.claim")))))
-        : r.duty && part("duty", t("duty.title"), el("div", { class: "rows" }, el("div", { class: "member" }, titled(r.duty.text, t("duty.claim"))))),
-      part("known", t("roster.known"), el("p", { class: "help" }, rosterLines(r).join(" · ")))],
-    managesChannel() && !ch.archived_at && m && el("div", { class: "rows", "data-row": "out" }, rowNext({ class: "remove-bot", "data-seat": m.id, onclick: () => removeBot(m, a) }, titled(t("members.remove.here"), t("members.remove.keeps")))),
-  ].flat();
+      el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle, channel: ch.name }), disabled: paused, "aria-describedby": paused && "others-paused", onclick: () => addBot(a.id) }, t("members.add"))); }))]);
 }
 function renderChannelPanel(ch) {
   panelFor(ch);
@@ -5645,7 +5639,7 @@ function redraw() {
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
   const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.about, S.threadsOn,
     [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.decides, p.assignments, p.reactions, [...p.threads], p.rootGone, p.total, S.secret?.status(p.channelId)])]);
-  if (sig !== S.sig) { S.sig = sig; renderAll(); }
+  if (sig !== S.sig) { S.sig = sig; renderAll(); if (S.botId) loadSeats(S.botId); }
 }
 // Read again, soon and one at a time. Calls that come together become one
 // read, of everything if any of them asked for that; a call during a read
@@ -7112,14 +7106,14 @@ async function addBot(agentId, channel = S.channelId) { // another may be open b
     if (error && error.code !== "23505") throw error; // 23505: it is in already, as after an answer that came too late
     added.add(`${channel} ${agentId}`);
     const a = S.agents.find((x) => x.id === agentId);
-    if (a) toast(t("members.added", { handle: a.handle }));
+    if (a) toast(t("members.added", { handle: a.handle, channel: channelById(channel)?.name }));
     refreshSoon();
     return true;
   } catch (err) { toast(t("members.add.failed", { why: friendly(err) })); refreshSoon(); } // it may have got in all the same
 }
-async function removeBot(m, a) {
-  if (!m || !await ask(t("members.remove.ask", { who: a ? `@${a.handle}` : t("members.remove.this") }), t("members.remove.text"), t("members.remove"), false)) return;
-  try { must(await sb.from("channel_members").delete().eq("id", m.id)); refreshSoon(); } catch (err) { toast(t("members.remove.failed", { why: friendly(err) })); }
+async function removeBot(m, a, c) {
+  if (!m || !await ask(t("members.remove.ask", { who: `@${a.handle}`, channel: c.name }), t("members.remove.text"), t("members.remove"), false)) return;
+  try { must(await sb.from("channel_members").delete().eq("id", m.id)); refreshSoon(); return true; } catch (err) { toast(t("members.remove.failed", { why: friendly(err) })); }
 }
 async function revoke(c, a, text = t("bot.revoke.text")) {
   if (!await ask(t("bot.revoke.ask", { handle: a.handle }), text, t("bot.revoke.yes"))) return;
@@ -9076,9 +9070,9 @@ for (const d of document.querySelectorAll("dialog.sheet")) {
   d.addEventListener("click", (e) => { if (e.target === d) closeSheet(d.id); });
 }
 $("bot-sheet").addEventListener("close", () => {
-  // The channel's settings may have been drawn anew under it.
-  if (botFrom.settings && $("channel-sheet").open) $("channel-bot").querySelector(`[data-duty="${S.botId}"]`)?.focus();
-  // So may its row in the list, which the browser then no longer finds to go back to: the keyboard is still in here, or nowhere.
+  // The list of members may have been drawn anew under it.
+  if ($("channel-sheet").open) ([...$("channel-bots").querySelectorAll("button[data-row]")].find((x) => x.dataset.row === S.botId) ?? $("channel-heading")).focus({ preventScroll: true });
+  // So may its row in the list at the side, which the browser then no longer finds to go back to: the keyboard is still in here, or nowhere.
   else if ($("bot-sheet").contains(document.activeElement) || document.activeElement === document.body) $("bots").querySelector(`[data-id="${S.botId}"] button`)?.focus({ preventScroll: true });
   S.botId = null;
 });

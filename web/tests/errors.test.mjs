@@ -175,10 +175,10 @@ check("the list of the bots says that what they may do can't be read", $("channe
 $("channel-bots").querySelector("[data-row=rows] > [data-row]").click();
 for (const lang of LANGS) {
   setLang(lang); await wait(20);
-  const text = LOCALES[lang].text, said = $("channel-bot").textContent;
+  const text = LOCALES[lang].text, said = $("bot-page-state").textContent;
   check(`${lang}: why the settings of bots can't be read, also after a change of language`, said.includes(text["guard.failed"].replace("{why}", text["err.botgone"] ?? "?")), said);
 }
-guardError = null; rosterError = new Error("bot not found");
+$("bot-sheet").close(); guardError = null; rosterError = new Error("bot not found");
 setLang("zh-Hant"); $("messages").querySelector("[aria-haspopup=dialog][title*=Orca]")?.click(); await wait(100);
 check("a refusal of the roster is said in the bot's window", $("bot-sheet").open, "not open");
 for (const lang of LANGS) {

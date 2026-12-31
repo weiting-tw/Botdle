@@ -1083,10 +1083,10 @@ details.self { display: block; } details.self > .self { margin-top: 10px; }
 .brief dt { color: var(--muted); font-size: 13px; }
 .brief dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #bot-body .small-btn { justify-self: start; }
-.duty-here .duty { font-size: 17px; line-height: 1.55; overflow-wrap: anywhere; }
 ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; overflow-wrap: anywhere; } ul.facts li::first-letter { text-transform: uppercase; }
 .conn span { display: block; overflow-wrap: anywhere; }
-.duties > div:empty { display: none; } .duties details > .field { margin-top: 14px; } .duties textarea { display: block; resize: none; scroll-margin-bottom: 84px; } .duties .help[id] { margin-top: -10px; } .duties .row { position: sticky; z-index: 1; bottom: 0; padding: 8px 0; background: var(--paper); box-shadow: 0 24px 0 var(--paper); } .duty-read { overflow-wrap: anywhere; }
+.duty-form { display: grid; gap: 10px; } .duty-form textarea { display: block; resize: none; } .duty-form .row { display: flex; align-items: center; gap: 10px; } .duty-form .row .primary { margin-left: auto; } .duty-form .error:empty { display: none; }
+#bot-body details[open] > summary .row-text b + span { display: none; } #bot-body .rows .pill { font-size: 12px; font-weight: 550; } #bot-body .fold-body > .member { min-height: 52px; } #bot-body .fold-body > .member + .member { border-top: 1px solid var(--line); }
 .switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
 .switch input { margin-top: 3px; } .switch b { display: block; }
 .member { display: flex; align-items: center; gap: 12px; min-height: 56px; }
@@ -1103,14 +1103,12 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 @media (min-width: 761px) { #channel-nav [aria-current] { background: var(--chip); } #channel-sheet .crumb-room { display: none; } #channel-sheet.under #channel-back { display: grid; } #channel-sheet.under #channel-main > .sheet-head { padding-left: 8px; } }
 #channel-panel { flex: 1; gap: 26px; padding: 4px 28px 28px; } #channel-panel > div { display: grid; gap: 10px; min-width: 0; } #channel-panel > div:is(:empty, [hidden]) { display: none; }
 #channel-panel h3 { margin: 0; font-size: 15px; } #channel-sheet:not(.flat) .flat-title { display: none; } #channel-panel p { margin: 0; }
-#channel-panel #channel-bot { gap: 26px; } #channel-bot > section { display: grid; gap: 10px; } #channel-bot > .member { min-height: 0; } #channel-bot > .member > .face { --s: 48px; }
-#channel-bot details > summary { min-height: 44px; font-size: 13px; color: var(--muted); } #channel-bot .fold-body { padding: 0; }
 #channel-brief .learn-more { margin-block: -10px; } #channel-brief .learn-more[open] { margin-bottom: 0; } #brief-edit { justify-self: start; }
 #channel-brief .brief { grid-template-columns: minmax(6em, auto) minmax(0, 1fr); gap: 10px 14px; padding: 14px; } #channel-brief dt { line-height: 1.6; }
 .rows { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; } .rows > :nth-child(n + 2) { border-top: 1px solid var(--line); }
-#channel-panel summary { display: flex; align-items: center; gap: 12px; list-style: none; } #channel-panel summary::-webkit-details-marker { display: none; }
-#channel-panel summary::after { --i: var(--next); content: ""; width: 18px; height: 18px; flex: none; margin-left: auto; background: var(--muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
-#channel-panel details[open] > summary::after { transform: rotate(-90deg); }
+:is(#channel-panel, #bot-body .rows) summary { display: flex; align-items: center; gap: 12px; list-style: none; } :is(#channel-panel, #bot-body .rows) summary::-webkit-details-marker { display: none; }
+:is(#channel-panel, #bot-body .rows) summary::after { --i: var(--next); content: ""; width: 18px; height: 18px; flex: none; margin-left: auto; background: var(--muted); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; transform: rotate(90deg); }
+:is(#channel-panel, #bot-body .rows) details[open] > summary::after { transform: rotate(-90deg); }
 .rows > details > summary, .rows > .member, .rows > button { min-height: 56px; padding: 9px 14px; } .rows :is(summary, button):focus-visible { outline-offset: -3px; }
 .rows > button { display: flex; align-items: center; gap: 12px; width: 100%; border-width: 0; border-radius: 0; background: none; font-weight: 400; text-align: left; } .rows > button > .i-next { flex: none; width: 18px; height: 18px; color: var(--muted); }
 @media (hover: hover) { .rows > details > summary:hover, .rows > button:not([aria-current]):hover { background: var(--mist); } }
@@ -1426,7 +1424,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .attachments .photo { min-width: 44px; min-height: 44px; }
   .chain summary { min-height: 38px; } .chain summary::before { inset: -3px 0; } .chain .box summary { min-height: 44px; } .chain .box summary::before { content: none; } .msg > .chain { margin-top: 7px; }
   .card summary::before { inset: -6px 0; }
-  .self > summary::before { inset: -10px 0 -12px; } #audit-list summary::before { inset: -8px 0; } #channel-panel summary::before { content: none; }
+  .self > summary::before { inset: -10px 0 -12px; } #audit-list summary::before { inset: -8px 0; } :is(#channel-panel, #bot-body .rows) summary::before { content: none; }
   .tile .x::before { inset: -4px -4px -8px -8px; } /* the corner, as far as .tile lets it show */
   #emoji-pick { padding: 4px 0; gap: 0; } #emoji-pick button { flex: 1 0 44px; height: 44px; }
   .link-btn, #search-close { min-width: 44px; }
@@ -1474,4 +1472,3 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .e2e-way .error:empty { display: none; }
 .e2e-none { display: grid; gap: 8px; justify-items: start; padding: 12px 16px; border-radius: 14px; background: var(--mist); font-size: 14px; line-height: 1.6; } .e2e-none:empty { display: none; } .e2e-none button { min-height: 44px; }
 .e2e-old { display: grid; gap: 6px; } .e2e-old[hidden] { display: none; } .e2e-old li { overflow-wrap: anywhere; }
-#channel-bot:not(:empty) { padding-top: 6px; }

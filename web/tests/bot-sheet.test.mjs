@@ -88,7 +88,7 @@ await open("coder");
 check("the face, the name and the close button share the title row", head.querySelector("#bot-face .face") && head.querySelector("#bot-title")?.textContent === "CODER" && head.querySelector(".sheet-close") && !q(".face"), head.innerHTML);
 check("the face the bot's page greets with is found there", $("bot-sheet").querySelector(".bot-hero .face") === head.querySelector(".face"));
 check("the state and the @handle are on one row", [...$("bot-state").children].map((x) => x.textContent).join("|") === "在線|@coder", $("bot-state").textContent);
-check("the buttons are one group, first in the settings", group() === page("set").firstElementChild && [...group().children].map((b) => `${b.tagName}.${b.className}`).join() === "BUTTON.rename,BUTTON.dress-open,BUTTON.write-duty", group()?.outerHTML);
+check("the buttons are one group, first in the settings", group() === page("set").firstElementChild && [...group().children].map((b) => `${b.tagName}.${b.className}`).join() === "BUTTON.rename,BUTTON.dress-open", group()?.outerHTML);
 check("the first page has the facts", page("state").querySelector(".facts").textContent.includes("最後回應"), page("state").textContent);
 check("each a row of one rounded box, 52px high", /\.set-rows \{[^}]*border-radius: 14px/.test(css) && /\.set-rows button \{[^}]*min-height: 52px/.test(css));
 check("a connected bot has its connection, and no deleting", q(".manage .conn") && !del().length, sheet.textContent);
@@ -96,7 +96,7 @@ await settle();
 check("drawn again: still one face, in the title row", $("bot-sheet").querySelectorAll(".face").length === 1 && head.querySelectorAll(".face").length === 1);
 q(".rename").click();
 check("renaming: the form comes first and the group is hidden", page("set").firstElementChild.matches("form") && /#bot-page-set:has\(form\) > :not\(form\) \{ display: none; \}/.test(css));
-q("form .row button").click();
+q(".rename-form .row button").click();
 
 check("revoking is at the very bottom of the connection, in a box of its own", q(".danger-zone") === page("link").lastElementChild && q(".danger-zone .revoke")?.textContent === "中斷連線" && !q(".manage button"), page("link").innerHTML);
 
@@ -119,10 +119,10 @@ check("while a name is half-written the other pages go on", head.querySelector("
 tab("set").click();
 check("and it is still there on coming back", q(".rename-form input")?.value === "half");
 q(".rename-form .row button").click();
-check("cancel gives the keyboard back to what opened it", !q("form") && d.activeElement === q(".rename"), d.activeElement.outerHTML);
+check("cancel gives the keyboard back to what opened it", !page("set").querySelector("form") && d.activeElement === q(".rename"), d.activeElement.outerHTML);
 T.connectors[0].self_status = null;
 q(".rename").click(); q(".rename-form input").value = "half"; await open("quiet");
-check("a half-written name does not follow to the next bot", !q("form") && $("bot-title").textContent === "QUIET", page("set").innerHTML);
+check("a half-written name does not follow to the next bot", !page("set").querySelector("form") && $("bot-title").textContent === "QUIET", page("set").innerHTML);
 // Paired anew while the page slept: it reads the old connection gone and the new one there at once.
 await open("coder"); tab("link").click();
 T.connectors.splice(0, 1, conn("k9", "a2", { last_poll_at: iso(1), version: T.connectors[0].version }), { ...T.connectors[0], status: "revoked" }); await settle();
