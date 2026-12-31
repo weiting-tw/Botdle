@@ -192,26 +192,28 @@ check("a refusal is told, and what was typed stays", form()?.querySelector(".err
 
 // --- its pages on a phone, one at a time, and the way back
 hubError = null; $("bot-sheet").close(); $("channel-sheet").close(); await wait(); phone = true;
-const on = () => $("channel-sheet").classList.contains("in"), at = () => d.activeElement?.id || d.activeElement?.dataset.row, title = () => $("channel-heading").textContent;
-const step = () => history.state?.room ?? 0, back = async () => { history.back(); await wait(60); }, gear = async () => { $("channel-gear").click(); await wait(); };
+const at = () => d.activeElement?.id || d.activeElement?.dataset.row, title = () => $("channel-heading").textContent;
+const step = () => history.state?.room ?? 0, goes = async (how) => { const gone = new Promise((r) => w.addEventListener("popstate", r, { once: true })); how(); await gone; await wait(60); }, back = () => goes(() => history.back()), gear = async (id = "channel-gear") => { $(id).click(); await wait(); };
+const seen = () => [...$("channel-panel").children].filter((x) => !x.hidden && x.children.length).map((x) => x.id).join();
 const start = step(), channel = $("channel-title").textContent;
 await gear();
-check("a phone: first the rows, with the keyboard on the first", !on() && at() === "room-bots" && step() === start + 1, `${on()} ${at()} ${step()}`);
-$("room-bots").click(); check("pressed, its page comes, and its title has the keyboard", on() && at() === "channel-heading" && title() === "頻道裡的 bot" && $("channel-crumb").textContent === "# general", $("channel-crumb").textContent);
-head("jobs").click(); check("a bot has a page of its own behind the list", title().startsWith("Jobs") && $("channel-crumb").textContent === "# general › 頻道裡的 bot" && step() === start + 3, `${title()} ${$("channel-crumb").textContent} ${step()}`);
-await back(); check("the browser's back button: the list, on that bot", $("channel-sheet").open && title() === "頻道裡的 bot" && at() === "a2" && step() === start + 2, `${title()} ${at()} ${step()}`);
-$("channel-back").click(); await wait(60); check("the arrow: the first page, on that row, and its step is gone from the history", !on() && at() === "room-bots" && step() === start + 1, `${at()} ${step()}`);
-$("room-limits").click(); $("channel-sheet").dispatchEvent(new w.Event("cancel", { cancelable: true })); await wait(60);
-check("Esc goes one step as well", $("channel-sheet").open && !on() && at() === "room-limits" && step() === start + 1, `${at()} ${step()}`);
+check("a phone: all of it is one page, the members first, with the keyboard on its title", seen().startsWith("channel-bots,channel-brief,channel-settings") && !$("channel-nav").children.length && at() === "channel-heading" && title() === "# general" && step() === start + 1, `${seen()} ${at()} ${title()} ${step()}`);
+check("each part says what it is", ["# general", "人", "Bot", "給 bot 的說明", "上限", "管理頻道"].every((x) => [title(), ...[...$("channel-panel").querySelectorAll("h3")].map((h) => h.textContent)].includes(x)), [...$("channel-panel").querySelectorAll("h3")].map((h) => h.textContent).join());
+head("jobs").click(); check("a bot has a page of its own behind the list", title().startsWith("Jobs") && seen() === "channel-bot" && at() === "channel-heading" && $("channel-crumb").textContent === "# general › 成員" && step() === start + 2, `${title()} ${$("channel-crumb").textContent} ${step()}`);
+await back(); check("the browser's back button: the list, on that bot", $("channel-sheet").open && title() === "# general" && at() === "a2" && step() === start + 1, `${title()} ${at()} ${step()}`);
+head("jobs").click(); await goes(() => $("channel-back").click()); check("so does the arrow, and its step is gone from the history", title() === "# general" && at() === "a2" && step() === start + 1, `${at()} ${step()}`);
+head("jobs").click(); await goes(() => $("channel-sheet").dispatchEvent(new w.Event("cancel", { cancelable: true })));
+check("Esc goes one step as well", $("channel-sheet").open && title() === "# general" && at() === "a2" && step() === start + 1, `${at()} ${step()}`);
 await back(); check("from the first page back closes it and stays in the channel", !$("channel-sheet").open && $("channel-title").textContent === channel && step() === start, step());
-await gear(); $("room-bots").click(); head("jobs").click(); $("channel-sheet").querySelector("#channel-main .sheet-close").click(); await wait(60);
+await gear("channel-sub"); check("the number of members under the channel's name opens the same page", $("channel-sheet").open && seen().startsWith("channel-bots,") && step() === start + 1, seen());
+head("jobs").click(); await goes(() => $("channel-sheet").querySelector("#channel-main .sheet-close").click());
 check("closed from a page further in: no step is left behind", !$("channel-sheet").open && step() === start, step());
-await gear(); $("room-bots").click(); head("jobs").click(); $("channel-bot").querySelector("[data-duty]").click(); await back();
-check("back with a window on top of it: that one closes, the page stays, with its step", !$("bot-sheet").open && $("channel-sheet").open && title().startsWith("Jobs") && step() === start + 3, `${title()} ${step()}`);
-{ const seats = T.channel_members; T.channel_members = seats.filter((m) => m.agent_id !== "a2"); $("channel-heading").focus(); await reread(); await wait(60);
-  check("the bot of the page is taken out meanwhile: the list, never an empty page", $("channel-bot").hidden && !$("channel-bots").hidden && title() === "頻道裡的 bot" && at() === "channel-heading" && step() === start + 2, `${title()} ${at()} ${step()}`); T.channel_members = seats; await reread(); }
-$("channel-back").click(); await wait(60); await open("admin"); $("room-brief").click(); $("brief-edit").click(); field("goal").value = "寫到一半"; $("channel-back").click(); await wait(60); await reread(); $("room-brief").click();
-check("a brief half written is still there after going back and in again", field("goal")?.value === "寫到一半", brief().textContent);
+await gear(); head("jobs").click(); $("channel-bot").querySelector("[data-duty]").click(); await back();
+check("back with a window on top of it: that one closes, the page stays, with its step", !$("bot-sheet").open && $("channel-sheet").open && title().startsWith("Jobs") && step() === start + 2, `${$("bot-sheet").open} ${title()} ${start} ${step()}`);
+{ const seats = T.channel_members; T.channel_members = seats.filter((m) => m.agent_id !== "a2"); $("channel-heading").focus(); await goes(reread);
+  check("the bot of the page is taken out meanwhile: the list, never an empty page", $("channel-bot").hidden && !$("channel-bots").hidden && title() === "# general" && at() === "channel-heading" && step() === start + 1, `${title()} ${at()} ${step()}`); T.channel_members = seats; await reread(); }
+await open("admin"); $("brief-edit").click(); field("goal").value = "寫到一半"; head("jobs").click(); await goes(() => $("channel-back").click()); await reread();
+check("a brief half written is still there after going to a bot and back", field("goal")?.value === "寫到一半", brief().textContent);
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

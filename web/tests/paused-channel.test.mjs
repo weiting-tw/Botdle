@@ -188,7 +188,7 @@ for (const [who, role, change] of [["owner", "owner", () => {}], ["a member who 
   await again(role, "c-dev", change);
   $("channel-gear").click(); await wait(150);
   check(`${who}: bots that could join are listed, can't be added, and it says why`, adds().length === 1 && adds()[0].disabled && $(adds()[0].getAttribute("aria-describedby"))?.textContent.includes("已暫停"), $("channel-add").textContent);
-  $("channel-bots").querySelector("[data-row]:not(.rows)").click();
+  $("channel-bots").querySelector("[data-row=rows] > [data-row]").click();
   check(`${who}: the one that is in stays, and can be taken out`, $("channel-bot").querySelector(".remove-bot") && !$("channel-bot").querySelector(".remove-bot").disabled);
   dev().paused_at = null; await reread();
   check(`${who}: once it goes on they can be added`, adds().length === 1 && !adds()[0].disabled && !$("others-paused"));

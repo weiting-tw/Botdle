@@ -186,7 +186,7 @@ check("it closes when its channel is gone", $("channel-menu").hidden && !li("c-d
 // ---- a paused one ----
 for (const role of ["admin", "member"]) {
   await again(role, "c-dev", (t) => { t.channels[0].paused_at = iso(60); }); await settings();
-  const top = [...$("channel-side-body").children].find((x) => x.children.length);
+  const top = $("channel-main").querySelector(".sheet-head").nextElementSibling;
   check(`${role}: that it is paused stands on top of the settings, not among what can be done with it`, top.id === "channel-state" && top.textContent.includes("已暫停") && !$("channel-options").querySelector("#channel-paused"), top.id);
 }
 
@@ -249,7 +249,7 @@ const drop = new w.Event("drop", { bubbles: true, cancelable: true }); drop.data
 $("messages").dispatchEvent(drop); await wait();
 check("a file dropped on it is not taken", drop.defaultPrevented && !$("attach-list").children.length);
 await settings();
-check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 3, offered());
+check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && [...$("channel-panel").querySelectorAll("button")].map((x) => x.id).filter((x) => x !== "channel-manage-people").length === 3, offered());
 $("channel-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100);
 check("the card of a bot there can't mention it or change its duty", $("bot-sheet").open && !$("bot-page-state").querySelector(".primary, .small-btn"), $("bot-page-state").textContent);
 $("bot-sheet").close(); $("body").value = "";

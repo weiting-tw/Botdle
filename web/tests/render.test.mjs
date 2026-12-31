@@ -201,7 +201,7 @@ check("someone who is not the owner sees the label but no setting", row("orca").
 workspace.owner_id = U;
 check("channel settings are closed until their button is pressed", !d.getElementById("channel-sheet").open);
 d.getElementById("channel-gear").click();
-check("the button opens hop limit and the bots in and out of the channel", d.getElementById("channel-sheet").open && d.querySelector("#channel-settings .hop-limit") && d.querySelectorAll("#channel-bots .rows > button").length === 2 && d.querySelectorAll("#channel-add .add-bot").length === 4,
+check("the button opens hop limit and the bots in and out of the channel", d.getElementById("channel-sheet").open && d.querySelector("#channel-settings .hop-limit") && d.querySelectorAll("#channel-bots [data-row=rows] > button").length === 2 && d.querySelectorAll("#channel-add .add-bot").length === 4,
   d.getElementById("channel-bots").textContent);
 d.querySelector("#channel-add .add-bot").click();
 await new Promise((r) => setTimeout(r, 50));

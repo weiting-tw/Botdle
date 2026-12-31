@@ -244,6 +244,7 @@ check("alone: after that it works", S.secret.status(ROOM).state === "ready" && $
 $("channel-gear").click(); await wait(200);
 const sole = () => $("e2e-sole")?.textContent ?? "", SOLE = ["只有你一位管理者", "弄丟救援碼或離開後，沒有人能加人、移除成員或換鑰匙", "勾「讓他也能加人和移除成員」"];
 check("alone in it: what happens if they are gone, and what to do; no word about bots or others", SOLE.every((x) => sole().includes(x)) && !/bot|已經在這裡/.test(sole()) && !$("e2e-sheet").open, sole());
+check("... no bot has the key: nothing about where a bot passes the text on to", $("channel-people").textContent.includes("端對端加密，只有下面這些成員有鑰匙。") && $("channel-people").textContent.includes("還沒有 bot") && !$("channel-people").textContent.includes("AI 公司"), $("channel-people").textContent);
 await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
 const google = [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@google"));
 check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("不能加入") && !google.querySelector("button"), google?.textContent);
@@ -314,9 +315,9 @@ check("restored: one can write again", !$("composer").hidden && $("archived-note
 // --- who has the key, in the settings
 $("channel-gear").click(); await wait(200);
 const keyRow = (who) => [...$("channel-people").querySelectorAll(".rows > *")].find((x) => x.textContent.includes(who));
-check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1, $("channel-people").innerHTML.slice(0, 400));
+check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1 && $("channel-people").querySelector(".help").textContent === "端對端加密，只有下面這些成員有鑰匙。" && $("channel-people").textContent.includes("bot 在自己的電腦上解密，內容會交給它的 AI 公司。") && [...$("channel-people").querySelectorAll("h3")].map((x) => x.textContent).join() === "人,Bot" && !$("channel-manage-people"), $("channel-people").innerHTML.slice(0, 400));
 check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("room-bots") && !$("room-brief") && !$("channel-brief").children.length);
-check("who can open it is the first row and the page that is open", $("channel-nav").querySelector("button").id === "room-people" && !$("channel-people").hidden && $("channel-heading").textContent === "誰打得開這個頻道", $("channel-nav").textContent);
+check("who can open it is the first row and the page that is open", $("channel-nav").querySelector("button").id === "room-people" && !$("channel-people").hidden && $("channel-heading").textContent === "成員", $("channel-nav").textContent);
 check("with only a bot besides: still the only manager, and a bot can't be one", SOLE.every((x) => sole().includes(x)) && sole().includes("bot 不能當管理者") && !sole().includes("已經在這裡"), sole());
 keyRow("helper").querySelector(".remove-bot").click(); await wait();
 check("taking one out asks first", $("ask").open && $("ask-title").textContent.includes("helper"), $("ask-title").textContent); $("ask-no").click(); await wait();
@@ -379,7 +380,7 @@ check("with it she reads what was said before", hist && (await annChannel.open(r
   await until(() => needs().includes("有 1 位成員要處理")); check("she has other keys: the first page of the settings says that one member needs a look", needs().includes("有 1 位成員要處理"), needs());
   const listed = S.secret.rooms.roster(ROOM), people = listed.filter((m) => m.kind === "person").length;
   T.channel_members.push({ id: "no-key", kind: "human", user_id: "u-no-key", channel_id: ROOM, workspace_id: T.channel_members[0].workspace_id }); globalThis.__page.refreshSoon(); await until(() => S.members.some((m) => m.id === "no-key"));
-  check("someone in the channel without the key is not counted: the page behind it lists who has it", S.members.some((m) => m.id === "no-key") && needs().includes(`${people} 人和 ${listed.length - people} 個 bot`), needs());
+  check("someone in the channel without the key is not counted: the page behind it lists who has it", S.members.some((m) => m.id === "no-key") && needs().includes(`${people} 人・${listed.length - people} 個 bot`) && $("channel-sub").textContent === `${people} 人・${listed.length - people} 個 bot`, needs());
   T.channel_members.pop(); globalThis.__page.refreshSoon(); await until(() => !S.members.some((m) => m.id === "no-key"));
   $("channel-sheet").close(); S.secret.outdated = null; server.outdated = []; $("channel-gear").click(); await wait(300);
   check("... and nothing when all is well", !needs().includes("要處理"), needs()); $("channel-sheet").close(); S.secret.outdated = was;
