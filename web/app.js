@@ -1801,7 +1801,7 @@ const outButton = (a, c) => el("button", { type: "button", class: "small-btn rem
 function dutyForm(a, c, value, help, out) {
   const id = `duty-help-${c?.id ?? "usual"}`, box = el("textarea", { rows: 2, maxlength: 120, "aria-label": c ? t("botcard.here", { channel: c.name }) : t("duty.usual.title"), "aria-describedby": id }, value ?? "");
   const msg = el("p", { class: "error", role: "alert" }), save = el("button", { class: "primary small-btn" }, t("brief.save"));
-  const form = el("form", { class: "duty-form" }, box, el("p", { class: "help", id }, help, " ", t("duty.unchecked")), msg, el("div", { class: "row" }, out, save));
+  const form = el("form", { class: "duty-form" }, box, el("p", { class: "help", id }, help), msg, el("div", { class: "row" }, out, save));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (save.disabled) return;

@@ -1022,7 +1022,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 /* With this, "done" stays at the bottom, with a line over it: there is more to scroll to. */
 #connect-schedule:not([hidden]) ~ .row { position: sticky; z-index: 1; bottom: 0; padding: 12px 0 0; border-top: 1px solid var(--line); background: var(--paper); box-shadow: 0 24px 0 var(--paper); }
 .sheet-body:has(#connect-schedule:not([hidden])) { scroll-padding-bottom: 84px; } /* the keyboard brings nothing to under it */
-.status-box.ok:has(+ .schedule:not([hidden])) .face { --s: 72px; margin-bottom: 10px; }
+.status-box.ok:has(+ .schedule:not([hidden])) { padding-top: 18px; } .status-box.ok:has(+ .schedule:not([hidden])) .face { --s: 56px; margin-bottom: 8px; }
 .fix { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); font-size: 14px; }
 .fix.update > *, .self > * { margin: 0; min-width: 0; }
 .fix .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
