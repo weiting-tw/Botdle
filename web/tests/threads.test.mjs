@@ -612,6 +612,11 @@ for (const wide of [true, false]) {
   check("or the settings of the channel: no thread opens under them", sheet && P.$("channel-sheet").open && !P.pane() && P.w.location.hash === `#c=${ONE}`, [sheet, P.pane()?.thread, P.w.location.hash]);
   P = await load(); P.$("channels").querySelector(`[data-id="${ONE}"]`).click(); await wait(50); const chosen = P.w.location.hash; await P.up();
   check("or chose the same channel in the list: they want the channel", chosen === `#c=${ONE}` && !P.pane() && P.w.location.hash === chosen, [chosen, P.pane()?.thread]);
+  P = await load(); P.S.refreshedAt = 0; P.tick(); await wait(500); // everything is read once more, and threads fail again
+  const twice = P.D.rpcs.filter(([fn]) => fn === "channel_threads").length, now = Date.now;
+  Date.now = () => now() + 16000; P.tick(); await wait(500);
+  const asked = P.D.rpcs.filter(([fn]) => fn === "channel_threads").length; Date.now = now;
+  check("it fails twice: asked again after 15 seconds all the same, not after a minute", !P.S.downSince && P.S.threadsOn === undefined && asked > twice, [P.S.downSince, twice, asked]);
   console.error = consoleError;
 }
 { // Two at once: the last one that was pressed counts.

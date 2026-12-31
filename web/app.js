@@ -4351,8 +4351,10 @@ function showThread(id, { focus = true } = {}) {
 // The thread of a link, while it is not known yet whether there are threads (the first answer was an error): it stays in
 // the address, and the next read that tells opens it. As { ch, id, same }.
 let awaited = null;
+const againSoon = () => { S.refreshedAt = Math.min(S.refreshedAt, Date.now() - 45000); }; // tick() asks again in 15 seconds, not in a minute
 function openAwaited() {
-  if (!awaited || S.threadsOn === undefined || S.shown !== awaited.ch) return;
+  if (!awaited || S.shown !== awaited.ch) return;
+  if (S.threadsOn === undefined) { againSoon(); return; } // a full read has just set the clock to a minute again
   const { id, same } = awaited;
   awaited = null;
   openThread(id, same);
@@ -4367,7 +4369,7 @@ async function openThread(id, same = null) {
   const ch = S.channelId;
   if (S.threadsOn === undefined && ch && !isLocked(ch)) {
     awaited = { ch, id, same: same ?? asItWas() }; setAddress(ch);
-    S.refreshedAt = Math.min(S.refreshedAt, Date.now() - 45000); // tick() asks again in 15 seconds, not in a minute
+    againSoon();
     return;
   }
   awaited = null;
