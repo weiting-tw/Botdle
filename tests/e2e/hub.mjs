@@ -13,13 +13,19 @@ const quote = (v) => v === null ? 'null' : `'${(typeof v === 'object' ? JSON.str
 // PostgREST knows the types; here a list of numbers can only be an array of them.
 const arg = (v) => Array.isArray(v) && v.length && v.every(Number.isInteger) ? `'{${v}}'` : quote(v)
 
-globalThis.rpc = (role) => (fn, args) => new Promise((done) => {
+// The headers of the request, which SQL reads as PostgREST gives them: lower case, in request.headers.
+const run = (role, fn, args, headers) => new Promise((done) => {
   const call = `select to_jsonb(public.${fn}(${Object.entries(args).map(([k, v]) => `${k} => ${arg(v)}`)}))`
   const p = execFile(psql, [...where, '-qtAX', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose'], { maxBuffer: 1 << 26 }, (e, out, err) => {
     const [, code, message] = /ERROR:\s+(\w{5}): (.*)/.exec(err) ?? []
     done(e ? { data: null, error: { code, message: message ?? err } } : { data: JSON.parse(out), error: null })
   })
-  p.stdin.end(`set role ${role}; ${call};`)
+  p.stdin.end(`set request.headers = ${quote(headers)}; set role ${role}; ${call};`)
+})
+// Like the call of supabase-js: it is sent when it is awaited, and takes headers until then.
+globalThis.rpc = (role) => (fn, args, headers = {}) => ({
+  setHeader(name, value) { headers = { ...headers, [name.toLowerCase()]: value }; return this },
+  then(done, failed) { return run(role, fn, args, headers).then(done, failed) },
 })
 
 const client = `export const createClient = () => ({ rpc: rpc('service_role'), storage: { from: () => ({}) }, auth: {} })`
@@ -36,7 +42,7 @@ await import('../../supabase/functions/api/index.ts')
 
 async function answer(req) {
   if (new URL(req.url).pathname !== '/rest/v1/rpc/connector_sync') return api(req)
-  const { data, error } = await rpc('anon')('connector_sync', await req.json())
+  const { data, error } = await rpc('anon')('connector_sync', await req.json(), Object.fromEntries(req.headers))
   return error ? Response.json(error, { status: /^PT\d/.test(error.code) ? +error.code.slice(2) : 400 }) : Response.json(data)
 }
 const server = createServer(async (q, s) => {
