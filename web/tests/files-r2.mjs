@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
-import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
+import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY, R2_FILES as HOSTED_R2 } from "../config.js";
 
 const engine = process.argv[2] ?? "chromium", PROJECT = process.env.PROJECT ?? "botdle-flows", KEY = process.env.SUPABASE_ANON_KEY, SHOTS = process.env.SHOTS;
 const stop = (why) => { console.log(why); process.exit(2); };
@@ -23,7 +23,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const sql = (q) => execFileSync("docker", ["exec", `supabase_db_${PROJECT}`, "psql", "-U", "postgres", "-d", "postgres", "-qtAX", "-v", "ON_ERROR_STOP=1", "-c", q], { encoding: "utf8" }).trim();
 
 // ---- the second entrance ----
-let r2 = null, stopping = false;
+let r2 = null, bucket = null, stopping = false; // bucket: where the page finds R2, as in config.js
 async function startR2() {
   r2 = spawn("python3", [fileURLToPath(new URL("../../supabase/tests/support/r2_stack.py", import.meta.url)), PROJECT], { stdio: ["ignore", "pipe", "inherit"] });
   r2.ended = new Promise((ok) => { r2.on("exit", ok); r2.on("error", ok); });
@@ -31,7 +31,9 @@ async function startR2() {
   r2.stdout.on("data", (d) => { said += d; });
   const why = await Promise.race([until(() => said.includes("\n"), 180000).then((up) => up ? null : "it did not start in 3 minutes"), r2.ended.then((code) => `it ended: ${code}`)]);
   if (why || stopping) throw new Error(`r2_stack.py: ${why ?? "stopped"}`);
-  return JSON.parse(said).SUPABASE_URL;
+  const up = JSON.parse(said);
+  bucket = up.R2_FILES;
+  return up.SUPABASE_URL;
 }
 // Each new container brings a network interface, whose IPv6 address is ready a second or two later. At that moment Chromium
 // drops what it is loading (ERR_NETWORK_CHANGED), so no page is opened before. Without IPv6 there is nothing to wait for.
@@ -62,8 +64,18 @@ let hub = stack;
 const all = (text, find, replace, what) => { if (!text.includes(find)) throw new Error(`${what}: ${find} is not there`); return text.replaceAll(find, () => replace); };
 site.change = (path, body) => {
   if (path === "index.html") return all(all(String(body), HOSTED, hub, path), HOSTED.replace("https:", "wss:"), hub.replace("http:", "ws:"), path);
-  if (path === "config.js") return all(all(String(body), HOSTED, hub, path), HOSTED_KEY, KEY, path);
+  if (path === "config.js") return all(all(all(String(body), HOSTED, hub, path), HOSTED_KEY, KEY, path), `R2_FILES = "${HOSTED_R2}"`, 'R2_FILES = ""', path); // through the hub
   return body;
+};
+// For a page with this cookie: it gets files from R2 itself (files.js), as config.js and the CSP say it. By the server and not
+// by the browser's routing: Chromium lets a page that it was handed that way reach no address of this machine.
+site.answer = (path, req, res) => {
+  const file = path.slice("/Botdle/".length);
+  if (!/\bdirect=1\b/.test(req.headers.cookie ?? "") || !["index.html", "config.js"].includes(file)) return false;
+  const body = site.change(file, readFileSync(join(site.root, file)));
+  res.writeHead(200, { "Content-Type": file === "index.html" ? "text/html" : "text/javascript", "Cache-Control": "no-store" })
+    .end(file === "index.html" ? all(body, "connect-src 'self'", `connect-src 'self' ${bucket}`, file) : all(body, 'R2_FILES = ""', `R2_FILES = "${bucket}"`, file));
+  return true;
 };
 for (const path of ["index.html", "config.js"]) site.change(path, readFileSync(join(site.root, path)));
 
@@ -97,16 +109,17 @@ const NOISE = /^error: Viewport argument key "interactive-widget" not recognized
 
 // The page of a signed-in person, in a browser of its own, at the entrance that `hub` names.
 const pages = [];
-async function open(name, who, ws, locale) {
+// direct: it gets files from R2 itself. cut: and can't reach R2.
+async function open(name, who, ws, locale, { direct = false, cut = false } = {}) {
   const log = [], got = [], saved = [], kept = { [`sb-${new URL(hub).hostname.split(".")[0]}-auth-token`]: JSON.stringify(who), [`botdle.workspace.${who.user.id}`]: ws, [`botdle.guide.${who.user.id}`]: "off" };
-  const context = await browser.newContext({ locale, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, storageState: { cookies: [], origins: [{ origin, localStorage: Object.entries(kept).map(([name, value]) => ({ name, value })) }] } });
+  const context = await browser.newContext({ locale, reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, storageState: { cookies: direct ? [{ name: "direct", value: "1", domain: "127.0.0.1", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }] : [], origins: [{ origin, localStorage: Object.entries(kept).map(([name, value]) => ({ name, value })) }] } });
   context.setDefaultTimeout(15000);
   const note = (text) => { if (!NOISE.test(text)) log.push(text); };
   context.on("console", (m) => { if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()} ${m.location().url}`); });
   context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error())}`));
   await context.addInitScript((type) => addEventListener(type, (e) => console.error(`${type}: ${e.effectiveDirective} ${e.blockedURI}`), true), REFUSED);
   const at = hub;
-  await context.route((url) => /^https?:$/.test(url.protocol) && ![origin, at].includes(url.origin), (route) => {
+  await context.route((url) => /^https?:$/.test(url.protocol) && ![origin, at, direct && new URL(bucket).origin].includes(url.origin), (route) => {
     const url = route.request().url();
     if (url.startsWith("https://raw.githubusercontent.com/weiting-tw/Botdle/")) return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: 'VERSION = "botdle-py/0.12.0"\n' });
     note(`another host: ${url}`);
@@ -118,10 +131,11 @@ async function open(name, who, ws, locale) {
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replaceAll("http://kong:8000", stack) });
   });
+  if (cut) await context.route(`${bucket}**`, (route) => route.abort());
   context.on("response", (r) => got.push(r));
   context.on("page", (p) => p.on("download", (d) => saved.push(d))); // a download link opens a tab, which goes away again
   const page = await context.newPage();
-  const b = { name, context, page, log, got, saved, $: (...s) => page.locator(...s) };
+  const b = { name, context, page, log, got, saved, direct: direct && !cut, $: (...s) => page.locator(...s) };
   b.said = (text) => b.$("#messages .msg:not(.out)").filter({ hasText: text });
   pages.push(b);
   await page.goto(home);
@@ -207,8 +221,8 @@ async function walk() {
   sql(`update private.plan_settings set enforce = true; insert into private.account_plans (user_id, plan_id) values ('${owner.user.id}', 'pro')`);
   const { icon } = await api(owner, "POST", `/functions/v1/api/owner/agents/${bot.id}/icon`, { image: png(256, 256).toString("base64") });
 
-  const [a, b] = await Promise.all([open("owner", owner, ws, "zh-TW"), open("member", member, ws, "en-US")]);
-  const address = (src) => src?.startsWith(`${hub}${FILES}attachments/`);
+  const [a, b] = await Promise.all([open("owner", owner, ws, "zh-TW"), open("member", member, ws, "en-US", { direct: true })]);
+  const address = (src) => src?.startsWith(`${hub}${FILES}attachments/`), from = (p, src) => p.direct ? src?.startsWith("blob:") : address(src);
 
   // ---- from before ----
   const old = await picture(b, "from before");
@@ -231,12 +245,12 @@ async function walk() {
   await send(a, "a picture", pictureFile("照片.png", 120, 80));
   for (const p of [a, b]) {
     const seen = await picture(p, "a picture");
-    check(`a picture shows on the ${p.name}'s page, through the hub`, seen?.width === 120 && address(seen.src), seen);
+    check(`a picture shows on the ${p.name}'s page, ${p.direct ? "from R2" : "through the hub"}`, seen?.width === 120 && from(p, seen.src), seen);
   }
   const path = await pathOf("a picture");
   check("it is in R2 and not in Supabase Storage", inR2(path) && !inStorage(path), path);
   await b.said("a picture").locator(".photo").click();
-  check("it opens in the viewer", await viewerPicture(b) === 120 && address(await b.$("#viewer-body .stage img").getAttribute("src")));
+  check("it opens in the viewer", await viewerPicture(b) === 120 && from(b, await b.$("#viewer-body .stage img").getAttribute("src")));
   await shut(b);
 
   // ---- a text ----
@@ -254,12 +268,15 @@ async function walk() {
   // ---- a video ----
   const movie = film();
   await send(a, "a video", { name: "影片.webm", mimeType: "video/webm", buffer: movie });
+  const through = a.said("a video").locator("video");
+  await until(async () => await through.count() && await through.evaluate((v) => v.videoWidth && v.duration), 30000);
+  check("a video shows through the hub", address(await through.getAttribute("src")) && Math.round(await through.evaluate((v) => v.duration)) === 30);
   const video = b.said("a video").locator("video");
   await video.waitFor({ timeout: 30000 });
   const state = () => video.evaluate((v) => ({ src: v.src, width: v.videoWidth, length: v.duration, at: v.currentTime, ready: v.readyState, seeking: v.seeking, error: v.error?.message }));
   await until(async () => { const s = await state(); return s.width && s.length; }); // webkit has the size first
   let now = await state();
-  check("a video knows its size and length", address(now.src) && now.width === 160 && Math.round(now.length) === 30 && !now.error, now);
+  check("a video from R2 knows its size and length", now.src.startsWith(`${home}opened/`) && now.width === 160 && Math.round(now.length) === 30 && !now.error, now);
   await video.evaluate((v) => { v.muted = true; return v.play(); });
   const plays = await until(async () => (await state()).at > 0.5);
   await video.evaluate((v) => v.pause());
@@ -273,6 +290,15 @@ async function walk() {
   now = await state();
   check("near its end it shows the picture from there", Math.round(drawn) === 28 && Math.round(now.at) === 28 && !now.error, [drawn, now]);
   check("for which only that part was asked for (Range)", await until(() => parts().some((from) => from > movie.length * 0.8)), parts());
+
+  // ---- what still went through the hub ----
+  const hubs = b.got.filter((r) => r.url().startsWith(`${hub}${FILES}attachments/`)), whole = hubs.filter((r) => !r.url().endsWith("&direct"));
+  check("the page that opens files itself got no file through the hub, only keys", hubs.length >= 3 && !whole.length && b.got.some((r) => r.url().startsWith(bucket) && r.status() === 206), whole.map((r) => r.url()));
+  check("and no key of a workspace, or anything else, with them", (await hubs[0].json().then(Object.keys)).sort().join() === "key,mime,size,url");
+  const c = await open("cut", member, ws, "en-US", { direct: true, cut: true });
+  const other = await picture(c, "a picture");
+  check("where R2 can't be reached a picture comes through the hub", other?.width === 120 && address(other.src), other);
+  await close(c);
 
   // ---- the key is not the right one any more ----
   for (const p of [a, b]) check(`until here on the ${p.name}'s page: nothing refused, no error in the console, no other host`, !p.log.length, p.log.join("\n  "));
@@ -303,7 +329,7 @@ async function walk() {
   for (const [p, other, body] of [[a, b, "refused to the owner"], [b, a, "refused to the member"]]) {
     await p.again.click();
     const [mine, theirs] = [await picture(p, body), await picture(other, body)];
-    check(`with the key back the ${p.name} sends it again, and both see it`, mine?.width === 70 && theirs?.width === 70 && address(theirs.src) && !await p.failed.count(), [mine, theirs]);
+    check(`with the key back the ${p.name} sends it again, and both see it`, mine?.width === 70 && theirs?.width === 70 && from(other, theirs.src) && !await p.failed.count(), [mine, theirs]);
     check("once (database)", (await messages()).filter((m) => m.body === body).length === 1);
   }
   for (const p of [a, b]) check(`to the end on the ${p.name}'s page: only that one refusal in the console`, p.log.length === 1, p.log.join("\n  "));

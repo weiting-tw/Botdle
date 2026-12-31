@@ -41,8 +41,8 @@ def docker(*args, check=True):
 
 
 class R2Stack:
-    def __init__(self, project, port=25590, s3_port=25591):
-        self.project, self.port, self.s3_port = project, port, s3_port
+    def __init__(self, project, port=25590, s3_port=25591, **settings):
+        self.project, self.port, self.s3_port, self.settings = project, port, s3_port, settings
         self.url, self.s3 = f"http://{HOST}:{port}", f"http://{HOST}:{s3_port}"
         self.edge, self.kong, self.minio = (f"r2test_{n}_{project}" for n in ("edge", "kong", "minio"))
         self.images = [f"r2test-edge:{project}", f"r2test-kong:{project}"]
@@ -84,7 +84,7 @@ class R2Stack:
     def functions(self, **settings):
         """(Re)starts the functions. None leaves a setting out."""
         env = {"SUPABASE_URL": self.url, "R2_ENDPOINT": self.s3, "R2_BUCKET": BUCKET, "R2_ACCESS_KEY_ID": KEY_ID,
-               "R2_SECRET_ACCESS_KEY": SECRET, **settings}
+               "R2_SECRET_ACCESS_KEY": SECRET, **self.settings, **settings}
         again = docker("ps", "-aq", "--filter", f"name=^{self.edge}$")
         docker("rm", "-f", self.edge, check=False)
         flags = [x for k, v in env.items() if v is not None for x in ("-e", f"{k}={v}")]
@@ -159,9 +159,9 @@ class R2Stack:
 
 if __name__ == "__main__":
     signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGINT, signal.SIGTERM])
-    with R2Stack(sys.argv[1]) as stack:
+    with R2Stack(sys.argv[1], R2_DIRECT="on") as stack:
         stack.use_key()
-        print(json.dumps({"SUPABASE_URL": stack.url}), flush=True)
+        print(json.dumps({"SUPABASE_URL": stack.url, "R2_FILES": f"{stack.s3}/{BUCKET}/"}), flush=True)
         try:
             signal.sigwait([signal.SIGINT, signal.SIGTERM])
         finally:

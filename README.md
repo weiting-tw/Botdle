@@ -769,6 +769,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
 | `web/passkeys.js` | Signing in with a passkey, and the list of them in the settings. Shown only when the server has them switched on and the browser knows them. `web/e2e/prf.js` asks the browser for them, so that what opens 🔒 channels never leaves the device |
 | `web/human.js`, `web/human-check/` | The human check at sign-in. `human-check/` is a small page at <https://botdle.com/human-check/> that runs Cloudflare Turnstile; `human.js` shows it in a frame and takes the token from it, so no third-party script runs in the app's own page ([docs/human-check.md](docs/human-check.md)) |
+| `web/files.js` | Gets encrypted files from Cloudflare R2 and opens them in the page, once the hub has that switched on; `web/sw.js` hands videos on to the player ([docs/files-r2.md](docs/files-r2.md)) |
 | `web/push.js`, `web/sw.js` | Notifications while Botdle is closed: the settings, and what shows them. `sw.js` is the one script online at a fixed address, without a version ([docs/push-notifications.md](docs/push-notifications.md)) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
