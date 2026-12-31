@@ -2804,7 +2804,7 @@ function roomPopped() {
   if (roomLeaving && stepLeaving && at > roomSteps) return; // only the step of a file beside it is out yet: ours are still on their way
   const back = at < roomSteps;
   // The step may be from before another channel was opened, or name a thread that is not waited for any more.
-  if ((roomLeaving || (back && (at || history.state?.under))) && S.session) setAddress(S.channelId);
+  if ((roomLeaving || (back && history.state?.under)) && S.session) setAddress(S.channelId);
   roomLeaving = false;
   roomSteps = at;
   if (back && sheet.open) {
@@ -4370,6 +4370,7 @@ function asItWas() {
 function showThread(id, { focus = true } = {}) {
   const ch = S.channelId;
   if (!threadsHere(ch)) { setAddress(ch); return; }
+  awaited = null;
   leaveWork(); shutViewer(); closeEmoji(); closeMsgMenu(); closeMenu();
   let pane = threadPane();
   if (pane?.thread !== id) {
@@ -4388,32 +4389,36 @@ function showThread(id, { focus = true } = {}) {
   if (focus) (touch ? $("thread-title") : pane.$("body")).focus({ preventScroll: true });
   return pane;
 }
-// The thread of a link, while it is not known yet whether there are threads (the first answer was an error): it stays in
-// the address, and the next read that tells opens it. As { ch, id, same }.
+// The thread of a link, or a notification (then without id), while the channel can't be read or it is not known yet whether
+// there are threads (the first answer was an error): it stays in the address, and the next read that tells goes on with it.
+// As { ch, id, same }.
 let awaited = null;
 const againSoon = () => { S.refreshedAt = Math.min(S.refreshedAt, Date.now() - 45000); }; // tick() asks again in 15 seconds, not in a minute
 function openAwaited() {
   if (!awaited || S.shown !== awaited.ch) return;
-  if (S.threadsOn === undefined) { againSoon(); return; } // a full read has just set the clock to a minute again
-  const { id, same } = awaited;
+  const { ch, id, same } = awaited;
+  if (id) openThread(id, same); else goToNews(ch, same);
+}
+// True: not now. It waits for the next read, or they did something since it was asked for. A thread they press themselves
+// (without same) opens also in a channel that could not be read again. failed: what was asked for it just now.
+function holdOff(id, same, failed = false) {
+  const ch = S.channelId;
   awaited = null;
-  openThread(id, same);
+  if (same && !same()) { setAddress(ch); return true; }
+  if (S.threadsOn === false || isLocked(ch) || (S.threadsOn && !failed && !(same && S.stale))) return false;
+  awaited = { ch, id, same: same ?? asItWas() }; setAddress(ch);
+  againSoon(); // each time: a full read has just set the clock to a minute again
+  return true;
 }
 // A channel they choose themselves, also the one that is open: then no thread is waited for.
 function chooseChannel(id) {
+  stirred++;
   if (awaited) { awaited = null; setAddress(S.channelId); }
   return openChannel(id);
 }
 // same: asItWas() from when it was asked for, if that was not just now.
 async function openThread(id, same = null) {
-  const ch = S.channelId;
-  if (S.threadsOn === undefined && ch && !isLocked(ch)) {
-    awaited = { ch, id, same: same ?? asItWas() }; setAddress(ch);
-    againSoon();
-    return;
-  }
-  awaited = null;
-  if (same && !same()) { setAddress(ch); return; }
+  if (holdOff(id, same)) return;
   const pane = showThread(id);
   if (!pane) return;
   if (pane.at) return toLatest(pane);
@@ -4489,7 +4494,9 @@ async function callsMe(said) {
 // and is not read yet, unless something newer in the channel does: then a thread that lies over the channel is closed. It
 // stays when the news was in it, which may have been read the moment the page was seen again.
 async function goToNews(id, same = asItWas()) {
-  if (!threadsHere(id) || S.channelId !== id) return;
+  if (S.channelId !== id || holdOff(null, same)) return;
+  setAddress(id); // it may have waited there
+  if (!threadsHere(id)) return;
   const turn = openChannel.turn, mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
   const latest = (which) => which(sb.from("messages").select(MESSAGE).eq("channel_id", id)).order("created_at", { ascending: false }).limit(50).then(must);
   try {
@@ -4502,7 +4509,7 @@ async function goToNews(id, same = asItWas()) {
     if (m && !(there && later(there, m))) { await goTo(m); return; }
     const over = threadOver() && threadPane(), seen = seenTo.get(id), last = over && calls.find((m) => m.thread_root_id === over.thread);
     if (over && there && !(seen && !later(there, seen)) && !(last && later(last, there))) { closePane(over); redraw(); }
-  } catch (e) { console.error(e); } // the channel is open: the row there shows what is new
+  } catch (e) { console.error(e); if (S.session && turn === openChannel.turn) holdOff(null, same, true); } // the channel is open: the row there shows what is new
 }
 
 // ---------------------------------------------------------------------------
@@ -4721,7 +4728,9 @@ async function openViewer({ name, size, kind, att, file, set = [], pane }) {
 // One step in the history while the viewer is open, so the phone's back button
 // closes it. The browser's forward button can lead back to an old one: use that.
 function addViewerStep() {
-  if (!history.state?.viewer) history.pushState({ ...(history.state?.thread && { thread: history.state.thread }), viewer: true }, "");
+  if (history.state?.viewer) return;
+  history.replaceState({ ...history.state, under: true }, ""); // as in keepSteps()
+  history.pushState({ ...(history.state?.thread && { thread: history.state.thread }), viewer: true }, "");
 }
 function shutViewer() {
   const v = $("viewer");
@@ -5291,6 +5300,7 @@ function takeChannel() {
   takeChannel.turn = readChannel.turn ?? 0;
   if (!had) startWait(SOON);
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
+  Object.assign(threadNews, { roots: new Set(), said: [] });
 }
 // ---- threads ----
 // How many answers there are under these messages, who wrote them, and how many are new to this person. Null: threads are not
@@ -5726,13 +5736,14 @@ function deliveryChanged(change) {
   news.deliveries.push(columns(change.new, DELIVERY)); applySoon();
 }
 // An answer in a thread: the channel shows only how many there are. The open thread is read again, of the others the rows.
-const threadNews = { timer: null, roots: new Set(), said: [], in: new Map() }; // in: which thread an answer that came is in
+const threadNews = { timer: null, again: null, roots: new Set(), said: [], in: new Map() }; // in: which thread an answer that came is in, of the last 200
 const answersOf = (id) => threadNews.in.get(id) ?? (threadPane()?.messages.some((m) => m.id === id && m.thread_root_id) ? threadPane().thread : null);
 const threadSoon = (root) => { threadNews.roots.add(root); threadNews.timer ??= setTimeout(applyThreads, 50); };
 function threadChanged(change) {
   const m = change.new, root = m.thread_root_id;
   if (!threadsHere(m.channel_id)) { refreshSoon(); return; }
   threadNews.in.set(m.id, root);
+  if (threadNews.in.size > 200) threadNews.in.delete(threadNews.in.keys().next().value); // what comes later about that one only costs a full read
   if (m.sender_kind !== "system" && !(m.sender_kind === "human" && m.sender_user_id === S.session.user.id)) threadNews.said.push(m);
   if (!applies(change)) refreshSoon();
   threadSoon(root);
@@ -5749,12 +5760,20 @@ async function applyThreads() {
       S.threads = threads;
     }
     redraw(); ensureUrls();
-    // The open one tells of its own (noteArrivals). Of the others only what calls this person.
-    const calls = await callsMe(said.filter((m) => m.channel_id === ch && other.includes(m.thread_root_id)));
+    // The open one tells of its own (noteArrivals). Of the others only what calls this person, and was not read meanwhile.
+    const read = (m) => [about.get(m.thread_root_id).seen_at, seenTo.get(keyOf(ch, m.thread_root_id))?.created_at].some((at) => m.created_at <= at);
+    const calls = await callsMe(said.filter((m) => m.channel_id === ch && about?.has(m.thread_root_id) && !read(m)));
     if (!calls.length || S.channelId !== ch) return;
     if (!S.push?.arrived(calls.map(() => true), ch, calls[0].thread_root_id)) window.dispatchEvent(new Event("botdle:message"));
     (threadPane() ?? S).$("arrived").textContent = t("thread.arrived");
-  } catch (e) { if (S.session) { console.error(e); refreshSoon(); } }
+  } catch (e) {
+    if (!S.session) return;
+    console.error(e); refreshSoon();
+    // That read brings the rows, but tells of nothing: what was not told yet is tried again, also while the page is hidden.
+    for (const m of said) if (other.includes(m.thread_root_id)) { threadNews.said.push(m); threadNews.roots.add(m.thread_root_id); }
+    clearTimeout(threadNews.again);
+    threadNews.again = setTimeout(() => { if (S.session) applyThreads(); }, 15000);
+  }
 }
 async function applyNews() {
   const { log, deliveries } = news, ids = [...news.ids], sub = S.realtime;
@@ -7830,11 +7849,20 @@ function openAgain(id, said, channel = null, thread = null, pressed = false) {
   leaveTexts(true); allLeft = true;
   try { if (said) sessionStorage.setItem(SAID, said); } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
-  dropSteps();
-  setAddress(channel, thread, pressed); // the one that is open now is of the workspace they leave
-  for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   $("app").hidden = true; showLoading(t("load.channels"));
-  location.reload();
+  underSteps(() => {
+    dropSteps();
+    setAddress(channel, thread, pressed); // the one that is open now is of the workspace they leave
+    for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
+    location.reload();
+  });
+}
+// First back to under the steps of what is open: Back would find a channel of the workspace they left there.
+function underSteps(then) {
+  const { thread, viewer, room } = history.state ?? {};
+  if (!(thread || viewer || room) || threadLeaving || stepLeaving || roomLeaving) return then(); // with one on its way out already, another would be too far
+  window.addEventListener("popstate", () => underSteps(then), { once: true }); // the last to hear of it: what was open has closed
+  history.back();
 }
 const carried = []; // messages the page before was still sending
 function takeAlong() {
@@ -8249,7 +8277,7 @@ function linkIn(hash, name = "c") {
   return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
 }
 // In place, with the state as it is: Back does what it did, and the open file keeps its step.
-function setAddress(id, thread = id && id === S.channelId ? threadPane()?.thread ?? (awaited?.ch === id ? awaited.id : null) : null, told = false) {
+function setAddress(id, thread = id && id === S.channelId ? threadPane()?.thread ?? (awaited?.ch === id ? awaited.id : null) : null, told = !thread && awaited?.ch === id) {
   const hash = id && linkIn(`#c=${id}`) ? `#c=${id}${thread && threadIn(`#t=${thread}`) ? `&t=${thread}` : ""}${told ? "&told" : ""}` : "";
   if (hash ? location.hash !== hash : linkIn(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + hash);
 }
@@ -8279,6 +8307,7 @@ const findChannel = async (id) => must(await sb.from("channels").select("id,work
 async function openLink() {
   const { id, thread, told } = linked, run = ++linking, turn = openChannel.turn;
   const inside = (same) => { if (S.channelId !== id) return; if (thread) openThread(thread, same); else if (told) goToNews(id, same); };
+  let same;
   linked = awaited = null;
   if (id === S.channelId && !thread) return;
   try {
@@ -8297,13 +8326,13 @@ async function openLink() {
     if (!channelById(id)) { toast(t("link.missing"), 6000); return; }
     for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
     closeMenu();
-    const opening = openChannel(id), same = asItWas(); // the box can be used while the messages are read
+    const opening = openChannel(id); same = asItWas(); // the box can be used while the messages are read
     await opening;
     inside(same);
   } catch (e) {
     if (!S.session) return;
     console.error(e);
-    if (run === linking) setAddress(S.channelId);
+    if (run === linking) { setAddress(S.channelId); if (same) inside(same); } // it waits there
     toast(t("load.failed", { why: friendly(e) }));
   }
 }
@@ -8537,7 +8566,7 @@ async function loadPush(session) {
 function goToChannel(id) {
   if (id !== S.channelId) { linked = { id, told: true }; openLink(); return; }
   for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
-  leaveWork(); closeMenu(); const latest = toLatest(), same = asItWas(); latest.then(() => goToNews(id, same), console.error);
+  leaveWork(); closeMenu(); const latest = toLatest(), same = asItWas(); latest.catch(console.error).then(() => goToNews(id, same));
 }
 // This device gets no more notifications: before signing out, and when nobody is signed in. True when they were on.
 async function dropPush(asWhom = null) {
@@ -8938,9 +8967,9 @@ window.addEventListener("popstate", threadPopped); // before the next one, which
 window.addEventListener("popstate", () => {
   const ours = stepLeaving && !history.state?.viewer; // else it was a step of the settings, on top of ours
   if (ours) stepLeaving = false;
-  // The step before was made when the file was opened. If another channel closed it, that is the open one now, and
-  // hashchange, which comes next, must not find the old one.
-  if (ours && S.session) setAddress(S.channelId);
+  // The step before was made when the file was opened. If another channel closed it, that is the open one now, and it may
+  // name a thread that is not waited for any more: hashchange, which comes next, must not find the old one.
+  if ((ours || ($("viewer").open && history.state?.under)) && S.session) setAddress(S.channelId);
   if (!$("viewer").open || history.state?.viewer) return;
   if (ours) addViewerStep(); // opened again while the old step was going
   else shutViewer(); // beside the conversation too: back puts the file away and stays in the channel
