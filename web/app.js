@@ -70,7 +70,8 @@ const S = {
   ws: null, // what the open workspace sheet shows: the person's workspaces, names, links
   newLink: null, // the invite link that was just made: its address is shown this once
   botId: null, // the bot whose sheet is open
-  guard: null, // who took what away from the bots, read when a sheet that shows it opens
+  guard: null, // who took what away from the bots, read when a sheet or a failed message that shows it does
+  guardFor: null, guardAt: 0, // the workspace it was last asked about, and when
   outbox: [], // what was sent and is not among the messages yet, see send()
   drafts: new Map(), // by place (keyOf): { body, files, replyTo } left in the box, or that was taken back, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
@@ -206,7 +207,9 @@ function toast(msg, ms = 3500) {
   const box = $("toast"); box.replaceChildren(msg); box.hidden = false;
   // As a popover it also shows above an open sheet.
   try { box.hidePopover?.(); box.showPopover?.(); } catch { /* shown as a plain box */ }
-  clearTimeout(toast.t); toast.t = setTimeout(() => (box.hidden = true), ms);
+  clearTimeout(toast.t);
+  const hide = () => { if (box.contains(document.activeElement)) toast.t = setTimeout(hide, ms); else box.hidden = true; }; // not from under the keyboard
+  toast.t = setTimeout(hide, ms);
 }
 const icon = (name) => el("span", { class: `i i-${name}`, "aria-hidden": "true" });
 function openSheet(id) {
@@ -563,10 +566,29 @@ const addItButton = (agent, more, pane = S) => el("button", { type: "button", cl
 } }, t("members.add.label", { handle: agent.handle }));
 
 // Why it ended with a bot without an answer: under the message, and in the list of work. sealed: what the bot's own computer said of a 🔒 one.
-function failure(state, reason, sealed) {
+function failure(state, reason, sealed, by) {
   const code = sealed && reason === "other" ? (Object.hasOwn(SEALED, sealed) ? SEALED[sealed] : "e2e_check") : REASONS.includes(reason) ? reason : "other";
-  const why = t(`why.${code}`);
+  const why = t(by ? `why.${code}.${by}` : `why.${code}`);
   return { code, why, summary: t("chain.failed", { state: stepLabel(state), why }) };
+}
+
+// Who keeps the sender of this message from waking bots, as the hub wrote it down: "" in an old log. It names one
+// side, the owner first, and not whether that was for this channel only: what is set is read for that, again only when
+// a message failed since.
+function deniedBy(msg, { detail, at }) {
+  const by = detail?.denied_by;
+  if (by !== "workspace" && by !== "bot_owner") return "";
+  if (S.guardFor !== S.workspace.id || S.guardAt < Date.parse(at)) loadGuard(Date.parse(at)).then(renderLists);
+  const off = S.guard?.blocks?.filter((b) => b.agent_id === msg.sender_agent_id && b.action === "wake_bots" && b.layer === "workspace" && [null, msg.channel_id].includes(b.channel_id)) ?? [];
+  if (by === "bot_owner") return off.length ? "both" : by;
+  return off.length && off.every((b) => b.channel_id) ? "channel" : by;
+}
+// How to get past that, by who reads it: the one who can switch it back on is told so.
+function deniedFix(msg, by) {
+  if (by === "both") return t("why.bot_permission.both.fix");
+  const sender = [...S.agents, ...S.goneAgents].find((a) => a.id === msg.sender_agent_id);
+  const mine = by === "bot_owner" ? !!sender && botOwner(sender) === S.session.user.id : !onlyMember();
+  return t(`why.bot_permission.${by}.${mine ? "mine" : "fix"}`, { who: sender ? personName(botOwner(sender)) : t("member") });
 }
 
 // A person deleted the task: what said it was over says that instead. By the latest note, as the message can be a task again.
@@ -614,9 +636,11 @@ function chainFor(msg, pane = S) {
     let cls, icon, summary, short, out = false, hint = "", seen = null; // seen: one of SEEN or ASKED, for a bot that has the message and has not answered it in words
     if (again) { cls = "ok"; icon = "↻"; summary = t("chain.again"); }
     else if (terminal) {
-      const { code, why, summary: says } = failure(terminal.state, terminal.reason_code, terminal.detail?.e2e);
+      const by = terminal.reason_code === "bot_permission" ? deniedBy(msg, terminal) : "";
+      const { code, why, summary: says } = failure(terminal.state, terminal.reason_code, terminal.detail?.e2e, by);
       cls = "fail"; icon = "✗"; summary = says; short = why;
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
+      if (by) hint = t("chain.fix", { fix: deniedFix(msg, by) });
       if (terminal.reason_code === "not_in_channel" && agent && pane.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) { hint = addItHint(agent, pane) ?? hint; out = true; }
@@ -1051,11 +1075,13 @@ async function pauseChannel(c) {
   if (await ask(t("option.pause.ask", { channel: c.name }), [t("option.pause.what"), t("limits.pause.help")], t("option.pause"), false)) await savePause(c, true);
 }
 async function archiveChannel(c) {
-  if (!await ask(t("option.archive.ask", { channel: c.name }), [t("option.archive.what"), t("option.archive.more")], t("option.archive"), false)) return;
+  if (!await ask(t("option.archive.ask", { channel: c.name }), [t("option.archive.what"), t("option.archive.more", { settings: t("set.title"), archived: t("archived.title") })], t("option.archive"), false)) return;
   try { await hub(`/owner/channels/${c.id}/archive`, { archived: true }); } catch (err) { toast(t("option.archive.failed", { why: friendly(err) })); return; }
   await channelChanged(c, { archived_at: new Date().toISOString(), archived_by: S.session.user.id });
-  toast(t("option.archive.done", { channel: c.name }));
+  toast(el("span", {}, t("option.archive.done", { channel: c.name }), " ", toArchived(() => ($("toast").hidden = true))), 8000); // longer, for the button
 }
+// Where an archived channel is restored: a button under what says that it is there.
+const toArchived = (leave) => el("button", { type: "button", class: "link-btn", onclick: () => { leave(); openSet("archived"); } }, t("archived.go", { archived: t("archived.title") }));
 const restoring = new Set(); // ids on their way: a second press waits for the first
 async function restoreChannel(c) {
   if (restoring.has(c.id)) return;
@@ -1316,6 +1342,12 @@ function toAccountMenu() {
   closeSheet("settings-sheet");
   if (!(isDrawer() ? layout.drawer : layout.side)) setMenu(true);
   openAccountMenu();
+}
+// The same for the menu of the workspaces: from the settings and from the search panel.
+function toWsMenu() {
+  closeSheet("settings-sheet");
+  if (!(isDrawer() ? layout.drawer : layout.side)) setMenu(true);
+  openWsMenu();
 }
 function placeAccountMenu() { if (accountOpen()) placeMenu($("account-menu"), $("me")); }
 function closeAccountMenu(back = false) {
@@ -2250,15 +2282,19 @@ function audienceSetting(a) {
 // change the two layers, each its own: the bot's owner, and the workspace's
 // owner or admins, who can also do it for one channel.
 const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
-async function loadGuard() {
+async function loadGuard(since = 0) { // since: when the message failed that asks, by the hub's clock, which may be ahead
+  const ws = S.guardFor = S.workspace.id; S.guardAt = Math.max(Date.now(), since);
+  let guard;
   try {
     const [blocks, people] = await Promise.all([
       sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
       sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
-    S.guard = { blocks, people };
-  } catch (err) { S.guard = { failed: err }; } // said where the settings would be
+    guard = { blocks, people };
+  } catch (err) { guard = { failed: err }; } // said where the settings would be
+  if (S.guardFor !== ws) return; // signed out meanwhile, or in another workspace
+  S.guard = guard;
   const at = document.activeElement?.dataset.guard; // the keyboard stays on the box it just changed
-  renderBotSheet(); renderRoom(channelById());
+  renderBotSheet(); if ($("channel-sheet").open) renderRoom(channelById()); // it is also read for a failed message
   if (at) document.querySelector(`dialog[open] [data-guard="${at}"]`)?.focus();
 }
 const isAdmin = () => S.workspace.owner_id === S.session.user.id
@@ -2288,8 +2324,9 @@ function guardRows(a, channel, mayChange) {
   let idle = false;
   const rows = GUARDED.map((action) => {
     const inp = guardBox(a, "workspace", channel, action, mayChange);
-    const other = blocksOf(a).find((b) => b.action === action && b.channel_id == null);
-    const why = other ? `guard.off.${other.layer}` : inp.checked && cannot(a, action, channel) ? "guard.off.wake" : null, off = why && inp.checked;
+    const all = blocksOf(a).filter((b) => b.action === action && b.channel_id == null).map((b) => b.layer), here = !inp.checked;
+    const why = all.length > 1 || (here && all[0] === "bot_owner") ? "guard.off.both" : all.length ? `guard.off.${all[0]}`
+      : here ? "guard.off.channel" : cannot(a, action, channel) ? "guard.off.wake" : null, off = why && inp.checked;
     if (off) { inp.classList.add("idle"); idle = true; }
     return el("label", { class: "switch", "data-row": action }, inp, el("span", {}, el("b", {}, t(`guard.${action}`)), off && [" ", el("span", { class: "pill" }, t("guard.idle"))],
       why && el("span", { class: "help" }, t(why))));
@@ -6129,6 +6166,8 @@ function countWork(n) {
   count.hidden = !n;
   count.replaceChildren(...(n ? [el("span", { "aria-hidden": "true" }, n > 99 ? "99+" : n), el("span", { class: "sr" }, says)] : []));
   $("menu").classList.toggle("waits", n > 0); // on a phone the side bar is put away
+  $("menu-count").hidden = !n;
+  $("menu-count").textContent = n > 99 ? "99+" : n || "";
   $("menu-waits").textContent = says;
 }
 function renderWork() {
@@ -6658,6 +6697,7 @@ const ACTIONS = [
   { id: "archived", icon: "archive", button: "archived-open", label: () => t("archived.title"), words: () => inLocales("archived.title") + inLocales("search.words.archived") },
   { id: "settings", icon: "tune", button: "channel-gear", label: () => t("channel.settings"), note: () => `#${channelName()}`, words: () => inLocales("channel.settings") + inLocales("search.words.settings"), common: true },
   { id: "ws", icon: "space", button: "ws-open", label: () => t("set.ws"), words: () => inLocales("set.ws") + inLocales("search.words.ws") },
+  { id: "switch", icon: "space", hidden: () => false, run: () => toWsMenu(), label: () => t("ws.menu"), words: () => inLocales("ws.menu") + inLocales("ws.new") },
   { id: "people", icon: "people", button: "people-open", label: () => t("people.title"), words: () => inLocales("people.title") + inLocales("search.words.people") },
   ...Object.keys(LOCALES).map((code) => ({ id: `lang-${code}`, icon: "globe", hidden: () => code === lang, label: () => t("search.lang", { name: LOCALES[code].name }), words: () => `${LOCALES[code].name} ${inLocales("search.words.lang")}`, run: () => setLang(code) })),
   { id: "guide", icon: "flag", button: "guide-open", label: () => t("guide.open"), words: () => inLocales("guide.open") + inLocales("search.words.guide") },
@@ -7074,7 +7114,8 @@ async function newChannel(e) {
     toast(missed ? t("new.done.nobots", { channel: c.name, why: friendly(missed) }) : t("new.done", { channel: c.name }));
   } catch (err) {
     const taken = err.code === "23505" && S.archived.some((c) => c.name === name);
-    msg.textContent = taken ? t("new.archived", { channel: name }) : t("new.failed", { why: friendly(err) });
+    msg.textContent = taken ? t("new.archived", { channel: name, settings: t("set.title"), archived: t("archived.title") }) : t("new.failed", { why: friendly(err) });
+    if (taken) msg.append(" ", toArchived(() => closeSheet("new-sheet")));
     if (/^e2e_plan/.test(err.message) && S.lock) { S.lock.open = false; mayPickLocked(); newKind(); } // over since the page asked
   }
   finally { btn.disabled = false; say(btn, () => t("new.submit")); }
@@ -7862,10 +7903,8 @@ function setWsName(name) {
   const was = S.workspace.name;
   if (name === was) return;
   S.workspace.name = name;
-  const mine = S.ws?.mine.find((w) => w.id === S.workspace.id);
-  if (mine) mine.name = name;
-  const line = $("ws-mine")?.querySelector(".pill")?.closest(".member"), inp = $("ws-rename");
-  if (line) { line.querySelector("b").textContent = name; line.querySelector(".person").textContent = first(name); }
+  const shown = $("ws-shown"), inp = $("ws-rename");
+  if (shown) shown.textContent = name; // who can't rename it reads it here
   if (inp) { if (inp.value === was) inp.value = name; inp.defaultValue = name; } // one that was typed in keeps its text
   if (!$("pair-review").hidden && S.pairSays) say($("pair-info"), S.pairSays);
   say($("add-place"), addPlace);
@@ -7879,10 +7918,9 @@ function openWs() {
   loadWs();
 }
 async function loadWs() {
-  const ws = S.workspace.id, called = S.workspace.name;
+  const ws = S.workspace.id;
   try {
-    const [mine, people, names, links, inChannels] = await Promise.all([
-      sb.from("workspaces").select("id,name,owner_id").order("created_at").then(must),
+    const [people, names, links, inChannels] = await Promise.all([
       readPeople(ws),
       mayInvite() ? auditPeople() : [], // these say who someone is before they gave a name
       mayInvite() ? hub("/owner/workspace-invites/list", { workspace_id: ws }).then((r) => r.invites) : [],
@@ -7890,9 +7928,7 @@ async function loadWs() {
     ]);
     stillIn(people); S.people = people;
     if (!setOpen("ws", "people")) { toRename = false; return; }
-    S.ws = { mine, names, links, inChannels };
-    const here = mine.find((w) => w.id === ws);
-    if (here && S.workspace.name === called) setWsName(here.name); else if (here) here.name = S.workspace.name; // as in loadWorkspace()
+    S.ws = { names, links, inChannels };
     renderWs();
     if (toRename) { toRename = false; $("ws-rename")?.focus(); $("ws-rename")?.select(); }
   } catch (err) { if (setOpen("ws", "people")) for (const id of ["ws-body", "people-body"]) $(id).replaceChildren(el("p", { class: "error", role: "alert" }, t("load.failed", { why: friendly(err) })), el("button", { type: "button", onclick: loadWs }, t("retry"))); }
@@ -7908,18 +7944,15 @@ const channelPicks = (who, channels, on, change) => el("div", { class: "picks" }
 const first = (text) => [...text][0]?.toUpperCase() ?? "";
 const picked = (box) => [...box.querySelectorAll(".picks input:checked")].map((i) => i.value);
 function renderWs() {
-  const me = S.session.user.id, open = $("people-body").querySelector("details[open]")?.dataset.user;
+  const open = $("people-body").querySelector("details[open]")?.dataset.user;
   const row = (letter, name, note, ...acts) => el("div", { class: "member" }, el("span", { class: "person", "aria-hidden": "true" }, letter), el("div", { class: "bot-text" }, el("b", {}, name), el("span", {}, note)), acts);
-  const mine = S.ws.mine.map((w) => row(first(w.name), w.name, w.owner_id === me ? t("ws.mine") : t("ws.others"), w.id === S.workspace.id ? el("span", { class: "pill" }, t("ws.here"))
-    : el("button", { type: "button", class: "small-btn", "aria-label": t("ws.go.label", { name: w.name }), onclick: () => goToWorkspace(w.id) }, t("ws.go"))));
-  mine.push(el("button", { type: "button", class: "link-btn", id: "ws-add", disabled: wsFull(), onclick: openNewWs }, t("ws.new")), ...(wsFull() ? [el("p", { class: "help" }, t("ws.full", { n: wsMenu.known.max_owned }))] : []));
   const others = [...S.people].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role));
   const said = document.activeElement?.id;
   const old = $("ws-rename"), typed = old && old.value !== old.defaultValue ? old.value : null, at = old && [old.selectionStart, old.selectionEnd];
   const value = (n) => n.type === "checkbox" ? "checked" : "value", half = [...$("link-form")?.querySelectorAll("input, select") ?? []].map((n) => [n.id, n[value(n)]]);
   $("ws-body").replaceChildren(
-    ...(isOwner() ? [renameWs()] : []),
-    el("div", { class: "section", id: "ws-mine" }, el("h3", {}, t("ws.yours")), mine));
+    isOwner() ? renameWs() : el("div", { class: "set-row" }, el("span", {}, t("ws.name")), el("span", { class: "set-value", id: "ws-shown" }, S.workspace.name)),
+    el("p", { class: "help" }, el("span", {}, t("ws.switch")), " ", el("button", { type: "button", class: "link-btn to-spaces" }, t("ws.switch.go"))));
   $("people-body").replaceChildren(
     el("div", { class: "section", id: "ws-people" }, others.map((p) => {
       const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
@@ -8074,7 +8107,7 @@ function renderFriends() {
   $("friends-body").replaceChildren(...[
     el("p", { class: "help" }, t("friends.help")),
     made && el("div", { class: "status-box ok", id: "friend-made" }, el("b", {}, t("link.once")), el("pre", { class: "copyable", id: "friend-url" }, friendUrl(made.code)),
-      el("button", { type: "button", class: "primary copy", id: "friend-copy", "data-i18n": "link.copy", onclick: (e) => copyText(friendUrl(made.code), "link", e.target) }, t("link.copy"))),
+      el("button", { type: "button", class: "primary copy", id: "friend-copy", "data-i18n": "friends.copy", onclick: (e) => copyText(friendUrl(made.code), "link", e.target) }, t("friends.copy"))),
     !S.friends ? null : !ready ? el("p", { class: "status-box", id: "friends-wait" }, t("friends.wait")) : el("div", { class: "row", id: "friends-left" }, left > 0 && make, el("span", { class: "muted" }, t(left > 0 ? "friends.left" : "friends.none", { n: left }))),
     msg,
     invites.length > 0 && el("div", { class: "section", id: "friends-list" }, el("h3", {}, t("friends.list")), invites.map(line), el("p", { class: "help" }, t("friends.sees"))),
@@ -8537,7 +8570,7 @@ function signedOut() {
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   closePanes(); $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
   seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
-  S.archived = []; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
+  S.archived = []; S.guard = S.guardFor = null; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
@@ -9027,7 +9060,7 @@ $("add-open").addEventListener("click", openAdd);
 $("set-open").addEventListener("click", () => openSet());
 $("me").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else openAccountMenu(); });
 $("account-menu").addEventListener("keydown", accountMenuKey);
-$("settings-sheet").addEventListener("click", (e) => { if (e.target.closest(".to-account")) toAccountMenu(); });
+$("settings-sheet").addEventListener("click", (e) => { if (e.target.closest(".to-account")) toAccountMenu(); else if (e.target.closest(".to-spaces")) toWsMenu(); });
 $("account-set-name").addEventListener("click", () => { closeAccountMenu(true); openSet("me"); $("me-input").focus(); });
 // The press that closes it goes on to take the focus away, unless it is on something that takes it. A press that turns into a scroll has no "mouseup".
 let pressedOutside = null; // the button of the menu that was open
