@@ -27,10 +27,10 @@ readme = (SUPABASE / "README.md").read_text()
 migration = (SUPABASE / "migrations/20261227070000_e2e_pro.sql").read_text()
 
 
-def block(name):
-    found = re.findall(rf"```sql\n-- e2e_pro: {name}\n(.*?)```", readme, re.S)
+def block(name, of="e2e_pro"):
+    found = re.findall(rf"```sql\n-- {of}: {name}\n(.*?)```", readme, re.S)
     if len(found) != 1:
-        sys.exit(f"README.md has {len(found)} blocks '-- e2e_pro: {name}'")
+        sys.exit(f"README.md has {len(found)} blocks '-- {of}: {name}'")
     return found[0]
 
 
@@ -43,6 +43,9 @@ def inside(text):
 
 
 back = inside(block("take it back"))
+# A later migration that writes one of the same functions ("Bots in both kinds of channel"): it is taken back first.
+newer = (SUPABASE / "migrations/20261231010000_e2e_bots_in_both.sql").read_text()
+newer_back = inside(block("take it back", "e2e_bots_in_both"))
 plan_status = re.search(r"CREATE OR REPLACE FUNCTION public\.hub_plan_status\(.*?\n\$function\$;\n", migration, re.S)[0]
 listed, plain, deleted, anonymous, guest, later, early = (str(uuid.uuid4()) for _ in range(7))
 owner_b = str(uuid.uuid4())
@@ -79,7 +82,8 @@ if r.stdout.strip() != "t":
     sys.exit("20261227070000_e2e_pro is not applied to this database: this test starts from one that has every migration")
 
 script = (
-    "begin;\n" + plan_status + tell("functions now", FUNCTIONS)
+    "begin;\n" + plan_status + tell("both", FUNCTIONS) + newer_back + tell("functions now", FUNCTIONS)
+    + "\\o /dev/null\n" + newer + "\n\\o\n" + tell("both again", FUNCTIONS) + newer_back
     # Keys, but not on the list: what is there when other tests ran before, so it is always there.
     + user.format(early, "now() - interval '9 days'", "null", "false")
     + f"insert into public.e2e_identities (user_id, enc, sig) values ('{early}', '{key('s')}', '{key('t')}');\n"
@@ -133,6 +137,8 @@ check("everyone with an account is on it, not a deleted or anonymous one", said[
 check("who was on it keeps the day", said["since"], "2026-01-02 03:04:05")
 check("they may open one, who signs up later may not", said["open"], "true,true,false")
 check("a function that changed meanwhile stops it", said["guard"], "public.e2e_enabled() is not as it was when this migration was written")
+check("the later one, taken back and applied again, is the same", said["both again"], said["both"])
+check("and it changes something", said["both"] != said["functions now"], True)
 check("taken back and applied again it is the same", said["functions again"], said["functions now"])
 check("taken back, the functions and who may call them are the old ones", (said["functions back"], said["functions old"] != said["functions now"]), (said["functions old"], True))
 check("taken back, everyone stays on the list, with who has keys or a bot with keys", said["on the list after"], "bot owner,early,guest,listed,plain")

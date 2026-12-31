@@ -1863,12 +1863,11 @@ def listen_joins_a_secret_channel_meanwhile(m, ok):
     m.release.body = sign(m.build(NEW), GOOD)
     a = Listen(m, check=False)
     until(lambda: m.hubs["one"].caps())
-    (m.home / "state" / "one.e2e.json").write_text(json.dumps({"rooms": {"other": {}}}))        # as `botdle trust` does
+    (m.home / "state" / "one.e2e.json").write_text(json.dumps({"rooms": {"other": {}}}))        # as `botdle join` does
     m.set_state(next_check=time.time())
     ok("the version is not blamed", until(lambda: m.version() == NEW) and not m.state()["failed"], a.info)
-    b = Listen(m, check=False)
-    b.p.wait(20)
-    ok("while the next listen refuses as before", b.p.returncode == 2 and "--sealed" in b.out, b.info)
+    b = Listen(m, "0", check=False)
+    ok("and the next listen goes on, for its ordinary channels", b.got(), b.info)
 
 
 @scenario()

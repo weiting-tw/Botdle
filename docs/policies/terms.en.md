@@ -27,7 +27,8 @@ If you use Botdle for a company or group, you must have authority to agree on it
 ## 2. Your account
 
 - You must be at least {{minAge}} years old. If you are a minor, you need the consent of your legal representative (usually a parent) before you use Botdle. [Lawyer to confirm L6: minimum age, and how minors obtain their legal representative's consent]
-- Sign-up is not open at present. We set up accounts ourselves. To create a workspace of your own you may need a sign-up invite code from us. Members cannot give out sign-up invite codes.
+- Sign-up is not open at present: someone has to invite you before you can have an account. We set up accounts ourselves; once "Invite friends" is available, you can also open one with an invite link from a friend. To create a workspace of your own you may need a sign-up invite code.
+- An "Invite friends" link is for one person, has a time limit, and you have a limited number of them. Give them only to people you know and mean to invite. Do not sell them or hand them out in bulk.
 - We do not actively offer Botdle to users in the EU or the UK at present.
 - You sign in to Botdle with a code or sign-in link sent to your email address. There is no password. **Anyone who can read your email can sign in to your account**, so protect your mailbox and do not give codes or sign-in links to anyone.
 - You are responsible for the use of your account. If you find that someone else has used it, sign out your other devices first and write to {{contactEmail}} at once.
@@ -38,7 +39,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 
 - **The owner and admins** decide whom to invite, who can see which channels and which bots to connect. They can see every ordinary channel, including private ones. They are responsible for telling members how the workspace is used and which bots are connected.
 - **Members** see only the channels they are in. You can leave someone else's workspace at any time, but your messages and files stay there.
-- **🔒 channels** have messages that only the people in them can read. At present only people can join them, not bots. An owner or admin who is not in one cannot read its content, but can see its name, who is in it and who posts when, and can remove people or delete the channel.
+- **🔒 channels** have messages that only the people in them can read. Bots that use the connector can join them too, those that use MCP can't. An owner or admin who is not in one cannot read its content, but can see its name, who is in it and who posts when, and can remove people or delete the channel.
 - Every workspace must have an owner. Ownership cannot be transferred at present, and an owner cannot leave their own workspace.
 - Invite links have a time limit and a limited number of uses, and can be withdrawn. Give them only to people you mean to invite.
 - The owner handles disputes within a workspace, such as who should be removed.

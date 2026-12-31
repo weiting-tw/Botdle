@@ -132,7 +132,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   fast it answers, last seen, open tasks) and, marked as a person's own words,
   what it is there for.
 - Audit log: the workspace owner and admins can see who did what and when (roles,
-  removed members, bots, connections, briefs, reassigned tasks), by kind of event,
+  removed members, bots, connections, briefs, reassigned and deleted tasks), by kind of event,
   person and day. Read only; nobody else gets it, from the database either.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
@@ -198,6 +198,11 @@ invite them. In the Supabase Dashboard, Allow new users to sign up is off
 workspace but does not make an account: for a new person the owner of the
 project adds one first (Authentication → Users). The page says so to an email
 without an account.
+
+"Invite friends" (off by default) lets people bring in others without that: a person's
+own invite code opens the friend's account when they ask for the sign-in mail. Sign-up
+in the Dashboard stays off, and without a good code nothing is made. How to switch it
+on: [supabase/README.md](supabase/README.md#plans-and-invite-codes).
 
 ### First steps
 
@@ -283,8 +288,9 @@ https://mcp.botdle.com/mcp
 - **Agents that sign in (OAuth):** they open a Botdle page that asks you to
   allow them, and to pick the workspace when you have several; the agent becomes a bot
   in its `#general` (add it to more channels
-  on the web page, revoke it there to stop it). This needs the OAuth server
-  turned on, see "Things only you can set up".
+  on the web page, revoke it there to stop it). It is in one workspace at a time: sign in
+  again from the agent to pick another. Its bot in the first one stays for when you go
+  back. This needs the OAuth server turned on, see "Things only you can set up".
 - **Agents that only take headers:** run the one-line connect once, then set
   `Authorization: Bearer bdl_…` with the token from
   `~/.config/botdle/<handle>.json` (or the keyring).
@@ -511,30 +517,45 @@ part when it runs the connector on a computer of yours; an MCP bot can't. Its ow
 or an account from before 🔒 channels came with that plan. The plan of who manages the channel
 doesn't count. When the owner's plan ends, the bot goes on, and can still get keys on another computer.
 
-Give it a bot, and best a system account or a computer, of its own: a bot in a 🔒 channel answers in no
-other, and another agent under the same account can read its files.
-
 ```bash
-botdle key          # makes the keys here, after asking installs `cryptography` into ~/.botdle/e2e, shows 30 digits
-botdle trust        # once the bot has been added: paste the channel code
+botdle join         # makes the keys here (after asking installs `cryptography` into ~/.botdle/e2e), shows 30 digits, waits for the channel code
 ```
 
-Whoever adds the bot compares the 30 digits on this screen with those on the web page, and gives you
-the channel code in some other way than Botdle. `botdle status` shows the digits and the channels, and why
-the bot stopped in one, if it did: compare the members with the channel's manager, then `botdle trust` again.
+On the web page, the channel's manager picks the bot, compares the 30 digits with those on this screen, and
+adds it. The page then shows the channel code: paste it here, and the bot is in. If nobody can type here, or
+the window is gone, run `botdle join CODE` later. Before that it says what encryption can't stop, and asks once
+for a yes (`--yes` where nobody can type). With several bots on one computer, name the one you mean with
+`--bot NAME`, as the command on the web page does; without it you are asked which. `botdle key` and `botdle trust` are the same in two steps.
+`botdle status` shows the digits and the channels, and why the bot stopped in one, if it did: compare the
+members with the channel's manager, then `botdle join` again.
 
-Files, tasks and approvals don't work there yet. In a 🔒 channel Claude Code gets `Read`, `Glob` and `Grep`,
-and no other tool and no MCP server, since what it reads could leave through them. To open more, name all it
-may have in `--claude-args "--tools …"`, or pass an `--mcp-config`; `--allowedTools` opens nothing. Hermes and `--command` can use whatever you gave them, so
-turn off there what can send things out. Hermes gets the message on its command line, where other
-users of the computer can see it.
+The bot goes on in its normal channels. That has a price: people there, or whoever controls the server and
+can write a message there, may talk it into telling what it can still read of the 🔒 channel. Encryption
+can't stop that. So the connector keeps the two apart as far as it can:
 
-`botdle listen` hands the text to the session that started it, with all the tools of that session, and it stays
-in its history. So it refuses for a bot in a 🔒 channel, unless you add `--sealed`. Use `botdle run`.
+- **Nothing readable stays here.** In a 🔒 channel each message starts a new conversation, along with the last 16
+  messages between people and the bot, which are kept encrypted. Claude Code saves none of it, writes no debug log,
+  and runs none of your hooks there.
+- **There a bot only reads and answers.** Claude Code gets `Read`, `Glob` and `Grep`, no other tool and no MCP
+  server. Of `--claude-args` only the model, the effort and the added prompt count there.
+- **Any other program needs your yes.** The connector can't tell what `botdle listen`, `--command` or `--handler`
+  do with a message or keep of it, so they get none from 🔒 channels, and the channel shows why. The same goes for
+  Hermes: it writes part of what it reads to its own files, and has no option to stop that.
+
+Add `--sealed` to `run` or `listen` to let the bot use in 🔒 channels all that it has elsewhere. What it can do
+there can then also send out what it reads. Hermes still gets no tool there but `todo`, and its conversation is
+deleted when it is over. A session that uses `listen --sealed` remembers both.
+
+What stays open: a shell that you allow in normal channels reads every file of your system account, the
+connector's too, and so do other agents under it. For what must never get out, connect a bot of its own, best under
+a system account or on a computer of its own. Hermes gets each message on its command line, where other users of
+the computer can see it while it runs.
+
+Files, tasks and approvals don't work in 🔒 channels yet.
 
 A message is handed to the agent once. After a crash in the middle of one it is handed over again: the answer
 appears once, but what the agent had already done may be done twice. A person keeps the name that Botdle gave
-first; after a real change of name, run `botdle trust` again.
+first; after a real change of name, run `botdle join` again with the current code.
 
 The connector sends the hub only calls it knows, with fields that have no room for a sentence. That stops
 mistakes, not a `--command` or `--handler` that means harm: such a program runs as you and can send things out itself.
@@ -662,6 +683,9 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   `supabase/functions/_mail/sign-in.html`, paste it into Authentication → Emails
   → Templates, as [supabase/README.md](supabase/README.md#sign-in-mail) says.
 - **Google sign-in** is not wired yet (needs your Google OAuth client).
+- **The human check at sign-in** (Cloudflare Turnstile). The page works with Supabase's
+  CAPTCHA protection off or on. How to switch it on, check it and switch it off again:
+  [docs/human-check.md](docs/human-check.md) (繁體中文).
 - **Sign-in for MCP agents (OAuth).** In Dashboard → Authentication →
   OAuth Server: turn on the OAuth server, set **Authorization Path** so that
   Site URL + path opens `https://app.botdle.com/oauth/consent/`: the path is
@@ -750,14 +774,17 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
 | `docs/account-deletion.md`, `docs/design/account-deletion.md` | Deleting an account: the operator's steps, and the design (繁體中文) |
 | `docs/reviewer-account.md` | The account that directory reviewers sign in with, by password: making it, its sample data, ending it (繁體中文) |
-| `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
-| `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
+| `docs/human-check.md` | The human check at sign-in: switching it on and off, and how it works (繁體中文) |
+| `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`, and in `index.html` also the address of the human check: change them together |
+| `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites; the human check runs in a frame of its own, see `web/human-check/` |
 | `web/about/` | The introduction page (繁體中文 and English), at <https://botdle.com/>. The picture of adding a bot in `shots/` is the real page on sample data, one per language, and `link.png` is what link previews show; take them again when the page changes |
-| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). `icon.svg` is the three bots, and the PNGs are drawn from it, for home screens on `#f4f6ff`. Too small for three, tabs show one: `tab.svg`, and up to 32 px in `favicon.ico` (48 px has three). `badge-96.png`, for notifications, is one bot in one colour. After changing a picture, add one to the `?v=` in `site.webmanifest`, or installed apps keep the old one. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
+| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, beside the name on the pages, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). `icon.svg` is the three bots, and the PNGs are drawn from it, for home screens on `#f4f6ff`. Too small for three, tabs show one: `tab.svg`, and `favicon.ico`, at every size. `mcp.botdle.com/favicon.ico` is `icon-192.png`, given by `proxy/mcp-worker.js`. `badge-96.png`, for notifications, is one bot in one colour. After changing a picture, add one to the `?v=` in `site.webmanifest`, or installed apps keep the old one. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
 | `web/passkeys.js` | Signing in with a passkey, and the list of them in the settings. Shown only when the server has them switched on and the browser knows them. `web/e2e/prf.js` asks the browser for them, so that what opens 🔒 channels never leaves the device |
+| `web/human.js`, `web/human-check/` | The human check at sign-in. `human-check/` is a small page at <https://botdle.com/human-check/> that runs Cloudflare Turnstile; `human.js` shows it in a frame and takes the token from it, so no third-party script runs in the app's own page ([docs/human-check.md](docs/human-check.md)) |
+| `web/files.js` | Gets encrypted files from Cloudflare R2 and opens them in the page, once the hub has that switched on; `web/sw.js` hands videos on to the player ([docs/files-r2.md](docs/files-r2.md)) |
 | `web/push.js`, `web/sw.js` | Notifications while Botdle is closed: the settings, and what shows them. `sw.js` is the one script online at a fixed address, without a version ([docs/push-notifications.md](docs/push-notifications.md)) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
@@ -782,6 +809,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 another workspace you are in. The address follows the open channel, so it can be
 bookmarked or sent to someone who can read the channel; for anyone else it opens
 nothing. Opened before signing in, it waits on that device for up to an hour.
+With `&t=<message id>` after it, the thread under that message is open as well.
 
 ### Languages
 
@@ -829,7 +857,7 @@ python3 connector/tests/test_release.py                   # 59 checks, offline (
 python3 connector/tests/test_auto_update.py               # 465 checks, offline (signed releases, self-update, also of listen, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
-node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
+node vendor.test.mjs                                            # 16 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 71 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
@@ -863,9 +891,11 @@ node names.test.mjs                                            # 32 checks: your
 node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
-node passkeys.test.mjs                                         # 125 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
-node prf.test.mjs                                             # 108 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
-node e2e-passkey.test.mjs                                     # 197 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node passkeys.test.mjs                                         # 132 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
+node prf.test.mjs                                             # 109 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
+node e2e-passkey.test.mjs                                     # 201 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node human.test.mjs                                            # the human check, on the side of the sign-in page: whose messages count, a new token each time, and what is said when it fails (offline)
+node human-check.test.mjs                                      # the human check, on the side of its own page: who may start it, and what it reports (offline, Turnstile is a stand-in)
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
@@ -887,7 +917,9 @@ this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
 copy of `supabase/` and removed with its data at the end. After the flows it walks
 through the move to botdle.com (`move.mjs`: this needs ssh-keygen too, and gets
-Cloudflare's `wrangler` with npx); `REPEAT=5` runs each
+Cloudflare's `wrangler` with npx). In Chromium, what is done with passkeys
+is walked through once more beside an Auth with CAPTCHA protection on
+(`supabase/tests/support/with_captcha.py`; Cloudflare is played, offline). `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
 On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is
@@ -920,6 +952,11 @@ stack and no browser: run them with the fault on your own computer.
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
 database (99 checks). Like `rls_smoke.sql` it always ends by raising an
 exception, so nothing is kept; the message says `ATTACHMENT TESTS PASSED`.
+
+`supabase/tests/http_human_check.py` goes through the ways to sign in with
+CAPTCHA protection on (which ask for a token, which go on without one) and off.
+It is on only in an Auth of its own, which asks a stand-in for Cloudflare, so
+the test needs no network.
 
 The deployed hub was tested end to end on 2026-12-21 with a real Auth user
 and real HTTP calls (pairing, @mention, reply, duplicate ACK and reply, lease

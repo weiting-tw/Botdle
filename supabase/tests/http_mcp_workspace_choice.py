@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "support"))
 from auth_with_hook import SecondAuth  # noqa: E402
@@ -87,9 +88,17 @@ def main():
                 st, r = (200, self.asked) if "redirect_url" in self.asked else call("POST", f"{url}/oauth/authorizations/{self.id}/consent", {"action": "approve"}, self.token, self.headers)
                 assert st == 200, (st, r)
                 code = urllib.parse.parse_qs(urllib.parse.urlparse(r["redirect_url"]).query)["code"][0]
-                form = {"client_id": self.client, "grant_type": "authorization_code", "code": code, "redirect_uri": BACK, "code_verifier": self.verifier}
-                with urllib.request.urlopen(urllib.request.Request(f"{url}/oauth/token", data=urllib.parse.urlencode(form).encode()), timeout=10) as x:
-                    return json.load(x)["access_token"]
+                return self.ask_token(grant_type="authorization_code", code=code, redirect_uri=BACK, code_verifier=self.verifier)
+
+            def renew(self):
+                return self.ask_token(grant_type="refresh_token", refresh_token=self.refresh)
+
+            def ask_token(self, **form):
+                form = urllib.parse.urlencode({"client_id": self.client, **form}).encode()
+                with urllib.request.urlopen(urllib.request.Request(f"{url}/oauth/token", data=form), timeout=10) as x:
+                    r = json.load(x)
+                self.refresh = r["refresh_token"]
+                return r["access_token"]
 
         def places(token, client=None, **more):
             return call("POST", API + "/owner/mcp/workspaces", {"client_id": client, **more} if client else more, token)
@@ -126,11 +135,59 @@ def main():
             check(f"the assistant itself can't use /owner/mcp/{path}: 403", st == 403, (st, r))
         st, r = places(ann_token, client)
         check("the page is told where the bot is", st == 200 and r["connected"] == {"workspace_id": new, "workspace_name": "Newer", "handle": "assistant", "display_name": "Assistant"}, (st, r))
+
+        # --- signed in again while it is connected: there is a choice then too -----------------------
+        def where(token):
+            st, r = first_call(token)
+            got = (r.get("result") or {}).get("structuredContent") or {}
+            return got["workspace"]["name"] if st == 200 else (st, r.get("message"))
+
+        def tool(token, name, **args):
+            st, r = call("POST", MCP, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}, token)
+            return st, (r.get("result") or {}).get("structuredContent") or r
+
+        def posts(workspace):
+            return [m["body"] for m in rest("GET", f"messages?workspace_id=eq.{workspace}&sender_kind=eq.agent&select=body", None, ann_token)[1]]
+
+        def state(workspace):
+            bot = bots(workspace, ann_token, "assistant")
+            return bot and rest("GET", f"connectors?agent_id=eq.{bot[0]}&status=neq.revoked&select=id,status,away_since", None, ann_token)[1]
+
+        MOVED = lambda x: x[0] == 401 and "sign in to Botdle again" in (x[1] or "")
+        first_bot, general = bots(new, ann_token, "assistant"), rest("GET", f"channels?workspace_id=eq.{new}&name=eq.general&select=id", None, ann_token)[1][0]["id"]
+        stay = SignIn(client, ann_token)
+        st, r = choose(ann_token, client, new)
+        same = stay.allow()
+        check("its own workspace again: both sign-ins are where it was, with the same bot", st == 200 and [where(same), where(assistant)] == ["Newer"] * 2 and bots(new, ann_token, "assistant") == first_bot and not bots(old, ann_token, "assistant"), (st, r))
+        name = rest("GET", f"workspaces?id=eq.{old}&select=name", None, ann_token)[1][0]["name"]
+        go = SignIn(client, ann_token)
         st, r = choose(ann_token, client, old)
-        check("while it is connected no other can be chosen: 409", st == 409 and r["message"].startswith("mcp_connected"), (st, r))
+        check("another one can be chosen, and until the assistant has signed in nothing changes", st == 200 and where(assistant) == "Newer" and not bots(old, ann_token, "assistant") and state(new)[0]["away_since"] is None, (st, r))
+        moved = go.allow()
+        check("nor by the new sign-in alone, before its first call", where(assistant) == "Newer" and not bots(old, ann_token, "assistant"))
+        with ThreadPoolExecutor(6) as pool:
+            got = list(pool.map(where, [moved] * 6))
+        check("its first calls, six at once: in the workspace that was chosen, with one bot", got == [name] * 6 and len(bots(old, ann_token, "assistant")) == 1, got)
+        check("the sign-ins from before are told to sign in again", all(MOVED(where(x)) for x in (assistant, same)), (where(assistant), where(same)))
+        st, r = tool(assistant, "post_message", channel="general", text="meant for the other workspace")
+        check("and can't write: not there, not where they were", st == 401 and not posts(old) and not posts(new), (st, r))
+        st, r = tool(moved, "post_message", channel="general", text="hello")
+        check("the new one writes where it is", st == 200 and posts(old) == ["hello"] and not posts(new), (st, r))
+        check("where it was, the page sees that the bot is away", state(new)[0]["away_since"] and state(new)[0]["status"] == "offline" and state(old)[0]["away_since"] is None, state(new))
+        st, r = rest("POST", "messages", {"workspace_id": new, "channel_id": general, "sender_kind": "human", "sender_user_id": ann, "body": "@assistant are you there?"}, ann_token)
+        assert st == 201, (st, r)
+        st, r = tool(moved, "get_new_messages")
+        check("what is said to it there does not come along", st == 200 and r["messages"] == [], (st, r))
+        back = SignIn(client, ann_token)
+        st, r = choose(ann_token, client, new)
+        assert st == 200, (st, r)
+        again = back.allow()
+        st, r = tool(again, "get_new_messages")
+        check("back: the same bot, and the message waited", st == 200 and [m["text"] for m in r["messages"]] == ["@assistant are you there?"] and bots(new, ann_token, "assistant") == first_bot, (st, r))
+        check("no earlier sign-in comes back with it", all(MOVED(where(x)) for x in (assistant, same, moved)))
 
         # --- revoked, and signed in again: Auth asks nothing any more ---------------------------
-        conn = rest("GET", f"connectors?agent_id=eq.{bots(new, ann_token, 'assistant')[0]}&select=id", None, ann_token)[1][0]["id"]
+        conn = state(new)[0]["id"]
         st, r = call("POST", f"{API}/owner/connectors/{conn}/revoke", {}, ann_token)
         assert st == 200, (st, r)
         again = SignIn(client, ann_token)
@@ -141,8 +198,20 @@ def main():
         check("someone else doesn't: 404", st == 404, (st, r))
         st, r = choose(ann_token, client, old)
         assert st == 200, (st, r)
-        st, r = first_call(again.allow())
+        token = again.allow()
+        st, r = first_call(token)
         check("another workspace is chosen now, and the bot is made there", st == 200 and len(bots(old, ann_token, "assistant")) == 1, (st, r))
+
+        # --- and once more, where it is: only the new sign-in counts from then on -----------------------
+        ended = lambda x: x[0] == 401 and not MOVED(x)
+        st, r = call("POST", f"{API}/owner/connectors/{state(old)[0]['id']}/revoke", {}, ann_token)
+        assert st == 200, (st, r)
+        check("ended: the sign-in is refused", ended(where(token)), where(token))
+        newer = SignIn(client, ann_token)
+        newest = newer.allow()
+        got = [where(newest), where(token), where(again.renew()), where(newest), where(newer.renew())]
+        check("signed in again: that one works, also renewed, and the one from before doesn't, renewed or not",
+              [got[0], got[3], got[4]] == [name] * 3 and ended(got[1]) and ended(got[2]) and len(bots(old, ann_token, "assistant")) == 1, got)
 
         # --- a choice that is gone, and nowhere to go ------------------------------------------------
         join(bob_token, theirs, ann_token, ann, role="admin")

@@ -134,8 +134,8 @@ class State:
         return res
 
     def registered(self):
-        return {"connector": {"id": f"conn-{self.conn}"}, "agent": {"id": "a1", "handle": "echo"},
-                "channels": [{"id": "c0ffee00", "name": "general"}], "pending_events": 0}
+        return {"connector": {"id": f"conn-{self.conn}"}, "agent": {k: self.agent[k] for k in ("id", "handle")},
+                "channels": [{"id": "c0ffee00", "name": "general"}, *({"id": c, "name": "vault"} for c in self.grants)], "pending_events": 0}
 
     def approve_all(self):
         for pc in self.pairings.values():

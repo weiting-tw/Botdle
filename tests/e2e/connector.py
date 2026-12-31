@@ -1,6 +1,7 @@
 """The whole way, on a real database: a person with the web page's encryption, the connector's API,
 and connector/botdle.py as it is installed. The bot gets its keys, joins a 🔒 channel, answers there,
-goes along with a new roster, and says nothing about what it read where the server can see it.
+goes along with a new roster, answers in an ordinary channel too, and says nothing about what it read
+where the server can see it.
 
     PSQL="psql <a scratch database with every migration>" python3 tests/e2e/connector.py
 
@@ -15,7 +16,7 @@ import sys
 import tempfile
 import uuid
 
-from database import HERE, POST, ROW, PSQL, fields, message_id, refused, same, sql, text, web
+from database import HERE, POST, ROW, PSQL, fields, message_id, same, sql, text, web
 
 ROOT = HERE.parent.parent
 TMP = pathlib.Path(tempfile.mkdtemp())
@@ -73,12 +74,12 @@ def walk(url):
     upload = ann("create", channel=channel, roster=roster, pins={f"{bot['id']}/{bot['device']}": fp})
     sql("select public.e2e_create_channel(%s, %s, 'vault', %s)", ws, channel, upload, user=ann_id)
     ann("accept", delivery=ann("for_member", upload=upload, ref=ann_id))
-    says("the bot joins with the channel code", "1 人和 1 個 bot", botdle("trust", stdin=ann("code") + "\n"))
+    says("the bot joins with the channel code", "1 人和 1 個 bot", botdle("trust", "--yes", stdin=ann("code") + "\n"))
 
     def ask(words, *run, exit=0):
         envelope = ann("seal", fields=fields([bot["id"]]), content=text(words))
         sql(POST, ws, channel, ann_id, envelope, user=ann_id)
-        out = botdle("run", "--profile", "helper", "--once", *run, code=exit)
+        out = botdle("run", "--profile", "helper", "--once", "--sealed", *run, code=exit)
         said = sql("select id from public.messages where reply_to_id = %s", message_id(envelope))
         if not said:
             return None, sql("select row_to_json(d) from public.delivery_events d where message_id = %s", message_id(envelope)), out
@@ -103,12 +104,16 @@ def walk(url):
     same("the tables are there", dump.stderr, "")
     same("the server has the message and none of its words", (channel in dump.stdout, WORDS in dump.stdout, "第二次" in dump.stdout), (True, False, False))
     general = sql("select id from public.channels where workspace_id = %s and name = 'general'", ws)
-    refused("the bot can't be in an ordinary channel as well", "e2e_dedicated",
-            "insert into public.channel_members (workspace_id, channel_id, kind, agent_id) values (%s, %s, 'agent', %s)", ws, general, bot["id"])
+    sql("insert into public.channel_members (workspace_id, channel_id, kind, agent_id) values (%s, %s, 'agent', %s)", ws, general, bot["id"])
+    asked = sql("insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body) values (%s, %s, 'human', %s, '@helper 一般的問題') returning id",
+                ws, general, ann_id)
+    botdle("run", "--profile", "helper", "--once", "--command", "cat")
+    same("it answers in an ordinary channel as well, in the clear", sql("select body from public.messages where reply_to_id = %s", asked), "@helper 一般的問題")
+    same("and goes on in the 🔒 one", ask("第三次", "--command", "cat")[0], "第三次")
 
     upload = ann("prepare", roster=roster[:1])
     sql("select public.e2e_grant(%s, %s)", channel, upload, user=ann_id)
-    says("taken out of the channel: a new code gets it nowhere", "還不在", botdle("trust", stdin=ann("code") + "\n", code=1))
+    says("taken out of the channel: a new code gets it nowhere", "還不在", botdle("trust", "--yes", stdin=ann("code") + "\n", code=1))
     print("all checks passed")
 
 

@@ -366,6 +366,16 @@ def main():
                                 ("finish_task", {"task_id": left, "text": "x"}))]
     check("a revoked bot is refused by every task tool, and its task is free again", st == 200 and codes == [401] * 4 and state(left)[0] == "open", (st, codes, state(left)))
 
+    # A person deleted the task the bot is at.
+    off = add("deleted while at it", agent_id=one_id)
+    tool(one, "get_new_messages")
+    tool(one, "claim_task", task_id=off["task_id"])
+    st, r = post(f"/owner/tasks/{off['task_id']}/delete", {})
+    before = sql(f"select count(*) from public.messages where channel_id = '{gen}'")
+    r2 = [tool(one, "report_task", task_id=off["task_id"], state="progress", text="more"), tool(one, "finish_task", task_id=off["task_id"], text="ready")]
+    check("deleted: report_task and finish_task say so, and nothing is posted", st == 200 and all("task_deleted" in x.get("error", "") for x in r2)
+          and sql(f"select count(*) from public.messages where channel_id = '{gen}'") == before, (st, r, r2))
+
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     return 1 if failed else 0

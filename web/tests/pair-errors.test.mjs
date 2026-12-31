@@ -23,7 +23,7 @@ const T = {
 };
 function from(t) {
   const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "gt", "lte", "order", "limit", "eq", "in"]) q[k] = () => q;
+  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit", "eq", "in"]) q[k] = () => q;
   return q;
 }
 let authCb, otpError = "";

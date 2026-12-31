@@ -36,7 +36,7 @@ function from(t) {
     const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
     return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
   } };
-  for (const m of ["select", "order", "limit", "gte", "in"]) q[m] = () => q;
+  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
 }
@@ -52,7 +52,7 @@ globalThis.fetch = async (url, opts) => {
   if (!p) return { ok: false };
   if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
   const body = JSON.parse(opts.body);
-  if (p !== "/owner/plan") hubCalls.push([p, body]); // the page asks for the plan by itself
+  if (p !== "/owner/plan" && p !== "/owner/invites/mine") hubCalls.push([p, body]); // the page asks for these by itself
   if (hubError) return { ok: false, status: 409, json: async () => ({ message: hubError }) };
   const a = T.agents.find((x) => p === `/owner/agents/${x.id}/face`);
   if (a) a.face = body.face || null;

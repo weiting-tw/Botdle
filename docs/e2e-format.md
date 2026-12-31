@@ -412,4 +412,4 @@ passkey 的 PRF 結果和它的金鑰都不存。每次打開都要再按一次 
    - 最新一期的訊息收到 `grant_mismatch`（4.5 節第 5 步）。
    - 伺服器說有新名單，但裝置收不下，不論原因（1.4 節）。
 2. **連線程式的錯誤回報不能記錄區域變數。** 錯誤本身沒有內容，但發生錯誤時，函式的變數裡有明文和金鑰。Sentry 這類工具預設會一起送出，所以要關掉這項功能，或不用這類工具。
-3. **`cryptography` 由 `botdle key` 安裝**，放在 `~/.botdle/e2e/` 自己的資料夾，版本和雜湊用 `connector/requirements-e2e.txt`。這份清單和 `connector/botdle_e2e.py` 都打包在 `botdle.py` 裡（`connector/pack_e2e.py`），所以發佈的簽章也涵蓋它們。更新後清單變了，或 Python 換了版本，連線程式會在下次啟動時重裝；裝不起來時只有 🔒 頻道不能用。
+3. **`cryptography` 由 `botdle join`（或 `botdle key`）安裝**，放在 `~/.botdle/e2e/` 自己的資料夾，版本和雜湊用 `connector/requirements-e2e.txt`。這份清單和 `connector/botdle_e2e.py` 都打包在 `botdle.py` 裡（`connector/pack_e2e.py`），所以發佈的簽章也涵蓋它們。更新後清單變了，或 Python 換了版本，連線程式會在下次啟動時重裝；裝不起來時只有 🔒 頻道不能用。

@@ -28,7 +28,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "secret-share.js", "devices.js", "passkeys.js", "config.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "secret.js", "secret-rooms.js", "secret-share.js", "devices.js", "passkeys.js", "human.js", "config.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 fs.writeFileSync(path.join(tmp, "supabase.js"), "export const createClient = () => ({ auth: {} });");
 const kept = globalThis.__kept = { keys: new Map(), rooms: new Map(), left: new Map(), n: 0, saves: 0 };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept, of = (u) => [...k.rooms].filter(([key]) => key.startsWith(u + "/"));
@@ -128,8 +128,9 @@ async function rpc(name, a) {
   return { data: name === "e2e_outdated" || name === "search_messages" ? [] : null, error: null };
 }
 let authCb;
+const tokens = []; // of the check for robots, as Auth got them
 const passkey = {
-  startAuthentication: async () => server.off ? { data: null, error: Object.assign(new Error("off"), { code: "passkey_disabled", status: 404 }) } : ({ data: { challenge_id: "ch", options: { challenge: "AAAA", rpId: "localhost" } }, error: null }),
+  startAuthentication: async (x) => { tokens.push(x?.options?.captchaToken); return server.robots && x?.options?.captchaToken !== "a person" ? { data: null, error: Object.assign(new Error("captcha protection"), { code: "captcha_failed", status: 400 }) } : server.off ? { data: null, error: Object.assign(new Error("off"), { code: "passkey_disabled", status: 404 }) } : ({ data: { challenge_id: "ch", options: { challenge: "AAAA", rpId: "localhost" } }, error: null }); },
   verifyAuthentication: async (x) => { wire.push(["verify", structuredClone(x)]); if (server.verify) return { data: null, error: server.verify }; authCb("SIGNED_IN", session); authCb("INITIAL_SESSION", structuredClone(session)); return { data: {}, error: null }; }, // as supabase-js does: first it tells
   list: async () => ({ data: Object.entries(mineToo).map(([n, id]) => ({ id, friendly_name: `the ${n} one`, created_at: at() })), error: null }),
   startRegistration: async () => ({ data: { challenge_id: "ch", options: { challenge: "AAAA", rp: { id: "localhost", name: "Botdle" }, user: { id: "AAAA", name: "me", displayName: "me" }, pubKeyCredParams: [] } }, error: null }),
@@ -152,6 +153,16 @@ const d = w.document, $ = (id) => d.getElementById(id), body = () => $("e2e-body
 const button = (text, box = body()) => [...box.querySelectorAll("button")].find((x) => x.textContent.includes(text) && !x.hidden);
 const press = async (text, box) => { const b = await until(() => { const x = button(text, box); return x && !x.disabled ? x : null; }); b?.click(); await wait(80); return b; };
 const enter = async (text, box = null) => { const f = body().querySelector("form"); if (box !== null) f.querySelector("input[type=checkbox]").checked = box; f.querySelector("input").value = text; f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await until(() => !body().querySelector("form button[disabled]")); await wait(80); };
+// The same while Auth wants to know that a person is here: the check (human.js) is loaded for it, and gone afterwards.
+for (const k of ["getComputedStyle", "addEventListener", "removeEventListener"]) globalThis[k] = w[k].bind(w);
+const pressChecked = async (text) => {
+  const frame = () => body().querySelector(".human-check iframe"), before = !!d.querySelector("#e2e-body iframe");
+  server.robots = true; tokens.length = 0; await press(text); const there = await until(frame);
+  const asked = tokens.join();
+  w.dispatchEvent(new w.MessageEvent("message", { origin: "https://botdle.com", source: there?.contentWindow, data: { botdle: "human-check", state: "token", token: "a person" } }));
+  await until(() => !frame()); await wait(80); server.robots = false;
+  check(`「${text}」 with the check for robots on: loaded once Auth asks, the passkey goes with its token, and nothing of it stays`, !before && !!there && asked === "" && tokens.join() === ",a person" && !frame(), [before, !!there, tokens]);
+};
 const errors = () => [...body().querySelectorAll(".error")].map((n) => n.textContent).filter(Boolean).join(" ");
 const none = () => body().querySelector(".e2e-none")?.textContent ?? "";
 const added = () => wire.filter(([n]) => n === "e2e_add_passkey_backup").map(([, a]) => a);
@@ -341,7 +352,7 @@ check("... closed while the browser waits: nothing opens and nothing is left", S
 device = { passkey: "b", prf: "b" }; await press("打開", $("me-e2e")); await press("用 passkey 打開");
 check("... one that has no copy: it says so, and offers another one, or to let it with the code", body().textContent.includes("這支 passkey 還沒設定好。輸入救援碼就能用它，或換你設定過的那支。") && !body().textContent.includes("打不開") && body().querySelector("form input[type=checkbox]")?.checked && !added().length, body().textContent);
 close(); check("... closed there: what it gave is let go of", S.secret.asked === null);
-device = { passkey: "a", prf: "a on the phone" }; await press("打開", $("me-e2e")); await press("用 passkey 打開"); await until(() => S.secret.vault.state === "ready"); await wait(100);
+device = { passkey: "a", prf: "a on the phone" }; await press("打開", $("me-e2e")); await pressChecked("用 passkey 打開"); await until(() => S.secret.vault.state === "ready"); await wait(100);
 check("... the right one opens them, and says so", kept.keys.size === 1 && toast() === "打開了，這台裝置可以讀 🔒 頻道" && !kept.keys.get(ME).encPrivate.extractable && S.secret.asked === null, toast());
 check("... it was not a sign-in", !wire.some(([n]) => n === "verify"));
 
@@ -397,7 +408,7 @@ check("signed in with a passkey that doesn't open them, and another one does: th
 await press("打開", $("me-e2e"));
 check("... another passkey comes first, then the code, and this one can still be let", body().querySelector(".primary")?.textContent === "換一支 passkey 打開" && body().textContent.includes("換你設定過的那支") && body().querySelector("form input[type=checkbox]")?.checked, body().textContent);
 await press("救援碼不見了"); check("... and before making new keys it says to try the others", body().querySelector("p").textContent.includes("先試試你的每一支 passkey"), body().textContent);
-await press("返回"); device = { passkey: "a", prf: "a on the phone" }; await press("換一支 passkey 打開"); await until(() => S.secret.vault.state === "ready"); await wait(100);
+await press("返回"); device = { passkey: "a", prf: "a on the phone" }; await pressChecked("換一支 passkey 打開"); await until(() => S.secret.vault.state === "ready"); await wait(100);
 check("... the other one opens them, and nothing was added", kept.keys.size === 1 && !added().length && S.secret.held === null && S.secret.asked === null, toast());
 
 // --- the recovery code of keys that are over, and the server hands out their backup as that of the ones now
@@ -414,7 +425,7 @@ T.e2e_passkey_backups = []; await S.secret.lookCopies(); close();
 const toPick = async () => { await press("查看鑰匙", $("me-e2e")); await until(() => button("讓 passkey")); await press("讓 passkey"); };
 wire.length = 0; await toPick();
 check("the page before says what it does, who can read then, and that the code is needed", ["不用輸入救援碼", "能用這支 passkey 的人", "再輸入一次救援碼"].every((x) => body().textContent.includes(x)) && body().querySelectorAll(".primary").length === 1, body().textContent);
-await press("選 passkey"); await until(() => body().querySelector("form"));
+await pressChecked("選 passkey"); await until(() => body().querySelector("form"));
 check("the passkey alone adds nothing: the recovery code is asked for", !!body().querySelector("form input") && !added().length && !T.e2e_passkey_backups.length);
 await enter("C".repeat(32));
 check("a wrong code: words, and nothing was even sent", errors().includes("打不開你的鑰匙") && !added().length, errors());
@@ -539,7 +550,7 @@ check("keys for the first time, signed in by mail: a second button for the passk
 says = "NotAllowedError"; await press("也讓 passkey 打開"); device = { passkey: "a", prf: null }; const saw = made; check("... cancelled: words, and the button is still there", body().textContent.includes("沒有完成") && !both()?.disabled); says = null;
 await press("也讓 passkey 打開"); await until(none);
 check("... one that gives nothing: finish here first, add one afterwards, and no button that would lose the code", none().includes("先完成這一頁") && none().includes("Google 密碼管理工具或 Apple 的「密碼」") && !button("新增 passkey") && made === saw && body().querySelector(".e2e-code code").textContent === code2, none()); device = { passkey: "a", prf: "a on the phone" };
-await press("也讓 passkey 打開"); await until(() => body().querySelector("input[type=checkbox]"));
+await pressChecked("也讓 passkey 打開"); await until(() => body().querySelector("input[type=checkbox]"));
 check("... pressed: the ticked box is there instead, the code and what was typed stay", body().querySelector("input[type=checkbox]")?.checked && !both() && body().textContent.includes("能用這支 passkey 的人") && body().querySelector(".e2e-code code").textContent === code2 && body().querySelector("form input") === codeBox && codeBox.value === "half typed" && !added().length);
 await enter(code2); check("... finished in one go: the keys and the passkey", kept.keys.size === 1 && added().length === 1 && T.e2e_passkey_backups.length === 1 && toast().includes("下次用這支 passkey 登入") && S.secret.asked === null, toast());
 T.e2e_passkey_backups = []; await elsewhere(); await byMail(); await press("輸入救援碼", $("me-e2e")); await until(both); await press("也讓 passkey 打開"); await until(() => body().querySelector("input[type=checkbox]")); await enter(code2);

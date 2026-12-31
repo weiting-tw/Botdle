@@ -68,7 +68,7 @@ check("the links are at the sign-in, in the settings and at the foot of the page
   && !!doc(text(plain, "index.html")).querySelector("#login-card nav.policies") && !!doc(text(plain, "index.html")).querySelector("#set-help nav.policies") && !!doc(text(plain, "about/index.html")).querySelector("footer nav.policies"), nav(plain, "index.html"));
 check("in the settings they open beside the app", [...doc(text(plain, "index.html")).querySelectorAll("#set-help .policies a")].every((a) => a.target === "_blank" && a.rel === "noopener"));
 const old = build(FULL, "old", { ...SITES, moved: false });
-check("until the move, GitHub Pages gets the same, but not what shows notifications", unlike(plain, old).join() === "sw.js", unlike(plain, old).join(" "));
+check("until the move, GitHub Pages gets the same, but not what shows notifications", unlike(plain, old).join() === "human-check/index.html,sw.js,v81/human-check/check.css,v81/human-check/check.js", unlike(plain, old).join(" "));
 const one = build(FULL, "app", single), app = build(FULL, "app"), www = build(FULL, "www"), gone = build(FULL, "old", moved);
 for (const [name, dir, home, at] of [["GitHub Pages", plain, OLD, OLD], ["www", www, WWW, WWW], ["one address", one, WWW, WWW]]) for (const p of NAMES) {
   const html = text(dir, `${p}/index.html`), d = doc(html, `${at}${p}/`), missing = lost(dir, `${p}/index.html`, home);
@@ -83,7 +83,7 @@ const { late, sent } = readRedirects(text(app, "_redirects"));
 check("app: has none of the pages and sends each to www, and no file is where it sends people away", !NAMES.some((p) => fs.existsSync(path.join(app, p))) && NAMES.every((p) => [`/${p}`, `/${p}/`, `/${p}/x`].every((at) => sent(at) === `${WWW}${p}/`)) && !late.length && !files(app).some((f) => sent(`/${f}`)) && nav(app, "index.html").length === 2, `${NAMES.map((p) => sent(`/${p}`)).join(" ")}; plain after a *: ${late.join(" ")}`);
 check("with one address nothing is sent away", text(one, "_redirects") === null);
 check("the old address after the move: each page sends people to the same one at www, the others as before", NAMES.every((p) => text(gone, `${p}/index.html`).includes(`<a id="go" href="${WWW}${p}/">`)) && text(gone, "oauth/consent/index.html").includes(`href="${APP}oauth/consent/"`) && !NAMES.some((p) => lost(gone, `${p}/index.html`, OLD).length));
-check("nothing at the new addresses names the old one", [app, www].every((dir) => !files(dir).some((f) => /\.(html|css|js|txt)$/.test(f) && text(dir, f).includes("weiting-tw.github.io"))));
+check("nothing at the new addresses names the old one", [app, www].every((dir) => !files(dir).some((f) => /\.(html|css|js|txt)$/.test(f) && text(dir, f).includes("weiting-tw.github.io") && !/^v\d+\/human-check\/check\.js$/.test(f)))); // that one says who may ask it: move.test.mjs
 
 // ---- the real documents ----
 const pages = Object.fromEntries(NAMES.map((p) => [p, doc(text(plain, `${p}/index.html`))]));
