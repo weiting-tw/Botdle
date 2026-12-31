@@ -120,6 +120,8 @@ async function page({ before = () => {}, hash = "", wide = true, touch = false, 
     .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
     .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
     .replace("setInterval(tick, 5000)", "0")
+    // Its own page to the end: a read that ends late would otherwise be drawn into the page of the next test.
+    .replace(/^/, "const { document, window, location, history } = globalThis;\n")
     + "\nexport { S, panes, openChannel, openThread, goTo, goToNews, redraw, tick, readNow, DRAFTS };");
   for (const [k, v] of Object.entries({ "botdle.lang": "en", [`botdle.guide.${U}`]: "off", ...local })) w.localStorage.setItem(k, v);
   for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, typeof v === "function" ? v(D) : v);
@@ -256,6 +258,11 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
     }
 
     // And what does.
+    if (wide) {
+      down(text(D.other)); await wait(600); up(text(D.other)); await until(() => P.pane());
+      check("a mouse may be held down longer than a finger", P.pane()?.thread === D.other.id);
+      $("thread-close").click(); await wait(100);
+    }
     P.type($("body"), "half a thought"); $("body").blur();
     press(text(D.other)); await until(() => P.pane());
     check(`a press on its words opens the thread of a message${on}`, P.pane()?.thread === D.other.id && !$("thread").hidden && w.location.hash === `#c=${ONE}&t=${D.other.id}`, w.location.hash);
@@ -292,9 +299,12 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
     D.refuse = () => ({ code: "42501", message: "no" });
     P.type($("body"), "not sent"); P.fire($("composer"), "submit"); await until(() => $("messages").querySelector(".msg.out.failed"));
     await plain("one that was not sent", $("messages").querySelector(".msg.out.failed"));
-    D.refuse = () => new Promise(() => {}); // never answered
+    let answer; D.refuse = () => new Promise((go) => { answer = go; });
     P.type($("body"), "on its way"); P.fire($("composer"), "submit"); await until(() => $("messages").querySelector(".msg.out.sending"));
     await plain("one on its way", $("messages").querySelector(".msg.out.sending"));
+    // Not left waiting: after 30 seconds this page would say that it failed, and draw that into the page of a later test.
+    answer(null); D.refuse = null; await until(() => !P.S.outbox.some((o) => o.state === "sending")); P.S.outbox = []; P.S.sig = ""; P.redraw();
+    check("nothing is left on its way", D.inserts.at(-1)?.body === "on its way" && !$("messages").querySelector(".msg.out"), [D.inserts.at(-1)?.body, $("messages").querySelector(".msg.out")?.outerHTML]);
     await P.openChannel(LOCKED); await until(() => P.S.shown === LOCKED); await wait(100);
     P.S.messages[0].body = "a secret that is read"; P.redraw(); // as with its key
     check("a 🔒 message with its words", $("messages").querySelector(".msg.talk > .text")?.textContent.includes("a secret that is read"), $("messages").innerHTML);
@@ -637,6 +647,11 @@ for (const link of ["told", "t="]) { // The same when the page has only just bee
   Date.now = () => now() + 16000; P.tick(); await wait(500);
   const asked = P.D.rpcs.filter(([fn]) => fn === "channel_threads").length; Date.now = now;
   check("it fails twice: asked again after 15 seconds all the same, not after a minute", !P.S.downSince && P.S.threadsOn === undefined && asked > twice, [P.S.downSince, twice, asked]);
+  P = await load({ hash: `c=${ONE}` }); P.S.refreshedAt = now(); P.w.location.hash = link; await wait(100);
+  const before = P.D.rpcs.filter(([fn]) => fn === "channel_threads").length;
+  Date.now = () => now() + 16000; P.tick(); await wait(500);
+  const after = P.D.rpcs.filter(([fn]) => fn === "channel_threads").length; Date.now = now;
+  check("a link followed on a page that does not know yet: asked after 15 seconds too", P.w.location.hash === link && !P.S.downSince && after > before, [P.w.location.hash, before, after]);
   P = await load(); await P.openChannel(TWO); await wait(50); await P.openChannel(ONE); await wait(50); const back = P.w.location.hash; await P.up();
   check("nor when they went there and came back", back === `#c=${ONE}` && P.S.channelId === ONE && !P.pane() && P.w.location.hash === back, [back, P.pane()?.thread]);
   P = await page({ before: (D) => { D.rpc.channel_threads = down; }, hash: (D) => `c=${LOCKED}&t=${D.root.id}` }); const at = P.S.refreshedAt;
