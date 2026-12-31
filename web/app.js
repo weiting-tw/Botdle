@@ -4,7 +4,7 @@
 // the signed-in user's access token.
 import { createClient } from "./supabase.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, HUB_API } from "./config.js";
-import { t, parts, say, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
+import { t, parts, say, word, time, date, lang, onLang, textFor, setLang, LOCALES } from "./i18n.js";
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 
 // What early.js has asked for already, once, for the same person: the answer, or undefined.
@@ -72,7 +72,7 @@ const S = {
   botId: null, // the bot whose sheet is open
   guard: null, // who took what away from the bots, read when a sheet that shows it opens
   outbox: [], // what was sent and is not among the messages yet, see send()
-  drafts: new Map(), // by channel: { body, files, replyTo } left in the box, or that was taken back, while another one was open
+  drafts: new Map(), // by place (keyOf): { body, files, replyTo } left in the box, or that was taken back, while another one was open
   reasons: new Map(), // by approval id: what is typed as the reason and not sent yet
   deciding: new Set(), // approval ids whose answer is on its way: a row drawn again stays locked
   work: null, // { tasks, waits } of all channels, as task_list() and waiting_on_me() give them; null: not read yet
@@ -89,18 +89,29 @@ const S = {
 // All that are on the page. S is there for as long as the page is; one beside it has its parts in its `root`.
 const panes = new Set([S]);
 const paneOf = (node) => [...panes].find((p) => p.root?.contains(node)) ?? S;
-const paneWith = (channel) => [...panes].find((p) => p.channelId === channel);
+// Where a text belongs: a channel, or a thread in it. A channel is its own id, so what was kept before threads still fits.
+const keyOf = (channel, thread) => thread ? `${channel}/${thread}` : channel;
+const channelOf = (key) => String(key ?? "").split("/")[0];
+const placeOf = (pane) => keyOf(pane.channelId, pane.thread);
+const paneWith = (key) => [...panes].find((p) => placeOf(p) === key);
 // What one list of messages and the box under it know, so that there can be two of them. The one of the open channel is S.
 function newPane() {
   return {
     $, root: null, // $: finds the parts of it, by the ids of index.html
     ids: "", // what its own ids begin with, so that a message can be in both
     channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
+    threads: new Map(), // of the shown messages: id -> how many answers are under it, see readThreads
+    thread: null, // the message whose thread this is, by its id; null: the channel itself
+    rootGone: false, total: 0, // of a thread: is its message gone, and how many answers there are
+    told: null, telling: false, // until when the server knows this person has read the thread; is it being told now
+    saysOff: "", saysPaused: "", // what is drawn in the notes at the box
+    decides: false, // may this person decide a request that waits here
     quoted: new Map(), // messages that shown ones answer and that are not loaded themselves; null: asked for and not there
     at: null, // reading around this time instead of the latest messages
     shown: null, // the channel these messages are of; not the open one while its first read runs
     stale: false, // the open channel could not be read since it was opened: what is shown may be old
     filling: false, // the messages are here, how far they are and their emoji not yet
+    swiped: 0, // when the last swipe in it ended: the click that may still come of it presses nothing
     found: null, // the message a quote or a search hit led to, marked until it was seen
     reactions: null, // emoji on the shown messages; null: the database doesn't have them yet
     unfolded: new Set(), // the long messages that were opened
@@ -247,6 +258,7 @@ const ERRORS = [
   [/^workspace_limit/, "err.wslimit"],
   [/^name_mismatch/, "err.channel.name"],
   [/^channel_archived/, "err.channel.archived"],
+  [/^thread_root/, "err.thread"],
   [/^channel_paused/, "err.channel.paused"],
   [/^channel not (found|in workspace)/i, "err.channel.gone"],
   [/or an admin of the channel, can do this/i, "err.channel.manage"],
@@ -757,7 +769,9 @@ const TAKEN = ["delivered", "accepted", "processing"], ENDED = ["replied", "fail
 function botsAtWork(pane = S) {
   if (pane.at) return []; // looking at old messages
   const work = new Map();
+  const here = new Set(pane.messages.map((m) => m.id)); // the rest works in a thread, which says so itself
   for (const l of pane.log) {
+    if (!here.has(l.message_id)) continue;
     const key = `${l.message_id}|${l.connector_id}`;
     if (ENDED.includes(l.state)) work.set(key, null);
     else if (TAKEN.includes(l.state) && work.get(key) !== null) work.set(key, l);
@@ -880,7 +894,7 @@ const pausedPill = (c) => isPaused(c) ? [" ", el("span", { class: "pill paused" 
 function setChannels(all) {
   S.channels = all.filter((c) => !c.archived_at);
   S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
-  if (removed.length) { removed = removed.filter((x) => S.channels.some((c) => c.id === x.channel)); offerUndo(); } // nowhere to put it back
+  if (removed.length) { removed = removed.filter((x) => S.channels.some((c) => c.id === channelOf(x.key))); offerUndo(); } // nowhere to put it back
 }
 const homeChannel = () => S.channels.find((c) => c.is_default) ?? S.channels.find((c) => c.name === "general") ?? S.channels[0];
 // The channel just made here: its row slides in, and its empty conversation
@@ -946,7 +960,7 @@ function renderChannels() {
   for (const c of S.channels) {
     const on = c.id === S.channelId && !work.open;
     if (folded && c.id !== S.channelId) continue; // where you are stays in sight
-    const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); openChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
+    const li = el("li", { class: on ? "active" : "", "data-id": c.id, onclick: () => { closeMenu(); chooseChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }); } },
       el("button", { type: "button", "aria-current": on && "true" }, channelMark(c.id), " ", el("span", { class: "cname" }, c.name), pausedPill(c)),
       el("button", { type: "button", class: "channel-more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("channel.more", { channel: c.name }), title: t("channel.more", { channel: c.name }),
         onclick: (e) => { e.stopPropagation(); if (channelMenu.id === c.id) closeChannelMenu(true); else openChannelMenu(c.id); } }, icon("more")));
@@ -1093,7 +1107,7 @@ async function deleteChannel(e) {
     await hub(`/owner/channels/${now.c.id}/delete`, { name: now.c.name });
     if (deleting === now) closeSheet("delete-sheet");
     await channelChanged(now.c, null);
-    S.drafts.delete(now.c.id);
+    for (const key of [...S.drafts.keys()]) if (channelOf(key) === now.c.id) S.drafts.delete(key);
     toast(t("option.delete.done", { channel: now.c.name }));
   } catch (err) {
     now.busy = false;
@@ -1341,26 +1355,27 @@ function renderArchived() {
 }
 // What stands where the message box was. The draft in the box stays there, out
 // of sight, and is back when the channel is.
-function renderReadOnly(ch) {
-  const off = !!ch?.archived_at, box = $("archived-note");
+function renderReadOnly(ch, pane = S) {
+  const off = !!ch?.archived_at, box = pane.$("archived-note");
   if (off) closeEmoji();
-  $("composer").hidden = off || !S.channelId;
+  // A thread whose message is gone takes no answers. What is in the box can still be copied out of it.
+  pane.$("composer").hidden = off || !S.channelId || (!!pane.rootGone && !pane.$("body").value.trim() && !pane.files.length);
   box.hidden = !off;
   const says = off ? JSON.stringify([lang, ch.id, mayArchive(ch)]) : "";
-  if (says === renderReadOnly.says) return;
-  renderReadOnly.says = says;
+  if (says === pane.saysOff) return;
+  pane.saysOff = says;
   box.replaceChildren(...(off ? [el("span", {}, t("archived.note")), mayArchive(ch) ? el("button", { type: "button", onclick: () => restoreChannel(channelById(ch.id) ?? ch) }, t("option.restore")) : ""] : []));
 }
 // Over the message box for as long as the channel is paused, to everyone; who may, resumes it here.
-function renderPaused(ch) {
-  const on = isPaused(ch), box = $("paused-note"), may = on && runsWorkspace();
+function renderPaused(ch, pane = S) {
+  const on = isPaused(ch), box = pane.$("paused-note"), may = on && runsWorkspace();
   const says = on ? JSON.stringify([lang, ch.id, may]) : "";
-  if (says === renderPaused.says) return;
-  renderPaused.says = says;
+  if (says === pane.saysPaused) return;
+  pane.saysPaused = says;
   const had = box.contains(document.activeElement);
   box.hidden = !on;
-  box.replaceChildren(...(on ? [el("span", {}, t("paused.note")), may ? el("button", { type: "button", id: "paused-resume", onclick: () => savePause(channelById(ch.id) ?? ch, false) }, t("option.resume")) : el("span", {}, t("paused.ask"))] : []));
-  if (had && !on && !touch) $("body").focus(); // the button is gone
+  box.replaceChildren(...(on ? [el("span", {}, t("paused.note")), may ? el("button", { type: "button", id: `${pane.ids}paused-resume`, onclick: () => savePause(channelById(ch.id) ?? ch, false) }, t("option.resume")) : el("span", {}, t("paused.ask"))] : []));
+  if (had && !on && !touch) pane.$("body").focus(); // the button is gone
 }
 const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, ...cmd.split(/( --[\w-]+)/).map((x) => x.startsWith(" --") ? [" ", el("span", { class: "flag" }, x.slice(1))] : x).flat()), copyChip(cmd, "command"));
 const learnMore = (...inside) => el("details", { class: "learn-more" }, el("summary", {}, t("more.about")), ...inside);
@@ -2548,7 +2563,8 @@ function renderChannelHead() {
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-sub").hidden = work.open;
   $("channel-gear").hidden = !ch || work.open;
-  renderReadOnly(ch); renderPaused(ch);
+  for (const p of panes) { renderReadOnly(ch, p); renderPaused(ch, p); }
+  if (threadPane()) $("thread-where").replaceChildren(...[ch ? hashName(ch) : []].flat());
   renderChannelPanel(ch);
   for (const p of panes) { renderAtBtn(p); renderAllNote(p); renderPicker(p); }
   renderLocked();
@@ -2740,6 +2756,7 @@ const roomDepth = () => !$("channel-sheet").open ? 0 : 1 + (UNDER[room.page] ? 1
 function keepSteps() {
   const want = roomDepth(), by = want - roomSteps;
   if (by < 0) { roomSteps = want; roomLeaving = true; history.go(by); }
+  if (!roomSteps && want) history.replaceState({ ...history.state, under: true }, ""); // where Back leads, unlike a link that is followed meanwhile
   while (roomSteps < want) history.pushState({ ...history.state, room: ++roomSteps }, "");
 }
 // Before the page is loaded again: closing a file or the settings would go back, and that calls the loading off.
@@ -2747,9 +2764,10 @@ function dropSteps() { if (history.state) history.replaceState(null, ""); roomSt
 function roomPopped() {
   const at = history.state?.room ?? 0, sheet = $("channel-sheet");
   if (roomLeaving && stepLeaving && at > roomSteps) return; // only the step of a file beside it is out yet: ours are still on their way
-  if (roomLeaving && S.session) setAddress(S.channelId); // the step may be from before another channel was opened
-  roomLeaving = false;
   const back = at < roomSteps;
+  // The step may be from before another channel was opened, or name a thread that is not waited for any more.
+  if ((roomLeaving || (back && (at || history.state?.under))) && S.session) setAddress(S.channelId);
+  roomLeaving = false;
   roomSteps = at;
   if (back && sheet.open) {
     const over = [...document.querySelectorAll(MODAL)].filter((d) => d !== sheet);
@@ -2844,7 +2862,7 @@ function limitRow(ch) {
 // Typing @ on a phone takes a second keyboard, so there is a button for it, where the box keeps room to write.
 function renderAtBtn(pane = S) {
   if (pane.channelId && pane.shown !== pane.channelId) return; // its bots aren't read yet: as it was, so that the box doesn't jump
-  const btn = pane.$("at-btn"), box = pane.$("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere(pane).length + peopleHere(pane).length > 0, says = on ? "body.placeholder.short" : "body.placeholder";
+  const btn = pane.$("at-btn"), box = pane.$("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere(pane).length + peopleHere(pane).length > 0, says = pane.thread ? "thread.body" : on ? "body.placeholder.short" : "body.placeholder";
   btn.hidden = !on;
   box.setAttribute("data-i18n-placeholder", says); box.placeholder = t(says); // the words about @ have no room beside it
 }
@@ -3799,9 +3817,9 @@ function waitView(pane = S) {
 function unreadView(pane = S) {
   const again = async () => {
     const at = pane.at; pane.stale = false; pane.retried = true; startWait(0, pane); redraw();
-    await openChannel(pane.channelId, at).catch((e) => toast(t("load.failed", { why: friendly(e) })));
+    await (pane === S ? openChannel(pane.channelId, at) : readAgain(pane)).catch((e) => toast(t("load.failed", { why: friendly(e) })));
   };
-  return el("li", { class: "empty" }, face("botdle"), el("b", {}, t("unread.title")), el("p", {}, t("unread.help")), el("button", { type: "button", class: "primary", onclick: again }, t("retry")));
+  return el("li", { class: "empty" }, face("botdle"), el("b", {}, t(pane.thread ? "thread.unread" : "unread.title")), el("p", {}, t("unread.help")), el("button", { type: "button", class: "primary", onclick: again }, t("retry")));
 }
 // Its face breathes. In a channel just made it also comes in, once.
 function welcome(li, pane = S) {
@@ -3846,7 +3864,7 @@ function noteArrivals(ch, at, messages, began, up, known, pane = S) {
   const heard = fresh.filter((m) => m.sender_kind !== "system" && !mine(m));
   if (!heard.length) return;
   pleased(heard, pane);
-  if (!S.push?.arrived(heard.map((m) => notified(m, messages, known)), ch)) window.dispatchEvent(new Event("botdle:message"));
+  if (!S.push?.arrived(heard.map((m) => notified(m, messages, known)), ch, pane.thread)) window.dispatchEvent(new Event("botdle:message"));
   // For a screen reader. Not the list itself: it is drawn again at every new status.
   pane.$("arrived").textContent = heard.length > 1 ? t("arrived.many", { n: heard.length }) : t("arrived.one", { who: senderName(heard[0]), text: gist(heard[0]) });
 }
@@ -3859,8 +3877,11 @@ function notified(m, messages, { quoted, approvals, admin }) {
   }
   if (m.mentioned_people?.some((p) => p.id === me && !p.quiet)) return true;
   const to = m.reply_to_id && (messages.find((x) => x.id === m.reply_to_id) ?? quoted.get(m.reply_to_id));
-  return to?.sender_kind === "human" && to.sender_user_id === me;
+  if (to?.sender_kind === "human" && to.sender_user_id === me) return true;
+  return !!m.thread_root_id && m.type !== "status" && !m.meta?.event && inThread(messages, me);
 }
+// The thread is this person's: they wrote the message it is about, or an answer in it. A decision is not one.
+const inThread = (messages, me) => messages.some((x) => x.sender_kind === "human" && x.sender_user_id === me && x.type !== "status");
 // A bot is pleased when it has answered: it smiles, and hops once its message is there.
 function pleased(heard, pane = S) {
   const bots = new Set(heard.map((m) => S.agents.find((a) => a.id === m.sender_agent_id)?.handle).filter(Boolean));
@@ -4031,16 +4052,16 @@ function toMiddle(li, pane = S) {
 }
 async function toLatest(pane = S) {
   pane.unread.on = pane.unread.go = false;
-  if (pane.at) { pane.at = pane.found = null; pane.first = true; await loadChannel(); renderAll(); ensureUrls(); }
+  if (pane.at) { pane.at = pane.found = null; pane.first = true; await readAgain(pane); renderAll(); ensureUrls(); }
   toBottom(true, pane);
 }
 // ---- back in a channel: what others said meanwhile ----
 // Until where someone has seen each channel: its newest message once the end of the conversation was in sight, else the
 // last one that was. In memory only, so a channel that is opened for the first time has nothing unread.
-const seenTo = new Map(); // channel id -> { id, created_at }
+const seenTo = new Map(); // place (keyOf) -> { id, created_at }
 function noteSeen(pane = S) {
-  const newest = pane.messages.at(-1), was = seenTo.get(pane.channelId);
-  if (!newest || document.hidden || work.open || pane.at || pane.shown !== pane.channelId) return;
+  const newest = pane.messages.at(-1), was = seenTo.get(placeOf(pane));
+  if (!newest || document.hidden || work.open || (pane === S && threadOver()) || pane.at || pane.shown !== pane.channelId) return;
   if (pane.follow.channel !== pane.shown || !pane.follow.latest || (pane.found && !pane.foundAt)) return; // the latest ones may not be here yet, or it is on the way to a message
   let m = newest;
   if (!pane.atEnd) {
@@ -4049,7 +4070,25 @@ function noteSeen(pane = S) {
     m = pane.messages.find((x) => x.id === id);
     if (!m || (was && !later(m, was))) return;
   }
-  seenTo.set(pane.shown, { id: m.id, created_at: m.created_at });
+  seenTo.set(placeOf(pane), { id: m.id, created_at: m.created_at });
+  if (pane.thread) tellSeen(pane);
+}
+// How far this person has read a thread is kept by the database, so that their other devices know. One at a time, and only forward.
+async function tellSeen(pane) {
+  const seen = seenTo.get(placeOf(pane)), last = pane.messages.findLast((m) => m.id !== pane.thread && !later(m, seen));
+  if (pane.telling || !last || (pane.told && last.created_at <= pane.told)) return;
+  pane.telling = true;
+  const { error } = await sb.rpc("thread_seen", { p_message_id: last.id }).then((r) => r, (e) => ({ error: e }));
+  pane.telling = false;
+  if (!panes.has(pane)) return;
+  if (error && !["23503", "42501"].includes(error.code)) { console.error(error); return; } // the next look says it again
+  pane.told = last.created_at;
+  if (!error) { // the row in the channel says so too; and more may have come meanwhile
+    const row = S.threads.get(pane.thread);
+    if (row) S.threads = new Map(S.threads).set(pane.thread, { ...row, seen_at: last.created_at, ...(!(row.last_at > last.created_at) && { unread: 0 }) });
+    redraw(); tellSeen(pane); return;
+  }
+  readAgain(pane).then(redraw, console.error); // its message was deleted this moment, or that answer: the read says which
 }
 const later = (m, than) => m.created_at > than.created_at || (m.created_at === than.created_at && m.id > than.id);
 function lookUnread(from, pane = S) { Object.assign(pane.unread, { from, id: null, looking: !!from, go: true, on: false, turn: readChannel.turn ?? 0 }); }
@@ -4074,8 +4113,15 @@ function toUnread(pane = S) {
   return true;
 }
 // Show one message where it was said, wherever that is. focus: the keyboard goes there too.
-async function goTo({ id, channel_id, created_at }, focus = false, pane = S) {
-  if (!pane.messages.some((m) => m.id === id)) pane = S; // only that one goes elsewhere
+async function goTo({ id, channel_id, created_at, thread_root_id: root }, focus = false, pane = S) {
+  const turn = goTo.turn = (goTo.turn ?? 0) + 1;
+  if (root) { // in a thread: that one is opened, in its channel
+    try { if (channel_id !== S.channelId || S.shown !== channel_id) await openChannel(channel_id); else leaveWork(); } catch (err) { toast(t("load.failed", { why: friendly(err) })); return; }
+    if (turn !== goTo.turn || S.channelId !== channel_id) return; // on the way somewhere else by now
+    pane = showThread(root, { focus: !focus });
+    if (!pane) { toast(t("reply.gone")); return; }
+  } else if (!pane.messages.some((m) => m.id === id)) pane = S; // only that one goes elsewhere
+  if (pane === S && threadOver()) closePane(threadPane()); // it lies over the channel
   const was = pane.at, here = pane !== S || channel_id === pane.channelId; // a second one has it already
   if (here) leaveWork(); // else openChannel() does
   unmark(pane);
@@ -4083,7 +4129,7 @@ async function goTo({ id, channel_id, created_at }, focus = false, pane = S) {
   pane.unfolded.add(id); // what was looked for may be in the folded part
   try {
     if (!here) await openChannel(channel_id, created_at);
-    else if (!pane.messages.some((m) => m.id === id)) { pane.at = created_at; await loadChannel(); renderAll(); ensureUrls(); }
+    else if (!pane.messages.some((m) => m.id === id)) { pane.at = created_at; await readAgain(pane); renderAll(); ensureUrls(); }
     else renderMessages(pane);
   } catch (err) {
     if (pane.found !== id) return;
@@ -4159,12 +4205,12 @@ function renderMessages(pane = S) {
   const seen = atBottom ? [] : rowsInView(ol), newest = lastRow(ol);
   const end = near && pane.arriving.size ? [...ol.children].findLast((li) => li.dataset.id) : null, was = end?.getBoundingClientRect().top;
   // Only bots coming and going so far: still say how to start.
-  const all = pane.at ? pane.messages : [...pane.messages, ...S.outbox.filter((o) => o.channel_id === pane.channelId).map(outMessage)];
-  const here = pane.shown === pane.channelId, empty = here && all.every((m) => m.sender_kind === "system") ? welcome(emptyView(pane), pane) : null;
+  const all = pane.at ? pane.messages : [...pane.messages, ...S.outbox.filter((o) => keyOf(o.channel_id, o.thread) === placeOf(pane)).map(outMessage)];
+  const here = pane.shown === pane.channelId, empty = here && !pane.thread && all.every((m) => m.sender_kind === "system") ? welcome(emptyView(pane), pane) : null;
   let last = null, above = null; // above: the last message that is no notice
   for (const m of all) {
     if (!last || dayOf(last.created_at) !== dayOf(m.created_at)) {
-      if (!empty) rows.push(el("li", { class: "day" }, dayLabel(m.created_at)));
+      if (!empty && (rows.length || !pane.thread || dayOf(m.created_at) !== dayOf(Date.now()))) rows.push(el("li", { class: "day" }, dayLabel(m.created_at))); // a thread of today begins with its message
       last = null;
     }
     if (m.id === pane.unread.id && !empty) { rows.push(el("li", { class: "day unread" }, t("unread.line"))); last = null; }
@@ -4178,7 +4224,8 @@ function renderMessages(pane = S) {
       && new Date(m.created_at) - new Date(last.created_at) < 300000;
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above, pane), point = pointView(m, pane), { eyes, chain, agents: told } = chainFor(m, pane) ?? {};
-    const li = el("li", { class: `msg ${m.sender_kind}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === pane.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1" },
+    const opens = talk && !m.out && mayThread(pane) && (!isArchived(pane.channelId) || pane.threads.has(m.id)); // where a button for it is too
+    const li = el("li", { class: `msg ${m.sender_kind}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === pane.found ? " found" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1" },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
@@ -4191,13 +4238,15 @@ function renderMessages(pane = S) {
       m.marks?.length ? m.marks.map((k) => el("div", { class: "closed warn" }, t(`e2e.mark.${k}`))) : null,
       m.type === "text" && notUsed(m, pane) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map((a, i, all) => attachmentView(a, i, all, pane))) : null,
-      m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out, pane) :
+      threadRow(m, pane), m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out, pane) :
       me ? el("div", { class: "acts" }, reactionChips(m, eyes, told, pane)) : el("div", { class: "acts" }, reactionChips(m, eyes, told, pane), replyButton(m, pane), reactButton(m, pane), moreOnMessage(m, pane)),
       eyes?.all, chain);
     above = m;
     rows.push(li);
+    if (m.id === pane.thread && pane.total) { rows.push(el("li", { class: "thread-count" }, threadCount(pane))); last = { created_at: m.created_at }; } // who comes next is named again
   }
   if (empty) rows.push(empty);
+  if (here && pane.rootGone) rows.unshift(el("li", { class: "empty" }, el("p", {}, t("thread.gone"))));
   if (!here) rows.unshift(pane.stale ? unreadView(pane) : waitView(pane)); // what I just wrote stands under it
   if (pane.waitSaid && (here || pane.stale)) { pane.waitSaid = false; pane.$("arrived").textContent = ""; }
   const busy = typingRow(pane);
@@ -4210,7 +4259,7 @@ function renderMessages(pane = S) {
   // So does the line or the emoji under a message that the keyboard is on.
   const held = on?.closest(":is(.chain summary, .chain [data-key], .eyes-open, [data-emoji])"), heldOf = held?.closest("li").dataset.id;
   // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
-  const act = on?.closest(".reply-btn, .react-btn, .more-btn"), actOf = act?.closest("li").dataset.id;
+  const act = on?.closest(".reply-btn, .react-btn, .more-btn, .thread-row"), actOf = act?.closest("li").dataset.id;
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = pane.retried || !!on?.closest(".empty button");
   bareSwipe(pane); putRows(ol, rows); keepSwipe(pane); // bare, or its row would not be the same
@@ -4259,6 +4308,165 @@ function renderMessages(pane = S) {
     return;
   }
 }
+// ---------------------------------------------------------------------------
+// one thread: beside the channel, or over the whole page (layout)
+// ---------------------------------------------------------------------------
+// Its list and its box are a copy of those of the channel, made before anything is in them.
+const threadPane = () => [...panes].find((p) => p.thread);
+const secondTalk = $("talk").cloneNode(true);
+for (const id of ["e2e-note", "push-note", "guide", "passkey-tip", "locked-tip"]) secondTalk.querySelector(`#${id}`).remove();
+for (const n of [secondTalk, ...secondTalk.querySelectorAll("[id]")]) { n.dataset.part = n.id; n.id = `second-${n.id}`; }
+for (const n of secondTalk.querySelectorAll("[aria-controls]")) n.setAttribute("aria-controls", `second-${n.getAttribute("aria-controls")}`);
+{ const box = secondTalk.querySelector('[data-part="body"]'); for (const x of ["label", "placeholder"]) box.setAttribute(`data-i18n-${x}`, "thread.body"); }
+// What a link or a notification names opens after some reading. What they do themselves meanwhile counts more: writing,
+// another place for the keyboard, a thread opened or closed, a window or the side bar of a phone. Gives a question: is it
+// all as it was at this moment?
+let stirred = 0; // how often something was typed, or a thread opened or closed
+document.addEventListener("input", () => { stirred++; }, { capture: true });
+function asItWas() {
+  const now = () => { const at = document.activeElement; return [stirred, goTo.turn, work.open, [...document.querySelectorAll("dialog[open]")].map((d) => d.id).join(), at?.matches("input, textarea") ? at : null, $("body").value, S.replyTo, S.files.length, layout.drawer]; };
+  const was = now();
+  return () => { const is = now(); return is.every((x, i) => x === was[i] || (i === 4 && !x)); }; // out of a box is no harm
+}
+// Opens it, or stays with it when it is open. Undefined: there are none here.
+function showThread(id, { focus = true } = {}) {
+  const ch = S.channelId;
+  if (!threadsHere(ch)) { setAddress(ch); return; }
+  leaveWork(); shutViewer(); closeEmoji(); closeMsgMenu(); closeMenu();
+  let pane = threadPane();
+  if (pane?.thread !== id) {
+    keepPlace(() => {
+      if (pane) closePane(pane, true);
+      const root = secondTalk.cloneNode(true);
+      word(root); $("thread").append(root);
+      pane = addPane(root);
+      Object.assign(pane, { channelId: ch, thread: id, members: S.members, deliveries: S.deliveries, assignments: S.assignments, reactions: S.reactions && [] });
+      $("thread").hidden = false; syncLayout();
+    });
+    stepIntoThread(id);
+    startWait(SOON, pane); bringBack(pane);
+    redraw(); S.push?.looks();
+  }
+  if (focus) (touch ? $("thread-title") : pane.$("body")).focus({ preventScroll: true });
+  return pane;
+}
+// The thread of a link, while it is not known yet whether there are threads (the first answer was an error): it stays in
+// the address, and the next read that tells opens it. As { ch, id, same }.
+let awaited = null;
+const againSoon = () => { S.refreshedAt = Math.min(S.refreshedAt, Date.now() - 45000); }; // tick() asks again in 15 seconds, not in a minute
+function openAwaited() {
+  if (!awaited || S.shown !== awaited.ch) return;
+  if (S.threadsOn === undefined) { againSoon(); return; } // a full read has just set the clock to a minute again
+  const { id, same } = awaited;
+  awaited = null;
+  openThread(id, same);
+}
+// A channel they choose themselves, also the one that is open: then no thread is waited for.
+function chooseChannel(id) {
+  if (awaited) { awaited = null; setAddress(S.channelId); }
+  return openChannel(id);
+}
+// same: asItWas() from when it was asked for, if that was not just now.
+async function openThread(id, same = null) {
+  const ch = S.channelId;
+  if (S.threadsOn === undefined && ch && !isLocked(ch)) {
+    awaited = { ch, id, same: same ?? asItWas() }; setAddress(ch);
+    againSoon();
+    return;
+  }
+  awaited = null;
+  if (same && !same()) { setAddress(ch); return; }
+  const pane = showThread(id);
+  if (!pane) return;
+  if (pane.at) return toLatest(pane);
+  try { await readThread(pane); } catch (e) { console.error(e); S.refreshedAt = Date.now() - 45000; } // it says so, and tick() reads it again
+  redraw(); ensureUrls();
+}
+// Closed by the person: the keyboard goes back to what it was opened from.
+function closeThread() {
+  const pane = threadPane(), id = pane?.thread;
+  if (!pane) return;
+  closePane(pane); redraw();
+  const li = [...$("messages").children].find((x) => x.dataset.id === id);
+  (li?.querySelector(".thread-row") ?? li?.querySelector(".more-btn") ?? $("body")).focus({ preventScroll: true });
+}
+// Under a message of the channel: who answered, how many, and what is new to this person.
+function threadRow(m, pane) {
+  const x = !pane.thread && !m.out && threadsHere(pane.channelId) && pane.threads.get(m.id);
+  if (!x) return null;
+  const seen = seenTo.get(keyOf(pane.channelId, m.id)), fresh = seen && x.last_at <= seen.created_at ? 0 : x.unread;
+  const faces = (x.people ?? []).slice(0, 3).reverse().map((p) => {
+    const a = p.agent_id && [...S.agents, ...S.goneAgents].find((a) => a.id === p.agent_id);
+    return p.agent_id ? face(a?.handle, { cls: "", online: true, still: true }) : el("span", { class: "person" }, personLetter(p.user_id));
+  });
+  const says = [t("thread.replies", { n: x.replies }), fresh > 0 && t("thread.new", { n: fresh }), t("thread.last", { time: dayTime(x.last_at) })];
+  return el("button", { type: "button", class: "thread-row", "aria-label": t("thread.row", { what: says.filter(Boolean).join(", ") }), "aria-expanded": String(threadPane()?.thread === m.id), "aria-controls": "thread", onclick: () => openThread(m.id) },
+    el("span", { class: "thread-faces" }, faces), el("b", {}, says[0]), fresh > 0 && el("span", { class: "new" }, says[1]), el("span", { class: "last" }, says[2]), icon("next"));
+}
+function threadCount(pane) {
+  const shown = pane.messages.filter((m) => m.id !== pane.thread && isAnswer(m)).length;
+  return shown < pane.total ? t(pane.at ? "thread.part" : "thread.some", { n: pane.total, shown }) : t("thread.replies", { n: pane.total });
+}
+// An open thread has one step in the history, so that Back closes it and stays in the channel, and its address has the
+// thread, so that a page loaded again opens it. The step under it has only the channel. A file or the settings add theirs
+// on top of it; while one of those is still going, popstate goes on with this one.
+let threadLeaving = false; // our step is being taken out
+function stepIntoThread(id, now = false) {
+  if (threadLeaving || history.state?.viewer || history.state?.room || (stepLeaving && !now)) return;
+  if (!history.state?.thread) { setAddress(S.channelId, null); history.pushState({ thread: id }, ""); }
+  else history.replaceState({ ...history.state, thread: id }, "");
+  setAddress(S.channelId, id);
+}
+function stepOutOfThread() {
+  if (!history.state?.thread) { setAddress(S.channelId); return; }
+  if (threadLeaving) return;
+  threadLeaving = true;
+  if (!history.state.viewer && !history.state.room && !stepLeaving) history.back();
+}
+function threadPopped() {
+  const pane = threadPane(), here = history.state?.thread, free = !history.state?.viewer && !history.state?.room;
+  if (threadLeaving) {
+    if (!free) return;
+    if (here) { history.back(); return; }
+    threadLeaving = false;
+    if (S.session) setAddress(S.channelId, null);
+    if (pane) stepIntoThread(pane.thread, true); // another one was opened meanwhile
+  } else if (pane && free && here !== pane.thread) {
+    if (stepLeaving || roomLeaving) stepIntoThread(pane.thread, true); // that one was on top, or in the way
+    else if (!here && ["", `#c=${S.channelId}`].includes(location.hash)) { const inside = $("thread").contains(document.activeElement); if (inside) closeThread(); else { closePane(pane); redraw(); } } // Back; another address is a link, for hashchange
+  }
+}
+// Of these messages, the ones the server notifies this person of.
+async function callsMe(said) {
+  if (!said.length) return [];
+  const me = S.session.user.id, roots = [...new Set(said.map((m) => m.thread_root_id).filter(Boolean))], asks = said.filter((m) => m.type === "approval_request").map((m) => m.id);
+  const [own, wrote, quoted, approvals, admin] = await Promise.all([
+    sb.from("messages").select("id").in("id", roots).eq("sender_user_id", me).then(must),
+    sb.from("messages").select("thread_root_id").in("thread_root_id", roots).eq("sender_user_id", me).neq("type", "status").limit(1000).then(must),
+    readQuoted(said), readApprovals(asks), asks.length > 0 && mayDecide()]);
+  const ours = new Set([...own.map((m) => m.id), ...wrote.map((m) => m.thread_root_id)]), known = { quoted, approvals, admin };
+  return said.filter((m) => notified(m, said, known) || (ours.has(m.thread_root_id) && !["status", "approval_request"].includes(m.type) && !m.meta?.event));
+}
+// A notification says which channel it is from, not which message. The latest answer in a thread that calls this person
+// and is not read yet, unless something newer in the channel does: then a thread that lies over the channel is closed. It
+// stays when the news was in it, which may have been read the moment the page was seen again.
+async function goToNews(id, same = asItWas()) {
+  if (!threadsHere(id) || S.channelId !== id) return;
+  const turn = openChannel.turn, mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
+  const latest = (which) => which(sb.from("messages").select(MESSAGE).eq("channel_id", id)).order("created_at", { ascending: false }).limit(50).then(must);
+  try {
+    const [answers, own] = await Promise.all([latest((q) => q.not("thread_root_id", "is", null)), latest((q) => q.is("thread_root_id", null))]);
+    const theirs = [...answers, ...own].filter((m) => m.sender_kind !== "system" && !mine(m)), roots = [...new Set(theirs.map((m) => m.thread_root_id).filter(Boolean))];
+    const about = roots.length ? await readThreads(id, roots) : null;
+    const calls = await callsMe(theirs.filter((m) => !m.thread_root_id || about?.has(m.thread_root_id)));
+    if (turn !== openChannel.turn || !S.session || !same()) return;
+    const there = calls.find((m) => !m.thread_root_id), m = calls.find((m) => m.thread_root_id && !(m.created_at <= about.get(m.thread_root_id).seen_at));
+    if (m && !(there && later(there, m))) { await goTo(m); return; }
+    const over = threadOver() && threadPane(), seen = seenTo.get(id), last = over && calls.find((m) => m.thread_root_id === over.thread);
+    if (over && there && !(seen && !later(there, seen)) && !(last && later(last, there))) { closePane(over); redraw(); }
+  } catch (e) { console.error(e); } // the channel is open: the row there shows what is new
+}
+
 // ---------------------------------------------------------------------------
 // files: what they are, cards in messages, tiles in the composer, the viewer
 // ---------------------------------------------------------------------------
@@ -4434,7 +4642,7 @@ async function openViewer({ name, size, kind, att, file, set = [], pane }) {
 // One step in the history while the viewer is open, so the phone's back button
 // closes it. The browser's forward button can lead back to an old one: use that.
 function addViewerStep() {
-  if (!history.state?.viewer) history.pushState({ viewer: true }, "");
+  if (!history.state?.viewer) history.pushState({ ...(history.state?.thread && { thread: history.state.thread }), viewer: true }, "");
 }
 function shutViewer() {
   const v = $("viewer");
@@ -4662,7 +4870,7 @@ function rest(what, on) {
 }
 function takeOut(f, byKey, pane = S) {
   const i = pane.files.indexOf(f);
-  removedIn = pane; removed.push({ f, channel: pane.channelId, before: pane.files.slice(0, i), after: pane.files.slice(i + 1) });
+  removedIn = pane; removed.push({ f, key: placeOf(pane), before: pane.files.slice(0, i), after: pane.files.slice(i + 1) });
   pane.files = pane.files.filter((x) => x !== f); renderFiles(pane);
   left = 5000; countDown();
   offerUndo();
@@ -4686,12 +4894,12 @@ function offerUndo() {
 function putBack() {
   const back = new Map(); // pane -> the names
   let over = 0;
-  for (const { f, channel, before, after } of [...removed].reverse()) { // the last one first: then its neighbours are there
-    const here = paneWith(channel), draft = S.drafts.get(channel), files = here ? here.files : draft?.files ?? [];
+  for (const { f, key, before, after } of [...removed].reverse()) { // the last one first: then its neighbours are there
+    const here = paneWith(key), draft = S.drafts.get(key), files = here ? here.files : draft?.files ?? [];
     if (files.length >= 10) { over++; continue; }
     const next = files.findIndex((x) => after.includes(x)), at = next < 0 ? Math.max(-1, ...before.map((x) => files.indexOf(x))) + 1 : next;
     const all = [...files.slice(0, at), f, ...files.slice(at)];
-    if (here) { here.files = all; back.set(here, [f.name, ...back.get(here) ?? []]); } else S.drafts.set(channel, { body: "", replyTo: null, ...draft, files: all });
+    if (here) { here.files = all; back.set(here, [f.name, ...back.get(here) ?? []]); } else S.drafts.set(key, { body: "", replyTo: null, ...draft, files: all });
   }
   forgetRemoved(); for (const pane of panes) renderFiles(pane);
   for (const [pane, names] of back) { const n = pane.files.length; say(pane.$("attach-said"), () => t("attach.said", { names: names.join(t("list.comma")), n })); }
@@ -4789,7 +4997,10 @@ function dropNote(on, pane = S) {
   const note = $("drop-note");
   if (note.hidden !== on && dropNote.pane === pane) return; // only a change, or it flickers
   dropNote.pane = pane;
-  if (on) $("drop-text").textContent = t("drop.note", { channel: channelName(pane.channelId) });
+  if (on) {
+    (pane === S ? $("channel") : pane.root.parentNode).append(note); // over the one it would go to
+    $("drop-text").textContent = pane.thread ? t("thread.drop") : t("drop.note", { channel: channelName(pane.channelId) });
+  }
   note.hidden = !on;
 }
 function dragGone() {
@@ -4940,21 +5151,22 @@ async function askMessages(which) {
 }
 // Those written in one transaction have the same time: by id too, or two reads could give them in two orders and move
 // what is being read.
-async function readMessages(ch, at, from) {
+async function readMessages(ch, at, from, root = null) { // root: of the thread under this message; else what is in the channel itself
+  const of = (q) => root ? q.eq("channel_id", ch).eq("thread_root_id", root) : q.eq("channel_id", ch).is("thread_root_id", null);
   const sorted = (q, ascending) => q.order("created_at", { ascending }).order("id", { ascending });
   if (at) {
     const [before, after] = await Promise.all([
-      askMessages((q) => sorted(q.eq("channel_id", ch).lte("created_at", at), false).limit(50)),
-      askMessages((q) => sorted(q.eq("channel_id", ch).gt("created_at", at), true).limit(50)),
+      askMessages((q) => sorted(of(q).lte("created_at", at), false).limit(50)),
+      askMessages((q) => sorted(of(q).gt("created_at", at), true).limit(50)),
     ]);
     if (after.length === 50) return { at, messages: [...before.reverse(), ...after] };
   }
-  const latest = (q) => from ? q.gte("created_at", from).limit(200) : q.limit(100);
-  return { at: null, messages: (await askMessages((q) => sorted(latest(q.eq("channel_id", ch)), false))).reverse() };
+  const latest = (q) => from ? q.gte("created_at", from).limit(200) : q.limit(root ? 200 : 100);
+  return { at: null, messages: (await askMessages((q) => sorted(latest(of(q)), false))).reverse() };
 }
 // Messages that loaded ones answer, from further back.
-async function readQuoted(messages) {
-  const have = new Set(messages.map((m) => m.id)), had = S.quoted; // the same one throughout: another read may put a new one in place
+async function readQuoted(messages, pane = S) {
+  const have = new Set(messages.map((m) => m.id)), had = pane.quoted; // the same one throughout: another read may put a new one in place
   const ids = [...new Set(messages.map((m) => m.reply_to_id).filter((id) => id && !have.has(id)))];
   const missing = ids.filter((id) => !had.has(id));
   const rows = missing.length ? await askMessages((q) => q.in("id", missing)) : [];
@@ -4963,20 +5175,28 @@ async function readQuoted(messages) {
 }
 // Emoji on these messages, oldest first. null: a database from before them. If
 // they can't be read just now, the messages still show, with what was known.
-async function readReactions(ch, messages) {
+async function readReactions(ch, messages, pane = S) {
   if (isLocked(ch)) return null; // none there yet: the server would see them
-  if (!messages.length) return S.reactions;
+  if (!messages.length) return pane.reactions;
   try {
+    if (pane.thread) return (await inParts(messages, (ids) => sb.from("message_reactions").select("message_id,emoji,user_id,agent_id,created_at").in("message_id", ids).order("created_at").limit(1000)))
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
     const { data, error } = await sb.from("message_reactions").select("message_id,emoji,user_id,agent_id")
       .eq("channel_id", ch).gte("created_at", messages[0].created_at).order("created_at", { ascending: false }).limit(1000);
     if (["PGRST205", "42P01"].includes(error?.code)) return null;
     if (error) throw error;
     return data.reverse();
-  } catch (e) { console.error(e); return S.reactions; }
+  } catch (e) { console.error(e); return pane.reactions; }
+}
+// What belongs to these messages, asked for by their ids: a hundred at a time, or the address gets too long.
+async function inParts(messages, ask) {
+  const ids = messages.map((m) => m.id), parts = [];
+  for (let i = 0; i < ids.length; i += 100) parts.push(ask(ids.slice(i, i + 100)).then(must));
+  return (await Promise.all(parts)).flat();
 }
 // ---- the channels that were open stay in memory ----
 // Going back to one shows it at once, as it was left, and it is read again meanwhile.
-const NOTHING = () => ({ members: [], messages: [], quoted: new Map(), log: [], approvals: [], decides: false, assignments: [], reactions: S.reactions && [] });
+const NOTHING = () => ({ members: [], messages: [], quoted: new Map(), log: [], approvals: [], decides: false, assignments: [], reactions: S.reactions && [], threads: new Map() });
 const kept = new Map(); // channel id -> what NOTHING() lists, of its latest messages
 function keepChannel() {
   if (!S.channelId || S.shown !== S.channelId || S.at || S.filling || S.follow.channel !== S.shown || !S.follow.latest) return; // the latest ones may not be here yet
@@ -4990,13 +5210,86 @@ function takeChannel() {
   if (!had) startWait(SOON);
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
 }
+// ---- threads ----
+// How many answers there are under these messages, who wrote them, and how many are new to this person. Null: threads are not
+// offered here, because the channel is locked or the database is from before them (S.threadsOn, which the first answer tells).
+async function readThreads(ch, ids) {
+  if (S.threadsOn === false || isLocked(ch)) return null;
+  const { data, error } = await sb.rpc("channel_threads", { p_channel_id: ch, p_root_ids: ids });
+  if (NO_FUNCTION.includes(error?.code) || (!error && !Array.isArray(data))) { S.threadsOn = false; return null; }
+  if (error) throw error;
+  S.threadsOn = true;
+  return new Map(data.map((x) => [x.root_id, x]));
+}
+const threadsHere = (ch = S.channelId) => !!S.threadsOn && !!ch && !isLocked(ch);
+const channelThreads = (ch, messages) => readThreads(ch, messages.filter((m) => m.sender_kind !== "system").map((m) => m.id))
+  .catch((e) => { console.error(e); return S.shown === ch ? S.threads : null; }); // the messages show without it, with what was known
+const isAnswer = (m) => m.sender_kind !== "system"; // what the database counts
+// One place read again, whichever it is.
+const readAgain = (pane) => pane.thread ? readThread(pane) : loadChannel();
+// The message it is about, then the answers: the latest 200, or those around pane.at.
+async function readThread(pane) {
+  const ch = pane.channelId, root = pane.thread, began = Date.now(), up = !S.downSince, turn = pane.turn = (pane.turn ?? 0) + 1;
+  let wanted = pane.at;
+  const gone = () => !panes.has(pane) || pane.at !== wanted || turn < (pane.done ?? 0);
+  try {
+    const [[start], { at, messages: answers }, about] = await Promise.all([
+      askMessages((q) => q.eq("channel_id", ch).eq("id", root).is("thread_root_id", null)),
+      readMessages(ch, wanted, null, root),
+      readThreads(ch, [root]).catch((e) => { console.error(e); }),
+    ]);
+    if (gone()) return;
+    const messages = [...(start ? [start] : []), ...answers], told = about?.get(root);
+    const first = pane.shown !== ch;
+    if (first) await waitSeen(pane);
+    if (gone()) return;
+    if (first) {
+      const seen = [seenTo.get(placeOf(pane)), told?.seen_at && { created_at: told.seen_at, id: "\uffff" }].filter(Boolean).reduce((a, b) => (a && later(a, b) ? a : b), null);
+      lookUnread(seen, pane);
+      pane.told = told?.seen_at ?? null;
+      Object.assign(pane, { shown: ch, filling: true, stale: false, at, messages, rootGone: !start, total: told?.replies ?? answers.filter(isAnswer).length });
+      wanted = at; pane.first = !at;
+      findUnread(pane); emptyOutbox(); redraw(); ensureUrls();
+    }
+    const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
+    const [quoted, log, reactions, approvals, admin] = await Promise.all([
+      readQuoted(messages, pane),
+      inParts(messages, (ids) => sb.from("message_state_log").select(LOG).in("message_id", ids).order("id", { ascending: false }).limit(1000)),
+      readReactions(ch, messages, pane),
+      readApprovals(asks),
+      asks.length > 0 && mayDecide(),
+    ]);
+    if (gone()) return;
+    noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin }, pane);
+    pane.done = turn;
+    const all = !at && answers.length < 200, n = answers.filter(isAnswer).length;
+    Object.assign(pane, { at, messages, quoted, log: log.sort((a, b) => a.id - b.id), approvals, decides: admin && approvals.some((a) => a.status === "pending"), reactions,
+      rootGone: !start, total: all ? n : told?.replies ?? pane.total, filling: false, stale: false });
+    findUnread(pane); pane.unread.looking = false;
+    S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.thread === root && !at && o.sentAt < began));
+    emptyOutbox();
+    if (S.shown === ch && about) { // the row in the channel says the same number
+      const threads = new Map(S.threads), row = told && { ...told, ...(all ? { replies: n } : {}) };
+      if (row?.replies) threads.set(root, row); else threads.delete(root);
+      S.threads = threads;
+    }
+  } catch (e) {
+    if (gone()) return;
+    pane.unread.go = false;
+    pane.stale = pane.shown !== ch;
+    throw e;
+  }
+}
 // A read failed. If the open channel was not read since it was opened, what is shown may be old.
 function readFailed() { if (!S.opening) S.unread.go = false; /* they read on in what is there */ S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
 let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
   loads++;
   try { await readChannel(); } finally { loads--; }
+  openAwaited();
 }
+const readApprovals = async (asks) => asks.length ? must(await sb.from("approvals")
+  .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids").in("request_message_id", asks)) : [];
 const LOG = "id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at", DELIVERY = "id,message_id,connector_id,state,attempt";
 async function readChannel() {
   if (!S.channelId) { Object.assign(S, NOTHING(), { at: null, shown: null, deliveries: [] }); return; }
@@ -5029,7 +5322,7 @@ async function readChannel() {
   }
   const since = messages[0]?.created_at ?? new Date().toISOString();
   const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
-  const [quoted, log, deliveries, assignments, reactions, approvals, admin] = await Promise.all([
+  const [quoted, log, deliveries, assignments, reactions, approvals, admin, threads] = await Promise.all([
     readQuoted(messages),
     sb.from("message_state_log").select(LOG)
       .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
@@ -5037,25 +5330,24 @@ async function readChannel() {
     sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to,result_message_id")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
     readReactions(ch, messages),
-    asks.length ? sb.from("approvals")
-      .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids")
-      .in("request_message_id", asks).then(must) : [],
+    readApprovals(asks),
     asks.length > 0 && mayDecide(),
+    channelThreads(ch, messages),
   ]);
   const decides = admin && approvals.some((a) => a.status === "pending");
   if (gone()) return;
   noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin });
   readChannel.done = turn;
   for (const m of members) added.delete(`${ch} ${m.agent_id}`); // a read without it may have begun before it got in
-  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, filling: false, stale: false });
+  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, threads: threads ?? new Map(), filling: false, stale: false });
   if (turn > S.unread.turn) { findUnread(); S.unread.looking = false; } // what comes from now on comes while they are here
   // One that was sent before this read and is not in it was deleted again.
-  S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !at && o.sentAt < began));
+  S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !o.thread && !at && o.sentAt < began));
   emptyOutbox();
 }
 // The real one is here, whether this or the answer to sending it came first.
 function emptyOutbox() {
-  const keys = new Set(S.messages.map((m) => m.idempotency_key));
+  const keys = new Set([...panes].flatMap((p) => p.messages.map((m) => m.idempotency_key)));
   S.outbox = S.outbox.filter((o) => !keys.has(o.key));
   sweepThumbs();
 }
@@ -5272,12 +5564,13 @@ function clearAudit() {
 // every few seconds; only what shows (health, the minute in "last seen") counts.
 function redraw() {
   if (!S.session) return; // signed out: whatever still ends, well or not, has nothing to draw
+  for (const p of panes) if (p.thread && S.shown === p.channelId) Object.assign(p, { members: S.members, deliveries: S.deliveries, assignments: S.assignments }); // read once, for the whole channel
   // A bot that has gone quiet leaves the row of dots without anything new to read.
   const atWork = [...panes].flatMap((p) => botsAtWork(p)).map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.decides, S.about,
-    [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.assignments, p.reactions, S.secret?.status(p.channelId)])]);
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.about, S.threadsOn,
+    [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.decides, p.assignments, p.reactions, [...p.threads], p.rootGone, p.total, S.secret?.status(p.channelId)])]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -5301,7 +5594,10 @@ async function readNow() {
       S.refreshedAt = Date.now(); await loadWorkspace();
       if (!was && S.channelId) subscribe(); // this is the first; loadWorkspace does it when the open one is gone
     }
+    // The open thread too. When only that one fails, the channel still shows.
+    const threads = [...panes].filter((p) => p.thread).map((p) => readThread(p).catch((e) => { if (S.session) console.error(e); S.refreshedAt = Date.now() - 45000; }));
     await loadChannel();
+    await Promise.all(threads);
     redraw();
     ensureUrls();
   } catch (e) {
@@ -5332,17 +5628,51 @@ function messageChanged(change) {
   if (eventType === "INSERT" && !document.hidden) sawWorkspace(60000);
   // A request for approval, its decision, and a late answer: the list of work hears of no other channel's until the next read of everything.
   if (m?.type === "approval_request" || m?.meta?.event || (m?.reply_to_id && S.work?.waits.some((x) => x.message_id === m.reply_to_id))) workSoon();
+  if (m?.thread_root_id && eventType === "INSERT" && m.channel_id === S.channelId) { threadChanged(change); return; }
   if (!applies(change) || eventType !== "INSERT" || m.type !== "text" || m.sender_kind === "system" || m.meta?.event
     || (S.messages.some((x) => x.id === m.reply_to_id) && !isPlain(m.reply_to_id))) { refreshSoon(); return; }
   news.ids.add(m.id); news.coming.add(m.id); applySoon();
 }
 function logChanged(change) {
+  const root = answersOf(change.new?.message_id);
+  if (root && applies(change)) { if (threadPane()?.thread === root) threadSoon(root); return; } // of a closed one, nothing of it shows
   if (!applies(change) || change.eventType !== "INSERT" || !isPlain(change.new.message_id)) { refreshSoon(); return; }
   news.log.push(columns(change.new, LOG)); applySoon();
 }
 function deliveryChanged(change) {
-  if (!applies(change) || !isPlain(change.new.message_id)) { refreshSoon(); return; }
+  if (!applies(change) || !(isPlain(change.new.message_id) || answersOf(change.new.message_id))) { refreshSoon(); return; }
   news.deliveries.push(columns(change.new, DELIVERY)); applySoon();
+}
+// An answer in a thread: the channel shows only how many there are. The open thread is read again, of the others the rows.
+const threadNews = { timer: null, roots: new Set(), said: [], in: new Map() }; // in: which thread an answer that came is in
+const answersOf = (id) => threadNews.in.get(id) ?? (threadPane()?.messages.some((m) => m.id === id && m.thread_root_id) ? threadPane().thread : null);
+const threadSoon = (root) => { threadNews.roots.add(root); threadNews.timer ??= setTimeout(applyThreads, 50); };
+function threadChanged(change) {
+  const m = change.new, root = m.thread_root_id;
+  if (!threadsHere(m.channel_id)) { refreshSoon(); return; }
+  threadNews.in.set(m.id, root);
+  if (m.sender_kind !== "system" && !(m.sender_kind === "human" && m.sender_user_id === S.session.user.id)) threadNews.said.push(m);
+  if (!applies(change)) refreshSoon();
+  threadSoon(root);
+}
+async function applyThreads() {
+  const roots = [...threadNews.roots], said = threadNews.said, ch = S.channelId, open = threadPane(), other = roots.filter((id) => id !== open?.thread);
+  Object.assign(threadNews, { timer: null, roots: new Set(), said: [] });
+  try {
+    const [about] = await Promise.all([other.length ? readThreads(ch, other) : null, open && roots.includes(open.thread) && readThread(open)]);
+    if (S.shown !== ch || S.channelId !== ch) return;
+    if (about) {
+      const threads = new Map(S.threads);
+      for (const id of other) if (about.has(id)) threads.set(id, about.get(id)); else threads.delete(id);
+      S.threads = threads;
+    }
+    redraw(); ensureUrls();
+    // The open one tells of its own (noteArrivals). Of the others only what calls this person.
+    const calls = await callsMe(said.filter((m) => m.channel_id === ch && other.includes(m.thread_root_id)));
+    if (!calls.length || S.channelId !== ch) return;
+    if (!S.push?.arrived(calls.map(() => true), ch, calls[0].thread_root_id)) window.dispatchEvent(new Event("botdle:message"));
+    (threadPane() ?? S).$("arrived").textContent = t("thread.arrived");
+  } catch (e) { if (S.session) { console.error(e); refreshSoon(); } }
 }
 async function applyNews() {
   const { log, deliveries } = news, ids = [...news.ids], sub = S.realtime;
@@ -5448,7 +5778,7 @@ async function openChannel(id, at = null) {
     return;
   }
   const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
-  if (other) { closePanes(); keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
+  if (other) { awaited = null; closePanes(); keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id; S.opening = true;
   lookUnread(at ? null : seenTo.get(id) ?? null);
   setAddress(id);
@@ -5503,7 +5833,7 @@ const NO_FUNCTION = ["PGRST202", "42883"];
 function openWork() {
   closeMenu();
   if (work.open || work.off) return;
-  shutViewer(); closeEmoji(); closeMsgMenu();
+  closePanes(); shutViewer(); closeEmoji(); closeMsgMenu();
   const at = document.activeElement, lost = !at || at === document.body || $("talk").contains(at);
   work.open = true;
   showWork();
@@ -5714,8 +6044,8 @@ async function goToWork({ kind, x }) {
   const id = kind === "task" ? x.source_message_id : x.message_id, turn = goToWork.turn = (goToWork.turn ?? 0) + 1;
   const place = () => [openChannel.turn, work.open, $("task-sheet").open && task.x?.task_id].join(), from = place();
   const moved = () => turn !== goToWork.turn || !S.session || place() !== from; // another row was pressed, or they went somewhere else
-  let m = kind === "task" ? S.messages.find((m) => m.id === id) : { id, channel_id: x.channel_id, created_at: x.created_at };
-  try { m ??= must(await sb.from("messages").select("id,channel_id,created_at").eq("id", id))[0]; } catch (err) { if (!moved()) toast(t("load.failed", { why: friendly(err) })); return; }
+  let m = kind === "task" ? S.messages.find((m) => m.id === id) : { id, channel_id: x.channel_id, created_at: x.created_at, thread_root_id: x.thread_root_id };
+  try { m ??= must(await sb.from("messages").select("id,channel_id,created_at,thread_root_id").eq("id", id))[0]; } catch (err) { if (!moved()) toast(t("load.failed", { why: friendly(err) })); return; }
   if (moved()) return;
   if (!m) { toast(t("reply.gone")); return; }
   closeSheet("task-sheet"); closeMenu();
@@ -5823,7 +6153,7 @@ function drawNoWork(none) {
   if (says === drawNoWork.says) return;
   drawNoWork.says = says;
   const button = (label, onclick) => el("button", { type: "button", onclick }, label);
-  box.replaceChildren(...(!none ? [] : S.work ? [icon("work"), el("p", {}, t(fullNow() ? "work.none.full" : "work.none")), c ? button(t("work.back", { channel: name }), () => openChannel(S.channelId).catch(console.error)) : ""]
+  box.replaceChildren(...(!none ? [] : S.work ? [icon("work"), el("p", {}, t(fullNow() ? "work.none.full" : "work.none")), c ? button(t("work.back", { channel: name }), () => chooseChannel(S.channelId).catch(console.error)) : ""]
     : work.failed ? [el("p", { class: "error" }, el("span", { "aria-hidden": "true" }, "⚠ "), t("load.failed", { why: friendly(work.failed) })), button(t("retry"), () => { work.failed = null; readWork(); renderWork(); })]
       : [el("p", { class: "wait" }, t("loading"))]));
 }
@@ -6069,8 +6399,32 @@ function focusBack(row, message) {
 // ---- the menu of a message ----
 let msgMenuFor = null, msgMenuIn = S; // the message it is open for, and in which list
 const msgMenuButton = (id, pane = S) => [...pane.$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".more-btn");
-const moreOnMessage = (m, pane = S) => !work.off && !isArchived(pane.channelId) && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id && msgMenuIn === pane),
+const mayThread = (pane) => !pane.thread && threadsHere(pane.channelId); // open one from its messages
+const moreOnMessage = (m, pane = S) => (!work.off || mayThread(pane)) && !isArchived(pane.channelId) && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id && msgMenuIn === pane),
   "aria-label": t("msg.more", { who: senderName(m) }), title: t("msg.more.short"), onclick: () => openMsgMenu(m, pane) }, icon("more"));
+// A press on the words of a message opens its thread; the keyboard has the menu and the row for that. Not a press on
+// something in them that does something itself, one that only puts away what is open or a selection, or one that became
+// something else: a drag, a selection, a finger held down. It waits a moment, as a second press is there to select a word.
+const TWICE = 300, HELD = 500;
+const OPENED = ["emoji-pick", "msg-menu", "channel-menu", "ws-menu", "account-menu"];
+let pressed = null, soon = 0; // the press that is down, and the thread that is about to open
+const opensAt = (n) => n?.closest?.("a, button, [role=button], summary, input, textarea, select, audio, video, .at-bot, .at-person") ? null : n?.closest?.(".msg.opens > .text")?.parentNode;
+const picksAny = () => { const s = getSelection(); return !!s && !s.isCollapsed; };
+function pressDown(e) {
+  clearTimeout(soon);
+  const shuts = OPENED.some((id) => !$(id).hidden) || [...panes].some((p) => !p.$("mention-list").hidden) || picksAny()
+    || (touch && document.activeElement?.matches("input, textarea")); // the keyboard of a phone
+  pressed = !shuts && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: Date.now(), finger: e.pointerType !== "mouse" };
+}
+const pressOff = () => { clearTimeout(soon); pressed = null; };
+function pressMessage(e) {
+  const was = pressed, id = opensAt(e.target)?.dataset.id;
+  pressed = null;
+  if (!was || !id || was.id !== id || e.detail > 1 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey
+    || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 10 || (was.finger && Date.now() - was.at >= HELD) || threadPane()?.thread === id) return;
+  const same = asItWas();
+  soon = setTimeout(() => { if (same() && !picksAny() && S.messages.some((m) => m.id === id)) openThread(id); }, TWICE);
+}
 // Why a message can't be made a task, for the menu and for a swipe: its channel is 🔒, or it is one already.
 const noTask = (m) => isLocked(m.channel_id) ? "sealed" : taskOf(m.id) ? "had" : null;
 function openMsgMenu(m, pane = S) {
@@ -6079,8 +6433,9 @@ function openMsgMenu(m, pane = S) {
   if (again) return;
   msgMenuFor = m.id; msgMenuIn = pane;
   // In a 🔒 channel it can be reached and says why, and does nothing.
-  box.replaceChildren(el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
-    onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(no === "had" ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null));
+  const thread = mayThread(pane) && el("button", { type: "button", role: "menuitem", tabindex: "-1", onclick: () => { closeMsgMenu(true); openThread(m.id); } }, el("b", {}, t("thread.open")));
+  box.replaceChildren(...[thread, !work.off && el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
+    onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(no === "had" ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null)].filter(Boolean));
   box.setAttribute("aria-label", t("msg.more", { who: senderName(m) }));
   box.hidden = false;
   placeMenu(box, msgMenuButton(m.id, pane));
@@ -6103,16 +6458,15 @@ const rowMessage = (li, pane = S) => pane.messages.find((m) => m.id === li.datas
 const SWIPES = {
   reply: { icon: "reply", says: "reply", can: (li) => li.querySelector(".reply-btn"), go: (li) => li.querySelector(".reply-btn").click() },
   // As from the menu, also where the keyboard goes back to.
-  task: { icon: "work", says: "work.add", can: (li) => li.querySelector(".more-btn") && !noTask(rowMessage(li, paneOf(li))),
+  task: { icon: "work", says: "work.add", can: (li) => !work.off && li.querySelector(".more-btn") && !noTask(rowMessage(li, paneOf(li))),
     go: (li) => { closeMsgMenu(); msgMenuIn = paneOf(li); li.querySelector(".more-btn").focus({ preventScroll: true }); openAddTask(rowMessage(li, paneOf(li))); } },
 };
 let swipe = null; // the finger that is down: pane, li, on (what it went down on), x and y, dx, sideways once that is clear
-let swiped = 0; // when the last one ended: the click that may still come of it presses nothing
 const picksIn = (li) => { const s = getSelection(); return !!s?.rangeCount && !s.isCollapsed && s.getRangeAt(0).intersectsNode(li); };
 const scrollsIn = (n, li) => { for (; n && n !== li; n = n.parentElement) if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; };
 const swipeTo = ({ li, dx }) => { const act = dx < 0 ? "reply" : "task"; return dx && SWIPES[act].can(li) ? act : null; };
 function swipeStart(e, pane = S) {
-  stopSwipe(); swiped = 0;
+  stopSwipe(); pane.swiped = 0;
   const on = e.target, li = on.closest?.(".msg"), { clientX: x, clientY: y } = e.touches[0];
   if (!li || e.touches.length > 1 || x < SWIPE_EDGE || x > innerWidth - SWIPE_EDGE || globalThis.visualViewport?.scale > 1.01
     || on.closest("audio, video, input, textarea, select") || scrollsIn(on, li)) return;
@@ -6131,10 +6485,10 @@ function swipeMove(e) {
   swipe.dx = dx; drawSwipe();
 }
 function swipeEnd(e) {
-  const { li, dx, sideways } = swipe, act = sideways && !e.touches.length && Math.abs(dx) >= SWIPE && li.isConnected && swipeTo(swipe);
+  const { pane, li, dx, sideways } = swipe, act = sideways && !e.touches.length && Math.abs(dx) >= SWIPE && li.isConnected && swipeTo(swipe);
   stopSwipe();
   if (act) SWIPES[act].go(li);
-  if (sideways) swiped = Date.now();
+  if (sideways) pane.swiped = Date.now();
 }
 const SWIPING = [["touchmove", swipeMove], ["touchend", swipeEnd], ["touchcancel", stopSwipe]];
 function drawSwipe() {
@@ -6317,7 +6671,7 @@ function renderJumps() {
   forget(["hit-c-", "hit-b-", "hit-f-"]);
   const here = new Set(botsHere().map((a) => a.id));
   $("search-jumps").replaceChildren(...(search.here ? [] : [
-    ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => openChannel(c.id),
+    ...group("c", t("side.channels"), foundChannels().map((c) => row(`hit-c-${c.id}`, () => chooseChannel(c.id),
       el("span", { class: "hit-icon", "aria-hidden": "true" }, channelMark(c.id)), el("span", { class: "hit-name" }, marked(c.name, S.words.map((w) => w.replace(/^#/, "")))),
       ...pausedPill(c), c.id === S.channelId && !work.open ? el("span", { class: "pill" }, t("search.current")) : null))),
     // The button for a bot's page is an option too: a list may hold nothing else.
@@ -6438,16 +6792,16 @@ const joined = (...texts) => texts.filter((x) => x.trim()).join("\n");
 const joinedWith = ({ body, people = [] }, text, more) => [joined(body, text), [...(body.trim() ? people : []), ...(text.trim() ? shifted(more, body.trim() ? body.length + 1 : 0) : [])]];
 function keepDraft(pane = S) {
   const body = pane.$("body").value, { files, replyTo } = pane;
-  if (body.trim() || files.length || replyTo) S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });
+  if (body.trim() || files.length || replyTo) S.drafts.set(placeOf(pane), { body, people: pane.inBox.people, files, replyTo });
   fillBox("", undefined, pane); pane.replyTo = null; pane.files = [];
   renderReplyTo(pane); bodyChanged(pane); renderFiles(pane);
 }
 // Puts the draft of this channel back in the box, before what was typed and added
 // since. That can be too many files: send() waits until some are out.
 function bringBack(pane = S) {
-  const was = S.drafts.get(pane.channelId), box = pane.$("body");
+  const was = S.drafts.get(placeOf(pane)), box = pane.$("body");
   if (!was) return;
-  S.drafts.delete(pane.channelId);
+  S.drafts.delete(placeOf(pane));
   endReply(pane); // one message answers one: the one that failed keeps its own
   fillBox(...joinedWith(was, box.value, pane.inBox.people), pane);
   pane.replyTo = was.replyTo;
@@ -6458,18 +6812,18 @@ function bringBack(pane = S) {
 function send(e, pane = S) {
   e.preventDefault();
   const typed = pane.$("body").value, body = halfWidthAt(typed, pane).trim(), people = shifted(pane.inBox.people, typed.trimStart().length - typed.length);
-  const files = pane.files.slice(), { replyTo, channelId: channel_id } = pane; // it goes here, whatever is opened meanwhile
+  const files = pane.files.slice(), { replyTo, channelId: channel_id, thread } = pane; // it goes here, whatever is opened meanwhile
   if ((!body && !files.length) || isArchived(channel_id)) return;
   if (files.length > 10) { toast(tooMany(pane)); return; }
   const locked = isLocked(channel_id);
   if (locked && !maySay(channel_id)) { toast(t("err.e2e.stopped")); S.secret?.openRoom(channel_id); return; } // the text stays in the box
   if (locked && files.length) { toast(t("err.e2e.notyet")); return; }
   guide.sent = cutPlaces(body, people);
-  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, channel: channelName(pane.channelId), body, people, files, replyTo, locked, at: new Date().toISOString(),
+  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, thread, channel: channelName(pane.channelId), body, people, files, replyTo, locked, at: new Date().toISOString(),
     workspace_id: S.workspace.id, uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
   S.outbox.push(out);
   fillBox("", undefined, pane); pane.replyTo = null; renderReplyTo(pane); bodyChanged(pane); pane.files = []; renderFiles(pane);
-  if (pane.at) { pane.at = null; refreshSoon(); } // the new message is among the latest
+  if (pane.at) { pane.at = null; if (pane === S) refreshSoon(); else readAgain(pane).then(redraw, (e) => { console.error(e); S.refreshedAt = Date.now() - 45000; redraw(); }); } // the new message is among the latest
   pane.arriving.set(outId(out), { start: 0, li: null, moves: [] });
   pane.unread.on = pane.unread.go = false;
   pane.first = true; // your own message: always scroll down to it
@@ -6504,10 +6858,11 @@ const uploadTime = (f) => 60000 + f.size / 100;
 // Safari ends what is on its way as soon as the page is to be loaded again, and says "pagehide" only later. That is no failure:
 // the next page sends it on. So without an answer it is still "sending" for this long; a refusal is said at once.
 const MAY_GO = 3000;
-const queues = new Map(); // by channel: one after the other, so they arrive in the order they were sent
+const queues = new Map(); // by place (keyOf): one after the other, so they arrive in the order they were sent
 function deliver(out) {
   Object.assign(out, { state: "sending", doing: null, why: null });
-  queues.set(out.channel_id, (queues.get(out.channel_id) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
+  const key = keyOf(out.channel_id, out.thread);
+  queues.set(key, (queues.get(key) ?? Promise.resolve()).then(() => carry(out)).catch(console.error));
 }
 // A slot without a token is for the hub, which encrypts the file.
 async function uploadToHub(slot, f) {
@@ -6538,7 +6893,7 @@ async function carry(out) {
     const insert = async () => {
       const locked = out.locked || isLocked(out.channel_id);
       if (!locked) await onlyReaders(out);
-      const text = locked ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}) };
+      const text = locked ? await sealed(out) : { body: withIds(out.body, out.people), ...(n ? { attachments: out.uploaded } : {}), ...(out.replyTo ? { reply_to_id: out.replyTo.m.id } : {}), ...(out.thread ? { thread_root_id: out.thread } : {}) };
       if (!waits(out)) return {};
       out.tried = true;
       return within(30000, sb.from("messages").insert({ workspace_id: out.workspace_id, channel_id: out.channel_id, sender_kind: "human", sender_user_id: out.me, idempotency_key: out.key, ...text }));
@@ -6554,14 +6909,14 @@ async function carry(out) {
       if (there === false && err.code) Object.assign(out, { tried: false, uploaded: out.again ? out.uploaded : [] }); // refused, maybe for its files
       Object.assign(out, { state: "failed", doing: null, why: err });
       guide.sent = ""; renderGuide(); renderLists();
-      const here = paneWith(out.channel_id);
+      const here = paneWith(keyOf(out.channel_id, out.thread));
       toast(t(here ? "send.failed" : "send.failed.there", { channel: out.channel, why: friendly(err) }), here ? 3500 : 8000);
       return;
     }
   }
   if (!waits(out)) return;
   Object.assign(out, { state: "sent", doing: null, sentAt: Date.now() });
-  if (!paneWith(out.channel_id)) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
+  if (!paneWith(keyOf(out.channel_id, out.thread))) { S.outbox = S.outbox.filter((o) => o !== out); sweepThumbs(); }
   renderLists();
   // While the connection is up its event brings the real one; if not, a read does.
   if (S.downSince) refreshSoon(); else setTimeout(() => { if (S.outbox.includes(out)) refreshSoon(); }, 1500);
@@ -6591,11 +6946,11 @@ async function takeBack(out, pane = S) {
     out.state = there ? "sent" : "failed"; out.sentAt = Date.now();
     if (there) { toast(t("out.arrived")); refreshSoon(); }
     renderLists(); // its channel may be in another one by now
-    if (there !== false || pane.channelId !== out.channel_id) return;
+    if (there !== false || placeOf(pane) !== keyOf(out.channel_id, out.thread)) return;
   }
   S.outbox = S.outbox.filter((o) => o !== out);
-  S.drafts.set(out.channel_id, out.again ? { ...out, replyTo: null } : out);
-  bringBack(pane); renderMessages(pane); pane.$("body").focus();
+  S.drafts.set(placeOf(pane), out.again ? { ...out, replyTo: null } : out);
+  bringBack(pane); renderReadOnly(channelById(pane.channelId), pane); renderMessages(pane); pane.$("body").focus();
   if (out.again && out.uploaded.length) toast(t("out.files.again"), 6000);
 }
 function openNewChannel() {
@@ -7349,15 +7704,15 @@ async function pickWorkspace(id) {
 // written down, ever. Files can't be kept, only what the hub has of them.
 // (The box has autocomplete="off": else, on Back, the browser puts its text there too, in whatever channel is open.)
 let leftMark = null, allLeft = false, resuming = ""; // the mark on it; all is left already; what botdle:reload kept of the box
-const lockedText = (ch, x) => !!x.locked || isLocked(ch);
+const lockedText = (key, x) => !!x.locked || isLocked(channelOf(key));
 const goesAlong = (o, all) => (o.state === "sending" || (o.state === "failed" && (!all || o.tried))) && !lockedText(o.channel_id, o) && o.uploaded.length >= o.files.length;
 // What is in each box, as a draft would be.
-const inBoxes = () => [...panes].map((p) => [p.channelId, { body: p.$("body").value, people: p.inBox.people, replyTo: p.replyTo }]);
+const inBoxes = () => [...panes].map((p) => [placeOf(p), { body: p.$("body").value, people: p.inBox.people, replyTo: p.replyTo }]);
 function leaveTexts(all) {
   for (const p of panes) followPeople(p);
   const may = ([ch, x]) => !lockedText(ch, x);
   const out = S.outbox.filter((o) => goesAlong(o, all));
-  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [o.channel_id, o]).filter(may);
+  const back = S.outbox.filter((o) => o.state !== "sent" && !out.includes(o)).map((o) => [keyOf(o.channel_id, o.thread), o]).filter(may);
   const drafts = [...S.drafts, ...back, ...inBoxes().filter(([, x], i) => x.body !== (i ? "" : resuming))].filter(may); // S is the first
   const texts = drafts.map(([ch, x]) => { const body = withoutAt(x); return [ch, body, shifted(x.people ?? [], body.length - x.body.length)]; }).filter(([, body]) => body.trim());
   leftMark = null;
@@ -7382,15 +7737,15 @@ window.addEventListener("pageshow", (e) => {
   leftMark = null;
   if (S.workspace) rememberWorkspace(S.workspace.id);
 });
-// Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one).
-function openAgain(id, said, channel = null) {
+// Opens the page again in this workspace (null: the usual one), with something to say there, at this channel (null: the usual one) and thread. pressed: a notification of it was pressed.
+function openAgain(id, said, channel = null, thread = null, pressed = false) {
   for (const p of panes) keepDraft(p);
   forgetRemoved();
   leaveTexts(true); allLeft = true;
   try { if (said) sessionStorage.setItem(SAID, said); } catch { /* storage may be blocked */ }
   rememberWorkspace(id);
   dropSteps();
-  setAddress(channel); // the one that is open now is of the workspace they leave
+  setAddress(channel, thread, pressed); // the one that is open now is of the workspace they leave
   for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   $("app").hidden = true; showLoading(t("load.channels"));
   location.reload();
@@ -7419,12 +7774,12 @@ function takeAlong() {
 }
 // What isn't sent in a 🔒 channel goes with the page (leaveTexts), so that is said first. False: they stay.
 async function leavesLocked() {
-  const unsent = [...inBoxes(), ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [o.channel_id, o])];
-  const channels = new Set(unsent.filter(([ch, x]) => (x.locked || isLocked(ch)) && withoutAt(x).trim()).map(([ch]) => `#${channelName(ch)}`));
+  const unsent = [...inBoxes(), ...S.drafts, ...S.outbox.filter((o) => o.state !== "sent").map((o) => [keyOf(o.channel_id, o.thread), o])];
+  const channels = new Set(unsent.filter(([key, x]) => lockedText(key, x) && withoutAt(x).trim()).map(([key]) => `#${channelName(channelOf(key))}`));
   return !channels.size || ask(t("ws.unsent", { channels: [...channels].join(t("ws.unsent.and")) }), t("ws.unsent.text"), t("ws.go"), true, t("ws.stay"));
 }
 let going = 0;
-async function goToWorkspace(id, said, channel) {
+async function goToWorkspace(id, said, channel, thread, pressed) {
   const run = ++going, elsewhere = () => run !== going || !S.session; // they chose another one meanwhile, or signed out
   let told = false;
   const sending = () => {
@@ -7446,7 +7801,7 @@ async function goToWorkspace(id, said, channel) {
   const files = [...panes].some((p) => p.files.length) || [...S.drafts.values(), ...S.outbox.filter((o) => o.state === "failed" && !goesAlong(o, true))].some((x) => x.files.length || x.uploaded?.length);
   if (files && !await ask(t("ws.files"), t("ws.files.text"), t("ws.go"))) return false; // they stay
   if (!await leavesLocked()) return false;
-  openAgain(id, said, channel);
+  openAgain(id, said, channel, thread, pressed);
 }
 const roleName = (role) => t(`audit.role.${role}`);
 const mayInvite = () => !onlyMember();
@@ -7805,23 +8160,24 @@ async function answerInvite() {
 // ---------------------------------------------------------------------------
 // the address of a channel
 // ---------------------------------------------------------------------------
-// <page>#c=<the channel's id> opens it, and the address follows the open one. What someone may
+// <page>#c=<the channel's id> opens it, with &t=<the id of its first message> a thread in it, and the address follows the open one. What someone may
 // not read, the database doesn't give: they stay where they are. Signed out, the link waits on this
 // device for an hour, because the button in the sign-in mail opens another tab, and works once.
 const LINK = "botdle.link";
-let linked = null, linking = 0; // the one to open, as { id, until, user: whose page it was, if known }; the latest that was looked for
-function linkIn(hash) {
-  const id = new URLSearchParams(hash.slice(1)).get("c");
+let linked = null, linking = 0; // the one to open, as { id, thread, told: from a notification, until, user: whose page it was, if known }; the latest that was looked for
+const threadIn = (hash) => linkIn(hash, "t");
+function linkIn(hash, name = "c") {
+  const id = new URLSearchParams(hash.slice(1)).get(name);
   return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
 }
 // In place, with the state as it is: Back does what it did, and the open file keeps its step.
-function setAddress(id) {
-  const hash = id && linkIn(`#c=${id}`) ? `#c=${id}` : "";
+function setAddress(id, thread = id && id === S.channelId ? threadPane()?.thread ?? (awaited?.ch === id ? awaited.id : null) : null, told = false) {
+  const hash = id && linkIn(`#c=${id}`) ? `#c=${id}${thread && threadIn(`#t=${thread}`) ? `&t=${thread}` : ""}${told ? "&told" : ""}` : "";
   if (hash ? location.hash !== hash : linkIn(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + hash);
 }
 function takeLink() {
   const id = linkIn(location.hash);
-  if (id) linked = { id, until: Date.now() + 3600000 };
+  if (id) linked = { id, thread: threadIn(location.hash), told: new URLSearchParams(location.hash.slice(1)).has("told"), until: Date.now() + 3600000 };
   return !!id;
 }
 function keptLink() {
@@ -7838,27 +8194,34 @@ function useLink() {
   if (!(linked?.until > Date.now())) linked = keptLink();
   dropKeptLink();
   if (linked?.user && linked.user !== S.session.user.id) { linked = null; setAddress(null); } // where somebody else was
-  if (linked) setAddress(linked.id);
+  if (linked) setAddress(linked.id, linked.thread, linked.told);
 }
 const findChannel = async (id) => must(await sb.from("channels").select("id,workspace_id").eq("id", id))[0];
 // With the page open. Whatever they open themselves meanwhile counts more.
 async function openLink() {
-  const { id } = linked, run = ++linking, turn = openChannel.turn;
-  linked = null;
-  if (id === S.channelId) return;
+  const { id, thread, told } = linked, run = ++linking, turn = openChannel.turn;
+  const inside = (same) => { if (S.channelId !== id) return; if (thread) openThread(thread, same); else if (told) goToNews(id, same); };
+  linked = awaited = null;
+  if (id === S.channelId && !thread) return;
   try {
+    if (id === S.channelId) {
+      for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
+      return inside();
+    }
     const there = channelById(id) ?? await findChannel(id);
     if (run !== linking || turn !== openChannel.turn || !S.session) return;
     setAddress(S.channelId); // until the other one is open
     if (there && !channelById(id)) {
-      if (there.workspace_id !== S.workspace.id) { await goToWorkspace(there.workspace_id, undefined, id); return; }
+      if (there.workspace_id !== S.workspace.id) { await goToWorkspace(there.workspace_id, undefined, id, thread, told); return; }
       await loadWorkspace(); // made, or opened to them, a moment ago
       if (run !== linking || turn !== openChannel.turn || !S.session) return;
     }
     if (!channelById(id)) { toast(t("link.missing"), 6000); return; }
     for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
     closeMenu();
-    await openChannel(id);
+    const opening = openChannel(id), same = asItWas(); // the box can be used while the messages are read
+    await opening;
+    inside(same);
   } catch (e) {
     if (!S.session) return;
     console.error(e);
@@ -8008,10 +8371,12 @@ async function signedIn(session) {
     if (keptFriend() && !onlyMember()) { dropFriend(); toast(t("friend.had"), 8000); } // a member of other people's workspaces may need it for one of their own
     S.secretReady = loadSecret(session);
     if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
-    try { await openChannel(S.channelId); } catch (e) {
+    const opening = openChannel(S.channelId), same = asItWas();
+    try { await opening; } catch (e) {
       if (S.session?.user.id !== session.user.id || !S.stale) throw e;
       toast(t("load.failed", { why: friendly(e) })); // the page is there, and says it in the place of the messages
     }
+    if (link && S.channelId === link.id) { if (link.thread) openThread(link.thread, same); else if (link.told) goToNews(link.id, same); }
     if (linked) openLink(); // another one came while this was loading
   } catch (e) {
     if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
@@ -8084,7 +8449,7 @@ async function loadPush(session) {
     const { openPush } = await import("./push.js");
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
-      around: () => ({ channel: work.open ? null : S.channelId, token: S.session?.access_token, guide: ["guide", "passkey-tip", "locked-tip"].some((id) => !$(id).hidden) }),
+      around: () => ({ channel: work.open ? null : S.channelId, thread: threadPane()?.thread ?? null, over: threadOver(), token: S.session?.access_token, guide: ["guide", "passkey-tip", "locked-tip"].some((id) => !$(id).hidden) }),
       go: goToChannel, has: (id) => !!channelById(id), changed: () => renderChannelPanel(channelById()) });
     if (gone()) return made.stop();
     S.push = made; renderSetNav(); renderChannelPanel(channelById());
@@ -8092,9 +8457,9 @@ async function loadPush(session) {
 }
 // The same address as in a link to it. A window that is open stays in front only of the channel it is about.
 function goToChannel(id) {
-  if (id !== S.channelId) { linked = { id }; openLink(); return; }
+  if (id !== S.channelId) { linked = { id, told: true }; openLink(); return; }
   for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
-  leaveWork(); closeMenu(); toLatest().catch(console.error);
+  leaveWork(); closeMenu(); const latest = toLatest(), same = asItWas(); latest.then(() => goToNews(id, same), console.error);
 }
 // This device gets no more notifications: before signing out, and when nobody is signed in. True when they were on.
 async function dropPush(asWhom = null) {
@@ -8490,7 +8855,8 @@ $("viewer-close").addEventListener("click", shutViewer);
 $("viewer-full").addEventListener("click", () => { opened.full = !opened.full; placeViewer(); $("viewer-full").focus(); });
 $("viewer").addEventListener("close", closeViewer);
 $("viewer").addEventListener("keydown", (e) => { if ($("viewer").querySelector(".stage") && !e.ctrlKey && !e.metaKey && !e.altKey) zoomable.key(e.key); });
-if (history.state?.viewer) history.replaceState(null, ""); // reloaded with a file open
+if (history.state?.viewer) history.replaceState(history.state.thread ? { thread: history.state.thread } : null, ""); // reloaded with a file open
+window.addEventListener("popstate", threadPopped); // before the next one, which ends stepLeaving
 window.addEventListener("popstate", () => {
   const ours = stepLeaving && !history.state?.viewer; // else it was a step of the settings, on top of ours
   if (ours) stepLeaving = false;
@@ -8508,7 +8874,8 @@ $("emoji-pick").addEventListener("keydown", (e) => {
   else if (e.key === "Escape") { e.preventDefault(); closeEmoji(); }
 });
 document.addEventListener("pointerdown", (e) => { if (msgMenuFor && !e.target.closest?.("#msg-menu, .more-btn")) closeMsgMenu(); });
-$("msg-menu").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeMsgMenu(true); } else if (e.key === "Tab") closeMsgMenu(true); });
+$("msg-menu").addEventListener("keydown", (e) => menuKey(e, closeMsgMenu));
+$("thread-close").addEventListener("click", closeThread);
 $("work-open").addEventListener("click", openWork);
 $("work-groups").addEventListener("click", workPressed);
 $("task-add-form").addEventListener("submit", addTask);
@@ -8519,6 +8886,9 @@ $("task-body").addEventListener("click", taskPressed);
 $("task-bot").addEventListener("change", drawTask);
 $("task-give").addEventListener("submit", giveTask);
 $("task-edit").addEventListener("submit", saveTask);
+// Before what is open is closed by the same press.
+document.addEventListener("pointerdown", pressDown, { capture: true, passive: true });
+for (const type of ["pointercancel", "wheel", "keydown", "contextmenu"]) document.addEventListener(type, pressOff, { capture: true, passive: true });
 $("task-edit").addEventListener("input", () => { $("task-save").disabled = task.saving.has(task.x?.task_id) || !taskEdited(); });
 $("task-goal").addEventListener("change", () => goalPicked("task"));
 $("task-sheet").addEventListener("close", () => { const { x } = task; task.x = null; focusBack(x?.task_id, x?.source_message_id); });
@@ -8700,7 +9070,8 @@ function wire(pane) {
   on("messages", "scroll", () => { if (emojiFor && emojiIn === pane) closeEmoji(); if (msgMenuIn === pane) closeMsgMenu(); }, { passive: true });
   on("messages", "click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, { capture: true });
   on("messages", "touchstart", (e) => swipeStart(e, pane), { passive: true });
-  on("messages", "click", (e) => { if (Date.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
+  on("messages", "click", (e) => { if (Date.now() - pane.swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
+  on("messages", "click", pressMessage);
   for (const id of ["to-latest", "old-latest"]) on(id, "click", () => toLatest(pane));
   on("messages", "scroll", () => scrolled(pane));
   // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
@@ -8724,13 +9095,16 @@ wire(S);
 // A second list with its box, in `root`: what has an id in index.html has it there as data-part. gone: ends what it
 // listens to; the first one is never closed.
 function addPane(root) {
+  stirred++;
   const pane = { ...newPane(), gone: new AbortController(), root, ids: "second-", $: (id) => root.querySelector(`[data-part="${id}"]`) };
   panes.add(pane);
   wire(pane);
   return pane;
 }
 // What was typed in it is kept as a draft. Nothing listens, watches or waits for it any more.
-function closePane(pane) {
+// next: another thread comes in its place.
+function closePane(pane, next = false) {
+  stirred++;
   keepDraft(pane);
   // Nothing keeps hold of it either: what was typed may be secret.
   if (emojiIn === pane) { closeEmoji(); emojiIn = S; }
@@ -8743,6 +9117,10 @@ function closePane(pane) {
   panes.delete(pane); sweepThumbs();
   pane.channelId = pane.found = null; // for what is still on its way to it
   pane.media.clear(); pane.root.remove();
+  if (!pane.thread || next) return;
+  keepPlace(() => { $("thread").hidden = true; syncLayout(); });
+  stepOutOfThread();
+  S.push?.looks();
 }
 function closePanes() { for (const pane of panes) if (pane !== S) closePane(pane); }
 for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
@@ -8781,7 +9159,8 @@ const layout = { drawer: false, side: true }; // is the drawer open; is the colu
 try { layout.side = localStorage.getItem(SIDE) !== "off"; } catch { /* storage may be blocked */ }
 const MODAL = "dialog[open]:not(.beside)"; // what has to be answered or closed first
 const isBeside = () => $("viewer").open && $("viewer").classList.contains("beside");
-const isDrawer = () => narrow.matches || (isBeside() && !roomy.matches);
+const threadBeside = () => !$("thread").hidden && beside.matches, threadOver = () => !$("thread").hidden && !beside.matches; // over the whole page
+const isDrawer = () => narrow.matches || ((isBeside() || threadBeside()) && !roomy.matches);
 
 function syncLayout() {
   const drawer = isDrawer();
@@ -8790,7 +9169,10 @@ function syncLayout() {
   document.body.classList.toggle("side-drawer", drawer);
   document.body.classList.toggle("menu-open", layout.drawer);
   document.body.classList.toggle("side-off", !drawer && !layout.side);
-  $("channel").inert = $("viewer").inert = layout.drawer; // they are under it
+  const over = threadOver();
+  $("viewer").inert = $("thread").inert = layout.drawer; // they are under it
+  $("channel").inert = layout.drawer || over; $("sidebar").inert = over;
+  $("thread-close").querySelector(".i").className = over ? "i i-back" : "i i-x";
   $("menu").hidden = !S.session || !S.workspace || (!drawer && layout.side);
   $("menu").setAttribute("aria-expanded", String(layout.drawer));
   $("menu").querySelector(".i").className = drawer ? "i i-menu" : "i i-side";
@@ -8832,7 +9214,7 @@ function keepPlace(change) {
 // Puts the open file on the right, or over everything when it doesn't fit there
 // or that was asked for.
 function placeViewer() {
-  const v = $("viewer"), side = beside.matches && !opened.full;
+  const v = $("viewer"), side = beside.matches && !opened.full && $("thread").hidden;
   if (!v.open || isBeside() !== side) {
     keepPlace(() => {
       layout.drawer = false;
@@ -8848,7 +9230,7 @@ function placeViewer() {
   v.classList.toggle("dark", opened.photo && !side);
   $("viewer-close").querySelector(".i").className = opened.photo || side ? "i i-x" : "i i-back";
   const full = $("viewer-full"), label = side ? "viewer.full" : "viewer.side";
-  full.hidden = !beside.matches;
+  full.hidden = !beside.matches || !$("thread").hidden;
   full.querySelector(".i").className = side ? "i i-full" : "i i-right";
   for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"]]) {
     full.setAttribute(data, label); full.setAttribute(attr, t(label));
@@ -8862,6 +9244,7 @@ function escapeKey(e) {
   else if (wsMenu.open) { e.preventDefault(); closeWsMenu(true); }
   else if (layout.drawer) setMenu(false);
   else if (isBeside() && !$("channel").contains(document.activeElement)) shutViewer();
+  else if (!$("thread").hidden && !$("channel").contains(document.activeElement)) closeThread();
 }
 $("menu").addEventListener("click", () => setMenu(true));
 $("menu-close").addEventListener("click", () => setMenu(false));

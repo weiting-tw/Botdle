@@ -48,7 +48,7 @@ function from(t) {
     return Promise.resolve({ data: rows.slice(0, most), error: null }).then(ok, no);
   } };
   const has = (k, f) => { test.push((r) => !(k in r) || f(r[k])); return q; };
-  return Object.assign(q, { select: () => q, limit: (n) => { most = n; return q; }, eq: (k, v) => has(k, (x) => x === v), in: (k, v) => has(k, (x) => v.includes(x)),
+  return Object.assign(q, { select: () => q, limit: (n) => { most = n; return q; }, eq: (k, v) => has(k, (x) => x === v), is: (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; }, in: (k, v) => has(k, (x) => v.includes(x)),
     gte: (k, v) => has(k, (x) => x >= v), gt: (k, v) => has(k, (x) => x > v), lte: (k, v) => has(k, (x) => x <= v), order: (k, { ascending = true } = {}) => { sort ??= [k, ascending ? 1 : -1]; return q; } });
 }
 let authCb; const subs = [], hub = [];

@@ -90,6 +90,7 @@ function from(t) {
   let down = false, most = Infinity;
   const q = {
     select: () => q,
+    is: (k, v) => { has.push((r) => (r[k] ?? null) === v); return q; },
     eq: (k, v) => { has.push((r) => !(k in r) || r[k] === v); return q; },
     in: (k, vs) => { has.push((r) => vs.includes(r[k])); return q; },
     lte: (k, v) => { has.push((r) => r[k] <= v); return q; },

@@ -60,7 +60,7 @@ function from(t) {
     return Promise.resolve(answer(rows.slice(0, max))).then(ok, no);
   } };
   const has = (k, f) => (r) => !(k in r) || f(r[k]);
-  Object.assign(q, { select: () => q, eq: (k, v) => { test.push(has(k, (x) => x === v)); return q; }, in: (k, v) => { test.push(has(k, (x) => v.includes(x))); return q; },
+  Object.assign(q, { select: () => q, is: (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; }, eq: (k, v) => { test.push(has(k, (x) => x === v)); return q; }, in: (k, v) => { test.push(has(k, (x) => v.includes(x))); return q; },
     gte: (k, v) => { test.push(has(k, (x) => x >= v)); return q; }, gt: (k, v) => { test.push(has(k, (x) => x > v)); return q; }, lte: (k, v) => { test.push(has(k, (x) => x <= v)); return q; },
     order: (k, { ascending = true } = {}) => { sort = [k, ascending]; return q; }, limit: (n) => { max = n; return q; },
     insert: (row) => { act = { row }; return q; }, delete: () => { act = {}; return q; } });

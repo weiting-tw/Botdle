@@ -174,7 +174,6 @@
     </div>
     <ol id="messages"></ol>
     <div id="way-down"><button id="to-latest" type="button" data-i18n-title="latest" hidden><span class="i i-down" aria-hidden="true"></span><span data-i18n="latest"></span></button></div>
-    <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
     <p id="arrived" class="sr" role="status"></p>
     <p id="attach-said" class="sr" role="status"></p>
     <div id="paused-note" role="status" hidden></div>
@@ -205,6 +204,14 @@
     </section>
     </div>
     <div id="drop-note" aria-hidden="true" hidden><p><span class="i i-clip"></span><span id="drop-text"></span></p></div>
+  </section>
+
+  <!-- One thread: on the right, or over the whole page. Its list and its box are made from #talk (app.js) -->
+  <section id="thread" aria-labelledby="thread-title" hidden>
+    <div id="thread-head">
+      <button id="thread-close" type="button" class="icon-btn" data-i18n-label="thread.close" data-i18n-title="thread.close"><span class="i i-x"></span></button>
+      <div><h2 id="thread-title" tabindex="-1" data-i18n="thread.title"></h2><span id="thread-where"></span></div>
+    </div>
   </section>
 
   <!-- A file: on the right, or over everything (app.js, layout) -->
@@ -524,6 +531,7 @@
 <div id="channel-menu" role="menu" hidden></div>
 <!-- 一則訊息的選單，從它的 ⋯ 打開 -->
 <div id="msg-menu" role="menu" hidden></div>
+<div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
 
 <!-- 把一則訊息加入任務 -->
 <dialog id="task-add-sheet" class="sheet" aria-labelledby="task-add-heading">

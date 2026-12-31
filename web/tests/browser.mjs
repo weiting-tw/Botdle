@@ -136,7 +136,7 @@ function answer(p, req) { // -> [status, body, headers]
   if (path.startsWith("/rest/v1/rpc/")) { const got = p.rpc[path.slice(13)] ?? []; return typeof got === "function" ? got(req.postDataJSON() ?? {}) : [200, got]; }
   const table = /^\/rest\/v1\/(\w+)$/.exec(path)?.[1];
   if (!table) return [404, { message: `nothing here for ${method} ${path}` }];
-  const kept = (r) => [...url.searchParams].every(([k, v]) => v === "is.null" ? (r[k] ?? null) === null : k === "epoch" && /^[gl]te\./.test(v) ? (v[0] === "g" ? r[k] >= v.slice(4) : r[k] <= v.slice(4)) : !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k]))));
+  const kept = (r) => [...url.searchParams].every(([k, v]) => v === "is.null" ? (r[k] ?? null) === null : v === "not.is.null" ? (r[k] ?? null) !== null : k === "thread_root_id" ? v === `eq.${r[k]}` : k === "epoch" && /^[gl]te\./.test(v) ? (v[0] === "g" ? r[k] >= v.slice(4) : r[k] <= v.slice(4)) : !(k in r) || !/^(eq|in)\./.test(v) || (v.startsWith("eq.") ? v === `eq.${r[k]}` : v.slice(4, -1).split(",").includes(String(r[k]))));
   if (table === "message_reactions" && method !== "GET") { // a trigger touches the message, and that is what the live connection tells
     const row = method === "POST" ? { agent_id: null, channel_id: CH, created_at: iso(), ...req.postDataJSON() } : p.tables[table].find(kept);
     p.tables[table] = method === "POST" ? [...p.tables[table], row] : p.tables[table].filter((r) => !kept(r));
@@ -5222,16 +5222,16 @@ async function workList(b, size) {
   // ---- a message becomes a task ----
   const more = (id) => $(`#messages [data-id="${id}"] .more-btn`);
   await $('[data-id="m5"]').scrollIntoViewIfNeeded(); if (!phone) await $('[data-id="m5"]').hover();
-  await more("m5").click(); await $("#msg-menu button").waitFor();
+  await more("m5").click(); await $("#msg-menu button:last-child").waitFor();
   const box = await $("#msg-menu").boundingBox(), page_ = page.viewportSize();
   say("the menu of a message: on the page, with the keyboard in it", box.x >= 0 && box.y >= 0 && box.x + box.width <= page_.width && box.y + box.height <= page_.height && await page.evaluate(() => document.activeElement.role === "menuitem" || document.activeElement.getAttribute("role") === "menuitem"), box);
   await shot(b, `task-menu-${size}`);
   if (phone) await fits(b, "the menu of a message", "#msg-menu", "button");
   await sweeper(b, size, ["light", "dark"])("the menu of a message", "#msg-menu", ["b"]); await page.emulateMedia({ colorScheme: "light" });
-  await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
   say("the title is there to be changed, without the name", await $("#task-add-title").inputValue() === "我看可以，@scout 你覺得呢？", await $("#task-add-title").inputValue());
   i = await inside(); say("the small window fits", !i.wide && i.on && !i.out.length, i);
-  const reopen = async () => { await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" }); await more("m5").click(); await $("#msg-menu button").click(); await until(() => $("#task-add-bot option").count().then((n) => n > 2)); };
+  const reopen = async () => { await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" }); await more("m5").click(); await $("#msg-menu button:last-child").click(); await until(() => $("#task-add-bot option").count().then((n) => n > 2)); };
   await both("task-add", reopen); await reopen();
   await $("#task-add-goal").selectOption("new"); await $("#task-add-goal-name").fill("春季出遊"); await shot(b, `task-add-${size}-goal`);
   if (phone) { await fits(b, "making a task", "#task-add-sheet", "#task-add-title", "#task-add-goal", "#task-add-goal-name", "#task-add-bot", "#task-add-go"); say("nothing zooms in when it is typed in", await page.evaluate(() => [...document.querySelectorAll("#task-add-sheet :is(input, select), #task-sheet :is(input, select, textarea)")].every((n) => parseFloat(getComputedStyle(n).fontSize) >= 16))); }
@@ -5239,7 +5239,7 @@ async function workList(b, size) {
   answers("/owner/tasks", (x) => { const made = { ...rows[0], task_id: "t-new", state: "open", agent_id: null, agent_handle: null, title: x.title, source_message_id: x.message_id, goal_id: x.goal_id, goal_name: "春季出遊", state_at: iso(0), also: [] }; if (!rows.some((r) => r.task_id === "t-new")) rows.push(made); return { ...made, duplicate: false }; });
   await $("#task-add-title").press("Enter"); await $("#task-add-sheet").waitFor({ state: "hidden" });
   say("added with Enter, to the goal of that name that is there", call("POST", "/functions/v1/api/owner/tasks").at(-1).postDataJSON().goal_id === "g-春季出遊" && !call("POST", "/functions/v1/api/owner/goals").length);
-  await more("m5").click(); say("now the menu opens it", await $("#msg-menu").textContent() === "打開任務"); await page.keyboard.press("Enter"); await $("#task-sheet").waitFor(); await page.keyboard.press("Escape");
+  await more("m5").click(); say("now the menu opens it", await $("#msg-menu button:last-child").textContent() === "打開任務"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-sheet").waitFor(); await page.keyboard.press("Escape");
   // ---- nothing ----
   p.rpc.task_list = []; p.rpc.waiting_on_me = []; taskTold(p);
   await open(); await $("#work-none button").waitFor();
@@ -5260,9 +5260,9 @@ await Promise.all([part("work, desktop", { ...LOOK, ...SHARP }, (b) => workList(
     check(`work, 🔒, ${size}: the menu says that it can't and why`, /menuitem "加入任務" \[disabled\]/.test(said) && await $("#msg-menu small").textContent() === "🔒 頻道還不能加任務，因為標題會存成沒有加密的文字", said);
     for (const mode of ["light", "dark"]) { await page.emulateMedia({ colorScheme: mode }); await shot(b, `task-locked-${size}-${mode}`); }
     // What can't be pressed is passed over there, and this has to be read.
-    await $("#msg-menu button").evaluate((n) => n.removeAttribute("aria-disabled"));
+    await $("#msg-menu button:last-child").evaluate((n) => n.removeAttribute("aria-disabled"));
     await sweeper(b, size, ["light", "dark"])("why not in a 🔒 channel", "#msg-menu", ["b", "small"]);
-    await $("#msg-menu button").evaluate((n) => n.setAttribute("aria-disabled", "true"));
+    await $("#msg-menu button:last-child").evaluate((n) => n.setAttribute("aria-disabled", "true"));
     await page.keyboard.press("Enter"); await page.waitForTimeout(100);
     check(`work, 🔒, ${size}: and nothing happens`, await $("#task-add-sheet").isHidden() && !call("POST", "/functions/v1/api/owner/tasks").length);
     await page.keyboard.press("Escape");
@@ -5328,7 +5328,7 @@ await Promise.all([["desktop", {}], ["phone", PHONE]].map(([size, options]) => p
 // A database from before it: nothing of it shows, and the rest is there.
 await part("work, not there yet", { fine: /404/ }, async (b) => {
   const { $, p, call } = b, not = () => [404, { code: "PGRST202", message: "Could not find the function", details: null, hint: null }];
-  Object.assign(p.rpc, { task_list: not, waiting_on_me: not });
+  Object.assign(p.rpc, { task_list: not, waiting_on_me: not, channel_threads: not });
   await enter(b); const hidden = await until(() => $("#work-open").isHidden());
   check("work, not there yet: no way to it and no menu at the messages, which are there", hidden && !await $(".more-btn").count() && await $(".reply-btn").count() > 0 && call("POST", "/rest/v1/rpc/task_list").length === 1);
   check("work, not there yet: what else such a database refuses is not asked for", !call("POST", "/rest/v1/rpc/task_quota").length && !p.calls.some((x) => x.url().includes("task_listed")));
@@ -5494,7 +5494,7 @@ await Promise.all([
       return got;
     };
     const differ = (a, b, fine) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]) || !fine(b[k], k)).map((k) => [k, a[k], b[k]]);
-    const pressed = await reply(press), chosen = await task(async (id) => { await press(id, ".more-btn"); await $("#msg-menu button").tap(); });
+    const pressed = await reply(press), chosen = await task(async (id) => { await press(id, ".more-btn"); await $("#msg-menu button:last-child").tap(); });
     const drawn = await reply((id) => swipe(b, hand, id, -90)), box = await answering(b), asked = await task((id) => swipe(b, hand, id, 90)), now = await answering(b);
     let no = differ(pressed, drawn, ([quote, words, on], k) => quote && words.endsWith(k.split(",")[1]) && on === "body");
     say("to the left, its reply button: quote, draft and focus, also in place of another one", !no.length, no);
@@ -5589,7 +5589,7 @@ await Promise.all([
   aside("each side by its own rules", {}, async (b, hand, say) => {
     const { $, p, page } = b, move = (id) => $(`#messages [data-id="${id}"]`).evaluate((li) => [parseFloat(li.style.getPropertyValue("--swipe")) || 0, li.querySelector(".swipe-act")?.dataset.act ?? null, li.classList.contains("ready")]);
     await chatOpen(b); await middleOf(b, "tasked", ".more-btn"); await $('#messages [data-id="tasked"] .more-btn').tap();
-    say("a task already: its menu says so", await until(async () => await $("#msg-menu").textContent() === zhHant.text["work.show"], 2000), await $("#msg-menu").textContent()); await page.keyboard.press("Escape");
+    say("a task already: its menu says so", await until(async () => await $("#msg-menu button:last-child").textContent() === zhHant.text["work.show"], 2000), await $("#msg-menu button:last-child").textContent()); await page.keyboard.press("Escape");
     await both(b, hand, say);
     // Over to the other side in one go: what it does goes by where the finger is.
     for (const [sign, opens, act] of [[1, quotes, "reply"], [-1, asksFor, "task"]]) {

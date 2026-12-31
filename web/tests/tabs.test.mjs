@@ -93,7 +93,7 @@ function tab(W, { session = ANN, at = "", stored = {}, closed = false } = {}) {
       };
       const q = { then: (ok, no) => heard(Promise.resolve().then(run)).then(ok, no) };
       q.select = (c) => { columns = c; return q; };
-      for (const m of ["order", "limit", "gte", "lte", "gt"]) q[m] = () => q;
+      for (const m of ["order", "limit", "gte", "is", "lte", "gt"]) q[m] = () => q;
       q.insert = (x) => { row = x; return q; };
       q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
       q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
