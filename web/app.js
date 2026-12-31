@@ -416,6 +416,8 @@ const isProgram = (c) => !isHosted(c) && !isMcp(c) && (!c.version || /^(botdle-p
 // Anything else talks to the hub by itself and comes by now and then, for
 // example from a schedule in the cloud: there is nothing to restart.
 const isVisitor = (c) => !isHosted(c) && !isMcp(c) && !isProgram(c);
+// How it connects, in words.
+const viaText = (c) => t(isHosted(c) ? "via.hosted" : isMcp(c) ? "via.mcp" : isProgram(c) ? "via.computer" : "via.visits");
 const hasStarted = (c) => !!(c.last_heartbeat_at || c.last_poll_at);
 function health(c) {
   if (c.status === "revoked") return { label: t("health.revoked"), cls: "bad", online: false };
@@ -1834,7 +1836,8 @@ function settingRows(a, owner) {
 function linkRows(a, live, revoked) {
   const id = (c) => String(c.id).slice(0, 8), box = [];
   if (live.length) box.push(el("div", { class: "section manage" }, el("h3", {}, t("bot.connection")),
-    live.map((c) => el("div", { class: "conn muted small" }, el("span", {}, t(c.paired_at ? "bot.conn.since" : "bot.conn.id", { id: id(c), ago: ago(c.paired_at) })),
+    live.map((c) => el("div", { class: "conn muted small" }, el("span", { class: "via-line" }, viaText(c)),
+      isMcp(c) && !health(c).away && el("span", {}, t("via.mcp.note")), el("span", {}, t(c.paired_at ? "bot.conn.since" : "bot.conn.id", { id: id(c), ago: ago(c.paired_at) })),
       c.version && el("span", {}, t("bot.version", { version: c.version })))),
     live.some(isProgram) ? el("p", { class: "help" }, t("bot.revoke.keep")) : null,
     revoked ? el("p", { class: "help" }, t("bot.revoke.past", { n: revoked })) : null));
@@ -2823,7 +2826,7 @@ function renderChannelBots(ch) {
   if (!ch || isLocked(ch.id)) return boxes.forEach((x) => fill(x, [])); // there it is who has the key: #channel-people
   const inBots = botsHere(), others = joinable(ch), paused = isPaused(ch);
   const seat = (a) => S.members.find((x) => x.agent_id === a.id && x.channel_id === S.channelId) ?? S.members.find((x) => x.agent_id === a.id);
-  const flagsOf = (a, no) => { const all = [a.human_only && el("span", { class: "pill only" }, t("bot.humanonly")), planPill(a),
+  const flagsOf = (a, no) => { const c = liveConnector(a.id), all = [c && isMcp(c) && el("span", { class: "pill" }, viaText(c)), a.human_only && el("span", { class: "pill only" }, t("bot.humanonly")), planPill(a),
     no.length > 0 && el("span", { class: "pill warn" }, t("guard.no", { what: no.map((x) => t(`guard.${x}`)).join(t("list.comma")) }))].filter(Boolean); return all.length > 0 && el("span", { class: "flags" }, all); };
   const row = (a) => { const h = botHealth(a); return rowNext({ "data-row": a.id, "aria-haspopup": "dialog", onclick: () => openBot(a.id) },
     whoText(a, h, el("span", { class: "row-sub" }, stateText(h), " · ", seat(a)?.duty || a.duty || t("duty.none")), flagsOf(a, cantDo(ch, a)))); };
@@ -7201,15 +7204,18 @@ function addStep(n) {
   [...$("add-steps").children].forEach((li, i) => { li.className = i < n ? (i === n - 1 ? "on now" : "on") : ""; });
 }
 function showWay(way) {
-  for (const w of ["prompt", "cmd"]) { $(`way-${w}`).hidden = w !== way; $(`way-${w}-tab`).setAttribute("aria-selected", String(w === way)); }
+  for (const w of ["prompt", "cmd"]) $(`way-${w}`).hidden = w !== way;
+  say($("way-other"), () => t(way === "cmd" ? "add.way.prompt" : "add.way.cmd"));
 }
 // The command and the sentence for the agent, for the code in S.connect.
 // What the picked way means, in a sentence under the menu.
 const showRun = () => say($("connect-run-help"), () => { const how = $("connect-run").value; return !how ? t("add.run.none.help") : how === "--echo" ? t("add.run.echo.help") : t("add.run.auto.help"); });
 function showConnect() {
   if (!S.connect?.code) return;
-  showCopyable("connect-cmd", connectCommand(S.connect.code));
-  showCopyable("connect-prompt", agentPrompt(S.connect.code));
+  for (const [id, text] of [["connect-cmd", connectCommand(S.connect.code)], ["connect-prompt", agentPrompt(S.connect.code)]]) {
+    if ($(id).textContent !== text) $(id).closest("li").classList.remove("done"); // what was copied is another text
+    showCopyable(id, text);
+  }
 }
 // The code, how to hand it over, and until when. A phone may load this page again
 // while someone is in another app handing the code to their bot, so the tab keeps it
@@ -7264,6 +7270,7 @@ function forgetConnect() {
   S.connect = null; dropCode();
   $("connect-result").hidden = true; $("connect-form").hidden = false;
   $("connect-form").reset(); delete $("connect-handle").dataset.touched;
+  for (const d of document.querySelectorAll("#connect-howto .full-text")) d.open = false; // folded again for the next bot
   showWay("prompt"); showAdd("pick");
 }
 // ---- a bot on MCP: does a mention wake it? ----
@@ -7329,13 +7336,15 @@ function renderConnectStatus() {
   const asleep = box.querySelector(".face")?.getBoundingClientRect(), tall = $("add-sheet").offsetHeight;
   // Once the code is used it is spent: hide the sentence and the command.
   if (conn) dropCode();
-  $("connect-howto").hidden = !!conn;
+  const held = $("connect-howto").contains(document.activeElement);
+  $("connect-howto").hidden = !!conn || !!expired; // nobody should paste a code that is no good any more
   $("connect-again").hidden = !!conn;
   $("connect-other").hidden = !!conn;
   $("connect-done").textContent = t(conn ? "done" : "add.later");
   c.online = false;
   addStep(conn ? 3 : 2);
   $("connect-again").classList.toggle("primary", !!expired);
+  if (held && $("connect-howto").hidden) $(conn ? "connect-done" : "connect-again").focus({ preventScroll: true }); // what had the focus is gone
   if (conn && !h.notStarted) c.online = true;
   const mcp = c.online && isMcp(conn) ? agent : null;
   if (same) {
@@ -7349,7 +7358,7 @@ function renderConnectStatus() {
     box.classList.add(expired ? "bad" : "wait");
     box.replaceChildren(...(expired
       ? [el("span", {}, t("add.expired"))]
-      : [face(c.handle, { cls: "", online: false }), el("span", {}, el("b", {}, t("add.waiting", { handle: c.handle })), el("br"), t("add.waiting.help"))]));
+      : [face(c.handle, { cls: "", online: false }), el("b", {}, t("add.waiting", { handle: c.handle }))]));
     return;
   }
   if (h.notStarted) {
@@ -7398,6 +7407,9 @@ async function copyText(text, what, btn) {
   if (btn) {
     btn.textContent = t(ok ? "copied" : "copy.hold");
     btn.classList.toggle("done", ok);
+    btn.closest(".do-steps > li")?.classList.toggle("done", ok); // that step is ticked off
+    const full = btn.parentNode?.querySelector(".full-text");
+    if (full && !ok) full.open = true; // to select and copy by hand
     clearTimeout(btn._t);
     btn._t = setTimeout(() => { btn.textContent = t(btn.getAttribute("data-i18n")); btn.classList.remove("done"); }, 2500);
   }
@@ -9018,7 +9030,7 @@ $("pair-cancel").addEventListener("click", pairCancel);
 $("add-hosted-echo").addEventListener("click", addHostedEcho);
 $("connect-form").addEventListener("submit", createConnect);
 $("connect-again").addEventListener("click", connectAgain);
-$("connect-done").addEventListener("click", () => { if ($("connect-howto").hidden) connectDone(); else closeSheet("add-sheet"); });
+$("connect-done").addEventListener("click", () => { if ($("connect-again").hidden) connectDone(); else closeSheet("add-sheet"); });
 $("connect-other").addEventListener("click", forgetConnect);
 $("connect-cancel").addEventListener("click", () => { const a = S.agents.find((x) => x.handle === S.connect?.handle); if (a) deleteBot(a); });
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
@@ -9063,7 +9075,8 @@ document.addEventListener("mouseup", () => {
 $("me-form").addEventListener("submit", saveMe);
 $("add-back").addEventListener("click", () => showAdd("pick"));
 for (const v of ["code", "mcp", "pair"]) $(`pick-${v}`).addEventListener("click", () => showAdd(v));
-for (const w of ["prompt", "cmd"]) $(`way-${w}-tab`).addEventListener("click", () => showWay(w));
+$("way-other").addEventListener("click", () => showWay($("way-cmd").hidden ? "cmd" : "prompt"));
+showWay("prompt");
 // Every sheet closes with its ✕, by pressing beside it, and with Esc or the phone's back button.
 for (const d of document.querySelectorAll("dialog.sheet")) {
   for (const x of d.querySelectorAll(".sheet-close")) x.addEventListener("click", () => closeSheet(d.id));

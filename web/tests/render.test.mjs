@@ -234,7 +234,13 @@ const cc = hubCalls.filter(([u]) => u.endsWith("/owner/connect"));
 check("connect sends workspace, handle, name and channels",
   cc.length === 1 && cc[0][1].workspace_id === WS && cc[0][1].handle === "jobs-bot" && cc[0][1].display_name === "Jobs Bot" && cc[0][1].channel_ids[0] === CH, JSON.stringify(cc));
 const cmd = d.getElementById("connect-cmd").textContent;
-check("result replaces the form and waits for the bot", d.getElementById("connect-form").hidden && d.getElementById("connect-status").textContent.includes("等 @jobs-bot 用這組碼連上"), d.getElementById("connect-status").textContent);
+check("result replaces the form and waits for the bot", d.getElementById("connect-form").hidden && d.getElementById("connect-status").textContent === "等 @jobs-bot 連上…", d.getElementById("connect-status").textContent);
+{
+  const full = [...d.querySelectorAll("#connect-howto .full-text")], steps = [...d.querySelectorAll("#way-prompt .do-steps > li")].map((li) => (li.querySelector(".copy") ?? li).textContent);
+  check("the long texts are folded under their copy buttons, in three steps", full.length === 2 && full.every((x) => !x.open && x.querySelector("summary").textContent === "看全文" && x.querySelector("pre.copyable"))
+    && steps.join("|") === "複製這段話|貼給你的 bot|它會先說明要做什麼，你同意後就會連上", steps.join("|"));
+  check("outside the folded text: there is a code in it, until when, once, and what a new one does to it", /^裡面有連線碼：.+ 前有效，只能用一次。換一組新的碼，這組就會失效。$/.test(d.getElementById("connect-note").textContent) && !d.getElementById("connect-note").closest("details"), d.getElementById("connect-note").textContent);
+}
 check("the steps are at the second, and the code can't be left by mistake", d.querySelectorAll("#add-steps .on").length === 2 && d.getElementById("add-back").hidden);
 check("while it waits the button only closes the sheet, it does not say 完成", d.getElementById("connect-done").textContent === "先關掉");
 d.getElementById("connect-done").click();
@@ -242,9 +248,13 @@ check("closing keeps the code", !d.getElementById("add-sheet").open && d.getElem
 d.getElementById("add-open").click();
 check("新增 bot comes back to the waiting code", d.getElementById("add-sheet").open && !d.getElementById("add-code").hidden && d.getElementById("add-pick").hidden && !d.getElementById("connect-other").hidden);
 check("the code stands out in the sentence", /^bdd_code\d+$/.test(d.querySelector("#connect-prompt b")?.textContent ?? ""));
-check("the sentence for the agent is shown first, the command on the other tab", !d.getElementById("way-prompt").hidden && d.getElementById("way-cmd").hidden);
-d.getElementById("way-cmd-tab").click();
-check("the other tab shows the command", d.getElementById("way-prompt").hidden && !d.getElementById("way-cmd").hidden);
+const other = d.getElementById("way-other");
+check("the sentence for the agent is shown first, with a link to the command", !d.getElementById("way-prompt").hidden && d.getElementById("way-cmd").hidden && other.textContent === "改成自己跑指令", other.textContent);
+other.click();
+check("the link shows the command, and leads back", d.getElementById("way-prompt").hidden && !d.getElementById("way-cmd").hidden && other.textContent === "改成貼一段話給它"
+  && d.querySelector("#way-cmd .do-steps > li:last-child").textContent === "在那台電腦的終端機貼上，按 Enter", other.textContent);
+other.click();
+check("... to the sentence", !d.getElementById("way-prompt").hidden && d.getElementById("way-cmd").hidden);
 check("button is back to normal after creating", !d.getElementById("connect-submit").disabled);
 check("one-line command with the code is shown",
   !d.getElementById("connect-result").hidden && /^curl -fsSL https:\/\/weiting-tw\.github\.io\/Botdle\/install\.sh \| sh -s -- bdd_code\d+$/.test(cmd), cmd);
@@ -387,6 +397,58 @@ check("closing once it is connected starts over next time", d.getElementById("co
   delete client.rpc; Date.now = realNow; globalThis.navigator.clipboard = clipboard;
   for (const t of ["agents", "connectors"]) tables[t] = tables[t].filter((x) => !/^(id|k)-/.test(x.id));
   await read();
+}
+
+// --- a code on its way to a bot: copy it, paste it, wait
+{
+  const $ = (id) => d.getElementById(id), tick = (ms = 30) => new Promise((r) => setTimeout(r, ms)), realNow = Date.now, clipboard = globalThis.navigator.clipboard, exec = w.document.execCommand;
+  const step = (id) => $(id).closest("li"), full = (id) => step(id).querySelector("details"), ticked = (id) => step(id).classList.contains("done");
+  $("add-open").click(); $("pick-code").click();
+  $("connect-name").value = "pia"; $("connect-handle").value = "pia";
+  d.querySelector(`#connect-channels input[value="${CH}"]`).checked = true;
+  $("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await tick(50);
+  check("a new code starts folded and with no step ticked", !full("connect-copy-prompt").open && !ticked("connect-copy-prompt"));
+
+  globalThis.navigator.clipboard = undefined; w.document.execCommand = () => false;
+  $("connect-copy-prompt").click(); await tick();
+  check("copying fails: the full text opens to be copied by hand, it says so, and the step is not ticked",
+    full("connect-copy-prompt").open && !ticked("connect-copy-prompt") && $("connect-copy-prompt").textContent === "請長按下方文字複製" && $("toast").textContent.includes("沒辦法自動複製"), `${$("connect-copy-prompt").textContent} ${$("toast").textContent}`);
+
+  globalThis.navigator.clipboard = { writeText: async () => {} };
+  $("connect-copy-prompt").click(); await tick();
+  check("copying works: the step is ticked", ticked("connect-copy-prompt") && $("connect-copy-prompt").textContent === "已複製 ✓");
+  $("connect-copy-prompt").focus();
+  tables.agents.push({ id: "id-other", handle: "other", display_name: "other", workspace_id: WS });
+  d.dispatchEvent(new w.Event("visibilitychange")); await tick(400); globalThis.__tick();
+  check("the page is read again while it waits: open stays open, ticked stays ticked, the keyboard stays", full("connect-copy-prompt").open && ticked("connect-copy-prompt") && d.activeElement === $("connect-copy-prompt"), d.activeElement.outerHTML);
+  $("connect-run").value = "--echo"; $("connect-run").dispatchEvent(new w.Event("change"));
+  check("the text changed since it was copied: no longer ticked", !ticked("connect-copy-prompt"));
+
+  Date.now = () => realNow() + 31 * 60 * 1000; globalThis.__tick(); await tick(400);
+  check("the code is over: nothing left to copy, a new one is the thing to press, and the keyboard is on it",
+    $("connect-howto").hidden && $("connect-status").textContent.includes("已過期") && $("connect-again").classList.contains("primary") && d.activeElement === $("connect-again"), `${$("connect-status").textContent} ${d.activeElement.outerHTML}`);
+  $("connect-done").click();
+  check("closing then only closes: the code's bot is still there to get a new one for", !$("add-sheet").open && !$("connect-result").hidden);
+  Date.now = realNow;
+  $("add-open").click(); $("connect-again").click(); await tick(50);
+  check("a new code brings the steps back", !$("connect-howto").hidden);
+  $("connect-other").click();
+  check("another bot starts folded", !full("connect-copy-prompt").open);
+
+  // Connected by an address: the four steps, with what it costs where it is seen.
+  $("pick-mcp").click();
+  const li = [...d.querySelectorAll("#add-mcp .do-steps > li")];
+  check("four steps by address", li.length === 4 && li[1].textContent === "在 AI 助理的設定裡找到「MCP」或「連接器」，新增一個，貼上網址" && li[2].textContent === "照畫面登入，看清楚要加到哪個工作區，按「允許」" && li[3].querySelector("p").textContent.startsWith("被 @ 通常不會馬上回"), li.map((x) => x.textContent).join("|"));
+  for (const part of ["#add-mcp", "#connect-schedule"]) {
+    const cost = [...d.querySelectorAll(`${part} [data-i18n="schedule.often"]`)];
+    check(`${part}: that looking every hour uses its quota is said outside the folded text`, cost.length === 1 && cost[0].textContent.includes("額度") && !cost[0].closest("details"), cost.map((x) => x.outerHTML).join());
+  }
+  $("mcp-copy").click(); await tick();
+  check("copying the address ticks the first step", li[0].classList.contains("done"));
+
+  tables.agents = tables.agents.filter((x) => x.id !== "id-other");
+  $("add-sheet").open = false;
+  globalThis.navigator.clipboard = clipboard; w.document.execCommand = exec;
 }
 
 // --- attachments: shown with DOM APIs, only signed links of allowed types

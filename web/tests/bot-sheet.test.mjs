@@ -132,6 +132,15 @@ $("ask-yes").click(); await wait(100);
 check("a new connection: revoking takes that one, not the one from before", hubCalls.some(([p]) => p === "/owner/connectors/k9/revoke") && !hubCalls.some(([p]) => p.includes("/k2/")), JSON.stringify(hubCalls));
 T.connectors.splice(0, 2, { ...T.connectors[1], status: "online" }); await settle(); hubCalls.length = 0;
 
+// How it connects is said with its connection, by what the connector can do.
+const kept = T.connectors[0];
+for (const [kind, words, x] of [["installed on a computer", "裝在電腦上", {}], ["built in", "內建", { capabilities: ["hosted"] }], ["by address", "用網址連", { capabilities: ["mcp"], version: "botdle-mcp/1" }], ["on a schedule", "定時來收", { version: "cloud-routine/1" }]]) {
+  T.connectors[0] = { ...kept, capabilities: [], ...x }; await settle(); await open("coder");
+  check(`a bot ${kind}: its connection says so`, q(".conn .via-line")?.textContent === words, q(".conn")?.textContent);
+  check(`a bot ${kind}: ${words === "用網址連" ? "and" : "no word"} that mentions are not answered right away`, q(".manage").textContent.includes("被 @ 通常不會馬上回，自己來看時才回") === (words === "用網址連"), q(".manage").textContent);
+}
+T.connectors[0] = kept; await settle();
+
 T.workspace_members[0].role = "member"; await settle(); // so far an admin
 await open("coder");
 check("a plain member's own bot: settings, but no page for its connection", !tab("set").hidden && tab("link").hidden && !q(".conn"));

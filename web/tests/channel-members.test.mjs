@@ -122,6 +122,9 @@ check("closed: back in the list", $("channel-sheet").open && !!$("channel-manage
 await again("member", "c-mine", boss); await settings("channel-gear");
 check("a member sees who is in it, and nothing to manage them with", names("people").join() === "老闆,阿哲,小安", names("people").join());
 
+await again("admin", "c-dev", (t) => { fleet(t, 2, "c-dev"); Object.assign(t.connectors[1], { capabilities: ["mcp"], version: "botdle-mcp/1" }); }); await settings();
+check("a bot connected by address says so, and only that one", rows("rows").filter((x) => x.textContent.includes("用網址連")).map((x) => x.dataset.row).join() === "b02", list().textContent);
+
 // ---- a long one ----
 const all = (what) => list().querySelector(`[data-row="all ${what}"]`);
 await again("admin", "c-dev", (t) => { boss(t); crowd(t, 5, "c-dev"); fleet(t, 8, "c-dev", [8]); }); await settings();

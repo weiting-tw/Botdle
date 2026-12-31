@@ -2916,15 +2916,19 @@ part("touch, bots and channels", PHONE, async (b) => {
   await fits(b, "a new channel", "#new-sheet", "#new-channel-bots input", "#new-channel-submit"); await shut("new-sheet");
   await menu(); await $("#add-open").click();
   await fits(b, "adding a bot", "#add-sheet", ".choice", "#pick-pair");
-  await $("#pick-mcp").click(); await fits(b, "adding a bot, MCP", "#add-sheet", "#add-back", "#mcp-url", "#mcp-copy", "#mcp-schedule-text", "#mcp-schedule-copy"); await $("#add-back").click();
+  const fold = (within) => $(`${within} .full-text summary:visible`).first().click();
+  await $("#pick-mcp").click(); await fits(b, "adding a bot, MCP", "#add-sheet", "#add-back", "#mcp-url", "#mcp-copy", "#add-mcp summary", "#mcp-schedule-copy");
+  await fold("#add-mcp"); await fits(b, "adding a bot, MCP, the sentence in full", "#add-sheet", "#mcp-schedule-text"); await $("#add-back").click();
   await $("#pick-pair").click(); await $("#pair-code").fill("ABCD-EFGH"); await $("#pair-lookup button").click(); await $("#pair-review").waitFor();
   await fits(b, "adding a bot, a code", "#add-sheet", "#pair-code", "#pair-channels input", "#pair-approve"); await $("#add-back").click();
   await $("#pick-code").click(); await $("#connect-name").fill("Newcomer");
   await fits(b, "adding a bot, its name", "#add-sheet", "#connect-channels input", "#connect-submit");
   await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
   await page.evaluate(() => { document.getElementById("connect-cancel").hidden = false; });
-  await fits(b, "adding a bot, what to tell it", "#add-sheet", "[role=tab]", "#connect-prompt", "#connect-other", "#connect-cancel");
-  await $("#way-cmd-tab").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-cmd", "#connect-copy");
+  await fits(b, "adding a bot, what to tell it", "#add-sheet", "#connect-copy-prompt", "#way-prompt summary", "#connect-note", "#way-other", "#connect-other", "#connect-cancel");
+  await fold("#add-code"); await fits(b, "adding a bot, what to tell it in full", "#add-sheet", "#connect-prompt");
+  await $("#way-other").click(); await fits(b, "adding a bot, the command", "#add-sheet", "#connect-run", "#connect-copy", "#way-cmd summary", "#way-other");
+  await fold("#add-code"); await fits(b, "adding a bot, the command in full", "#add-sheet", "#connect-cmd");
   await page.keyboard.press("Escape");
   p.tables.channels[0].paused_at = iso(300); await page.reload(); await $("#paused-resume").waitFor();
   await $("#at-btn").waitFor(); // who is in the channel is read after the channel itself
@@ -2936,6 +2940,28 @@ part("touch, bots and channels", PHONE, async (b) => {
   p.tables.channels.push({ ...p.tables.channels[0], id: "c-long", name: "a-channel-with-quite-a-long-name-that-has-to-be-cut" }); await page.reload(); await $("#paused-resume").waitFor(); await menu();
   check("phone: next to a long name that word is whole", await $("#channels .pill.paused").evaluateAll((all) => all.length === 2 && all.every((n) => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= n.closest("li").querySelector(".channel-more").getBoundingClientRect().left)));
 }),
+// Adding a bot: the long text is folded away under three short steps.
+part("adding a bot, in steps", { ...PHONE, viewport: { width: 390, height: 844 } }, async (b) => {
+  const { page, $, p } = b;
+  p.hub["/owner/connect"] = () => ({ agent: { handle: "mia", display_name: "Mia" }, connect_code: "bdd_sample", expires_at: iso(-1800) });
+  await enter(b); await $("#menu").click(); await $("#add-open").click(); await $("#pick-code").click(); await $("#connect-name").fill("Mia"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
+  const number = () => $("#way-prompt .do-steps > li").first().evaluate((li) => getComputedStyle(li, "::before").content);
+  const before = await number();
+  check("adding a bot in steps: three steps are read without the long text", await $("#way-prompt .do-steps > li").count() === 3 && await $("#connect-prompt").isHidden() && await $("#connect-note").isVisible() && await $("#connect-status").isVisible());
+  await $("#way-prompt summary").focus(); await page.keyboard.press("Enter");
+  check("adding a bot in steps: the keyboard opens the full text", await $("#connect-prompt").isVisible());
+  await $("#connect-copy-prompt").click(); await $("#connect-copy-prompt.done").waitFor();
+  check("adding a bot in steps: the number of the step that is done turns into a tick", before !== await number() && (await number()).includes("✓"), [before, await number()]);
+  await $("#way-prompt summary").focus();
+  p.tables.channels[0].name = "read-again"; await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await until(async () => (await $("#channel-title").textContent()).includes("read-again")); // everything is read and drawn again
+  check("adding a bot in steps: a redraw leaves it open, ticked, and the keyboard where it was", await $("#connect-prompt").isVisible() && (await number()).includes("✓") && await page.evaluate(() => document.activeElement.tagName) === "SUMMARY");
+  await $("#way-other").focus(); await page.keyboard.press("Enter");
+  check("adding a bot in steps: the link goes to the command and keeps the keyboard", await $("#way-cmd").isVisible() && await $("#way-prompt").isHidden() && await page.evaluate(() => document.activeElement.id) === "way-other");
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.execCommand = () => false; });
+  await $("#connect-copy").click();
+  check("adding a bot in steps: when it cannot copy, the full command opens to be picked by hand", await until(() => $("#connect-cmd").isVisible()) && await $("#toast").isVisible());
+}),
 // A bot on MCP has just connected (at 360 x 740, 360 x 640 and 1280 x 800): what to paste to it, so that it looks on a schedule.
 ...[["phone", PHONE], ["phone, in English", { ...PHONE, locale: "en-US" }], ["small phone", TINY], ["small phone, in English", { ...TINY, locale: "en-US" }], ["wide", WIDE], ["wide, in English", { ...WIDE, locale: "en-US" }]].map(([size, options]) => part(`a bot on MCP, ${size}`, options, async (b) => {
   const { page, $, p } = b, handle = "a-bot-with-the-longest-handle-there-may-"; // 40 characters: no handle is longer
@@ -2944,12 +2970,16 @@ part("touch, bots and channels", PHONE, async (b) => {
   p.rpc.channel_roster = [{ agent_id: "mia", connection: { kind: "mcp" } }];
   await enter(b); if (options.hasTouch) await $("#menu").click();
   await $("#add-open").click(); await $("#pick-mcp").click();
+  check(`a bot on MCP, ${size}: what it costs is read without opening anything`, await $("#add-mcp [data-i18n='schedule.often']").isVisible() && await $("#mcp-schedule-text").isHidden());
+  await $("#add-mcp .full-text summary").click();
   check(`a bot on MCP, ${size}: the sentence fits before it is connected`, await inside("mcp-schedule-text") && await inside("mcp-schedule-copy"));
   await $("#add-back").click(); await $("#pick-code").click(); await $("#connect-name").fill("Mia"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
   p.tables.agents.push({ ...p.tables.agents[1], id: "mia", handle, display_name: "Mia" });
   p.tables.connectors.push({ ...p.tables.connectors[1], id: "k-mia", agent_id: "mia", capabilities: ["mcp"], paired_at: iso(), last_poll_at: iso() });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await $("#connect-schedule-copy").waitFor();
+  check(`a bot on MCP, ${size}: once connected, what it costs is still read without opening anything`, await $("#connect-schedule [data-i18n='schedule.often']").isVisible() && await $("#connect-schedule-text").isHidden() && await $("#connect-howto").isHidden());
+  await $("#connect-schedule .full-text summary").click();
   check(`a bot on MCP, ${size}: the sentence fits once it is`, await inside("connect-schedule-text") && await inside("connect-schedule-copy") && await inside("connect-status"));
   if (size === "phone") await fits(b, "a bot that connected with MCP", "#add-sheet", "#connect-schedule-text", "#connect-schedule-copy", "#connect-status .wide", "#connect-done");
   // What is on top at the middle and just inside each edge of it: itself, not cut off by the sheet or the window, and under nothing.
@@ -3699,7 +3729,8 @@ async function tour(b, sweep) {
   await drawer(); await $("#add-open").click(); await sweep("adding a bot", "#add-sheet", [".choice small", "#pick-pair"]);
   await $("#pick-code").click(); await sweep("adding a bot, its name", "#add-sheet", ["#add-steps li", "#connect-name", "#connect-submit"]);
   await $("#connect-name").fill("Newcomer"); await $("#connect-submit").click(); await $("#connect-copy-prompt").waitFor();
-  await sweep("adding a bot, what to tell it", "#add-sheet", [".status-box", "[role=tab]", "#connect-prompt"]); await shut("add-sheet");
+  await $("#connect-copy-prompt").click(); await $("#connect-copy-prompt.done").waitFor(); await unfold("#add-sheet");
+  await sweep("adding a bot, what to tell it", "#add-sheet", [".status-box", "#way-other", "#connect-note", "#connect-prompt", ".do-steps .done", ".full-text summary"]); await shut("add-sheet");
   for (const [name, ...must] of [["Scout", "#bot-state", ".fix", ".cmd", "[data-id^=channels] summary b"], ["Ada", "#bot-state", ".fix"]]) {
     await bot(name); for (const x of must) await $(`#bot-sheet ${x}`).first().waitFor({ state: "attached" }); // the new version is read meanwhile
     await unfold("#bot-sheet");

@@ -1009,7 +1009,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 .status-box b { font-size: 16px; }
 .status-box.wait { background: var(--accent-soft); } .status-box.wait b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 9px; background: var(--muted); animation: pulse 1.4s ease-in-out infinite; }
 .status-box.warn { background: var(--warn-soft); } .status-box.ok { background: var(--ok-soft); } .status-box.bad { background: var(--bad-soft); }
-.status-box.wait { grid-template-columns: auto 1fr; gap: 14px; } .status-box.wait .face { --s: 44px; margin: 6px 0 0; --ring: var(--accent-soft); }
+.status-box.wait { grid-template-columns: auto 1fr; gap: 14px; align-items: center; } .status-box.wait .face { --s: 44px; margin: 0; --ring: var(--accent-soft); }
 .status-box.ok { justify-items: center; align-content: center; text-align: center; padding-top: 28px; } .status-box.ok .face { --s: 104px; margin-bottom: 16px; --ring: var(--ok-soft); } .status-box.ok .wide { justify-self: stretch; }
 /* What comes with a bot that wakes up: wake in app.js. */
 .face .ring { position: absolute; inset: 0; border: calc(var(--s) * .05) solid var(--c); border-radius: 32%; pointer-events: none; }
@@ -1022,7 +1022,7 @@ form.sheet-body, .sheet-body form, #add-mcp, #connect-result, #way-prompt, #way-
 /* With this, "done" stays at the bottom, with a line over it: there is more to scroll to. */
 #connect-schedule:not([hidden]) ~ .row { position: sticky; z-index: 1; bottom: 0; padding: 12px 0 0; border-top: 1px solid var(--line); background: var(--paper); box-shadow: 0 24px 0 var(--paper); }
 .sheet-body:has(#connect-schedule:not([hidden])) { scroll-padding-bottom: 84px; } /* the keyboard brings nothing to under it */
-.schedule .help + .help { margin-top: -4px; } .status-box.ok:has(+ .schedule:not([hidden])) .face { --s: 72px; margin-bottom: 10px; }
+.status-box.ok:has(+ .schedule:not([hidden])) .face { --s: 72px; margin-bottom: 10px; }
 .fix { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); font-size: 14px; }
 .fix.update > *, .self > * { margin: 0; min-width: 0; }
 .fix .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -1084,7 +1084,7 @@ details.self { display: block; } details.self > .self { margin-top: 10px; }
 .brief dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #bot-body .small-btn { justify-self: start; }
 ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; overflow-wrap: anywhere; } ul.facts li::first-letter { text-transform: uppercase; }
-.conn span { display: block; overflow-wrap: anywhere; }
+.conn span { display: block; overflow-wrap: anywhere; } .conn .via-line { color: var(--text); }
 .duty-form { display: grid; gap: 10px; } .duty-form textarea { display: block; resize: none; } .duty-form .row { display: flex; align-items: center; gap: 10px; } .duty-form .row .primary { margin-left: auto; } .duty-form .error:empty { display: none; }
 #bot-body details[open] > summary .row-text b + span { display: none; } #bot-body .rows .pill { font-size: 12px; font-weight: 550; } #bot-body .fold-body > .member { min-height: 52px; } #bot-body .fold-body > .member + .member { border-top: 1px solid var(--line); }
 .switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
@@ -1472,3 +1472,13 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 .e2e-way .error:empty { display: none; }
 .e2e-none { display: grid; gap: 8px; justify-items: start; padding: 12px 16px; border-radius: 14px; background: var(--mist); font-size: 14px; line-height: 1.6; } .e2e-none:empty { display: none; } .e2e-none button { min-height: 44px; }
 .e2e-old { display: grid; gap: 6px; } .e2e-old[hidden] { display: none; } .e2e-old li { overflow-wrap: anywhere; }
+
+/* What to do, in order. A long text to hand on stays folded under its copy button; one that was copied is ticked off. */
+.do-steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 16px; }
+.do-steps > li { counter-increment: step; position: relative; display: grid; gap: 8px; min-width: 0; min-height: 28px; padding: 2px 0 0 42px; line-height: 1.5; }
+.do-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 14px; font-weight: 650; line-height: 1; }
+.do-steps > li:has(> .copy:first-child) { padding-top: 0; } .do-steps > li:has(> .copy:first-child)::before { top: 11px; } .do-steps > li:has(> pre:first-child)::before { top: 8px; }
+.do-steps > li.done::before { content: "✓"; background: var(--ok-soft); color: var(--ok); }
+.do-steps p { margin: 0; } .do-steps .copy:not(.primary):not(.done) { border-color: var(--edge); }
+.full-text > summary { min-height: 44px; padding: 11px 0; color: var(--accent-text); font-size: 14px; } .full-text > pre { margin: 0 0 8px; max-height: none; } .full-text > .help { margin: 0 0 6px; }
+#connect-howto .link-btn { justify-self: start; }
