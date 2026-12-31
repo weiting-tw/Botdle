@@ -875,6 +875,15 @@ async function threads(b) {
   await press(row);
   check(`${say}: the row opens it`, await opened() && await shows(under(plain)));
 
+  if (touch) { // the page is made lower than the window, as where a browser counts a bar of its own that isn't there
+    const ends = () => page.evaluate(() => ["body", "#thread", '#thread [data-part="composer"]'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().bottom)));
+    const whole = await ends();
+    await page.evaluate(() => { document.body.style.height = `${innerHeight - 56}px`; });
+    const lower = await ends();
+    await page.evaluate(() => { document.body.style.height = ""; });
+    check(`${say}: the thread and its text box end where the page ends, also when that is lower`, whole.every((y) => y === height) && lower.every((y) => y === height - 56), { whole, lower });
+  }
+
   // --- drafts: one for the channel, one for the thread
   const mine = word("draft"), theirs = word("channel");
   await write(mine);

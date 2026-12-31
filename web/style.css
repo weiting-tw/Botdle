@@ -1220,7 +1220,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 #thread-close { order: 1; }
 .thread-count { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; } .thread-count::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 @media (max-width: 959px) {
-  #thread { position: fixed; inset: 0; z-index: 4; border: 0; }
+  #app { position: relative; } #thread { position: absolute; inset: 0; z-index: 4; border: 0; } /* over all of #app, so as high as the page is, whatever that is made to be */
   #thread-head { min-height: 60px; padding: 4px 6px; } #thread-close { order: 0; } #thread-where { display: block; }
 }
 
