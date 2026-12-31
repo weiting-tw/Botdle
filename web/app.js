@@ -2283,7 +2283,7 @@ function audienceSetting(a) {
 const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
 async function loadGuard(failedAt = 0) { // failedAt: when the message failed that asks
   const run = ++S.guardRun; S.guardAt = Math.max(S.guardFor === S.workspace.id ? S.guardAt : 0, failedAt); S.guardFor = S.workspace.id;
-  await null; if (S.guardRun !== run) return; // several messages drawn at once ask once
+  if (failedAt) { await null; if (S.guardRun !== run) return; } // several messages drawn at once ask once
   let guard;
   try {
     const [blocks, people] = await Promise.all([
