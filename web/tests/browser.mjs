@@ -6054,7 +6054,7 @@ await Promise.all([
       await press(await letterAt(b, "en", "harbour"));
       say("it is open as the press ends, with the keyboard in it", await page.evaluate(() => window.atOnce && window.where === (document.body.classList.contains("side-drawer") || matchMedia("(pointer: coarse)").matches ? "thread-title" : "second-body")), await page.evaluate(() => [window.atOnce, window.where]));
       const first = () => $(`#second-messages [data-id="${AT.en}"] > .text`).evaluate((n) => { const r = n.getBoundingClientRect(), list = document.getElementById("second-messages").getBoundingClientRect(); return r.top >= list.top && r.bottom <= list.bottom && n.textContent.length > 200; });
-      say("the message is there before what is under it is read", held.length > 0 && await first(), held.length);
+      say("the message is there before what is under it is read", await until(() => held.length > 0) && await first(), held.length); // the page asks a moment after the press
       say("and stays in sight while that takes long", await until(() => $("#second-messages .wait").isVisible()) && await first());
       await until(() => page.evaluate(() => window.played[0]?.stopped));
       const played = await page.evaluate(() => window.played);

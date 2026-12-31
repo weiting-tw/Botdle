@@ -4274,7 +4274,7 @@ function renderMessages(pane = S) {
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above, pane), point = pointView(m, pane), { eyes, chain, agents: told } = chainFor(m, pane) ?? {};
     const opens = talk && !m.out && mayThread(pane) && (!isArchived(pane.channelId) || pane.threads.has(m.id)); // where a button for it is too
-    const li = el("li", { class: `msg ${m.sender_kind}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === pane.found ? " found" : ""}${m.id === pane.thread ? " root" : ""}${!pane.thread && m.id === threadPane()?.thread ? " open" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1" },
+    const li = el("li", { class: `msg ${m.sender_kind}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === pane.found ? " found" : ""}${m.id === pane.thread ? " root" : ""}${!pane.thread && m.id === threadPane()?.thread ? " open" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1", "aria-current": !pane.thread && m.id === threadPane()?.thread && "true" },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
@@ -6563,7 +6563,7 @@ function caretAt({ clientX: x, clientY: y }) {
   return at && [at.offsetNode ?? at.startContainer, at.offset ?? at.startOffset];
 }
 function wordAt(e, box) {
-  const caret = caretAt(e); if (!caret) return null;
+  const caret = globalThis.Intl?.Segmenter && caretAt(e); if (!caret) return null; // an older browser: the thread opens, and no word is selected
   const [n, i] = caret, { said, parts } = wordsIn(box), part = parts.find((p) => p.n === n);
   if (!part) return null;
   let on = part.at + i; if (on && /\s/.test(said[on] ?? " ")) on--; // just past a word is on it, at the end of a line too

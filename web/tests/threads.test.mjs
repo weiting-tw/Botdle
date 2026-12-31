@@ -314,6 +314,22 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
     await plain("one without answers in an archived channel", li(D.dead));
   }
 }
+{ // The open one is marked in the channel for a screen reader as well, and only that one.
+  const P = await page(), { D, $ } = P, marked = () => [...$("messages").querySelectorAll("[aria-current]")].map((li) => `${li.dataset.id} ${li.getAttribute("aria-current")}`).join();
+  const none = marked(); await P.open(D.root); const one = marked(), inside = P.pane().$("messages").querySelector("[aria-current]");
+  await P.open(D.other); const next = marked(); $("thread-close").click(); await wait(100);
+  check("the message whose thread is open is the current one, until another opens or it closes", none === "" && one === `${D.root.id} true` && !inside && next === `${D.other.id} true` && marked() === "", [none, one, next, marked()]);
+}
+{ // A browser that can't tell words apart, but knows where the press was.
+  const { Segmenter } = Intl; delete Intl.Segmenter;
+  try {
+    const P = await page(), text = P.li(P.D.other).querySelector(".text"), at = { pointerType: "mouse", button: 0, isPrimary: true, clientX: 100, clientY: 100 };
+    globalThis.NodeFilter = P.w.NodeFilter; const words = P.w.document.createTreeWalker(text, 4).nextNode(); P.w.document.caretPositionFromPoint = () => ({ offsetNode: words, offset: 1 });
+    const wrong = []; P.w.addEventListener("error", (e) => { e.preventDefault(); wrong.push(e.message); });
+    P.fire(text, "pointerdown", at); P.fire(text, "click", { ...at, detail: 1 }); await wait(100);
+    check("without Intl.Segmenter a press still opens the thread", P.pane()?.thread === P.D.other.id && !wrong.length, [P.pane()?.thread, wrong]);
+  } finally { delete globalThis.NodeFilter; Object.defineProperty(Intl, "Segmenter", { configurable: true, writable: true, value: Segmenter }); }
+}
 { // The second press of two finds the thread there: it is for the first, and presses nothing.
   for (const wide of [true, false]) {
     const P = await page({ wide, touch: !wide }), { D, $, fire } = P, on = wide ? "" : " (phone)", at = { pointerType: wide ? "mouse" : "touch", button: 0, isPrimary: true, clientX: 100, clientY: 100 };

@@ -568,7 +568,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
    to the row after it, and is drawn as high above that as the middle of the words. */
 .day:not(.unread) { position: sticky; top: var(--day-top, -12px); z-index: 4; width: max-content; margin-inline: auto; padding: 0 12px; border-radius: 99px; background: var(--paper); pointer-events: none; }
 .day:not(.unread) + li { border-image: linear-gradient(var(--line) 1px, transparent 0) fill 0 / 0 / 32px 0 0; }
-.day.under { opacity: 0; }
+.day.under { opacity: 0; } /* only out of sight: a screen reader still reads which day it is, on purpose */
 .unread { display: flex; align-items: center; gap: 12px; color: var(--accent-text); }
 .unread::before, .unread::after { content: ""; flex: 1; height: 1px; background: currentColor; }
 .notice-line { color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
