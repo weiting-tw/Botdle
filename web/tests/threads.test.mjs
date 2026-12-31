@@ -1,0 +1,454 @@
+// Threads in the channels that are not locked: opening one, what the channel shows of it, what is written, sent and read
+// in it, and that nothing of it stands among the messages of the channel. web/app.js with a mocked Supabase client, and as
+// in scroll.test.mjs a simple layout. What only a browser does (sizes, colours, a real history) is in browser.mjs.
+//   cd web/tests && npm install jsdom@25 && node threads.test.mjs
+import { JSDOM } from "jsdom";
+import fs from "fs";
+import { fileURLToPath } from "url";
+import os from "os";
+import path from "path";
+const dir = process.env.WEB ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/"; // WEB: another copy of web/, to see the checks fail there
+const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end && !f(); ) await wait(20); return f(); };
+const results = [];
+const check = (n, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); };
+process.on("uncaughtException", (e) => { check("nothing goes wrong", false, String(e.stack)); process.exit(1); });
+process.on("unhandledRejection", (e) => { check("nothing goes wrong", false, String(e?.stack ?? e)); process.exit(1); });
+const consoleError = console.error;
+
+const WS = "ws1", U = "u1", start = Date.now() - 5 * 3600e3;
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ONE = id(1), TWO = id(2), LOCKED = id(3);
+const VIEW = 600, TOP = 100;
+
+// One page of its own, with a database of its own. before: what is different in it, given the tables and what is asked.
+async function page({ before = () => {}, hash = "", wide = true, touch = false, session = {}, local = {} } = {}) {
+  let count = 100;
+  const say = (channel_id, minute, body, more = {}) => ({ id: id(count++), workspace_id: WS, channel_id, thread_root_id: null, reply_to_id: null, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body,
+    mentioned_agent_ids: [], mentioned_people: [], attachments: [], meta: {}, hop: 0, created_at: new Date(start + minute * 60000).toISOString(), ...more });
+  const mine = { sender_kind: "human", sender_user_id: U, sender_agent_id: null };
+  const root = say(ONE, 10, "the first question", mine), other = say(ONE, 11, "the second question", mine);
+  const T = {
+    channels: [[ONE, "general"], [TWO, "trips"], [LOCKED, "sealed", { e2e: true }]].map(([id, name, x]) => ({ id, name, workspace_id: WS, hop_limit: 10, archived_at: null, paused_at: null, e2e: false, ...x })),
+    agents: [["a1", "echo"], ["a2", "nova"]].map(([id, handle]) => ({ id, handle, display_name: handle, workspace_id: WS, created_by: U })), connectors: [],
+    channel_members: [ONE, TWO].flatMap((ch) => ["a1", "a2"].map((agent_id) => ({ id: `${ch}-${agent_id}`, kind: "agent", agent_id, channel_id: ch, permission: "post" }))),
+    workspace_members: [{ user_id: U, workspace_id: WS, role: "owner", display_name: "Ann" }, { user_id: "u2", workspace_id: WS, role: "member", display_name: "Ben" }],
+    messages: [root, other, say(ONE, 12, "in the channel"), say(TWO, 10, "a trip", mine), say(LOCKED, 10, "a secret", mine),
+      say(ONE, 20, "answer one", { thread_root_id: root.id }), say(ONE, 21, "answer two", { thread_root_id: root.id, sender_agent_id: "a2" })],
+    message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
+  };
+  const D = { T, root, other, say, mine, asked: [], rpcs: [], inserts: [], hub: [], subs: [], states: [], refuse: null, reads: new Map(), rpc: {}, fail: () => null };
+  // As the function of that name in 20261230100000_threads.sql.
+  D.rpc.channel_threads = ({ p_channel_id: ch, p_root_ids: roots }) => ({ data: roots.flatMap((root_id) => {
+    const all = T.messages.filter((m) => m.channel_id === ch && m.thread_root_id === root_id && m.sender_kind !== "system").sort((a, b) => (a.created_at < b.created_at ? 1 : -1)), seen_at = D.reads.get(root_id) ?? null;
+    if (!all.length) return [];
+    const people = [...new Map(all.map((m) => [m.sender_agent_id ?? m.sender_user_id, { user_id: m.sender_user_id, agent_id: m.sender_agent_id }])).values()].slice(0, 5);
+    return [{ root_id, replies: all.length, last_at: all[0].created_at, people, seen_at, unread: all.filter((m) => m.sender_user_id !== U && !(m.created_at <= seen_at)).length }];
+  }), error: null });
+  D.rpc.thread_seen = ({ p_message_id }) => {
+    const m = T.messages.find((x) => x.id === p_message_id && x.thread_root_id);
+    if (!m) return { data: null, error: { code: "42501", message: "not in a thread" } };
+    if (!(D.reads.get(m.thread_root_id) >= m.created_at)) D.reads.set(m.thread_root_id, m.created_at);
+    return { data: null, error: null };
+  };
+  before(D);
+
+  const w = new JSDOM(html, { url: `http://localhost:3000/${hash && `#${typeof hash === "function" ? hash(D) : hash}`}`, pretendToBeVisual: true }).window;
+  for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event", "getComputedStyle", "getSelection", "AbortController", "AbortSignal"]) globalThis[k] = w[k];
+  globalThis.window = w; globalThis.innerWidth = w.innerWidth = wide ? 1280 : 390;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", languages: ["en"], language: "en" } });
+  globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") ? true : q.includes("min-width") ? wide : q.includes("max-width") ? !wide : q === "(hover: none)" ? touch : false, addEventListener() {}, addListener() {} });
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event("close")); };
+  const isList = (n) => n?.id === "messages" || n?.dataset?.part === "messages", tops = new WeakMap(), usual = Object.fromEntries(["clientHeight", "scrollHeight"].map((k) => [k, () => 0]));
+  const tall = (li) => 40 + 22 * Math.ceil(li.textContent.length / 30), total = (ol) => [...ol.children].reduce((sum, li) => sum + tall(li), 0);
+  Object.defineProperties(w.HTMLElement.prototype, {
+    clientHeight: { configurable: true, get() { return isList(this) ? VIEW : usual.clientHeight(); } }, scrollHeight: { configurable: true, get() { return isList(this) ? Math.max(VIEW, total(this)) : usual.scrollHeight(); } },
+    scrollTop: { configurable: true, get() { return isList(this) ? Math.max(0, Math.min(tops.get(this) ?? 0, this.scrollHeight - VIEW)) : 0; }, set(y) { tops.set(this, y); } },
+  });
+  const rect = (y, height) => ({ x: 0, y, top: y, bottom: y + height, height, left: 0, right: 0, width: 0 });
+  w.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (isList(this)) return rect(TOP, VIEW);
+    if (!isList(this.parentNode)) return rect(0, 0);
+    let y = TOP - this.parentNode.scrollTop;
+    for (const li of this.parentNode.children) { if (li === this) break; y += tall(li); }
+    return rect(y, tall(this));
+  };
+
+  function from(t) {
+    const tests = [], asked = { table: t, by: {} }, order = []; let most = Infinity;
+    const has = (k, how, f) => { asked.by[k] = how; tests.push(f); return q; }, of = (r, k) => r[k] ?? null, known = (k, f) => (r) => !(k in r) || f(r[k]);
+    const q = {
+      select: (what) => { asked.select = what; return q; }, maybeSingle: () => q, limit: (n) => { most = n; return q; },
+      eq: (k, v) => has(k, `eq ${v}`, k === "thread_root_id" ? (r) => of(r, k) === v : known(k, (x) => x === v)), neq: (k, v) => has(k, `neq ${v}`, known(k, (x) => x !== v)),
+      is: (k, v) => has(k, "is null", (r) => of(r, k) === v), not: (k) => has(k, "not null", (r) => of(r, k) !== null),
+      in: (k, vs) => has(k, `in ${vs}`, known(k, (x) => vs.includes(x))),
+      gte: (k, v) => has(`${k} >=`, v, known(k, (x) => x >= v)), gt: (k, v) => has(`${k} >`, v, known(k, (x) => x > v)), lte: (k, v) => has(`${k} <=`, v, known(k, (x) => x <= v)),
+      order: (k, { ascending = true } = {}) => { order.push([k, ascending ? 1 : -1]); return q; },
+      insert: async (row) => {
+        D.inserts.push(structuredClone(row));
+        const error = D.refuse?.(row);
+        if (error) return { data: null, error };
+        if (t === "messages") T.messages.push(say(row.channel_id, (Date.now() - start) / 60000, row.body, { ...mine, ...row }));
+        return { data: null, error: null };
+      },
+      then: (ok, no) => {
+        D.asked.push(asked);
+        const error = D.fail(asked);
+        const rows = structuredClone(T[t] ?? []).filter((r) => tests.every((f) => f(r)));
+        rows.sort((a, b) => { for (const [k, way] of order) if (a[k] !== b[k]) return (a[k] < b[k] ? -1 : 1) * way; return 0; });
+        return Promise.resolve(error ? { data: null, error } : { data: rows.slice(0, most), error: null }).then(ok, no);
+      },
+    };
+    return q;
+  }
+  let authCb;
+  globalThis.__mock = { createClient: () => ({
+    from, rpc: async (fn, args) => { D.rpcs.push([fn, args]); return D.rpc[fn]?.(args) ?? { data: [], error: null }; },
+    auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }), getUser: async () => ({ data: {}, error: null }) }, realtime: { setAuth: async () => {}, connect() {} },
+    channel: () => { let live = false; const c = { on: (_e, f, cb) => { if (f.table) D.subs.push([f.table, cb]); live ||= f.table === "messages"; return c; }, subscribe: (cb) => { if (live) D.states.push(cb); setTimeout(() => cb?.("SUBSCRIBED")); return c; } }; return c; }, removeChannel: () => {},
+    storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
+  }) };
+  globalThis.fetch = async (url, how) => { D.hub.push([String(url), how?.body && JSON.parse(how.body)]); return { ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) }; };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-threads-"));
+  fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
+  for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
+    .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
+    .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
+    .replace("setInterval(tick, 5000)", "0")
+    + "\nexport { S, panes, openChannel, openThread, goTo, goToNews, redraw, tick, readNow, DRAFTS };");
+  for (const [k, v] of Object.entries({ "botdle.lang": "en", [`botdle.guide.${U}`]: "off", ...local })) w.localStorage.setItem(k, v);
+  for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, typeof v === "function" ? v(D) : v);
+  const app = await import(path.join(tmp, "app.mjs")), { S, panes } = app;
+  fs.rmSync(tmp, { recursive: true, force: true });
+  authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+  const $ = (x) => w.document.getElementById(x), pane = () => [...panes].find((p) => p.thread), box = (part) => pane()?.$(part);
+  const fire = (n, type, more = {}) => { const e = new w.Event(type, { bubbles: true, cancelable: true }); Object.assign(e, more); n.dispatchEvent(e); return e; };
+  await until(() => S.shown && !S.filling); await wait(250); // the live connection is there, and what it reads
+  return { ...app, D, w, $, pane, box, fire,
+    li: (m, list = $("messages")) => list.querySelector(`[data-id="${m.id ?? m}"]`), row: (m) => $("messages").querySelector(`[data-id="${m.id}"] .thread-row`),
+    channel: () => $("messages").textContent, thread: () => box("messages")?.textContent ?? "",
+    type: (n, text) => { n.focus(); n.value = text; n.setSelectionRange(text.length, text.length); fire(n, "input"); },
+    // A row comes in the table and the live connection tells of it.
+    arrive: async (m) => { T.messages.push(m); for (const [t, cb] of [...D.subs]) if (t === "messages") cb({ eventType: "INSERT", new: structuredClone(m) }); await wait(400); },
+    open: async (m) => { await app.openThread(m.id); await wait(30); return pane(); } };
+}
+const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel().includes(m.body)).map((m) => m.body);
+
+// ---------------------------------------------------------------------------
+// what the channel shows
+// ---------------------------------------------------------------------------
+{
+  const P = await page(), { D, S, $ } = P;
+  check("read for the first time: no answer stands in the channel", P.channel().includes("in the channel") && !leaks(P).length, leaks(P));
+  const row = P.row(D.root);
+  check("the message says how many answers there are, and how many are new", row?.textContent.includes("2 replies") && row.textContent.includes("2 new") && !P.row(D.other), row?.textContent);
+  check("in words for a screen reader too, and that it opens something", /^Thread: 2 replies, 2 new, Last /.test(row?.getAttribute("aria-label")) && row.getAttribute("aria-expanded") === "false", row?.outerHTML);
+  check("the row stands right under what was said, above the buttons", row?.previousElementSibling?.matches(".bubble, .text, .body, .files") || row?.compareDocumentPosition(P.li(D.root).querySelector(".more-btn")) & 4, P.li(D.root).innerHTML);
+  P.li(D.other).querySelector(".more-btn").click();
+  const first = $("msg-menu").querySelector("button");
+  check("the menu of a message begins with a thread", first?.textContent === "Open a thread", $("msg-menu").textContent);
+  first.click(); await wait();
+  check("which opens an empty one for it, with the keyboard in its box", P.pane()?.thread === D.other.id && P.thread().includes("the second question") && P.w.document.activeElement === P.box("body") && !$("thread").hidden, P.thread());
+  check("the messages in it offer no thread of their own", ![...P.box("messages").querySelectorAll(".more-btn")].some((b) => { b.click(); return $("msg-menu").textContent.includes("Open a thread"); }));
+
+  // Live.
+  await P.arrive(D.say(ONE, 30, "answer three", { thread_root_id: D.root.id }));
+  check("an answer that comes live counts there and stands nowhere in the channel", P.row(D.root).textContent.includes("3 replies") && !leaks(P).length, [P.row(D.root).textContent, leaks(P)]);
+  await P.arrive(D.say(ONE, 31, "into the open one", { thread_root_id: D.other.id }));
+  check("one for the open thread stands in it, and not in the channel", P.thread().includes("into the open one") && !leaks(P).length && P.row(D.other)?.textContent.includes("1 reply"), P.thread());
+  await P.arrive(D.say(ONE, 32, "said to all"));
+  check("a message of the channel does not stand in the thread", P.channel().includes("said to all") && !P.thread().includes("said to all"));
+  for (const [t, cb] of [...D.subs]) if (t === "messages") cb({ eventType: "UPDATE", new: structuredClone(D.T.messages.find((m) => m.body === "answer one")) });
+  await wait(400);
+  check("nor does an answer come in when it is changed", !leaks(P).length, leaks(P));
+
+  // The connection is lost, and comes back.
+  D.states.at(-1)("CHANNEL_ERROR");
+  D.T.messages.push(D.say(ONE, 40, "while away, in a thread", { thread_root_id: D.root.id }), D.say(ONE, 41, "while away, in the channel"), D.say(ONE, 42, "while away, in the open one", { thread_root_id: D.other.id }));
+  D.states.at(-1)("SUBSCRIBED"); await wait(500);
+  check("what came while the connection was gone: each in its place", P.channel().includes("while away, in the channel") && !leaks(P).length && P.thread().includes("while away, in the open one") && P.row(D.root).textContent.includes("4 replies"), [leaks(P), P.row(D.root).textContent, P.thread()]);
+
+  // Kept in memory, and shown at once when it is opened again.
+  await P.openChannel(TWO); await wait(100);
+  check("another channel is opened: the thread is closed", !P.pane() && $("thread").hidden && $("thread").querySelectorAll('[data-part="messages"]').length === 0);
+  const opening = P.openChannel(ONE), atOnce = P.channel();
+  check("the channel as it was kept has none either", atOnce.includes("in the channel") && !leaks(P).length && P.row(D.root)?.textContent.includes("4 replies"), atOnce);
+  await opening; await wait(100);
+
+  // Further up.
+  const many = Array.from({ length: 260 }, (_, i) => D.say(ONE, 60 + i / 10, i % 2 ? `long ago ${i}.` : `aside ${i}.`, i % 2 ? {} : { thread_root_id: D.root.id }));
+  D.T.messages.push(...many);
+  await P.goTo(many[121]); await wait();
+  check("older messages: fifty before and fifty after, and none of a thread", S.at && S.messages.length === 100 && S.messages.every((m) => !m.thread_root_id) && !leaks(P).length, [S.at, S.messages.length, leaks(P).slice(0, 3)]);
+  check("every reading of the channel leaves them out", D.asked.filter((a) => a.table === "messages" && a.by.channel_id && !a.by.id && !a.by.thread_root_id).length === 0, D.asked.filter((a) => a.table === "messages" && a.by.channel_id && !a.by.id && !a.by.thread_root_id));
+}
+
+// ---------------------------------------------------------------------------
+// where there are none
+// ---------------------------------------------------------------------------
+{
+  const P = await page(), { D, S, $ } = P; // after one that has them, so that the page knows of threads
+  const has = S.threadsOn; await P.openChannel(LOCKED); await until(() => S.shown === LOCKED); await wait(100);
+  const from = D.rpcs.length, asked = D.asked.length;
+  await P.openThread(D.T.messages.find((m) => m.channel_id === LOCKED).id); await P.goToNews(LOCKED); await P.readNow();
+  const inMenu = [...$("messages").querySelectorAll(".more-btn")].some((b) => { b.click(); return $("msg-menu").textContent.includes("thread"); });
+  check("a 🔒 channel: no way into one", has && P.li(D.T.messages.find((m) => m.channel_id === LOCKED)) && $("messages").querySelector(".more-btn") && S.channelId === LOCKED && !P.pane() && !inMenu && !$("messages").querySelector(".thread-row") && $("thread").hidden);
+  const about = D.rpcs.filter(([fn, x]) => ["channel_threads", "thread_seen"].includes(fn) && (x.p_channel_id === LOCKED || !x.p_channel_id));
+  check("and nothing is asked about any", !about.length && !D.asked.slice(asked).some((a) => a.by.thread_root_id && a.by.thread_root_id !== "is null"), [about, D.rpcs.slice(from)]);
+}
+{
+  const P = await page({ before: (D) => { D.rpc.channel_threads = () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }); }, hash: (D) => `c=${ONE}&t=${D.root.id}` }), { D, $ } = P;
+  await P.readNow();
+  P.li(D.root).querySelector(".more-btn")?.click();
+  check("a database from before threads: the channel as ever, and no way into one", P.channel().includes("in the channel") && !P.pane() && !$("messages").querySelector(".thread-row") && !$("msg-menu").textContent.includes("thread"));
+  check("it is asked once", D.rpcs.filter(([fn]) => fn === "channel_threads").length === 1, D.rpcs.map(([fn]) => fn).join());
+  P.type($("body"), "still works"); P.fire($("composer"), "submit"); await wait(200);
+  check("and a message is sent as before, with no word of threads", D.inserts.length === 1 && D.inserts[0].body === "still works" && !("thread_root_id" in D.inserts[0]), D.inserts);
+}
+
+// ---------------------------------------------------------------------------
+// writing in one
+// ---------------------------------------------------------------------------
+let left;
+{
+  const P = await page(), { D, S, $ } = P;
+  P.type($("body"), "for all");
+  await P.open(D.root);
+  check("the box of the channel keeps its words", $("body").value === "for all" && P.box("body").value === "" && P.box("body").placeholder === "Reply in thread", P.box("body").placeholder);
+  P.type(P.box("body"), "for the thread"); P.fire(P.box("composer"), "submit"); await wait(100);
+  check("an answer is sent to the thread, and calls no bot by itself", D.inserts.length === 1 && D.inserts[0].thread_root_id === D.root.id && D.inserts[0].channel_id === ONE && !D.inserts[0].reply_to_id && !(D.inserts[0].mentioned_agent_ids ?? []).length, D.inserts);
+  await until(() => P.thread().includes("for the thread") && !P.box("messages").querySelector(".out"));
+  check("it stands in the thread only", P.thread().includes("for the thread") && !leaks(P).length && $("body").value === "for all");
+  P.type($("body"), "to the channel"); P.fire($("composer"), "submit"); await wait(100);
+  check("what is written under the channel goes to the channel", D.inserts.length === 2 && !("thread_root_id" in D.inserts[1]) && !P.thread().includes("to the channel"), D.inserts[1]);
+
+  // It can't be sent, and then it can.
+  D.refuse = () => ({ message: "Failed to fetch" });
+  P.type(P.box("body"), "no network"); P.fire(P.box("composer"), "submit");
+  const failed = await until(() => P.box("messages").querySelector(".out.failed"), 8000);
+  check("an answer that didn't get through says so in the thread, not in the channel", failed?.textContent.includes("no network") && !$("messages").querySelector(".out"), P.thread().slice(-200));
+  D.refuse = null; const tries = D.inserts.length;
+  failed?.querySelector("button").click(); await until(() => D.inserts.length > tries);
+  check("and is sent again to the same thread, with the same key", D.inserts.at(-1).body === "no network" && D.inserts.at(-1).thread_root_id === D.root.id && D.inserts.at(-1).idempotency_key === D.inserts[tries - 1].idempotency_key, D.inserts.at(-1));
+  await until(() => !S.outbox.length);
+
+  // Drafts: one for each place.
+  P.type($("body"), "draft of general"); P.type(P.box("body"), "draft of the first");
+  await P.open(D.other);
+  check("another thread begins with an empty box", P.box("body").value === "" && $("body").value === "draft of general");
+  P.type(P.box("body"), "draft of the second");
+  await P.openChannel(TWO); await wait(50); P.type($("body"), "draft of trips");
+  await P.openChannel(ONE); await wait(50);
+  const now = [$("body").value]; await P.open(D.root); now.push(P.box("body").value); await P.open(D.other); now.push(P.box("body").value);
+  check("each place brings its own draft back", now.join("|") === "draft of general|draft of the first|draft of the second", now);
+  P.fire(P.w, "pagehide"); left = P.w.sessionStorage.getItem(P.DRAFTS);
+}
+{
+  const P = await page({ session: { "botdle.drafts": left } }), { D, $ } = P, now = [$("body").value];
+  await P.open(D.root); now.push(P.box("body").value); await P.open(D.other); now.push(P.box("body").value); await P.openChannel(TWO); await wait(50); now.push($("body").value);
+  check("and so does the page when it is loaded again", now.join("|") === "draft of general|draft of the first|draft of the second|draft of trips", now);
+}
+{ // As the version before this one left them: by channel alone.
+  const key = "7d1f0c2a-0000-4000-8000-000000000001";
+  const old = JSON.stringify({ user: U, page: "p", at: Date.now(), texts: [[ONE, "typed before the update", []], [TWO, "there too", []]],
+    out: [{ key, channel_id: ONE, workspace_id: WS, me: U, body: "sent as it was updated", people: [], state: "sending", at: new Date().toISOString(), uploaded: [], files: [], again: true, doing: null, replyTo: null, why: null }] });
+  const P = await page({ session: { "botdle.drafts": old } }), { D, $ } = P;
+  await until(() => D.inserts.length);
+  check("a draft of the version before is where it was typed", $("body").value === "typed before the update", $("body").value);
+  check("and what it was still sending goes to its channel", D.inserts.length === 1 && D.inserts[0].idempotency_key === key && D.inserts[0].channel_id === ONE && !D.inserts[0].thread_root_id, D.inserts);
+  await P.open(D.root); const inside = P.box("body").value; await P.openChannel(TWO); await wait(50);
+  check("of the other channel too, and none of it in a thread", inside === "" && $("body").value === "there too", [inside, $("body").value]);
+}
+
+// ---------------------------------------------------------------------------
+// what is read
+// ---------------------------------------------------------------------------
+{
+  const P = await page(), { D, $ } = P, told = () => D.rpcs.filter(([fn]) => fn === "thread_seen").map(([, x]) => D.T.messages.find((m) => m.id === x.p_message_id)?.body);
+  check("a thread that is not open is not read", !told().length && P.row(D.root).textContent.includes("2 new"));
+  await P.open(D.root); await until(() => told().length);
+  check("the database is told how far it was read, once", told().join() === "answer two", told());
+  P.tick(); await wait(300); P.tick(); await wait(300);
+  check("and not again when nothing came", told().length === 1, told());
+  check("the row in the channel has nothing new then", !P.row(D.root).textContent.includes("new"), P.row(D.root).textContent);
+  await P.arrive(D.say(ONE, 50, "one more", { thread_root_id: D.root.id })); await until(() => told().length > 1);
+  check("what comes while it is open is read as well", told().at(-1) === "one more" && !P.row(D.root).textContent.includes("new"), told());
+  // Another device: it reads the second thread, and this page asks again.
+  D.T.messages.push(D.say(ONE, 51, "for later", { thread_root_id: D.other.id })); await P.readNow();
+  const before = P.row(D.other)?.textContent; D.reads.set(D.other.id, D.T.messages.at(-1).created_at);
+  P.fire(P.w.document, "visibilitychange"); await wait(500);
+  check("read on another device: nothing new here once the page is looked at again", before?.includes("1 new") && !P.row(D.other).textContent.includes("new"), [before, P.row(D.other)?.textContent]);
+}
+{ // 7: its message is deleted at that very moment, and the whole thread with it.
+  const P = await page(), { D, $ } = P;
+  D.rpc.thread_seen = () => { D.T.messages = D.T.messages.filter((m) => m.id !== D.root.id && m.thread_root_id !== D.root.id); return { data: null, error: { code: "23503", message: "violates foreign key constraint" } }; };
+  await P.open(D.root); await until(() => P.pane().rootGone); await wait(200);
+  check("a thread whose message was just deleted says so and takes no answer", /original message was deleted/.test(P.thread()) && P.box("composer").hidden && !P.thread().includes("answer one"), P.thread());
+  await P.readNow();
+  check("and it is gone from the channel", !P.li(D.root) && !$("messages").querySelector(".thread-row"));
+}
+for (const [lang, words] of [["en", "The message this thread is about was just deleted"], ["zh-Hant", "這個討論串的原訊息剛被刪除"]]) {
+  const P = await page({ local: { "botdle.lang": lang } }), { D } = P;
+  await P.open(D.root);
+  D.refuse = () => ({ code: "23514", message: "thread_root: not a message of this channel, or one that is in a thread itself" });
+  P.type(P.box("body"), "too late"); P.fire(P.box("composer"), "submit");
+  const failed = await until(() => P.box("messages").querySelector(".out.failed"));
+  check(`an answer to one that was just deleted says why (${lang})`, failed?.textContent.includes(words) && failed.textContent.includes("too late"), failed?.textContent);
+}
+
+{ // It failed, and then the message it was about went away: the box is hidden, until its text is taken back.
+  const P = await page(), { D } = P;
+  await P.open(D.root); D.refuse = () => ({ code: "23514", message: "thread_root: not a message of this channel, or one that is in a thread itself" });
+  P.type(P.box("body"), "keep this"); P.fire(P.box("composer"), "submit");
+  const failed = await until(() => P.box("messages").querySelector(".out.failed"));
+  D.T.messages = D.T.messages.filter((m) => m.id !== D.root.id && m.thread_root_id !== D.root.id); await P.readNow(); await until(() => P.pane()?.rootGone);
+  const hidden = P.box("composer").hidden;
+  [...P.box("messages").querySelectorAll(".out.failed button")].at(-1).click(); await wait(100);
+  check("the text of a failed answer can be taken back when its thread is gone", failed && hidden && !P.box("composer").hidden && P.box("body").value === "keep this" && P.w.document.activeElement === P.box("body"), [hidden, P.box("composer").hidden, P.box("body").value]);
+}
+
+// ---------------------------------------------------------------------------
+// what each list does by itself
+// ---------------------------------------------------------------------------
+{ // 1
+  let ask;
+  const P = await page({ before: (D) => { ask = D.say(ONE, 25, "May I book it?", { type: "approval_request", thread_root_id: D.root.id }); D.T.messages.push(ask); D.T.approvals.push({ id: "ap1", request_message_id: ask.id, channel_id: ONE, workspace_id: WS, status: "pending", summary: "May I book it?", note: null, created_at: ask.created_at, expires_at: null, requested_by_agent_id: "a1" }); } }), { D } = P;
+  D.rpc.my_role = () => ({ data: "owner", error: null });
+  await P.open(D.root); await wait(200);
+  const both = [...P.li(ask, P.box("messages"))?.querySelectorAll(".card-decide button") ?? []];
+  check("a request in a thread has the buttons to approve and refuse it", both.map((b) => b.textContent).join() === "Approve,Reject", P.li(ask, P.box("messages"))?.outerHTML);
+  both[0]?.click(); await until(() => D.hub.some(([url]) => url.includes("/decide")));
+  check("which decide it", D.hub.some(([url, x]) => url.endsWith("/owner/approvals/ap1/decide") && x.decision === "approved") && P.pane()?.thread === D.root.id, D.hub.map(([u]) => u));
+}
+{ // 2
+  const P = await page(), { D, S, $ } = P;
+  P.type($("body"), "still typing");
+  D.fail = (a) => a.table === "messages" && a.by.thread_root_id?.startsWith("eq ") ? { message: "Failed to fetch" } : null;
+  console.error = () => {}; await P.open(D.root); await wait(100); console.error = consoleError;
+  const again = P.box("messages").querySelector(".empty button"), said = P.thread();
+  D.fail = () => null; const from = D.asked.length;
+  again?.click(); await until(() => P.thread().includes("answer one"));
+  check("a thread that can't be read offers to try again, and the channel stays", said.includes("Couldn't read this thread") && P.thread().includes("answer one") && P.pane()?.thread === D.root.id && S.channelId === ONE && $("body").value === "still typing", [said, P.thread()]);
+  check("it reads that thread only", !D.asked.slice(from).some((a) => a.table === "channel_members"), D.asked.slice(from));
+}
+{ // 3
+  const P = await page({ before: (D) => { D.T.messages.push(...Array.from({ length: 300 }, (_, i) => D.say(ONE, 30 + i / 10, `point ${i}.`, { thread_root_id: D.root.id }))); } }), { D, S } = P;
+  const old = D.T.messages.find((m) => m.body === "point 60.");
+  await P.goTo(old); await wait(100);
+  check("a result far up in a thread is opened there", P.pane()?.thread === D.root.id && P.pane().at && P.thread().includes("point 60.") && !P.thread().includes("point 299.") && P.li(old, P.box("messages"))?.matches(".found") && !S.at, [P.pane()?.at, P.thread().slice(0, 100)]);
+  check("it says that not all are here", /^302 replies, \d+ of them are here$/.test(P.box("messages").querySelector(".thread-count")?.textContent), P.box("messages").querySelector(".thread-count")?.textContent);
+  P.box("to-latest").click(); await until(() => P.thread().includes("point 299."));
+  check("back to the latest reads the latest of the thread", !P.pane().at && P.thread().includes("point 299.") && !S.at && P.box("messages").scrollTop + VIEW === P.box("messages").scrollHeight, P.thread().slice(-100));
+}
+{ // 6
+  const P = await page({ touch: true }), { D, S, $ } = P;
+  await P.open(D.root);
+  const finger = (on, type, x) => { const at = x === undefined ? [] : [{ identifier: 0, clientX: x, clientY: 300, target: on }]; P.fire(on, type, { touches: at, changedTouches: at }); };
+  const text = P.li(D.T.messages.find((m) => m.body === "in the channel")).querySelector(".text");
+  finger(text, "touchstart", 300); for (const x of [270, 230, 180]) finger(text, "touchmove", x); finger(text, "touchend");
+  let heard = 0; const press = (n) => { const count = () => heard++; heard = 0; n.addEventListener("click", count, { once: true }); n.dispatchEvent(new P.w.MouseEvent("click", { bubbles: true, cancelable: true })); n.removeEventListener("click", count); return heard; };
+  const swiped = S.swiped > 0, inIt = press(text), inOther = press(P.li(D.T.messages.find((m) => m.body === "answer one"), P.box("messages")).querySelector(".text"));
+  check("after a swipe in one list a press in the other counts at once", swiped && inIt === 0 && inOther === 1, [swiped, inIt, inOther]);
+}
+
+// ---------------------------------------------------------------------------
+// the address, Back, and what a notification and a result open
+// ---------------------------------------------------------------------------
+{
+  const P = await page(), { D, S, $, w } = P, deep = w.history.length;
+  P.row(D.root).click(); await wait(100);
+  check("the address has the thread, and its row says that it is open", w.location.hash === `#c=${ONE}&t=${D.root.id}` && P.row(D.root).getAttribute("aria-expanded") === "true", w.location.hash);
+  P.row(D.root); await P.open(D.other);
+  check("another one takes its step", w.history.length === deep + 1 && w.location.hash === `#c=${ONE}&t=${D.other.id}`, [w.history.length - deep, w.location.hash]);
+  w.history.back(); await until(() => !P.pane()); await wait(50);
+  check("Back closes it and stays in the channel", !P.pane() && S.channelId === ONE && w.location.hash === `#c=${ONE}` && P.w.document.activeElement?.closest("li")?.dataset.id === D.other.id, [w.location.hash, w.document.activeElement?.outerHTML.slice(0, 100)]);
+  await P.open(D.root); $("thread-close").click(); await wait(100);
+  check("so does its button, and the keyboard goes back to the row", !P.pane() && w.location.hash === `#c=${ONE}` && w.document.activeElement === P.row(D.root), w.document.activeElement?.className);
+  await P.open(D.root); P.fire(P.box("body"), "keydown", { key: "Escape" }); await wait(100);
+  check("and Escape", !P.pane() && w.location.hash === `#c=${ONE}`, w.location.hash);
+  await P.openChannel(TWO); await wait(50);
+  await P.goTo(structuredClone(D.T.messages.find((m) => m.body === "answer one"))); await wait(100);
+  check("a result in a thread of another channel opens both", S.channelId === ONE && P.pane()?.thread === D.root.id && P.thread().includes("answer one") && w.location.hash === `#c=${ONE}&t=${D.root.id}`, w.location.hash);
+  await P.openChannel(TWO); await wait(50); await P.openChannel(ONE); await wait(50);
+  await P.goToNews(ONE); await wait(100);
+  check("a notification: nothing new there, so only the channel", !P.pane());
+  await P.arrive(D.say(ONE, 70, "just so", { thread_root_id: D.other.id, sender_kind: "human", sender_user_id: "u2", sender_agent_id: null }));
+  await P.goToNews(ONE); await wait(100);
+  check("a notification of an answer in my thread opens that thread", P.pane()?.thread === D.other.id && P.thread().includes("just so"), P.pane()?.thread);
+}
+{
+  const P = await page({ hash: (D) => `c=${TWO}`, before: (D) => { D.T.messages.push(D.say(TWO, 20, "in trips", { thread_root_id: D.T.messages.find((m) => m.body === "a trip").id })); } }), { D, S, w } = P;
+  const trip = D.T.messages.find((m) => m.body === "a trip");
+  check("an address with only the channel opens no thread", S.channelId === TWO && !P.pane());
+  w.location.hash = `#c=${ONE}&t=${D.root.id}`; await until(() => P.pane()); await wait(100);
+  check("a link to a thread opens it in its channel", S.channelId === ONE && P.pane()?.thread === D.root.id && P.thread().includes("answer two"), w.location.hash);
+  w.location.hash = `#c=${TWO}&t=${trip.id}`; await until(() => P.pane()?.thread === trip.id); await wait(100);
+  check("and one to a thread elsewhere leaves this one", S.channelId === TWO && P.thread().includes("in trips") && !P.thread().includes("answer two"), [S.channelId, w.location.hash, P.pane()?.thread, P.thread()]);
+}
+{
+  const P = await page({ hash: (D) => `c=${ONE}&t=${D.root.id}` }), { D, $, w } = P;
+  await until(() => P.thread().includes("answer two"));
+  check("loaded again, the page opens the thread it had", P.pane()?.thread === D.root.id && P.thread().includes("answer two") && w.location.hash === `#c=${ONE}&t=${D.root.id}`, w.location.hash);
+  check("beside the channel, which can still be used", !$("channel").inert && !$("thread").hidden);
+}
+{
+  const P = await page({ wide: false }), { D, S, $, w } = P;
+  await P.open(D.root);
+  check("on a phone it lies over the channel, which can't be reached meanwhile", $("channel").inert && $("sidebar").inert && !$("thread").hidden && w.document.activeElement !== $("body"));
+  await P.arrive(D.say(ONE, 80, "under it"));
+  check("what comes in the channel is there, under it", S.messages.at(-1).body === "under it" && P.thread().includes("answer two"));
+  P.fire(w.document, "visibilitychange"); await wait(100);
+  $("thread-close").click(); await wait(100);
+  check("closed, the channel is there again", !$("channel").inert && !$("sidebar").inert && $("thread").hidden && P.channel().includes("under it"));
+}
+{ // A line above what is new is only there when the channel did not count as read under the thread.
+  const P = await page({ wide: false }), { D, S, w } = P;
+  const line = async (over) => {
+    await P.openChannel(ONE); await wait(100);
+    if (over) await P.open(D.root);
+    const m = D.say(ONE, over ? 91 : 90, `new ${over}`);
+    await P.arrive(m); P.fire(w.document, "visibilitychange"); await wait(50);
+    await P.openChannel(TWO); await wait(100); await P.openChannel(ONE); await wait(300);
+    return [...P.$("messages").children].some((li) => li.matches(".unread") && [...P.$("messages").children].indexOf(li) < [...P.$("messages").children].indexOf(P.li(m)));
+  };
+  check("seen in the channel, a message is read", !await line(false) && S.channelId === ONE);
+  check("come under a thread that lay over it, it is not", await line(true));
+}
+{ // On a phone a notification names the channel that is open already, with a thread over it.
+  const P = await page({ wide: false }), { D, S, $ } = P, forMe = { mentioned_people: [{ id: U }] };
+  await P.open(D.root);
+  await P.arrive(D.say(ONE, 80, "come here", { thread_root_id: D.root.id, ...forMe }));
+  await P.goToNews(ONE); await wait(100);
+  check("the news was in the open thread, and read by now: it stays", P.pane()?.thread === D.root.id && !$("thread").hidden);
+  await P.arrive(D.say(ONE, 81, "not for anyone"));
+  await P.goToNews(ONE); await wait(100);
+  check("something in the channel that calls nobody: it stays too", P.pane()?.thread === D.root.id);
+  await P.arrive(D.say(ONE, 82, "first there", forMe)); await P.arrive(D.say(ONE, 83, "then here", { thread_root_id: D.root.id, ...forMe }));
+  await P.goToNews(ONE); await wait(100);
+  check("one in the channel and then one in the open thread: the latest counts, so it stays", P.pane()?.thread === D.root.id && P.thread().includes("then here"));
+  await P.arrive(D.say(ONE, 84, "and there", forMe));
+  await P.goToNews(ONE); await wait(100);
+  check("the news is in the channel under it: the thread closes, and it can be seen", !P.pane() && $("thread").hidden && !$("channel").inert && P.channel().includes("and there"), P.pane()?.thread);
+  await P.open(D.root); await P.goToNews(ONE); await wait(100);
+  check("seen there: the next time it does not close a thread again", P.pane()?.thread === D.root.id);
+}
+{
+  const P = await page(), { D, S } = P;
+  await P.open(D.root); await P.arrive(D.say(ONE, 80, "wide", { mentioned_people: [{ id: U }] }));
+  await P.goToNews(ONE); await wait(100);
+  check("beside the channel it hides nothing, and stays", P.pane()?.thread === D.root.id);
+}
+{ // Two at once: the last one that was pressed counts.
+  const P = await page(), { D, S } = P, at = (body) => structuredClone(D.T.messages.find((m) => m.body === body));
+  await P.openChannel(TWO); await wait(50);
+  await Promise.all([P.goTo(at("answer one")), P.goTo(at("in the channel"))]); await wait(100);
+  check("a message in a thread, then one of the channel: only the channel is opened", S.channelId === ONE && !P.pane(), P.pane()?.thread);
+}
+
+console.log(`${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);

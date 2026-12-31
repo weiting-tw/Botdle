@@ -67,12 +67,16 @@ export function say(node, words) {
 const listeners = [];
 export const onLang = (f) => listeners.push(f);
 
+// What is written in the page itself. A part that is put in later is worded by who puts it in.
+export function word(root) {
+  for (const n of root.querySelectorAll("[data-i18n]")) n.replaceChildren(...parts(n.getAttribute("data-i18n")));
+  for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"], ["data-i18n-placeholder", "placeholder"]]) {
+    for (const n of root.querySelectorAll(`[${data}]`)) n.setAttribute(attr, t(n.getAttribute(data)));
+  }
+}
 function draw() {
   document.documentElement.lang = lang;
-  for (const n of document.querySelectorAll("[data-i18n]")) n.replaceChildren(...parts(n.getAttribute("data-i18n")));
-  for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"], ["data-i18n-placeholder", "placeholder"]]) {
-    for (const n of document.querySelectorAll(`[${data}]`)) n.setAttribute(attr, t(n.getAttribute(data)));
-  }
+  word(document);
   for (const [n, words] of said) {
     if (n.isConnected) n.replaceChildren(...[words()].flat()); else said.delete(n);
   }

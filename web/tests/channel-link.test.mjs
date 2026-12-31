@@ -50,7 +50,7 @@ function seen(B, me, t) {
 }
 
 function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
-  const T = { pages: 0, session, hub: {}, asked: [] };
+  const T = { pages: 0, session, hub: {}, asked: [], rpc: {} };
   T.open = (address, kept, tabOnly) => {
     T.pages++;
     const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
@@ -75,13 +75,15 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
         return { data: rows, error: null };
       }).then(ok, no) };
       q.select = (c) => { columns = c; return q; };
-      for (const m of ["order", "limit", "gte", "is", "lte", "gt", "insert"]) q[m] = () => q;
+      for (const m of ["order", "limit", "gte", "lte", "gt", "insert"]) q[m] = () => q;
+      q.is = (k, v) => { tests.push((r) => (r[k] ?? null) === v); return q; }; q.not = (k) => { tests.push((r) => (r[k] ?? null) !== null); return q; };
+      q.neq = (k, v) => { tests.push((r) => r[k] !== v); return q; };
       q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
       q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
       return q;
     };
     let tell;
-    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) }, rpc: async () => ({ data: [], error: null }),
+    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) }, rpc: async (fn) => ({ data: T.rpc[fn]?.() ?? [], error: null }),
       channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
       auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.auth("SIGNED_IN", ANN), { error: null }), ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
     const fetch = async (address) => {
@@ -90,7 +92,7 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
       const got = await (T.hub[p] ?? usual[p])?.() ?? {};
       return { ok: true, status: 200, headers: new Headers(), json: async () => structuredClone(got), text: async () => "note", arrayBuffer: async () => new TextEncoder().encode("note").buffer };
     };
-    const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" },
+    const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, AbortController: w.AbortController, navigator: { languages: ["en"], platform: "" },
       fetch, createClient, setInterval: () => 0, console: { ...console, error() {}, warn() {} } };
     Object.assign(T, { w, d, $: (n) => d.getElementById(n), auth: (event, s) => { T.session = s; tell(event, s); } });
     new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
@@ -199,6 +201,16 @@ const MISSING = /doesn't exist, or you can't open it/;
   check("the same in the page that is open", await T.at("in talk") && T.$("ws-name").textContent === "The club" && T.hash() === to(TALK) && T.pages === 2, T.info());
   T.w.location.hash = to(GENERAL);
   check("and back, with what was being written there", await T.at("in general") && T.$("body").value === "for later" && T.hash() === to(GENERAL), `${T.info()} ${T.$("body").value}`);
+}
+{ // A thread there, by a link to it and by a notification, which names only the channel.
+  const B = world(), root = id("b"), talk = B.messages.find((m) => m.channel_id === TALK), at = (n) => new Date(Date.now() + n * 1000).toISOString();
+  B.messages.push({ ...talk, id: root, body: "a question", created_at: at(1) }, { ...talk, id: id("c"), body: "its answer", created_at: at(2), thread_root_id: root, sender_user_id: "u-cat" });
+  for (const [what, hash] of [["a link to a thread of another workspace", `${to(TALK)}&t=${root}`], ["a notification from a channel there, for an answer in a thread", `${to(TALK)}&told`]]) {
+    const T = tab(B, { session: ANN, local: { "botdle.workspace.u-ann": "wa" } }); await T.at("in general");
+    T.rpc.channel_threads = () => [{ root_id: root, replies: 1, last_at: at(2), people: [], seen_at: null, unread: 1 }];
+    T.w.location.hash = hash; await T.at("in talk");
+    check(`${what}: that thread is open once the page is there`, await until(() => T.$("thread").textContent.includes("its answer")) && T.pages === 2 && T.hash() === `${to(TALK)}&t=${root}`, T.info());
+  }
 }
 
 // ---- not signed in ----
