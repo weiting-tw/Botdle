@@ -5228,12 +5228,17 @@ async function workList(b, size) {
   await settled($);
   await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await page.waitForTimeout(150);
   place = await held();
-  if (phone) { say("the menu's button has a dot and says how many wait", /^7 件等你處理$/.test(await $("#menu").evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent)) && await $("#menu").evaluate((n) => getComputedStyle(n, "::after").width === "10px")); await shot(b, "work-phone-dot"); }
+  if (phone) {
+    // Above the icon's lines (they begin at 6/24 of it), inside the button, so it covers neither them nor the title.
+    const at = await $("#menu").evaluate((n) => { const box = (x) => x.getBoundingClientRect(), badge = n.querySelector("#menu-count"), r = box(n), c = box(badge), i = box(n.querySelector(".i")); return { says: badge.textContent, button: [r.width, r.height], clear: c.bottom <= i.top + i.height * 6 / 24, inside: c.left >= r.left && c.right <= r.right && c.top >= r.top }; });
+    say("the menu's button shows how many wait, and says it", /^7 件等你處理$/.test(await $("#menu").evaluate((n) => document.getElementById(n.getAttribute("aria-describedby")).textContent)) && at.says === "7" && at.clear && at.inside && Math.min(...at.button) >= 44, JSON.stringify(at));
+    await shot(b, "work-phone-badge");
+  }
   await drawer();
   const entry = await $("#work-open").evaluate((n) => { const r = n.getBoundingClientRect(), c = document.getElementById("work-count").getBoundingClientRect(); return { high: r.height, over: r.bottom <= document.getElementById("side-scroll").getBoundingClientRect().top + .5, inside: c.right <= r.right && c.left > r.left + r.width / 2 }; });
   say("the way to it is above both lists, 44 high, with the number at its end", entry.high >= 43.5 && entry.over && entry.inside, entry);
   const spoken = await $("#work-open").ariaSnapshot();
-  say("what is heard there: its name and how many wait", /button "工作 7 件等你處理"/.test(spoken), spoken);
+  say("what is heard there: its name and how many wait", /button "任務 7 件等你處理"/.test(spoken), spoken);
   if (phone) { await shot(b, "work-phone-side"); await page.keyboard.press("Escape"); await until(() => $("body.menu-open").count().then((n) => !n)); }
   await open();
   if (phone) say("the side closes", await until(async () => !await $("body.menu-open").count()));
@@ -5263,7 +5268,7 @@ async function workList(b, size) {
   await page.emulateMedia({ colorScheme: "light" });
   // ---- what is heard, and the keyboard ----
   const tree = await $("#channel").ariaSnapshot();
-  say("what is heard: the name, the groups as headings, each row as one button with its state", /heading "工作" \[level=\d\]/.test(tree) && ["等你處理", "新網站上線", "春季出遊", "沒有目標"].every((x) => tree.includes(`heading "${x}" [level=2]`) && tree.includes(`region "${x}"`)) && /button "把三天兩夜的行程排出來 待你確認 @scout .*general .*"/.test(tree) && tree.includes('button "「把三天兩夜的行程排出來」的任務細節"'), tree.slice(0, 3000));
+  say("what is heard: the name, the groups as headings, each row as one button with its state", /heading "任務" \[level=\d\]/.test(tree) && ["等你處理", "新網站上線", "春季出遊", "沒有目標"].every((x) => tree.includes(`heading "${x}" [level=2]`) && tree.includes(`region "${x}"`)) && /button "把三天兩夜的行程排出來 待你確認 @scout .*general .*"/.test(tree) && tree.includes('button "「把三天兩夜的行程排出來」的任務細節"'), tree.slice(0, 3000));
   say("nothing of the conversation under it is", !tree.includes("textbox") && !tree.includes("我看可以"));
   await $("#work").focus();
   const walk = []; for (let i = 0; i < 9; i++) { await page.keyboard.press("Tab"); walk.push(await page.evaluate(() => { const n = document.activeElement, r = n.getBoundingClientRect(), s = getComputedStyle(n); return [`${n.closest("li")?.dataset.id}:${n.dataset.do}`, r.top >= document.getElementById("work").getBoundingClientRect().top - 1 && r.bottom <= innerHeight + 1, s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2]; })); }
@@ -6107,6 +6112,35 @@ for (const [size, options] of [["desktop", { viewport: { width: 1280, height: 72
   say("another one pressed: it opens", await until(async () => await $("#app").isVisible() && await $("#ws-name").textContent() === "旅行計畫", 8000), await $("#ws-name").textContent());
   const left = await page.evaluate(() => localStorage.getItem("test.left"));
   say("... and the one that was left counts as looked at up to then", left === JSON.stringify({ p_workspace_id: WS }), left);
+});
+// The settings in three groups, and from the page of the name to the menu of the workspaces.
+for (const [size, options] of [["desktop", { viewport: { width: 1280, height: 720 } }], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) await part(`settings groups, ${size}`, options, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", say = (what, ok, detail) => check(`settings groups, ${size}: ${what}`, ok, detail);
+  p.rpc.my_workspaces = fiveOf(5);
+  await enter(b); await sideOpen(b);
+  await $("#set-open").click(); await $("#set-nav").waitFor();
+  const titles = () => $("#set-nav h3").evaluateAll((all) => all.filter((n) => n.checkVisibility()).map((n) => n.textContent));
+  say("each group has its title", (await titles()).join() === "個人與這台裝置,這個工作區,說明", await titles());
+  await shot(b, `settings-${size}`);
+  await page.evaluate(() => { document.getElementById("help-open").hidden = true; });
+  say("a group with nothing in it has no title", (await titles()).join() === "個人與這台裝置,這個工作區", await titles());
+  await page.evaluate(() => { document.getElementById("help-open").hidden = false; });
+  await $("#ws-open").click(); const go = $("#ws-body .to-spaces"); await go.waitFor();
+  const high = await go.evaluate((n) => n.offsetHeight);
+  say("the page of the name has the button, 44 high or more", high >= 44, high);
+  await shot(b, `settings-ws-${size}`);
+  await go.click(); await $("#ws-menu .news").first().waitFor();
+  await page.waitForTimeout(400); // the drawer slides in
+  const at = await page.evaluate(() => { const r = document.getElementById("ws-menu").getBoundingClientRect(), name = document.getElementById("ws-name").getBoundingClientRect(); return { settings: document.getElementById("settings-sheet").open, focus: document.getElementById("ws-menu").contains(document.activeElement), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, under: r.top >= name.bottom, off: Math.round(r.left - name.left), drawer: document.body.classList.contains("menu-open") }; });
+  say("it closes the settings and opens the menu under the name, with the focus in it", !at.settings && at.focus && at.inside && at.under && Math.abs(at.off) <= 8 && at.drawer === phone, at);
+  await shot(b, `settings-menu-${size}`);
+  // With the side put away, from the search panel: the button has to bring the side back.
+  await page.keyboard.press("Escape"); await $("#menu-close").click();
+  await $("#search-open").click(); await $("#search-text").fill("工作區名稱"); await $("#hit-f-ws").click();
+  await $("#ws-body .to-spaces").click(); await $("#ws-menu .news").first().waitFor();
+  await page.waitForTimeout(400);
+  const back = await page.evaluate(() => { const m = document.getElementById("ws-menu"), r = m.getBoundingClientRect(), side = document.getElementById("sidebar"); return { focus: m.contains(document.activeElement), side: side.getBoundingClientRect().x === 0 && getComputedStyle(side).visibility === "visible", inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; });
+  say("with the side put away, it comes back with the menu and the focus", back.focus && back.side && back.inside, back);
 });
 // Only the keyboard, also in the drawer.
 const accountKeys = (size, options) => part(`account menu, the keyboard, ${size}`, options, async (b) => {
