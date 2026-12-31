@@ -2038,6 +2038,23 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`ment
   check(`${what}: what is sent calls each by the id, once`, sent().length === 1 && sent()[0].postDataJSON().body === `<@p1> <@p4> <@${last}> 好嗎`, sent().map((r) => r.postDataJSON()));
   check(`${what}: then the box and the note are empty`, await $("#body").inputValue() === "" && await $("#all-note").isHidden());
 });
+// Picked with the caret inside a half-typed name, in the channel's box and in a thread's: nothing of the name is left behind.
+for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`mention inside a name, ${size}`, options, async (b) => {
+  const { page, $, p } = b, phone = size === "phone", root = p.tables.messages.find((m) => m.id === "m5");
+  p.tables.messages.push({ ...root, id: "t1", thread_root_id: "m5", body: "答", created_at: iso(3) });
+  p.rpc.channel_threads = ({ p_root_ids: ids }) => [200, ids.filter((x) => x === "m5").map((root_id) => ({ root_id, replies: 1, last_at: iso(3), people: [], seen_at: iso(1), unread: 0 }))];
+  await onPhone(b);
+  const { handle } = p.tables.agents[0], typed = `@${handle.slice(0, -1)}`;
+  for (const [where, box, list] of [["channel", $("#body"), $("#mention-list")], ["thread", $("#thread textarea"), $("#thread [role=listbox]")]]) {
+    if (where === "thread") { await $(".thread-row").first().click(); await box.waitFor(); }
+    await box.focus(); await page.keyboard.type(typed);
+    for (let i = typed.length; i > 2; i--) await page.keyboard.press("ArrowLeft");
+    const row = list.locator(`[data-id="${handle}"]`); await row.waitFor();
+    await (phone ? row.tap() : row.click());
+    const got = await box.evaluate((x) => ({ text: x.value, at: x.selectionStart, focus: document.activeElement === x }));
+    check(`mention inside a name, ${size}, ${where}: the whole name once, the caret behind it, the box keeps the focus`, got.text === `@${handle} ` && got.at === got.text.length && got.focus, got);
+  }
+});
 // The narrowest phone, both languages: English has the longer words.
 await part("mention people, 320 wide", { ...PHONE, viewport: { width: 320, height: 568 } }, async (b) => {
   const { page, $, p } = b, list = $("#mention-list");

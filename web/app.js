@@ -2974,9 +2974,12 @@ function halfName(box, pane = S) {
   const rest = /^[A-Za-z0-9_-]*/.exec(box.value.slice(at))[0];
   return { start, end: whole ? whole.at + whole.len : at + (rest && m[1] && isName(m[1] + rest, pane) ? rest.length : 0), text: m[1].normalize("NFKC").toLowerCase() };
 }
-function insertMention({ handle, user }, { start, end }, before = "", pane = S) {
+function insertMention({ handle, user, name }, { start, end }, before = "", pane = S) {
+  const box = pane.$("body"), half = box.value.slice(start + 1, end), rest = /^[\p{L}\p{M}\p{N}_-]*/u.exec(box.value.slice(end))[0];
+  // With the caret inside a half-typed name, the rest of it goes too: "@cl|au" is no "@claude au". Other words stay.
+  if (half && [handle, name].some((x) => x?.toLowerCase().includes((half + rest).normalize("NFKC").toLowerCase()))) end += rest.length;
   pane.inBox.people = pane.inBox.people.filter((p) => p.at + p.len <= start || p.at >= end); // the one it takes the place of
-  const box = pane.$("body"), after = box.value.slice(end), gap = /^\s/.test(after), says = user ? atPerson(user) : `@${handle}`;
+  const after = box.value.slice(end), gap = /^\s/.test(after), says = user ? atPerson(user) : `@${handle}`;
   box.value = `${box.value.slice(0, start)}${before}${says}${gap ? "" : " "}${after}`;
   const at = start + before.length + says.length + 1;
   box.setSelectionRange(at, at);

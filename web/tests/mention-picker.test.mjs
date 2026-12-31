@@ -135,6 +135,16 @@ type("@or|ca 早"); click("orca");
 check("inside a name it replaces the whole name", now().replace("|", "") === "@orca 早", now());
 type("@|hello"); click("orca");
 check("but not a word that follows", now() === "@orca |hello", now());
+for (const [typed, who, want] of [["@o|rc", "orca", "@orca |"], ["@o|rc 早", "orca", "@orca |早"], ["@o|rc，早", "orca", "@orca |，早"], ["＠Ｏ|ｒｃ", "orca", "@orca |"], ["@小|虎", "orca", "@orca |"], ["@小|虎鯨", "orca", "@orca |"], ["@虎|鯨", "orca", "@orca |"], ["@a|l", "all", "@all |"]]) {
+  type(typed); click(who);
+  check(`${typed}: inside a half-typed name the rest of it goes too`, now() === want, now());
+}
+type("@o|rc"); key("Enter");
+check("with the keyboard as well", now() === "@orca |", now());
+for (const [typed, who, want] of [["@o|k", "orca", "@orca |k"], ["@o|a", "orca", "@orca |a"], ["@o|range", "orca", "@orca |range"], ["@a|llow", "all", "@all |llow"], ["@小|虎來了", "orca", "@orca |虎來了"], ["@|orc", "orca", "@orca |orc"], ["@o| rc", "orca", "@orca |rc"]]) {
+  type(typed); click(who);
+  check(`${typed}: what is no part of the picked name stays`, now() === want, now());
+}
 type("請＠|"); click("orca");
 check("a full-width ＠ becomes one the hub reads", now() === "請@orca |", now());
 type("@a|"); click("all");
