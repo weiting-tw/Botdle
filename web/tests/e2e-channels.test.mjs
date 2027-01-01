@@ -371,7 +371,7 @@ check("on the plan but without keys: that is what is said", seen.text.includes("
 T.e2e_identities = keysOf; seen = await looks(null);
 check("on the plan and with keys: she can be added", seen.button && !seen.below && !seen.text.includes("方案"), JSON.stringify(seen));
 [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ann")).querySelector("button").click(); await until(() => $("e2e-body").querySelector(".e2e-number")?.textContent);
-check("the number of a person isn't the same: which account to look at, to open this again, and whom to tell if it still isn't", /不一樣就不要加.*對方.*登入的帳號.*重新打開這一頁.*還是不一樣.*不要加.*工作區的擁有者/.test($("e2e-body").textContent) && !$("e2e-body").textContent.includes("電腦上"), $("e2e-body").textContent);
+check("the number of a person isn't the same: which account to look at, to open this again, and whom to tell if it still isn't", /不一樣就不要加.*對方.*登入的帳號.*重開這頁.*還是不一樣.*工作區的擁有者/.test($("e2e-body").textContent) && !$("e2e-body").textContent.includes("電腦上"), $("e2e-body").textContent);
 $("e2e-body").querySelector("input[type=checkbox]").checked = true; server.dropAnswer = true;
 await press("一樣，加入頻道"); await wait(300);
 check("the answer got lost: said so, and nothing is thrown away", $("e2e-body").textContent.includes("加不進去") || !!$("e2e-body").querySelector(".error")?.textContent, $("e2e-body").textContent.slice(-120));
@@ -651,7 +651,7 @@ check("one that isn't there says so", li("把 2 則訊息分享到").textContent
   const HINTS = await rooms.create(WS, "hints"); await read(true); await openChannel(HINTS); await read(true);
   const letIn = async ({ contact }) => { await rooms.add(HINTS, contact, false, e2e.safetyNumber(await e2e.fingerprint(contact))); await read(); }, takeOut = async ({ ref }) => { await rooms.remove(HINTS, [ref]); await read(); };
   const row = (text) => [...$("messages").querySelectorAll("li.msg")].find((x) => x.querySelector(".text, .share-text")?.textContent.includes(text)), under = (text) => row(text)?.querySelector(".chain")?.textContent ?? "", add = (text) => row(text)?.querySelector(".chain .add-now");
-  const again = async () => { S.sig = ""; await read(); }, OUT = "這個 bot 沒有加入此頻道", ADD = "可以直接把它加進來，再 @ 一次。", ASK = "請擁有者或管理員把它加進來，再 @ 一次。";
+  const again = async () => { S.sig = ""; await read(); }, OUT = "這個 bot 沒有加入此頻道", ADD = "可以直接把它加進來，再 @ 一次。", ASK = "請這個頻道的管理者把它加進來，再 @ 一次。";
   await letIn(helper); wire.length = 0;
   await say("@scout never in"); await read();
   const [sent] = sentHere(), out = wire.filter(([t]) => t !== "messages");
@@ -673,7 +673,7 @@ check("one that isn't there says so", li("把 2 則訊息分享到").textContent
   const { status } = S.secret; S.secret.status = () => ({ state: "confirm", hold: null }); await again();
   check("... and so is one who has yet to check the channel", under("never in").includes(ASK) && !add("never in"), under("never in")); S.secret.status = status; await again();
   await say("@google by MCP"); await read();
-  check("one that can never be in: why, and no button that leads nowhere", under("by MCP").includes(OUT) && under("by MCP").includes("這種 bot 會讓 Botdle 讀到內容，所以不能加入") && !add("by MCP"), under("by MCP"));
+  check("one that can never be in: why, and no button that leads nowhere", under("by MCP").includes(OUT) && under("by MCP").includes("這種 bot 會讓 Botdle 讀到內容，不能加入 🔒 頻道。用連線程式連的 bot 才可以") && !add("by MCP"), under("by MCP"));
 
   await letIn(scout);
   check("added afterwards: it is in now, and has to be called again", under("never in").includes(OUT) && under("never in").includes("它現在已經在這個頻道了，再 @ 它一次就好。") && !add("never in"), under("never in"));
@@ -768,7 +768,7 @@ check("sent again: the same message, sealed both times, and there once", sentHer
   T.e2e_bot_keys = [...keys, { ...keys[0], agent_id: uuid(7) }];
   await until(() => box.querySelector(".e2e-number")?.textContent);
   check("the page goes on by itself once the keys are here, and the keyboard with it", box.querySelector(".e2e-number")?.textContent && buttonOf("一樣，加入頻道") && d.activeElement === $("e2e-title"));
-  check("the number of a bot isn't the same: where to run the command again, and whom to tell if it still isn't", /不一樣就不要加.*在 @one 的電腦上.*再執行一次.*還是不一樣.*不要加.*bot 的主人/.test(box.textContent) && !box.textContent.includes("登入的帳號"), box.textContent);
+  check("the number of a bot isn't the same: where to run the command again, and whom to tell if it still isn't", /不一樣就不要加.*@one 的電腦.*再執行一次.*還是不一樣.*bot 的主人/.test(box.textContent) && !box.textContent.includes("登入的帳號"), box.textContent);
   // The last step: a Hermes answers only when it was started with --sealed. install.sh tells no kind, so one of an unknown kind may be one.
   const last = async (...capabilities) => { await listed(["one", NEW, capabilities]); S.secret.openRoom(ROOM, "code_show"); S.secret.show("room_code_show", [{ id: uuid(7), kind: "bot" }]); const text = box.textContent; $("e2e-sheet").close(); return text; };
   let end = await last("hermes", "session_wake");
@@ -893,6 +893,7 @@ $("e2e-sheet").close();
   [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Cy")).querySelector("button").click();
   check("two with new keys: comparing one says who comes next", await numberIs(cy) && page().includes("Di 也換過鑰匙"), page());
   await press("一樣，下一位"); check("... and leads there", await numberIs(di3) && !changes(), page());
+  check("... if it isn't the same: to take out who is in already, not to leave half way", page().includes("不一樣就先移出") && !page().includes("重開這頁"), page());
   await press("先移出"); await until(() => $("ask").open);
   check("... who can't be compared now can be taken out first, after a question that says how they come back", asked().includes("把 Di 移出頻道") && asked().includes("重新核對"), asked());
   await yes(() => changes()); await wait(200);

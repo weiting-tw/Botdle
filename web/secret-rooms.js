@@ -267,7 +267,7 @@ export const roomPages = {
       try { await goOn(job, current(), go); } catch (e) { msg.textContent = t("members.add.failed", { why: this.friendly(e) }); go.disabled = false; }
     });
     return [!job?.again && this.back("room_add"), job?.anew && this.anewBox(job), job?.again ? el("p", { class: "warn-box" }, parts("e2e.compare.again", { who })) : null, line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
-      bot ? this.cmdRow(this.joinCmd(m)) : null, number, bot ? null : this.fold(t("e2e.compare.where.ask"), null, line(el, "e2e.compare.where")), line(el, bot ? "e2e.compare.why.bot" : "e2e.compare.why", { who }),
+      bot ? this.cmdRow(this.joinCmd(m)) : null, number, bot ? null : this.fold(t("e2e.compare.where.ask"), null, line(el, "e2e.compare.where")), line(el, job?.again ? "e2e.compare.why.again" : bot ? "e2e.compare.why.bot" : "e2e.compare.why", { who }),
       manage && el("label", { class: "check" }, manage, ` ${t("e2e.compare.manage")}`),
       bot ? el("p", { class: "warn-box" }, parts("e2e.compare.both")) : null, bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
       more, msg, go, skip || null];

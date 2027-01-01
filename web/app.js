@@ -575,7 +575,7 @@ const mayAddIt = (agent, pane = S, id = pane.channelId) => !isArchived(id) && (!
   : !neverIn(agent, id) && S.secret?.status(id).state === "ready" && S.secret.rooms.manages(id));
 const neverIn = (agent, id) => isLocked(id) && notInLocked(agent) === "e2e.add.mcp";
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
-const addItHint = (agent, pane = S) => isArchived(pane.channelId) ? undefined : neverIn(agent, pane.channelId) ? t("e2e.add.mcp") : !mayAddIt(agent, pane) ? t("chain.addit.ask")
+const addItHint = (agent, pane = S) => isArchived(pane.channelId) ? undefined : neverIn(agent, pane.channelId) ? t("e2e.add.mcp") : !mayAddIt(agent, pane) ? t(isLocked(pane.channelId) ? "chain.addit.ask.locked" : "chain.addit.ask")
   : el("span", {}, t("chain.addit"), addItButton(agent, undefined, pane));
 let joining = false, joinedAt = 0;
 const added = new Set(); // "channel bot": it is in, and no read has shown it there yet, so its button is still up
