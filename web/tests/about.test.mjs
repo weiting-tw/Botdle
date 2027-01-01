@@ -43,6 +43,12 @@ check("both bots have a face, a name and an @ alike, each its own", demo.length 
 }
 check("what it is good for has icons, no bot's face", doc.querySelectorAll(".ab-use .ab-three > div > .ab-icon[aria-hidden=true]").length === 3 && !doc.querySelector(".ab-use .face"));
 
+// Link previews of the old address run no script, and have one text for everybody. Those of botdle.com are made from locales/: pages.test.mjs.
+{
+  const meta = (name) => doc.querySelector(`meta[name="${name}"], meta[property="${name}"]`).content, said = (key) => `${zh.text[key]} ${en.text[key]}`, [, after] = /^Botdle: (.+)$/.exec(en.text["about.meta"]) ?? [];
+  check("the preview says in both languages what the page says", ["description", "og:description"].every((n) => meta(n) === said("about.hero.lead")) && after && meta("og:title") === `${zh.text["about.meta"]} · ${after[0].toUpperCase()}${after.slice(1)}`, [meta("description"), meta("og:title")].join("\n"));
+}
+
 const points = [...(section?.querySelectorAll("h3") ?? [])];
 check("one title and at most four points, each a short title with one text", section?.querySelectorAll("h2").length === 1 && points.length > 0 && points.length <= 4
   && points.every((h) => h.nextElementSibling?.localName === "p" && h.parentElement.children.length === 2) && section.querySelectorAll("p").length === points.length);

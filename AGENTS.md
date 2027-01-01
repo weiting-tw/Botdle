@@ -43,6 +43,7 @@
 | `web/human.js`、`web/human-check/`（登入的真人檢查） | `node web/tests/human.test.mjs`、`node web/tests/human-check.test.mjs`、`ONLY="human check" node web/tests/browser.mjs`、資料庫。怎麼運作見 [docs/human-check.md](docs/human-check.md) |
 | `web/install.sh` | 加跑 `python3 connector/tests/test_install.py` |
 | `scripts/`（發佈和網址）、`proxy/` | `node web/tests/publish.test.mjs`、`node web/tests/move.test.mjs`、`node web/tests/mcp-address.test.mjs`、`ONLY=move web/tests/flows.sh chromium`。只改這裡時，GitHub 不會跑「流程」 |
+| `scripts/pages.mjs`（`botdle.com` 給搜尋引擎看的頁面）、`web/about/`、`about.` 開頭的文字 | `node web/tests/pages.test.mjs`、`node web/tests/about.test.mjs`、`node web/tests/move.test.mjs`、`ONLY=botdle.com node web/tests/browser.mjs`、`ONLY=about node web/tests/browser.mjs`。說明見 [docs/domain-move.md](docs/domain-move.md#給搜尋引擎看的內容) |
 | `docs/policies/` 的四份政策和 `values.json`、`scripts/policies.mjs`、`scripts/policies/` | `node web/tests/policies.test.mjs`、`ONLY=polic node web/tests/browser.mjs`。還缺什麼用 `node scripts/policies.mjs` 看 |
 | 新增、升級或拿掉第三方套件（`web/vendor/`、`npm:` 的 import、`connector/requirements-e2e.txt`），或改 `scripts/components.mjs`、`scripts/components/` | `node scripts/components.mjs update`（要網路），再跑 `node web/tests/sbom.test.mjs`、`node web/tests/licenses.test.mjs`。`web/vendor/` 的表格要自己先改，見它的 README |
 | `scripts/licenses.mjs`、`scripts/licenses/`（第三方授權頁） | `node web/tests/licenses.test.mjs`、`node web/tests/policies.test.mjs`、`ONLY=licens node web/tests/browser.mjs` |
