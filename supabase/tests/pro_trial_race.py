@@ -3,6 +3,7 @@
   1. pressed twice by one person: one trial, the second is told no
   2. by two accounts with the same mailbox: one trial
   3. the button and an invite code for a trial, in either order: one trial
+  4. the button, and a paid plan written at that moment: the paid one stays, and no trial is used up
 
 Two sessions need committed rows, so this makes throwaway accounts, switches plan limits on while
 it runs, and puts everything back at the end. Run it alone. The second session is always seen
@@ -112,6 +113,18 @@ def main():
         u = person(f"{MAIL}d@example.test")
         waited, got = together(redeem(u), press(u))
         check("a code, and the button at the same time: one trial", waited and got[0] == "ok" and got[1].startswith(no) and trials(u) == "11", (waited, got, trials(u)))
+        # first writes the paid plan, as the operator does; second sees no plan yet when it looks.
+        first.run("reset role")
+        for name, old in (("e", False), ("f", True)):
+            u = person(f"{MAIL}{name}@example.test")
+            if old:
+                admin.run(f"insert into private.account_plans (user_id, plan_id, expires_at) values ('{u}', 'pro', now() - interval '1 day')")
+            waited, got = together(f"insert into private.account_plans (user_id, plan_id) values ('{u}', 'pro') on conflict (user_id) do update "
+                                   "set expires_at = null, source = 'manual' returning source", press(u))
+            plan = admin.run(f"select source || ' ' || coalesce(expires_at::text, 'no end') from private.account_plans where user_id = '{u}'")
+            used = admin.run(f"select count(*) from private.invite_redemptions where user_id = '{u}'")
+            check(f"a paid plan at the same time ({'an old one goes on' if old else 'the first one'}): it stays, and the trial is not used up",
+                  waited and got[0] == "manual" and got[1].startswith(no) and plan == "manual no end" and used == "0", (waited, got, plan, used))
     finally:
         for s in (first, second):
             s.run("rollback")
@@ -125,7 +138,7 @@ def main():
             s.p.stdin.close()
             s.p.wait(10)
     print(f"{sum(results)}/{len(results)} passed")
-    return 0 if all(results) and len(results) == 4 else 1
+    return 0 if all(results) and len(results) == 6 else 1
 
 
 if __name__ == "__main__":

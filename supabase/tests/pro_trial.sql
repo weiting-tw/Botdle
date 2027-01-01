@@ -57,6 +57,20 @@ begin
   perform pg_temp.ok('everything is there', exists (select 1 from public.workspaces where id = ws));
   perform pg_temp.ok('and no second one, by button or by code', pg_temp.start(u) like '55000 plan_trial%' and pg_temp.redeem(u, code) = 'trial_used');
 
+  -- The same account with another address: the trial was the person's, not only the address's.
+  update auth.users set email = 'moved@trial.example.test' where id = u;
+  perform pg_temp.ok('nor with another address', pg_temp.offer(u) is null and pg_temp.start(u) like '55000 plan_trial%'
+    and (select count(*) = 1 from private.invite_redemptions where user_id = u));
+
+  -- A plan that was paid for, and that the person ended, is over: its row is still there.
+  u := pg_temp.person('paid@trial.example.test');
+  insert into private.account_plans (user_id, plan_id, expires_at, source, leaving) values (u, 'pro', now() - interval '20 days', 'manual', true);
+  got := pg_temp.start(u);
+  perform pg_temp.ok('after a paid plan: 14 days of Pro, and nobody is leaving', got = 'trial'
+    and (select (plan_id, expires_at, source, leaving) is not distinct from ('pro'::text, now() + interval '14 days', 'trial'::text, false) from private.account_plans where user_id = u)
+    and public.hub_plan_status(u)->>'plan' = 'pro' and public.hub_plan_status(u)->>'leaving' = 'false',
+    concat_ws(' ', got, (select x::text from private.account_plans x where user_id = u)));
+
   -- The other way round.
   u := pg_temp.person('code@trial.example.test');
   got := pg_temp.redeem(u, code);
@@ -93,6 +107,14 @@ begin
   update auth.users set created_at = now() - interval '200 days' where id = u;
   update private.plan_settings set charging_from = now() - interval '1 day';
   perform pg_temp.ok('on the gift', pg_temp.offer(u) is null and pg_temp.start(u) like '55000 plan_trial%' and not exists (select 1 from private.invite_redemptions where user_id = u));
+  -- It is over: who had no trial can have one. And a gift that begins in a trial goes first, for its own days alone.
+  update private.plan_settings set charging_from = now() - make_interval(days => gift_days);
+  got := pg_temp.start(u);
+  perform pg_temp.ok('after the gift: a trial', got = 'trial' and (select expires_at = now() + interval '14 days' from private.account_term(u)), got);
+  update private.plan_settings set charging_from = now();
+  perform pg_temp.ok('a gift in a trial: 30 days, nothing added', (select source = 'gift' and expires_at = now() + interval '30 days' from private.account_term(u)));
+  update private.plan_settings set charging_from = now() - make_interval(days => gift_days);
+  perform pg_temp.ok('... and no second trial', (select source <> 'gift' from private.account_term(u)) and pg_temp.start(u) like '55000 plan_trial%');
   update private.plan_settings set charging_from = null;
 
   -- Who may call it.

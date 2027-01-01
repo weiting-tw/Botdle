@@ -11,7 +11,11 @@
 -- Never while plan limits are off (private.plan_settings.enforce), on a plan or a gift, without
 -- a confirmed address, or before the invite code that the account needs.
 --
--- Changes no rows. Needs 20270101140000_poll_interval_by_plan. Apply it first, then deploy api,
+-- Also: the gift to who was there before charging began is 30 days of Pro, not 90
+-- (private.plan_settings.gift_days). Who never had a trial can start one after it, or after a plan
+-- they paid for. A gift that begins during a trial goes first, and the days left are not added.
+--
+-- Of the rows there are, only gift_days changes. Needs 20270101140000_poll_interval_by_plan. Apply it first, then deploy api,
 -- then publish the web page: without the new api the button would answer "not found". Apply the
 -- whole file in one transaction. It gives up when it waits 0.8 seconds for a lock: run it again.
 --
@@ -26,6 +30,18 @@ begin
   end if;
 end
 $guard$;
+
+-- The gift. Nobody has it yet; once charging_from is set people may have been told how long it is,
+-- so then this stops, as it does when the number is not the one from before. Nothing is changed then.
+alter table private.plan_settings alter column gift_days set default 30;
+do $gift$
+begin
+  update private.plan_settings set gift_days = 30 where charging_from is null and gift_days = 90;
+  if not found then
+    raise exception 'private.plan_settings: charging_from is set, or gift_days is not 90. Look at it before changing the gift';
+  end if;
+end
+$gift$;
 
 -- Null: started by the person, without a code.
 alter table private.invite_redemptions alter column code_id drop not null;
@@ -80,7 +96,12 @@ begin
   insert into private.account_plans (user_id, plan_id, expires_at, source)
   values (p_user_id, s.trial_plan, now() + make_interval(days => s.trial_days), 'trial')
   on conflict (user_id) do update
-    set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = excluded.source, leaving = false, updated_at = now();
+    set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = excluded.source, leaving = false, updated_at = now()
+    -- A plan that someone wrote since trial_open looked is not replaced.
+    where account_plans.expires_at <= now();
+  if not found then -- takes the redemption above back as well
+    raise exception 'plan_trial: this account is on a plan' using errcode = '55000';
+  end if;
   return public.hub_plan_status(p_user_id);
 end;
 $$;
@@ -159,6 +180,7 @@ $function$;
 
 
 -- Before and after. Nobody gets or loses a plan by this.
+--   select gift_days, charging_from from private.plan_settings;              -- before 90 and null, or it stops; after 30 and null
 --   select enforce from private.plan_settings;                               -- the same before and after
 --   select count(*), count(*) filter (where code_id is null) from private.invite_redemptions;  -- after: the same, 0
 --   select trial_plan, trial_days from private.invite_settings;              -- pro, 14
@@ -168,5 +190,8 @@ $function$;
 -- To take it back: first the page and api as they were, then in one transaction:
 --   public.hub_plan_status: its file in supabase/db-functions as it was before this migration
 --   drop function public.hub_plan_trial(uuid), private.trial_open(uuid);
+--   alter table private.plan_settings alter column gift_days set default 90;
+--   update private.plan_settings set gift_days = 90 where charging_from is null and gift_days = 30;
+-- Once charging_from is set the gift runs: then leave gift_days as it is, or its end moves for everyone.
 -- Leave code_id as it is: the rows without a code say who had a trial, and nothing else needs
 -- the column to be filled. Trials that run go on to their end.

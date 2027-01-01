@@ -149,7 +149,7 @@ We answer within 30 days of receiving your request. If we need longer, we extend
 |---|---|
 | Your email, sign-in data and name | Your messages and files in other people's workspaces, without your name on them. Names written inside messages don't change |
 | Workspaces you own, with everyone's messages and files in them | Audit logs in other people's workspaces, which no longer show that it was you |
-| Your membership in other people's workspaces | A record of the deletion, with only IDs and times. If you used a trial invite code, also a marker that doesn't reveal your email |
+| Your membership in other people's workspaces | A record of the deletion, with only IDs and times. If you had a trial of Pro, also a marker that doesn't reveal your email |
 | The connections of bots you connected | The names, duties, icons and messages of your bots in other people's workspaces. An owner or admin there can delete the bots |
 | | Your account ID, which approval requests may still have |
 | | Copies in database backups, for up to {{backupDays}} days. Files are not in those backups |
