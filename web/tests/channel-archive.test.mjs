@@ -186,7 +186,7 @@ check("it closes when its channel is gone", $("channel-menu").hidden && !li("c-d
 // ---- a paused one ----
 for (const role of ["admin", "member"]) {
   await again(role, "c-dev", (t) => { t.channels[0].paused_at = iso(60); }); await settings();
-  const top = [...$("channel-side-body").children].find((x) => x.children.length);
+  const top = $("channel-main").querySelector(".sheet-head").nextElementSibling;
   check(`${role}: that it is paused stands on top of the settings, not among what can be done with it`, top.id === "channel-state" && top.textContent.includes("已暫停") && !$("channel-options").querySelector("#channel-paused"), top.id);
 }
 
@@ -273,9 +273,13 @@ const drop = new w.Event("drop", { bubbles: true, cancelable: true }); drop.data
 $("messages").dispatchEvent(drop); await wait();
 check("a file dropped on it is not taken", drop.defaultPrevented && !$("attach-list").children.length);
 await settings();
-check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 3, offered());
+check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && [...$("channel-panel").querySelectorAll("button")].map((x) => x.id).filter((x) => x !== "channel-manage-people").length === 3, offered());
 $("channel-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100);
-check("the card of a bot there can't mention it or change its duty", $("bot-sheet").open && !$("bot-page-state").querySelector(".primary, .small-btn"), $("bot-page-state").textContent);
+const there = [...$("bot-page-state").querySelectorAll("[data-row=rows] > *")].filter((x) => x.textContent.includes("# trip"));
+check("the window of a bot there can't mention it, and lists the channel once, archived, to read only", $("bot-sheet").open && !$("bot-page-state").querySelector(".mention-bot") && !!$("bot-page-state").querySelector("[data-row=usual]") && there.length === 1 && there[0].textContent.includes("已封存") && !there[0].matches("details") && !there[0].querySelector("button, summary, textarea") && !$("bot-page-state").textContent.includes("還沒加入任何頻道"), $("bot-page-state").innerHTML);
+{ const seats = T.channel_members; T.channel_members = seats.filter((x) => x.agent_id && x.channel_id === "c-trip"); $("bot-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100); $("bot-tab-rights").click(); await wait();
+  check("... nor does what it may do there say that it is in no channel, where that is its only one", !!$("bot-page-rights").querySelector(".guard") && !$("bot-page-rights").textContent.includes("還沒加入任何頻道"), $("bot-page-rights").textContent);
+  $("bot-tab-state").click(); T.channel_members = seats; }
 $("bot-sheet").close(); $("body").value = "";
 $("archived-note").querySelector("button").click(); await wait(300);
 check("restoring from there brings the message box back", JSON.stringify(calls) === '[["/owner/channels/c-trip/archive",{"archived":false}]]' && title() === "# trip" && !$("composer").hidden && $("archived-note").hidden && $("messages").querySelector(".reply-btn") && $("messages").querySelector(".card-decide"), calls);

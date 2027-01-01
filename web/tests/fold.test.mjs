@@ -515,7 +515,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   check("inside every group on its own, in that order", whoIn("s1") === "等你核准（1）: @bot6 | 卡住（2）: @bot7,@bot1 | 失敗（1）: @bot2 | 處理中（1）: @bot3 | 正常等待，不用處理（1）: @bot0 | 看過或結束（2）: @bot4,@bot5" && !!sum("s1").querySelector(".icon.i-user"), whoIn("s1"));
   check("no bot is both stuck and at work, here or in the row of dots", ["bot1", "bot7"].every((h) => !$("messages").querySelector(".typing")?.textContent.includes(h)), $("messages").querySelector(".typing")?.textContent);
   const addOut = () => li("s1").querySelector(".chain > .box + .adds button"), addIn = () => lineOf("s1", "bot7").querySelector(":scope > .add-it button");
-  check("what one press solves is there without opening anything, and in its row once open", addOut()?.textContent === "把 @bot7 加進這個頻道" && addIn()?.textContent === addOut().textContent && lineOf("s1", "bot7").querySelector(".add-it").textContent.includes("再 @ 一次") && !lineOf("s1", "bot7").querySelector(".body button"), li("s1").querySelector(".chain").outerHTML.slice(-300));
+  check("what one press solves is there without opening anything, and in its row once open", addOut()?.textContent === "把 @bot7 加入 #general" && addIn()?.textContent === addOut().textContent && lineOf("s1", "bot7").querySelector(".add-it").textContent.includes("再 @ 一次") && !lineOf("s1", "bot7").querySelector(".body button"), li("s1").querySelector(".chain").outerHTML.slice(-300));
   addOut().focus(); app.S.sig = ""; app.redraw(); await wait(20);
   check("drawn anew, the keyboard stays on that button", w.document.activeElement === addOut());
   app.S.members = joined; app.redraw(); await wait(20);
@@ -649,7 +649,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
   await press("orca");
   check("pressing again asks again", sent() === "a1,a1", sent());
   await answer({ code: "23505", message: "duplicate key value violates unique constraint" });
-  check("the first one had got in after all: added", $("toast").textContent === "已把 @orca 加進這個頻道", $("toast").textContent);
+  check("the first one had got in after all: added", $("toast").textContent === "已把 @orca 加入 #general", $("toast").textContent);
 
   await press("orca");
   check("added, and its button still there: the keyboard sends it once only", sent() === "a1,a1" && off() === "true,false", [sent(), off()]);

@@ -52,7 +52,9 @@ export const roomPages = {
         const m = here.find((x) => refOf(x) === ref);
         return m && el("p", { class: "warn-box" }, parts(`e2e.outdated.${reason === "left" ? "left" : "keys"}`, { who: this.nameOf(m) }));
       }),
-      el("div", { class: "rows", "data-row": "rows" }, here.map((m) => this.member(id, m, manages && ready))),
+      ...[["person", "members.people"], ["bot", "members.bots"]].flatMap(([kind, title]) => { const some = here.filter((m) => m.kind === kind);
+        return [el("h3", { "data-row": `${kind}-title` }, t(title)), kind === "bot" && some.length > 0 && el("p", { class: "help" }, t("e2e.member.bot")),
+          some.length ? el("div", { class: "rows", "data-row": kind }, this.shortList(kind, some, (m) => this.member(id, m, manages && ready), (m) => outdated.some((o) => o.ref === refOf(m)) || (kind === "bot" && this.needsLook(id, m)))) : el("p", { class: "muted small" }, t("members.none"))]; }),
       manages ? ready && this.soleNote(here, outdated) : el("p", { class: "help" }, t("e2e.in.managers")),
       el("div", { class: "e2e-more" }, manages && ready ? el("button", { type: "button", class: "small-btn", id: "e2e-add", onclick: () => this.openRoom(id, "add") }, t("e2e.add")) : null,
         el("button", { type: "button", class: "small-btn", onclick: () => this.openRoom(id, "code_show") }, t("e2e.chcode.show"))),
@@ -72,9 +74,9 @@ export const roomPages = {
     return this.el("div", { id: "e2e-sole", class: "fix quiet" }, this.el("div", {}, parts("e2e.sole")), this.el("div", {}, t(how, { manage: t("e2e.compare.manage") })));
   },
   member(id, m, may) {
-    const { el } = this, mine = m.id === this.user, name = this.nameOf(m);
-    const what = m.kind === "bot" ? t("e2e.member.bot") : t(m.manage ? "e2e.member.manager" : "e2e.member.person");
-    const says = [this.faceOf(m), el("span", { class: "row-text" }, el("b", {}, name), el("span", { class: "row-sub" }, what))];
+    const { el } = this, mine = m.id === this.user, name = this.nameOf(m), called = mine && this.around().people.find((p) => p.user_id === m.id)?.display_name;
+    const says = [this.faceOf(m), el("span", { class: "row-text" }, el("span", {}, el("b", {}, called || name), called && [" ", el("span", { class: "muted" }, name)]), m.kind === "bot" && el("span", { class: "row-sub" }, this.stateOf(m))),
+      m.manage && el("span", { class: "pill" }, t("e2e.member.manager"))];
     if (!may || mine) return el("div", { class: "member", "data-row": refOf(m) }, says);
     return el("details", { "data-row": refOf(m) }, el("summary", {}, says), el("div", { class: "fold-body" },
       el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("e2e.remove.label", { who: name }), onclick: () => this.removeMember(id, m) }, t("members.remove"))));

@@ -67,7 +67,7 @@ let authCb, signOuts = 0, leaving;
 globalThis.indexedDB = { databases: async () => [{ name: "botdle-e2e" }] };
 const passkey = { list: async () => (await db.listing, db.passkeys) ? { data: structuredClone(db.passkeys), error: null } : { data: null, error: { message: "Failed to fetch" } } };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { passkey, onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; authCb("SIGNED_OUT", null); return { error: null }; }) },
+  auth: { passkey, onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signOuts++; await leaving; if (db.stays) return { error: { message: "Failed to fetch", status: 500 } }; authCb("SIGNED_OUT", null); return { error: null }; }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ passkeys_enabled: true, workspace: { id: "ws1", name: "W", owner_id: ME } }) });
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
@@ -235,18 +235,18 @@ const someone = async (keys = false) => { // signed in, nothing on this device; 
   if (!keys) db.identities = [], db.backups = [];
   db.sent = []; await signIn(); await until(() => $("me-e2e"));
 };
-const newOne = (name) => { $("new-open").click(); $("new-channel-name").value = name; $("new-kind-keys").click(); };
+const newOne = (name) => { $("new-open").click(); $("new-channel-name").value = name; $("new-kind-locked").click(); };
 const shown = () => $("e2e-body").querySelector(".e2e-code code")?.textContent ?? "";
 const makeCode = async () => { press("產生我的救援碼"); await until(shown); return shown(); };
 const goBack = () => { const b = $("e2e-body").querySelector("button"); if (b?.textContent === "返回") b.click(); };
 const traces = (c) => { const all = { page: d.documentElement.outerHTML, boxes: [...d.querySelectorAll("input, textarea")].map((x) => x.value).join("\n"), local: JSON.stringify({ ...w.localStorage }), session: JSON.stringify({ ...w.sessionStorage }), url: w.location.href, history: JSON.stringify(w.history.state) };
   const bare = (x) => String(x).replace(/<[^>]*>/g, "").replaceAll("-", ""); return !c ? "no code was shown" : Object.keys(all).filter((k) => bare(all[k]).includes(c.replaceAll("-", "").slice(0, 12))).join(" "); };
-const at = () => `new:${$("new-sheet").open} keys:${!!$("e2e-sheet")?.open} name:${$("new-channel-name").value} locked:${$("new-kind-locked").checked} may:${!$("new-kind-locked").disabled} link:${!$("new-kind-keys").hidden}`;
+const at = () => `new:${$("new-sheet").open} keys:${!!$("e2e-sheet")?.open} name:${$("new-channel-name").value} locked:${$("new-kind-locked").checked}`;
 const closeAll = () => { for (const id of ["e2e-sheet", "new-sheet"]) $(id)?.querySelector(".sheet-close").click(); };
-const PICKED = (name) => `new:true keys:false name:${name} locked:true may:true link:false`, ASIS = (name) => `new:true keys:false name:${name} locked:false may:false link:true`;
+const PICKED = (name) => `new:true keys:false name:${name} locked:true`, ASIS = (name) => `new:true keys:false name:${name} locked:false`;
 
 await someone(); newOne("plans");
-check("without keys 🔒 can't be picked, and the way to them opens over the new channel", at() === "new:true keys:true name:plans locked:false may:false link:true", at());
+check("without keys the switch stays off, and the way to them opens over the new channel", at() === "new:true keys:true name:plans locked:false", at());
 goBack();
 check("back from the first page: the new channel as it was", at() === ASIS("plans") && !db.sent.length, at());
 closeAll(); newOne("plans"); const c1 = await makeCode();
@@ -255,7 +255,7 @@ goBack();
 check("back from the code: the new channel as it was, nothing sent, the code gone", at() === ASIS("plans") && !db.sent.length && !kept.keys.size && !traces(c1), `${at()} ${traces(c1)}`);
 closeAll(); newOne("plans"); press("產生我的救援碼"); $("e2e-sheet").querySelector(".sheet-close").click(); await wait(300);
 check("closed before the code was there: it isn't drawn afterwards", !shown() && at() === ASIS("plans"), at());
-$("new-kind-keys").click(); const c2 = await makeCode(); await enter("A".repeat(32));
+$("new-kind-locked").click(); const c2 = await makeCode(); await enter("A".repeat(32));
 check("a wrong code stays on its page", $("e2e-sheet").open && said().includes("打不開") && !db.sent.length, said());
 await enter(c2); await until(() => !$("e2e-sheet").open);
 check("done: back in the new channel, 🔒 picked, the name still there", at() === PICKED("plans") && db.sent.length === 1 && $("new-channel-pick").hidden && d.activeElement === $("new-kind-locked"), at());
@@ -281,14 +281,15 @@ const slowly = async (name) => {
   return { c, fail: go, go: async () => { db.saving = null; go(); await until(() => kept.keys.size); await wait(200); } };
 };
 let slow = await slowly("slow"); goBack(); const before = at(); await slow.go();
-check("back while saving: 🔒 can be picked once they are there, and isn't picked by itself", before === ASIS("slow") && at() === "new:true keys:false name:slow locked:false may:true link:false" && !traces(slow.c), `${before} / ${at()}`);
+const unpicked = at(); $("new-kind-locked").click();
+check("back while saving: it isn't turned on by itself, and can be once the keys are there", before === ASIS("slow") && unpicked === ASIS("slow") && at() === PICKED("slow") && !traces(slow.c), `${before} / ${unpicked} / ${at()}`);
 slow = await slowly("slow"); closeAll(); press("開始設定", $("me-e2e")); await slow.go();
 check("... opened from the account window meanwhile: closed there, and no new channel", !$("e2e-sheet").open && !$("new-sheet").open && !traces(slow.c), at());
 slow = await slowly("slow"); authCb("SIGNED_OUT", null); await wait(); await slow.go();
 check("... signed out meanwhile: nothing opens", !$("new-sheet").open && !$("e2e-sheet") && !traces(slow.c), traces(slow.c));
 
 slow = await slowly("slow"); goBack(); $("toast").textContent = ""; db.full = true; db.saving = null; slow.fail();
-check("... and not saved after all: it says so where they are, and 🔒 can't be picked", await until(() => $("toast").textContent.includes("沒存成功")) && at() === ASIS("slow") && !traces(slow.c), `${$("toast").textContent} / ${at()}`);
+check("... and not saved after all: it says so where they are, and the switch is off", await until(() => $("toast").textContent.includes("沒存成功")) && at() === ASIS("slow") && !traces(slow.c), `${$("toast").textContent} / ${at()}`);
 db.full = false;
 
 // --- from the account window: back there
@@ -296,7 +297,7 @@ await someone(); press("開始設定", $("me-e2e"));
 const noBack = !$("e2e-body").textContent.includes("返回"); await enter(await makeCode());
 check("from the account window: done, no page of the keys and no new channel", noBack && !$("e2e-sheet").open && !$("new-sheet").open, at());
 $("new-open").click();
-check("... and the next new channel starts with the normal kind", !$("new-kind-locked").disabled && !$("new-kind-locked").checked);
+check("... and the next new channel starts as a normal one", !$("new-kind-locked").checked);
 
 // --- the code was right, and only what comes after it couldn't be read
 await someone(); press("開始設定", $("me-e2e")); const c9 = await makeCode(); await enter(c9);
@@ -392,19 +393,17 @@ const access = (open, keys) => { db.access = { open, keys, plan: "Pro" }; };
 const out = async () => { closeAll(); $("settings-sheet").close(); authCb("SIGNED_OUT", null); await wait(); };
 const enters = async () => { await signIn(); };
 const opens = async (name = "") => { $("new-open").click(); $("new-channel-name").value = name; await wait(); };
-const pick = (id) => { $(id).checked = true; $(id).dispatchEvent(new w.Event("change", { bubbles: true })); };
-const UNREVIEWED = "加密方式還沒請外部專家審查。", note = () => $("new-kind-note").textContent, stopped = () => $("new-channel-submit").getAttribute("aria-disabled") === "true";
-const submits = async () => { $("new-channel").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait(); };
+const press_ = async () => { $("new-kind-locked").click(); await wait(); };
+const UNREVIEWED = "加密方式還沒請外部專家審查。", note = () => $("new-kind-note").textContent, isOn = () => $("new-kind-locked").checked, pill = () => $("new-kind-plan");
 await out(); kept.keys.clear(); db.identities = []; db.backups = []; access(false, false); await enters();
 await opens("plans");
-check("free: 🔒 is listed with the plan that has it, can be picked, and nothing is said before that", !$("new-channel-kind").hidden && !$("new-kind-plan").hidden && $("new-kind-plan").textContent === "Pro" && !$("new-kind-locked").disabled && $("new-kind-open").checked && !note() && !stopped() && $("new-kind-keys").hidden, `${at()} ${note()}`);
-pick("new-kind-locked");
-check("free, picked: what it protects, that nobody outside has reviewed it, whose it is, and that it can't be bought here", ["先加密", UNREVIEWED, "Pro 方案的功能", "還不能在網頁上換到 Pro"].every((x) => note().includes(x)) && !note().includes("不受影響") && !$("new-kind-note").querySelector("button"), note());
-check("free, picked: the button is off, and a screen reader is told why, at once and on the button", stopped() && !$("new-channel-submit").disabled && $("new-channel-submit").getAttribute("aria-describedby") === "new-kind-note" && $("new-kind-note").getAttribute("role") === "status");
-await submits();
-check("free, picked: sent all the same, nothing is made and the focus is on the button that says why", $("new-sheet").open && d.activeElement === $("new-channel-submit") && !$("new-channel-msg").textContent && $("new-channel-name").value === "plans", at());
-pick("new-kind-open");
-check("back to a normal one: the button works again, the name is still there", !stopped() && !note() && $("new-channel-name").value === "plans", at());
+check("free: the switch is there with the plan that has it, off, and nothing is said before it is pressed", !$("new-channel-kind").hidden && !pill().hidden && pill().textContent === "Pro" && !isOn() && !note(), `${at()} ${note()}`);
+await press_();
+check("free, pressed: it stays off, and says whose it is and that it can't be bought here", !isOn() && ["Pro 方案的功能", "還不能在網頁上換到 Pro"].every((x) => note().includes(x)) && !note().includes("不受影響") && !note().includes(UNREVIEWED) && !$("new-kind-note").querySelector("button"), `${isOn()} ${note()}`);
+check("... and a screen reader is told", $("new-kind-locked").getAttribute("aria-describedby") === "new-kind-note" && $("new-kind-note").getAttribute("role") === "status" && $("new-channel-name").value === "plans" && !$("e2e-sheet")?.open);
+{ const was = $("new-kind-note").firstChild; await press_(); check("... and it isn't read out again when pressed again", $("new-kind-note").firstChild === was && !isOn()); }
+closeAll(); await opens("plans");
+check("... the next new channel says nothing of it", !note(), note());
 // On the plan meanwhile: keys. Then it is over: they keep them, and open no more channels.
 closeAll(); $("set-open").click(); await wait();
 check("free: no row for keys in the settings, whatever is in the workspace", !$("me-e2e") || !$("me-e2e").textContent.trim(), $("me-e2e")?.textContent);
@@ -412,31 +411,51 @@ $("settings-sheet").close(); access(true, true); $("set-open").click(); await un
 check("on the plan since: the settings have the way to them, without loading the page again", !!$("me-e2e")?.textContent.includes("開始設定"));
 press("開始設定", $("me-e2e")); await enter(await makeCode()); await until(() => !$("e2e-sheet").open);
 check("... and they can set them up", kept.keys.size === 1 && db.identities.length === 1 && $("me-e2e").textContent.includes("可以讀"), $("me-e2e").textContent);
-await out(); access(false, true); await enters(); await opens("mine"); pick("new-kind-locked");
-check("the plan over, with keys: the same, and what they are in stays; no way to keys here", stopped() && $("new-kind-keys").hidden && note().includes("你已經在的 🔒 頻道不受影響"), note());
-closeAll(); access(true, true); await opens("mine"); await until(() => !$("new-kind-locked").disabled && $("new-kind-plan").hidden); pick("new-kind-locked");
-check("on the plan since: it can be made, without loading the page again, and Pro isn't written there", !stopped() && $("new-kind-plan").hidden, `${at()} ${note()}`);
-check("who may make one reads there that nobody outside has reviewed the encryption, and no more; in plain small text", note() === UNREVIEWED && $("new-kind-note").firstElementChild.matches("p.help") && !$("new-kind-note").querySelector(".fix, .warn-box, [role=alert]"), $("new-kind-note").innerHTML);
-{ const was = $("new-kind-note").firstChild; pick("new-kind-locked"); check("... and it isn't read out again when nothing changed", $("new-kind-note").firstChild === was); }
-pick("new-kind-open"); check("... and nothing of it for a normal one", !note(), note());
+await out(); access(false, true); await enters(); await opens("mine"); await press_();
+check("the plan over, with keys: the switch stays off, and what they are in stays", !isOn() && !$("e2e-sheet").open && note().includes("你已經在的 🔒 頻道不受影響"), note());
+closeAll(); access(true, true); await opens("mine"); await until(() => pill().hidden); await press_();
+check("on the plan since: it goes on, without loading the page again, and Pro isn't written there", isOn() && pill().hidden, `${at()} ${note()}`);
+check("on: every limit is said, and that nobody outside has reviewed the encryption; nothing about plans", ["連 Botdle 也讀不到，建好後不能改。", "Botdle 仍看得到頻道名稱、有誰在裡面。", "建好後，用連線程式的 bot 可以加入，用網址連的（MCP）不行。只能傳文字。", "兩樣都沒了就救不回來", UNREVIEWED].every((x) => note().includes(x)) && !$("new-kind-note").querySelector(".lock-plan, [role=alert]"), note());
+{ const was = $("new-kind-note").firstChild; $("new-kind-locked").dispatchEvent(new w.Event("change", { bubbles: true })); check("... and it isn't read out again when nothing changed", $("new-kind-note").firstChild === was); }
+await press_(); check("... turned off: nothing of it for a normal one", !isOn() && !note(), note());
 let asks = db.asks; closeAll(); await opens(); $("set-open").click(); await wait();
 check("who may do everything isn't asked about again", db.asks === asks, db.asks - asks);
-// Allowed while it was picked, and no keys yet: not left on a kind that can't be made.
+// Allowed while the sheet is open, and no keys yet: the reason goes, and the switch leads to them.
 await out(); kept.keys.clear(); db.identities = []; db.backups = []; access(false, false); await enters();
-let answers; db.asking = new Promise((ok) => { answers = ok; }); access(true, true); await opens("quick"); pick("new-kind-locked");
-answers(); db.asking = null; await until(() => !$("new-kind-keys").hidden);
-check("the answer comes while 🔒 is picked, and there are no keys: the way to them, the name kept", at() === ASIS("quick") && !stopped() && !note() && $("new-kind-keys").textContent === "先設定 🔒 頻道的鑰匙", `${at()} ${$("new-kind-keys").textContent}`);
-press("先設定 🔒 頻道的鑰匙", $("new-channel-kind")); await enter(await makeCode()); await until(() => !$("e2e-sheet").open);
+let answers; db.asking = new Promise((ok) => { answers = ok; }); access(true, true); await opens("quick"); await press_();
+const firstSaid = note(); answers(); db.asking = null; await until(() => !note());
+check("the answer comes after it was pressed: the reason goes, the switch is still off, the name kept", firstSaid.includes("Pro 方案的功能") && at() === ASIS("quick"), `${firstSaid} / ${at()} ${note()}`);
+await press_(); await enter(await makeCode()); await until(() => !$("e2e-sheet").open);
+check("... and pressed now, it leads to the keys and comes back on", at() === PICKED("quick"), at());
 // The keys can't be read: they may be there, so it doesn't say to set them up.
 await out(); db.down = true; await enters(); await until(() => $("me-e2e")); await opens("again");
-check("keys that couldn't be read: try again, not set up", $("new-kind-locked").disabled && !$("new-kind-keys").hidden && $("new-kind-keys").textContent === "再試一次", $("new-kind-keys").textContent);
-db.down = false; $("new-kind-keys").click(); await until(() => $("new-kind-locked").checked);
-check("... and then they are there, 🔒 picked and the name kept", at() === PICKED("again"), at());
+db.down = false; await press_(); await until(() => isOn());
+check("keys that couldn't be read: pressed, they are read again, and it is on with the name kept", at() === PICKED("again"), at());
+// The keys go while the new channel waits, as after a sign-out that failed: pressed, they are asked for, and then it says that nothing was made.
+await out(); closeAll(); await someone(); newOne("later"); const kept2 = await makeCode(); await enter(kept2); await until(() => isOn());
+const makes = () => $("new-channel").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })), told = () => $("new-channel-msg").textContent;
+db.stays = true; $("signout").click(); await wait(); $("ask-yes").click(); await until(() => $("toast").textContent.includes("登出失敗")); await wait(300); db.stays = false;
+if (!$("new-sheet").open) $("new-sheet").open = true;
+makes(); await until(() => $("e2e-sheet").open); const quiet = told(); goBack(); if ($("e2e-sheet").open) $("e2e-sheet").querySelector(".sheet-close").click(); await wait();
+check("the keys went: they are asked for, and whoever goes back is told nothing yet", !quiet && !told() && !kept.keys.size && at() === PICKED("later"), `${quiet} ${told()} ${at()}`);
+makes(); await until(() => $("e2e-sheet").open); await enter(kept2); await until(() => !$("e2e-sheet").open); await wait();
+check("... here again: it says that the channel isn't made yet, with the keyboard on the button to press", told() === "頻道還沒建立，請再按一次「新增頻道」。" && d.activeElement === $("new-channel-submit") && at() === PICKED("later"), `${told()} ${at()} ${d.activeElement?.id}`);
+closeAll(); await opens("other"); check("... and the next new channel starts without that line", !told()); closeAll();
 // Nothing known: nothing offered, and asked again the next time.
 await out(); db.mute = true; await enters(); await opens();
-check("no answer: a new channel is as it always was", $("new-channel-kind").hidden && !stopped() && !$("me-e2e"));
-closeAll(); db.mute = false; await opens(); await until(() => !$("new-channel-kind").hidden && !$("new-kind-locked").disabled);
-check("... and asked again the next time it opens", !$("new-channel-kind").hidden && !$("new-kind-locked").disabled && !!$("me-e2e"));
+check("no answer: a new channel is as it always was", $("new-channel-kind").hidden && !isOn() && !$("me-e2e"));
+closeAll(); db.mute = false; await opens(); await until(() => !$("new-channel-kind").hidden);
+check("... and asked again the next time it opens", !$("new-channel-kind").hidden && pill().hidden && !!$("me-e2e"));
+
+// Pressed while the keys are still being read: it waits for them, and whoever closed the sheet meanwhile gets nothing.
+for (const gone of [false, true]) {
+  await out(); kept.keys.clear(); db.identities = []; db.backups = []; access(true, true);
+  let readIt; db.reading = new Promise((ok) => { readIt = ok; }); await enters(); await wait(150); await opens("soon"); await press_();
+  const early = `${isOn()} ${!!$("e2e-sheet")?.open}`;
+  if (gone) closeAll(); readIt(); db.reading = null; await wait(400);
+  if (gone) check("... closed before they were read: no window of the keys comes up over the page", early === "false false" && !$("e2e-sheet")?.open && !$("new-sheet").open, `${early} ${at()}`);
+  else check("pressed while the keys are being read: off until then, and then the way to them", early === "false false" && !isOn() && !!$("e2e-sheet")?.open, `${early} ${at()}`);
+}
 
 // --- the words, in both languages: a code to enter, not keys and a code to keep
 for (const [lang, never] of [["zh-Hant", "鑰匙"], ["en", "key"]]) {

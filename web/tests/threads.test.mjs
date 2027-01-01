@@ -631,7 +631,8 @@ for (const link of ["told", "t="]) { // The same when the page has only just bee
   P = await load(); P.$("channel-gear").click(); await wait(50); const sheet = P.$("channel-sheet").open; await P.up();
   check("or the settings of the channel: no thread opens under them", sheet && P.$("channel-sheet").open && !P.pane() && P.w.location.hash === `#c=${ONE}`, [sheet, P.pane()?.thread, P.w.location.hash]);
   for (const wide of [true, false]) {
-    P = await load({ wide }); P.$("channel-gear").click(); await wait(50); if (!wide) { P.$("channel-nav").querySelector("button").click(); await wait(50); }
+    P = await load({ wide }); if (!wide) { P.D.T.channel_members = P.D.T.channel_members.filter((m) => m.agent_id !== "a2"); await P.readNow(); } // so that there is a bot to add, on a page of its own
+    P.$("channel-gear").click(); await wait(50); if (!wide) { P.$("channel-bots").querySelector('button[data-row="add"]').click(); await wait(50); }
     const steps = P.w.history.state?.room; await P.up();
     const at = []; for (let i = 0; i < steps; i++) { P.w.history.back(); await wait(150); at.push(P.pane()?.thread ?? P.w.location.hash); }
     check(`and none when Back closes them${wide ? "" : " page by page (phone)"}`, steps === (wide ? 1 : 2) && !P.$("channel-sheet").open && at.every((x) => x === `#c=${ONE}`), [steps, P.$("channel-sheet").open, at]);
