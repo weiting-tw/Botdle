@@ -16,6 +16,7 @@ State lives in $FAKE_HERMES_DIR (sessions.json, calls.jsonl). $FAKE_HERMES_MODE:
   silent     complete the turn with no text
   slow       sleep 5 s before answering
   nodelete   `sessions delete ID` fails
+  killdelete `sessions delete ID` kills the program that asked for it, and deletes nothing
 A prompt with BOTDLE-OUT writes a PDF to the outbox and lists the files it got.
 """
 import json
@@ -38,8 +39,14 @@ profile = None
 if argv[:1] == ["-p"]:
     profile, argv = argv[1], argv[2:]
 if argv[:2] == ["sessions", "delete"]:      # asks first, as the real one
-    known = json.loads((d / "sessions.json").read_text())
-    if mode == "nodelete" or sys.stdin.readline().strip() != "y" or argv[2] not in known:
+    if mode == "killdelete":
+        os.kill(os.getppid(), 9)
+    if mode in ("nodelete", "killdelete") or sys.stdin.readline().strip() != "y":
+        sys.exit(1)
+    sp = d / "sessions.json"
+    known = json.loads(sp.read_text()) if sp.exists() else {}
+    if argv[2] not in known:
+        print(f"No session '{argv[2]}'.")
         sys.exit(1)
     del known[argv[2]]
     (d / "sessions.json").write_text(json.dumps(known))
