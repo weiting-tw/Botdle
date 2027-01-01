@@ -415,6 +415,9 @@ export default {
     "policy.terms": "服務條款",
     "policy.use": "使用規範",
     "policy.support": "支援",
+    // The links between the guides of docs/guides/ (scripts/guides.mjs)
+    "guides.label": "使用指南",
+    "guides.about": "關於 Botdle",
     // The page of licenses (scripts/licenses.mjs)
     "licenses.title": "第三方授權",
     "licenses.intro": "Botdle 的網頁用了這些別人寫的軟體和檔案。點開可以看授權全文，內容是原文。",
