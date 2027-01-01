@@ -172,8 +172,8 @@ html[lang="en"] :is(.ab-foot, .ab-more) [lang="zh-Hant"], html[lang="zh-Hant"] :
 /* With the link to the prices small phones have no room to spare at the top: every button stays as large as a finger. */
 @media (max-width: 380px) {
   .ab-top .ab-in:has(.ab-more a) { gap: 0; }
-  .ab-in:has(.ab-more a) > .ab-brand { gap: 8px; }
-  .ab-in:has(.ab-more a) > .ab-brand img { width: 28px; height: 28px; }
+  .ab-in:has(.ab-more a) > .ab-brand { gap: 6px; font-size: 18px; }
+  .ab-in:has(.ab-more a) > .ab-brand img { width: 26px; height: 26px; }
   .ab-in:has(.ab-more a) > .lang { flex: none; }
   .ab-in:has(.ab-more a) > .ab-more { margin-right: 8px; }
   .ab-top .ab-in:has(.ab-more a) > .ab-signin { padding: 0 10px; }
