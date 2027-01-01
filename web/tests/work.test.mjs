@@ -185,6 +185,8 @@ await show([], [row("many", Array.from({ length: 7 }, () => bot(1, "failed")))])
 check("many that failed for the same reason: five names, and how many more", tidy(li("many").querySelector(".work-why b")) === "@orca @orca @orca @orca @orca 和另外 2 個", tidy(li("many")));
 await show([], [row("lock", [bot(1, "failed")], { channel_id: "ch4", body: "祕密的事" })]);
 check("of a 🔒 channel no word is shown, and it can't be added from there", reads("lock").startsWith("🔒 頻道的訊息") && !tidy($("work")).includes("祕密") && acts("lock") === "", reads("lock"));
+await show([], ["owner_off", "removed", "fork"].map((sealed) => row(`lock-${sealed}`, [bot(1, "failed", { reason: "other", sealed })], { channel_id: "ch4" })));
+check("what the bot's computer said of a 🔒 message: in the words under it", reads("lock-owner_off").includes("主人還沒有允許") && reads("lock-removed").includes("還沒有重新加入") && reads("lock-fork").includes("檢查沒有通過"), ["lock-owner_off", "lock-removed", "lock-fork"].map(reads));
 await show(Array.from({ length: 120 }, (_, i) => task(`r${i}`, "review")));
 check("more than 99: 99+", count() === "99+" && badge() === "99+" && $("work-count").querySelector(".sr").textContent === "超過 99 件等你處理");
 check("below the limits nothing is said of them", !tidy($("work-most")));

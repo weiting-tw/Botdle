@@ -2,37 +2,18 @@
 // code tried too often, a reject that did not go through, and the sign-in email
 // limit, which has its own words. web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node pair-errors.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-pair-errors-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-const wait = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
+const wait = (ms = 50) => waitFor(ms);
 
 const WS = "ws1", U = "u1";
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
-  agents: [], connectors: [], channel_members: [], messages: [], message_state_log: [], delivery_events: [], task_assignments: [], approvals: [],
+  agents: [], connectors: [], channel_members: [], messages: [], message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [],
   workspace_members: [{ workspace_id: WS, user_id: U, role: "member" }],
 };
-function from(t) {
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit", "eq", "in"]) q[k] = () => q;
-  return q;
-}
-let authCb, otpError = "";
-globalThis.__mock = { createClient: () => ({
-  from,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {}, signInWithOtp: async () => ({ error: new Error(otpError) }) },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-  removeChannel: () => {},
-}) };
+let otpError = "";
+const db = supabase(T, { auth: { signInWithOtp: async () => ({ error: new Error(otpError) }) } });
 
 // What the hub answers to the next pairing calls: [status, body], or "offline".
 const OK = {
@@ -41,31 +22,18 @@ const OK = {
   cancel: [200, { cancelled: true }],
 };
 const answer = { ...OK }, calls = [];
-globalThis.fetch = async (url, opts) => {
-  const what = /\/owner\/pair\/(\w+)$/.exec(url)?.[1];
-  if (!what) return { ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) };
-  calls.push({ what, body: JSON.parse(opts.body) });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at, body) => {
+  const what = /^\/owner\/pair\/(\w+)$/.exec(at)?.[1];
+  if (!what) return;
+  calls.push({ what, body });
   if (answer[what] === "offline") throw new TypeError("Failed to fetch");
-  const [status, data] = answer[what];
-  return { ok: status < 300, status, json: async () => data };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
-authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+  return answer[what];
+});
+await loadPage(db);
+db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
 const $ = (id) => w.document.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const msg = () => $("pair-msg").textContent;
 const open = () => !$("pair-review").hidden;
 const speak = async (code) => { const s = w.document.querySelector("select[data-lang]"); s.value = code; s.dispatchEvent(new w.Event("change", { bubbles: true })); await wait(20); };
@@ -151,5 +119,4 @@ for (const lang of ["zh-Hant", "en"]) {
   }
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

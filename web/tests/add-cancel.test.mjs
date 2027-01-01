@@ -1,20 +1,9 @@
 // A bot that was added and never connected can be taken back: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node add-cancel.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-cancel-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
+const wait = (ms = 60) => waitFor(ms);
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
-const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 // What needs the data read again takes as long as the computer needs. When it never comes, the check after it fails.
 const until = async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end && !f();) await wait(20); };
 
@@ -23,47 +12,29 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: "a1", handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [{ id: "c1", agent_id: "a1", workspace_id: WS, mode: "polling", status: "connected", capabilities: [], paired_at: iso(9000), last_poll_at: iso(5), last_heartbeat_at: iso(5) }],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }], workspace_members: [{ user_id: U, role: "owner" }], messages: [],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", workspace_id: WS, user_id: null, permission: "task" }], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }], messages: [],
+  workspaces: [], message_state_log: [], delivery_events: [], task_assignments: [], bot_permission_blocks: [], channel_briefs: [],
 };
-function from(t) {
-  const q = { then: async (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const m of ["select", "gte", "is", "gt", "lte", "in", "limit", "order", "eq"]) q[m] = () => q;
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {},
-}) };
+const db = supabase(T);
 const calls = []; let refuse = null, code = null;
-globalThis.fetch = async (url, { body } = {}) => {
-  const p = url.split("/api")[1] ?? "", sent = JSON.parse(body || "{}"), answer = (x) => ({ ok: true, json: async () => x });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (p, sent) => {
   calls.push([p, sent]);
   if (p === "/owner/connect") {
     const had = T.agents.find((a) => a.handle === sent.handle), agent = had ?? { id: `n${calls.length}`, handle: sent.handle, display_name: sent.display_name, workspace_id: WS };
     if (!had) T.agents.push(agent);
     code = `bdd_${calls.length}`;
-    return answer({ connect_code: code, agent, expires_at: iso(-1800), joins_existing: !!had });
+    return { connect_code: code, agent, expires_at: iso(-1800), joins_existing: !!had };
   }
   if (p.endsWith("/delete")) {
-    if (refuse) return { ok: false, json: async () => ({ message: refuse }) };
+    if (refuse) return [409, { message: refuse }];
     const a = T.agents.find((x) => p.includes(x.id)); T.agents = T.agents.filter((x) => x !== a);
-    return answer({ agent_id: a.id, handle: a.handle, cancelled_codes: 1 });
+    return { agent_id: a.id, handle: a.handle, cancelled_codes: 1 };
   }
-  return answer({ workspace: { id: WS, name: "W", owner_id: U } });
-};
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})("));
-localStorage.setItem("botdle.lang", "zh-Hant");
-await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+});
+await loadPage(db);
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 
-const $ = (id) => w.document.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
+const $ = (id) => w.document.getElementById(id);
 const add = async (name) => { $("add-open").click(); if ($("add-code").hidden) $("pick-code").click(); $("connect-name").value = name; $("connect-handle").value = name; for (const i of w.document.querySelectorAll("#connect-channels input")) i.checked = true; code = "none yet"; $("connect-form").dispatchEvent(new Event("submit", { cancelable: true })); await until(() => $("connect-cmd").textContent.includes(code) && listed(name)); };
 const deleted = () => calls.filter(([p]) => p.endsWith("/delete")).length;
 const listed = (h) => [...w.document.querySelectorAll("#bots li.bot")].find((n) => n.textContent.includes(`@${h}`));
@@ -100,5 +71,4 @@ check("deleting it there forgets its code too", !listed("jobs") && !$("bot-sheet
 listed("echo").querySelector("button").click(); await wait(100);
 check("a connected one has to be disconnected first, as before", !del().length);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

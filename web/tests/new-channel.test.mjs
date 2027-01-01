@@ -2,62 +2,29 @@
 // and the empty conversation that greets once. web/app.js with a mocked
 // Supabase client.
 //   cd web/tests && npm install jsdom@25 && node new-channel.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-new-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = function () {};
+import { checks, hub, loadPage, openWindow, supabase, wait as waitFor, WEB } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
+const wait = (ms = 100) => waitFor(ms);
 let later = 0; // the clock, moved forward by hand
 const now = Date.now; Date.now = () => now() + later;
-const wait = (ms = 100) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", U = "u1";
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "other", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: "a1", handle: "scout", display_name: "Scout", workspace_id: WS }],
   connectors: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }], channel_members: [],
-  messages: [], message_state_log: [], delivery_events: [], task_assignments: [], approvals: [],
+  messages: [], message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [],
 };
-function from(t) {
-  const test = [];
-  let made = null;
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(made ?? (T[t] ?? []).filter((r) => test.every((f) => f(r)))), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit", "neq"]) q[k] = () => q;
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
-  q.insert = (rows) => { made = [rows].flat().map((r, i) => ({ id: `${t}-${T[t].length + i}`, hop_limit: 10, ...r })); T[t].push(...made); return q; };
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { renderAll, setLang };";
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-const app = await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+const db = supabase(T, {
+  write: ({ table, row }) => { const made = [row].flat().map((r, i) => ({ id: `${table}-${T[table].length + i}`, hop_limit: 10, ...r })); T[table].push(...made); return { data: made }; },
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+const app = await loadPage(db, { exports: ["renderAll", "setLang"] });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const row = (name) => [...d.querySelectorAll("#channels li")].find((li) => li.querySelector(".cname").textContent === name);
 const empty = () => d.querySelector("#messages .empty");
 const arriving = () => [...d.querySelectorAll("#channels li.arriving .cname")].map((n) => n.textContent).join();
@@ -104,7 +71,7 @@ row("fresh-one").click(); await wait();
 check("and coming back does not play it again", !arriving() && !empty().classList.contains("fresh"));
 
 // --- the style
-const css = fs.readFileSync(dir + "style.css", "utf8");
+const css = fs.readFileSync(WEB + "style.css", "utf8");
 check("what moves is a keyframe animation, without one all is in sight", ["row-in", "row-lit", "pop", "come", "breathe"].every((k) => css.includes(`@keyframes ${k} {`)) && /#channels li\.arriving \{[^}]*animation: row-in [^;]*var\(--in\)/.test(css) && !/\.empty\.fresh[^{]*\{[^}]*(opacity|display|visibility|transform):/.test(css));
 check("a sleeping face keeps its own movement", css.includes("#messages .empty .face:not(.asleep) { animation: breathe"));
 check("reduced motion stops them all", /@media \(prefers-reduced-motion: reduce\) \{ \*, ::before, ::after \{ animation: none !important;/.test(css));
@@ -112,5 +79,4 @@ check("the buttons look 26px and take 44px to press", /#side-scroll \.side-add \
 check("no ground of their own, and a ring for the keyboard", !/\.side-add[^{]*\{[^}]*background/.test(css) && /#sidebar \.side-add:focus-visible \{ outline: 2px solid var\(--on-sidebar\)/.test(css));
 check("channels and bots scroll each on their own", $("channels-rows").contains($("channels")) && !$("sidebar").contains($("archived-open")) && $("bots").parentElement === $("bots-rows") && /\.side-rows \{[^}]*overflow: hidden auto;/.test(css) && /#side-scroll \{[^}]*grid-template-rows: auto minmax\(auto, max-content\) auto minmax\(auto, max-content\);/.test(css));
 
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

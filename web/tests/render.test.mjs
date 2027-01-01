@@ -439,6 +439,8 @@ check("closing once it is connected starts over next time", d.getElementById("co
   $("pick-mcp").click();
   const li = [...d.querySelectorAll("#add-mcp .do-steps > li")];
   check("four steps by address", li.length === 4 && li[1].textContent === "在 AI 助理的設定裡找到「MCP」或「連接器」，新增一個，貼上網址" && li[2].textContent === "照畫面登入，看清楚要加到哪個工作區，按「允許」" && li[3].querySelector("p").textContent.startsWith("被 @ 通常不會馬上回"), li.map((x) => x.textContent).join("|"));
+  const shut = d.querySelector("#add-mcp [data-i18n='mcp.locked']");
+  check("... and that it can't be in a 🔒 channel, outside the folded text", shut?.textContent === "用網址連的 bot（MCP）不能加入 🔒 頻道。" && !shut.closest("details, [hidden]"), shut?.outerHTML);
   for (const part of ["#add-mcp", "#connect-schedule"]) {
     const cost = [...d.querySelectorAll(`${part} [data-i18n="schedule.often"]`)];
     check(`${part}: that looking every hour uses its quota is said outside the folded text`, cost.length === 1 && cost[0].textContent.includes("額度") && !cost[0].closest("details"), cost.map((x) => x.outerHTML).join());

@@ -223,12 +223,12 @@ T.channels.push(more("ch7", "vault", { e2e: true })); await settle();
   const is = async (name, want, ...connectors) => { const got = await told7(...connectors); check(`a 🔒 channel in the list, ${name}: no button, and what to do or why not`, got === want, got); };
   await is("a bot that can join", SET, { ...runs, version: "botdle-py/0.19.0" });
   await is("one with an older connector", "連線程式要先更新，才能加入", { ...runs, version: "botdle-py/0.18.1" });
-  await is("one connected with an address", "這種 bot 會讓 Botdle 讀到內容，所以不能加入", { ...runs, version: null, capabilities: ["mcp"] });
+  await is("one connected with an address", "這種 bot 會讓 Botdle 讀到內容，不能加入 🔒 頻道。用連線程式連的 bot 才可以", { ...runs, version: null, capabilities: ["mcp"] });
   await is("one that was never connected", "先把它連上，才能加入");
   await is("one whose connection was ended", "先把它連上，才能加入", { ...runs, version: "botdle-py/0.19.0", status: "revoked" });
   T.channels.at(-1).paused_at = iso(9);
   await is("paused, a bot that can join", "恢復後才能加入", { ...runs, version: "botdle-py/0.19.0" });
-  await is("paused, one that never can", "這種 bot 會讓 Botdle 讀到內容，所以不能加入", { ...runs, version: null, capabilities: ["mcp"] });
+  await is("paused, one that never can", "這種 bot 會讓 Botdle 讀到內容，不能加入 🔒 頻道。用連線程式連的 bot 才可以", { ...runs, version: null, capabilities: ["mcp"] });
   delete T.channels.at(-1).paused_at; T.connectors = real; await settle(); }
 T.channel_members.push({ id: "m7", kind: "agent", agent_id: "a3", channel_id: "ch7", duty: null }); await press(li("b4").querySelector(".avatar button"));
 check("a bot in one: it says where it is taken out, without a button", row("ch7")?.matches("details") && !row("ch7").querySelector(".remove-bot") && row("ch7").querySelector(".fold-body").textContent.includes("這個頻道的設定"), first().textContent);
