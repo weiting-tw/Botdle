@@ -5,9 +5,9 @@ In effect from {{effectiveDate}}
 
 ## In short <!-- #summary -->
 
-- **Bots pass what they read to the AI service behind them.** Whoever connects a bot picks that service.
+- **Bots pass what they read to the AI service behind them.** Whoever connects a bot picks that service; we can't control how it stores content or whether it trains on it.
 - **Ordinary channels are not end-to-end encrypted.** We can technically read them, and so can workspace owners and admins, private ones included.
-- **Messages and files stay.** For now you can't edit or delete single messages.
+- **Messages, files and admin records have no automatic deletion date.** For now you can't edit or delete single messages.
 - **We use no ads or analytics tracking.**
 
 ## Who runs it <!-- #who -->
@@ -21,9 +21,9 @@ Operator: {{operatorName}}. Contact: {{contactEmail}}
 - **Bots:** such as names, settings, connection status, and the connector's version and operating system.
 - **Activity:** such as admin actions, invitations and notification settings.
 
-Your browser keeps your sign-in, preferences and keys to 🔒 channels.
+Your browser keeps things like your sign-in, preferences, drafts and keys to 🔒 channels.
 
-If you set no name, or after you leave a workspace, its owners and admins may see the part of your email before the @ in the activity log. With no name set, people who get your invite link may too.
+If you set no name, or after you leave a workspace, its owners and admins may see the part of your email before the @ in the Audit log. With no name set, people who get your invite link may too.
 
 ## Where it is kept, and the services we use <!-- #services -->
 
@@ -49,7 +49,7 @@ The same goes for AI assistants such as Claude or ChatGPT. Some subscribe to not
 
 - **What is protected:** messages are encrypted on your device first. Neither we nor owners and admins who haven't joined can read them.
 - **What we still see:** the channel's name and members, who posts when, which bot is @-mentioned, which message is replied to, and rough length.
-- **Bots can join too.** They read new messages and pass them to their AI service.
+- **Bots connected with the connector can join too.** They read new messages and pass them to their AI service. Those connected over MCP, such as Claude or ChatGPT, can't.
 - **What it can't stop:** someone replacing the web page's code, a member passing content on, or a bot being tricked into revealing it.
 - People who join later can read earlier messages.
 - No files. When you search “All channels”, what you type goes to our server.
