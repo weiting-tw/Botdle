@@ -868,8 +868,51 @@ async function threads(b) {
   await press(said(title).locator(".more-btn"));
   const first = $("#msg-menu > *").first();
   check(`${say}: the menu of a message begins with it`, await first.innerText() === "開討論串", await $("#msg-menu").innerText());
+  // The clipboard can't be read in every engine: what the page writes there is taken on its way.
+  const link = `${home}#c=${f.general}&t=${root.id}`;
+  const copies = async (step, button) => {
+    await page.evaluate(() => {
+      document.getElementById("toast").replaceChildren(); window.copied = null;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.copied = text; } } });
+    });
+    await press(button);
+    const told = await until(async () => (await $("#toast").textContent()).includes("討論串連結"));
+    const got = await page.evaluate(() => window.copied);
+    check(`${say}: copied ${step}: the link to the thread, and it says so`, told && got === link, [got, await $("#toast").textContent()]);
+  };
+  await copies("from the menu of a message", $("#msg-menu > *").filter({ hasText: "複製連結" }));
+  check(`${say}: and no thread opens for that`, await pane.isHidden(), page.url());
+  if (!touch) await said(title).hover();
+  await press(said(title).locator(".more-btn"));
   await press(first);
-  check(`${say}: the thread opens with its message, and the address has it`, await opened() && page.url() === `${home}#c=${f.general}&t=${root.id}`, page.url());
+  check(`${say}: the thread opens with its message, and the address has it`, await opened() && page.url() === link, page.url());
+  await copies("above the thread", $("#thread-copy"));
+  const arrived = (p) => until(async () => await p.locator("#thread").isVisible() && await p.locator("#second-messages .msg").filter({ hasText: title }).count() === 1 && p.url() === link, 15000);
+  const tab = await b.context.newPage();
+  await tab.goto(link);
+  check(`${say}: the link in a new tab of who is signed in opens the thread`, await arrived(tab), tab.url());
+  await tab.close();
+
+  // --- the link, by someone who has to sign in first
+  for (const way of ["the code of the mail", "the button of the mail, in a new tab"]) {
+    const o = await open({ width, height, touch, noTick: true });
+    try {
+      await o.page.goto(link);
+      await o.$("#login-form").waitFor();
+      const email = `flows-threads${width}-${run}@example.test`;
+      later(email, 2); // the next mail is not asked for in the same second
+      const sent = await askMail(o, email);
+      let there = o.page;
+      if (way.startsWith("the code")) await enter(o, sent.code);
+      else {
+        there = await o.context.newPage();
+        await there.goto(sent.link);
+        await there.locator("#login-link-go").click();
+      }
+      check(`${say}: signed out, then in with ${way}: in the thread of the link`, await arrived(there), there.url().split("token_hash")[0]);
+      check(`${say}: ${way}: no error in its console`, !o.log.length && !o.strays.length, [...o.log, ...o.strays]);
+    } finally { await o.context.close(); }
+  }
   const at = await pane.boundingBox(), talk = await $("#talk").boundingBox(), reachable = () => $("#channel").evaluate((x) => !x.inert);
   check(`${say}: ${touch ? "over the whole page" : "beside the channel, which can still be written in"}`, touch
     ? at.x === 0 && at.y === 0 && at.width === width && at.height === height && !await reachable()
@@ -917,6 +960,36 @@ async function threads(b) {
   check(`${say}: the message says how many answers it has, none of them new`, await until(async () => /3 則回覆/.test(await row.innerText())) && !/則新/.test(await row.innerText()), await row.innerText());
   await press(row);
   check(`${say}: the row opens it`, await opened() && await shows(under(plain)));
+
+  // --- the page is open already, as an installed app is, and only what is after # changes
+  const follow = (hash) => page.evaluate((to) => { document.getElementById("toast").replaceChildren(); window.stayed = true; location.hash = to; }, hash);
+  await press($("#thread-close")); await closed();
+  await go("lab");
+  await follow(`c=${f.general}&t=${root.id}`);
+  check(`${say}: a link followed with the page open: in its thread, without loading again`, await opened() && page.url() === link && await page.evaluate(() => window.stayed === true), page.url());
+  await press($("#thread-close")); await closed();
+
+  // --- links to what isn't there, or isn't theirs
+  const outsider = await open({ width, height, touch, noTick: true });
+  let notMine;
+  try {
+    const g = await ready(outsider, `flows-threads${width}-other-${run}@example.test`);
+    const [m1] = await api(g.token, "POST", "/rest/v1/messages", { workspace_id: g.ws, channel_id: g.general, sender_kind: "human", sender_user_id: g.uid, body: word("not yours ") });
+    notMine = `c=${g.general}&t=${m1.id}`;
+  } finally { await outsider.context.close(); }
+  const nothing = async (from, hash, wanted, ends = from) => {
+    await go(from);
+    await follow(hash);
+    const got = await until(async () => await $("#toast").textContent());
+    const stays = await until(async () => await pane.isHidden() && page.url() === `${home}#c=${f[ends]}`);
+    check(`${say}: ${wanted[0]}: says so, and #${ends} is open`, got === wanted[1] && stays, [got, page.url()]);
+  };
+  const noChannel = "沒有這個頻道，或你沒有權限打開。", noThread = "沒有這個討論串，或你沒有權限打開。", none = crypto.randomUUID();
+  await nothing("general", notMine, ["a link to another person's channel", noChannel]);
+  await nothing("general", `c=${none}&t=${none}`, ["a link to a channel that isn't there, in the same words", noChannel]);
+  await nothing("lab", `c=${f.general}&t=${none}`, ["a link to a thread that isn't there, from another channel", noThread], "general");
+  await nothing("general", `c=${f.general}&t=${none}`, ["a link to a thread that isn't there, in the open channel", noThread]);
+  await shows(row); await press(row); await opened();
 
   if (touch) { // the page is made lower than the window, as where a browser counts a bar of its own that isn't there
     const ends = () => page.evaluate(() => ["body", "#thread", '#thread [data-part="composer"]'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().bottom)));
@@ -995,6 +1068,10 @@ async function threads(b) {
   check(`${say}: another workspace: no thread is open there`, await named("Second one") && await closed() && !page.url().includes("&t="), page.url());
   await names(); await press($(`#ws-menu [data-key="${f.ws}"]`));
   check(`${say}: and back, the message still has its answers`, await named(here) && await until(async () => /7 則回覆/.test(await row.innerText())), page.url());
+  await names(); await press($("#ws-menu [data-key]").filter({ hasText: "Second one" })); await named("Second one");
+  await follow(`c=${f.general}&t=${root.id}`);
+  check(`${say}: a link followed in another workspace goes back and opens the thread`, await named(here) && await arrived(page), page.url());
+  await press($("#thread-close")); await closed();
   b.leaving = false;
 
   // --- the message is deleted while an answer to it is being written
@@ -1629,7 +1706,7 @@ async function passkeys(b) {
     b.signingOut = b.leaving = false;
   };
   const said = (what, where = "#login-msg") => until(async () => (await text(where)).includes(what));
-  const { uid, lab } = await ready(b, email);
+  const { token, uid, ws, lab } = await ready(b, email);
 
   // --- asked once whether to add one, and one press adds it
   const tip = $("#passkey-tip"), off = () => sql(`select raw_user_meta_data->>'passkey_tip' from auth.users where id = '${uid}'`) === "off";
@@ -1639,6 +1716,7 @@ async function passkeys(b) {
   await press($("#passkey-tip-no"));
   check("passkeys: asked after signing in by mail; not now is kept with the account", !await tip.isVisible() && await until(off));
   sql(`update auth.users set raw_user_meta_data = raw_user_meta_data - 'passkey_tip' where id = '${uid}'`);
+  const [start] = await api(token, "POST", "/rest/v1/messages", { workspace_id: ws, channel_id: lab, sender_kind: "human", sender_user_id: uid, body: word("by passkey ") });
   await signOut(); later(email, 5); await signIn(b, email); await tip.waitFor();
   await touching(async () => { await press($("#passkey-tip-go")); await until(async () => !await tip.isVisible()); });
   check("passkeys: one press there adds it, without a code, and it is not asked again", inAuth() === "1" && await holds() === 1 && !await $("#confirm-sheet").isVisible() && await until(off), [inAuth(), await holds()]);
@@ -1666,10 +1744,12 @@ async function passkeys(b) {
   await touching(async () => { await press($("#login-passkey")); await said("沒有用 passkey 登入"); }, false);
   check("passkeys: refused by the device: says so, and nobody is signed in", (await text("#login-msg")).includes("用信登入") && await $("#login").isVisible(), await text("#login-msg"));
   await shots("login-stopped");
-  b.leaving = true; await page.goto("about:blank"); await page.goto(`${there}#c=${lab}`); await $("#login-passkey").waitFor(); b.leaving = false;
+  const linked = `${there}#c=${lab}&t=${start.id}`;
+  b.leaving = true; await page.goto("about:blank"); await page.goto(linked); await $("#login-passkey").waitFor(); b.leaving = false;
   await suggesting();
   await touching(async () => { await press($("#login-passkey")); await signedIn(b); });
-  check("passkeys: signed in with it, in the channel of the link", page.url() === `${there}#c=${lab}` && (await text("#channel-title")).includes("lab"), page.url());
+  check("passkeys: signed in with it, in the thread of the link", await until(async () => await $("#second-messages .msg").filter({ hasText: word("by passkey ") }).count() === 1) && page.url() === linked && (await text("#channel-title")).includes("lab"), page.url());
+  await press($("#thread-close"));
   check("passkeys: no other account was made", sql(`select count(*) from auth.users where email = '${email}'`) === "1" && sql(`select count(*) from auth.sessions s join auth.mfa_amr_claims c on c.session_id = s.id where s.user_id = '${uid}' and c.authentication_method = 'passkey'`) === "1");
 
   // --- another one, long after the mail: a code first, then it goes on by itself
