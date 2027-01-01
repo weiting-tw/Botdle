@@ -50,6 +50,7 @@ for (const [what, text] of [["a question", "Shall I go on?"], ["what it waits fo
   same(`${what} stays`, folded(long([7, text])), [first, null, text, null, P(11)]);
 same("a call to someone else doesn't", folded(long([7, "\u{100000} look here"])), [first, null, P(11)]);
 same("a label stays with what comes under it", folded(long([7, "錯誤："], [8, "disk full"])), [first, null, "錯誤：\n\ndisk full", null, P(11)]);
+same("a heading stays with the list under it that has to", folded(long([7, "## Left to do"], [8, "- one\n- 請確認這一項"])), [first, null, "## Left to do\n\n- one\n- 請確認這一項", null, P(11)]);
 const table = `| a | b |\n|---|---|\n${Array.from({ length: 9 }, (_, i) => `| ${i} | x |`).join("\n")}`;
 same("a table is shown whole or not at all", folded(`${P(1)}\n\n${table}\n\n${P(2)}`), [P(1), null, P(2)]);
 check("the same text gives the same answer, not worked out again", folded(long()) === folded(long()));
