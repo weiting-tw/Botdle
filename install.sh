@@ -35,7 +35,8 @@ BIN="${BOTDLE_BIN:-$HOME/.local/bin}"
 
 # Chinese or English: what the locale says. On a Mac without one, the first of its
 # languages that is one of the two (perl ends `defaults` should it hang).
-LOC="${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}"
+# LC_ALL=C.UTF-8 is there for the encoding: the language is what the others say.
+case "${LC_ALL:-}" in C.*) LOC="${LC_MESSAGES:-${LANG:-C}}" ;; *) LOC="${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}" ;; esac
 SPEAKS="$LOC"
 case "${LOC%%.*}" in C|POSIX)
   [ "$(uname -s)" != Darwin ] || SPEAKS="$({ perl -e 'alarm 2; exec @ARGV' defaults read -g AppleLanguages |
@@ -44,9 +45,9 @@ esac
 case "$SPEAKS" in zh*|yue*|cmn*) ZH=1 ;; *) ZH=0 ;; esac
 # What is started without a locale, by a service or cron, keeps the one that decided here.
 # LC_MESSAGES, as LANG would also change how the bot reads and writes text.
-KEEP=""; case "$LOC" in C|*[!A-Za-z0-9_.@-]*) ;; *) KEEP="$LOC" ;; esac
+KEEP=""; case "$LOC" in C|C.*|POSIX|*[!A-Za-z0-9_.@-]*) ;; *) KEEP="$LOC" ;; esac
 SH_LOC=""; [ -z "$KEEP" ] || SH_LOC="
-[ -n \"\${LC_ALL:-}\${LC_MESSAGES:-}\${LANG:-}\" ] || export LC_MESSAGES=$KEEP"
+case \"\${LC_ALL:-\${LC_MESSAGES:-\${LANG:-C}}}\" in C|C.*|POSIX) export LC_MESSAGES=$KEEP ;; esac"
 # Every text is given twice: English, then Chinese on a line of its own.
 pick() { if [ "$ZH" = 1 ] && [ $# -gt 1 ]; then shift; fi; printf '%s' "$1"; }
 say() { pick "$@"; echo; }
