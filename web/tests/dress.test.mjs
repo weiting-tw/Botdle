@@ -77,7 +77,7 @@ const li = (id) => [...d.querySelectorAll("#messages li")].find((x) => x.dataset
 const who = (id) => li(id)?.querySelector(".msg-head .who")?.textContent, letter = (id) => li(id)?.querySelector(".avatar .person")?.textContent;
 const settle = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400); };
 const submit = async (f) => { f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait(400); };
-const sheet = $("bot-body"), form = () => sheet.querySelector("form"), pen = () => sheet.querySelector("button.dress-open");
+const sheet = $("bot-body"), form = () => sheet.querySelector("form.dress"), pen = () => sheet.querySelector("button.dress-open");
 const openBot = (handle) => { $("bot-sheet").open = false; [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`)).click(); };
 
 const F = await import(path.join(tmp, "faces.js"));

@@ -274,7 +274,8 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   [...T.$("bots").querySelectorAll("button")][0].click(); await until(() => T.$("bot-body").textContent);
   check("a bot's sheet: no revoking or deleting; it says whom the bot listens to", !T.$("bot-body").querySelector(".manage") && /listens only to Ann/.test(T.$("bot-body").textContent) && !T.$("bot-body").querySelector("input.audience"), T.$("bot-body").textContent);
   T.$("bot-sheet").close(); T.$("channel-gear").click(); await wait(); T.$("channel-bots").querySelector("button[data-row]").click();
-  check("a channel's settings: nothing to press that the database refuses", !T.$("channel-bot").hidden && T.$("channel-bot").textContent && !T.$("channel-panel").querySelector(".remove-bot, .add-bot, .stepper"), T.$("channel-panel").textContent);
+  await until(() => T.$("bot-body").textContent);
+  check("a channel's settings, and the window of a bot in it: nothing to press that the database refuses", T.$("bot-sheet").open && T.$("bot-body").textContent && ![T.$("channel-panel"), T.$("bot-body")].some((x) => x.querySelector(".remove-bot, .add-bot, .add-seat, .duty-form, .stepper")), T.$("bot-body").textContent); T.$("bot-sheet").close();
   T.$("channel-sheet").close(); T.$("ws-open").click(); await until(() => T.$("ws-people"));
   T.$("ws-open").click();
   check("a member's page of the name is not empty: the name to read, and where to switch", T.$("ws-shown")?.textContent === "Ann's lab" && /Workspace name/.test(T.$("ws-body").textContent) && /use the workspace menu/.test(T.$("ws-body").textContent) && !!T.$("ws-body").querySelector("button.to-spaces") && !T.$("ws-body").querySelector("input, form"), T.$("ws-body").textContent);
