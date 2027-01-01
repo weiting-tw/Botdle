@@ -2,97 +2,64 @@
 // what Botdle enforces and what is only stated. web/app.js with a mocked
 // Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node bot-permissions.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-may-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 // jsdom has no dialogs that open.
 w.HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute("open", ""); };
 w.HTMLDialogElement.prototype.close ??= function () { this.removeAttribute("open"); this.dispatchEvent(new w.Event("close")); };
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9";
 const agent = (id, handle, created_by) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by });
+const seat = (id, agent_id, channel_id) => ({ id, workspace_id: WS, kind: "agent", user_id: null, agent_id, channel_id, permission: "task" });
+const workspace = { id: WS, name: "W", owner_id: BOSS };
+const block = (agent_id, layer, channel_id = null, action = "wake_bots", mode = "off") => ({ workspace_id: workspace.id, agent_id, layer, action, channel_id, mode });
 const T = {
   workspaces: [{ id: WS, name: "W", owner_id: BOSS }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "mine", ME), agent("a2", "jobs", BOSS), agent("a3", "orphan", "gone")],
-  connectors: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
-  message_state_log: [{ id: 1, message_id: "t1", state: "failed", reason_code: "bot_permission", detail: { agent_id: "a2", not_woken: true, denied_by: "workspace" }, at: iso(4) }],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1" }],
+  connectors: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], channel_briefs: [],
+  message_state_log: [{ id: 1, channel_id: "ch1", message_id: "t1", state: "failed", reason_code: "bot_permission", detail: { agent_id: "a2", not_woken: true, denied_by: "workspace" }, at: iso(4) }],
+  channel_members: [seat("m1", "a1", "ch1"), seat("m2", "a2", "ch1")],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }],
-  bot_permission_blocks: [{ agent_id: "a1", layer: "workspace", action: "wake_bots", channel_id: null }],
-  messages: [{ id: "t1", channel_id: "ch1", sender_kind: "agent", sender_agent_id: "a1", type: "text", body: "@jobs 幫忙", mentioned_agent_ids: ["a2"], created_at: iso(5), hop: 0 }],
+  bot_permission_blocks: [block("a1", "workspace")],
+  messages: [{ id: "t1", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: "@jobs 幫忙", mentioned_agent_ids: ["a2"], created_at: iso(5), hop: 0 }],
 };
-const hubCalls = [], reads = []; let hubError = null, owner = BOSS, home = WS, held = null; // held: what lets go of each answer about the permissions, while they are kept back
-function from(t) {
-  reads.push(t);
-  const eq = [];
-  const answer = async () => {
-    const data = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    if (held && t === "bot_permission_blocks") await new Promise((go) => held.push(go));
-    return { data, error: null };
-  };
-  const q = { then: (ok, no) => answer().then(ok, no) };
-  for (const m of ["order", "limit", "gte", "is", "in", "select"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }),
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: (name) => { // sub: the live connection of the open channel, not the one of the work list
-    const it = { on: () => it, subscribe: (status) => { if (!name.startsWith("botdle-work-")) sub = { status }; return it; } };
-    return it;
+const hubCalls = [], reads = [];
+let hubError = null;
+let unreadable = false, held = null; // of the permissions. held: what lets go of each answer about them, while they are kept back
+const db = supabase(T, {
+  read: async ({ table }) => {
+    reads.push(table);
+    if (table !== "bot_permission_blocks") return;
+    if (unreadable) return { error: { message: "unreadable" } };
+    if (held) await new Promise((go) => held.push(go));
   },
-  removeChannel: () => {}, realtime: { setAuth: async () => {} },
-}) };
-globalThis.fetch = async (url, opts) => {
-  const p = url.split("/functions/v1/api")[1];
-  if (!p) return { ok: false };
-  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: home, name: "W", owner_id: owner } }) };
-  const b = JSON.parse(opts.body);
+  rpc: (fn, args) => ({ ...opening({ ...workspace, role: T.workspace_members[0].role }, ME), ...NO_WORK, ...aboutChannel(T, workspace.owner_id, args) })[fn],
+});
+const live = () => db.channels.findLast((c) => !c.name.startsWith("botdle-work-")); // the live connection of the open channel, not the one of the work list
+globalThis.fetch = hub(workspace, (p, b) => {
+  if (p === "/owner/bootstrap") return;
   hubCalls.push([p, b]);
-  if (hubError) return { ok: false, status: 403, json: async () => ({ message: hubError }) };
+  if (hubError) return [403, { message: hubError }];
   if (b.mode) { // of create_channels: no row is "ask"
     const agent_id = p.split("/")[3];
     T.bot_permission_blocks = T.bot_permission_blocks.filter((x) => !(x.agent_id === agent_id && x.layer === b.layer && x.action === b.action))
-      .concat(b.mode === "ask" ? [] : [{ agent_id, layer: b.layer, action: b.action, channel_id: null, mode: b.mode, set_by: ME }]);
-    return { ok: true, json: async () => ({}) };
+      .concat(b.mode === "ask" ? [] : [{ ...block(agent_id, b.layer, null, b.action, b.mode), set_by: ME }]);
+    return {};
   }
-  const row = { agent_id: p.split("/")[3], layer: b.layer, action: b.action, channel_id: b.channel_id ?? null };
+  const row = block(p.split("/")[3], b.layer, b.channel_id ?? null, b.action);
   T.bot_permission_blocks = T.bot_permission_blocks.filter((x) => JSON.stringify(x) !== JSON.stringify(row)).concat(b.allowed ? [] : [row]);
-  return { ok: true, json: async () => ({}) };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+  return {};
+});
+await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const box = (agent, layer, action, channel = "") => d.querySelector(`[data-guard="${agent} ${layer} ${channel} ${action}"]`);
 const set = async (b, on) => { if (!b) return; b.checked = on; b.dispatchEvent(new w.Event("change")); await wait(); };
 const bot = async (name) => { $("bot-sheet").close(); [...d.querySelectorAll("#bots button")].find((b) => b.textContent.includes("@" + name))?.click(); await wait(); };
 
-authCb("SIGNED_IN", { user: { id: ME, email: "me@example.test" }, access_token: "t" });
+db.auth.tell("SIGNED_IN", { user: { id: ME, email: "me@example.test" }, access_token: "t" });
 await wait(600);
 check("a mention that was not allowed says so", $("messages").textContent.includes("沒有叫醒其他 bot 的權限"), $("messages").textContent.slice(0, 300));
 const asks = () => reads.filter((t) => t === "bot_permission_blocks").length, under = () => $("messages").textContent;
@@ -100,7 +67,7 @@ check("it says who turned it off, and whom to ask", under().includes("是工作�
 T.message_state_log = [{ ...T.message_state_log[0], id: T.message_state_log[0].id + 1 }]; // a new note, so it is drawn again
 w.dispatchEvent(new w.Event("focus")); await wait(400);
 check("to tell one channel from all, what is set is read once", asks() === 1, asks());
-T.bot_permission_blocks = [{ agent_id: "a1", layer: "workspace", channel_id: "ch1", action: "wake_bots" }];
+T.bot_permission_blocks = [block("a1", "workspace", "ch1")];
 T.message_state_log = [{ ...T.message_state_log[0], id: T.message_state_log[0].id + 1, at: iso(-3600) }]; // the hub's clock is ahead
 w.dispatchEvent(new w.Event("focus")); await wait(400);
 check("a message that failed since: read again, once, and says what is set now", asks() === 2 && under().includes("請工作區管理者在發訊息那個 bot 的頁面，打開這個頻道的權限"), [asks(), under()]);
@@ -146,7 +113,7 @@ check("the first page counts them", $("room-bots").textContent.includes("1 個 b
   const jobs = T.agents.find((a) => a.id === "a2"), said = async () => { w.dispatchEvent(new w.Event("focus")); await wait(400); return $("room-bots").textContent; };
   jobs.plan_pause = "rate"; let now = await said(); check("and one that the plan stopped", now.includes("2 個 bot 有事情不能做"), now);
   jobs.plan_pause = null; now = await said(); check("not any more once it goes on", now.includes("1 個 bot 有事情不能做"), now);
-  T.connectors.push({ id: "away", agent_id: "a2", status: "offline", capabilities: ["mcp"], last_poll_at: new Date().toISOString(), away_since: new Date().toISOString() });
+  T.connectors.push({ id: "away", workspace_id: WS, agent_id: "a2", status: "offline", capabilities: ["mcp"], last_poll_at: new Date().toISOString(), away_since: new Date().toISOString() });
   now = await said(); check("and one that is used elsewhere", now.includes("2 個 bot 有事情不能做"), now);
   T.connectors.at(-1).away_since = null; now = await said(); check("and not once it is back", now.includes("1 個 bot 有事情不能做"), now);
 }
@@ -157,7 +124,7 @@ check("one that is set but stopped elsewhere keeps its tick, in grey, and says s
 check("one that works says nothing of the kind", idle("attach_files").checked && !idle("attach_files").matches(".idle") && !idle("attach_files").closest("label").textContent.includes("沒有作用"));
 check("and that no setting was changed", row("ch1").textContent.includes("沒有被改掉"), row("ch1").textContent);
 $("bot-sheet").close(); await wait(); check("closed: back in the list, on its line", $("channel-sheet").open && d.activeElement === line("a1") && !$("channel-bots").hidden, d.activeElement?.outerHTML.slice(0, 120));
-T.channel_members.push({ id: "m3", kind: "agent", agent_id: "a2", channel_id: "ch2" });
+T.channel_members.push(seat("m3", "a2", "ch2"));
 line("a2").click(); await wait(); $("bot-tab-rights").click(); more().open = true;
 check("the other channels it is in are there too, folded", [...each().querySelectorAll("details")].map((x) => `${x.dataset.row} ${x.open}`).join() === "ch1 true,ch2 false", each().innerHTML);
 row("ch1").open = false; row("ch2").open = true;
@@ -170,9 +137,9 @@ check("the switch is off and not called without effect, and its lines say it", !
 const off = (action) => box("a2", "workspace", action, "ch1").closest("label").textContent;
 check("and it says who turned it off here", off("attach_files").includes("工作區管理者在這個頻道關掉了") && !off("wake_bots").includes("關掉"), row("ch1").textContent);
 const only = T.bot_permission_blocks, reopen = async (more) => { T.bot_permission_blocks = [...only, ...more]; $("bot-sheet").close(); $("channel-sheet").close(); $("channel-gear").click(); await wait(); line("a2").click(); await wait(); $("bot-tab-rights").click(); };
-await reopen([{ agent_id: "a2", layer: "bot_owner", channel_id: null, action: "attach_files" }]);
+await reopen([block("a2", "bot_owner", null, "attach_files")]);
 check("and when its owner did as well: both", off("attach_files").includes("bot 的主人和工作區管理者都關掉了"), off("attach_files"));
-await reopen([{ agent_id: "a2", layer: "bot_owner", channel_id: null, action: "wake_bots" }, { agent_id: "a2", layer: "workspace", channel_id: null, action: "wake_bots" }]);
+await reopen([block("a2", "bot_owner"), block("a2", "workspace")]);
 check("both sides in every channel: both too", off("wake_bots").includes("都關掉了"), off("wake_bots"));
 T.bot_permission_blocks = only;
 $("bot-sheet").close();
@@ -192,7 +159,6 @@ const failed = async (denied_by, blocks, sender = "a1", more = {}) => {
   await bot(sender === "a1" ? "mine" : "jobs"); $("bot-sheet").close(); // reads what is set again
   w.dispatchEvent(new w.Event("focus")); await wait(400); return $("messages").textContent;
 };
-const block = (agent_id, layer, channel_id = null) => ({ agent_id, layer, action: "wake_bots", channel_id }); // as the hub above keeps them
 let said = await failed("workspace", [block("a1", "workspace", "ch1")]);
 check("turned off for this channel only: says where to turn it on", said.includes("是工作區管理者關掉的") && said.includes("到發訊息那個 bot 的頁面，打開這個頻道的權限"), said);
 said = await failed("workspace", [block("a1", "workspace", "ch1"), block("a1", "workspace")]);
@@ -225,10 +191,10 @@ check("people only: says who set it", said.includes("工作區擁有者把這個
 said = await failed(null, [], "a1", { reason_code: "channel_paused" });
 check("a paused channel: says who can resume it", said.includes("由工作區的擁有者或管理員恢復頻道後再試"), said);
 
-owner = ME; T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "owner" }];
+workspace.owner_id = ME; T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "owner" }];
 T.message_state_log = [{ ...T.message_state_log[0], reason_code: "bot_permission", detail: { agent_id: "a2", not_woken: true, denied_by: "workspace" } }];
 const readBefore = asks();
-authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
+db.auth.tell("SIGNED_OUT", null); await wait(); db.auth.tell("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
 check("what was read is gone with the person who signed out: the next one reads it again", asks() === readBefore + 1, [readBefore, asks()]);
 await bot("orphan");
 check("a bot whose person has left is the workspace owner's", box("a3", "bot_owner", "wake_bots")?.disabled === false);
@@ -255,24 +221,24 @@ check("a refusal puts the choice back", rule("workspace").value === "off" && $("
 $("bot-sheet").close(); $("channel-gear").click(); await wait();
 check("it is not for one channel: its settings have no such switch", !d.querySelector('#channel-panel [data-guard*="create_channels"]') && !d.querySelector("#channel-panel").textContent.includes("建立頻道"));
 $("channel-sheet").close();
-T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }]; T.workspaces[0].owner_id = owner = BOSS;
-authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
+T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }]; T.workspaces[0].owner_id = workspace.owner_id = BOSS;
+db.auth.tell("SIGNED_OUT", null); await wait(); db.auth.tell("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
 await bot("mine");
 check("a member with a bot chooses for the bot's side only", rule("bot_owner").disabled === false && rule("workspace").disabled === true);
 await bot("jobs");
 check("and for someone else's bot nothing", box("a2", "bot_owner", "create_channels").disabled && box("a2", "workspace", "create_channels").disabled);
-$("bot-sheet").close(); T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "owner" }]; T.workspaces[0].owner_id = owner = ME;
-authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
+$("bot-sheet").close(); T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "owner" }]; T.workspaces[0].owner_id = workspace.owner_id = ME;
+db.auth.tell("SIGNED_OUT", null); await wait(); db.auth.tell("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
 
-const kept = T.bot_permission_blocks; T.bot_permission_blocks = null;
+unreadable = true;
 await bot("mine");
 check("when it can't be read, the page says so where the boxes would be", !d.querySelector("#bot-body [data-guard]") && text().includes("讀不到 bot 能做的事") && $("bot-page-link").lastElementChild.textContent.includes("刪除這個 bot") && $("bot-page-state").textContent.includes("讀不到 bot 能做的事") && $("bot-page-rights").textContent.includes("讀不到 bot 能做的事"), text());
 $("bot-sheet").close();
 check("nor does a failed message say who can allow it now", under().includes("是工作區管理者關掉的") && under().includes("或在發訊息那個 bot 的頁面打開"), under());
-T.bot_permission_blocks = [block("a1", "workspace")]; let before = asks();
-sub.status("CHANNEL_ERROR"); sub.status("SUBSCRIBED"); await wait(400);
+unreadable = false; T.bot_permission_blocks = [block("a1", "workspace")]; let before = asks();
+live().status("CHANNEL_ERROR"); live().status("SUBSCRIBED"); await wait(400);
 check("connected again: it is read once more", asks() === before + 1 && under().includes("或到發訊息那個 bot 的頁面打開"), [asks() - before, under()]);
-sub.status("CHANNEL_ERROR"); sub.status("SUBSCRIBED"); await wait(400);
+live().status("CHANNEL_ERROR"); live().status("SUBSCRIBED"); await wait(400);
 check("and not after that, as it was read", asks() === before + 1, asks() - before);
 
 // Answers that come late.
@@ -284,10 +250,10 @@ check("asked twice, the first answer comes last: the later question counts", und
 // Out, and into another workspace, where this is set, with a question about the one before still on its way.
 const moveTo = async (id, blocks, between = () => {}) => {
   held = []; await bot("mine"); $("bot-sheet").close(); const [there] = held; held = null;
-  authCb("SIGNED_OUT", null); await wait(); await between(there);
-  home = id; for (const rows of Object.values(T)) for (const r of rows) if (r.workspace_id) r.workspace_id = home;
-  T.workspaces = [{ id: home, name: "W2", owner_id: ME }]; T.bot_permission_blocks = blocks;
-  authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600); return there;
+  db.auth.tell("SIGNED_OUT", null); await wait(); await between(there);
+  workspace.id = id; T.workspaces = [{ id, name: "W2", owner_id: ME }]; T.bot_permission_blocks = blocks;
+  for (const rows of Object.values(T)) for (const r of rows) if (r.workspace_id) r.workspace_id = id;
+  db.auth.tell("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600); return there;
 };
 const there = await moveTo("ws2", [block("a1", "bot_owner"), block("a1", "workspace")]), here = under();
 there(); await wait();
@@ -309,9 +275,8 @@ check("failed since it was read: not called allowed while that is read again, on
 held.splice(0).forEach((go) => go()); await wait();
 check("and then both say whom to ask", under().split("或到發訊息那個 bot 的頁面打開").length === 3, under());
 await bot("mine"); $("bot-sheet").close(); before = held.length;
-sub.status("CHANNEL_ERROR"); sub.status("SUBSCRIBED"); await wait(400);
+live().status("CHANNEL_ERROR"); live().status("SUBSCRIBED"); await wait(400);
 check("connected again while it is on its way: asked again, as that one may be lost", before === 1 && held.length === 2, [before, held.length]);
 held.forEach((go) => go()); held = null; await wait();
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

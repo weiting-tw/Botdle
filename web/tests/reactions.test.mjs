@@ -44,7 +44,9 @@ const db = supabase(T, {
       T[table].push({ ...given(row.message_id, row.emoji, row.user_id, 0), channel_id: T.messages.find((m) => m.id === row.message_id).channel_id });
     } else { writes.push(["delete"]); T[table] = T[table].filter((r) => !(r.user_id === U && rows.includes(r))); }
   },
-});
+}), { channel } = db;
+const joined = []; // every live connection, also one that the page has left
+db.channel = (name) => { const c = channel(name); joined.push(c); return c; };
 let owner = U, hubRefuses = null, hubSlow = 0; // for approval requests
 const decisions = [];
 globalThis.fetch = hub({ id: WS, name: "W", get owner_id() { return owner; } }, async (at, body) => {
@@ -133,7 +135,7 @@ check("and again leaves theirs", chips("r1")[0] === "👍成員、@orca" && T.me
 // ---- live, and going wrong ----
 const rowQ = li("q1"), rowR = li("r1");
 T.message_reactions.push(given("q1", "🎉", "a2", 0));
-check("nothing subscribes to the new table", !db.channels.some((c) => c.heard.some(([f]) => f.table === "message_reactions")));
+check("nothing subscribes to the new table", joined.length && !joined.some((c) => c.heard.some(([f]) => f.table === "message_reactions")));
 db.tell("messages", { eventType: "UPDATE", new: { id: "q1" } }); await wait(400);
 check("one from elsewhere shows when its message changes", chips("q1").join() === "👀@orca,👌@orca,🎉@muse", chips("q1").join());
 check("only its row is drawn again, the others stay as they are", li("q1") !== rowQ && li("r1") === rowR);

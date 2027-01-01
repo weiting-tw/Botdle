@@ -21,7 +21,7 @@ const T = {
 const reads = [], delays = []; let failing = false;
 const db = supabase(T, {
   read: async ({ table: t, by }) => {
-    reads.push({ t, ids: by.id });
+    reads.push({ t, ids: by.id?.in ?? by.id?.eq });
     const fail = failing;
     if (t === "messages" && delays.length) await wait(delays.shift());
     return fail ? { error: new Error("Failed to fetch") } : null;

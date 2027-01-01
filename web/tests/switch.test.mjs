@@ -24,7 +24,7 @@ const db = supabase(T, {
   rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK }[fn]),
   read: async ({ table, by }) => {
     asked++;
-    const fail = typeof failing === "function" ? failing(table) : failing, ms = slow(table, by.channel_id);
+    const fail = typeof failing === "function" ? failing(table) : failing, ms = slow(table, by.channel_id?.eq);
     if (ms) await wait(ms);
     return fail ? { error: new Error("Failed to fetch") } : null;
   },

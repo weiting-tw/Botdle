@@ -2,25 +2,15 @@
 // Supabase client, hub API and release file.
 //   cd web/tests && npm install jsdom@25 && node connector-update.test.mjs
 // It runs itself once more with the release file unreadable.
-import { JSDOM } from "jsdom";
 import { spawnSync } from "child_process";
-import fs from "fs";
 import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 const NO_RELEASE = !!process.env.NO_RELEASE;
-const self = fileURLToPath(import.meta.url);
-const dir = path.join(path.dirname(self), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-update-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+const w = openWindow(), { check, done } = checks();
 const realNow = Date.now;
 let ahead = 0;
 Date.now = () => realNow() + ahead;
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9";
 const RELEASE = "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed";
@@ -31,7 +21,7 @@ function bot(handle, capabilities, { version = "0.9.0", channels = ["ch1"], offl
   agents.push({ id, handle, display_name: handle, workspace_id: WS, created_by: owner, duty: null });
   connectors.push({ id: `k-${handle}`, agent_id: id, workspace_id: WS, mode: "polling", status: offline ? "offline" : "connected", self_status: "idle", capabilities,
     version: `botdle-py/${version}`, paired_at: "2026-03-05T04:00:00Z", last_poll_at: iso(5), last_heartbeat_at: iso(5), observed_poll_interval_seconds: 10 });
-  for (const ch of channels) members.push({ id: `m-${handle}-${ch}`, workspace_id: WS, kind: "agent", agent_id: id, channel_id: ch });
+  for (const ch of channels) members.push({ id: `m-${handle}-${ch}`, workspace_id: WS, kind: "agent", user_id: null, agent_id: id, channel_id: ch, permission: "task" });
 }
 const NEW = (...x) => ["os:macos", "update_command", ...x];
 bot("auto", NEW("auto_update"));
@@ -84,57 +74,35 @@ for (const h of ["slow", "quick", "unread", "keys"]) bot(h, NEW("update_failed::
 
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "lab", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "ops", workspace_id: WS, hop_limit: 10 }, { id: "ch9", name: "frozen", workspace_id: WS, hop_limit: 10, paused_at: "2026-01-01T00:00:00Z" }, { id: "ch8", name: "attic", workspace_id: WS, hop_limit: 10, archived_at: "2026-01-01T00:00:00Z" }],
-  agents, connectors, channel_members: members, messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
+  agents, connectors, channel_members: members, messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], workspaces: [], message_reactions: [], bot_permission_blocks: [],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }],
-  agent_permission_blocks: [],
 };
 const inserts = [], fetched = [];
 let insertError = null;
-function from(t) {
-  const eq = [];
-  const q = { then: (ok, no) => {
-    const rows = structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    const slow = t === "channel_members" && globalThis.__slow?.(Object.fromEntries(eq));
-    if (slow === "fail") return Promise.resolve({ data: null, error: { message: "Failed to fetch" } }).then(ok, no);
-    return (slow ? wait(slow) : Promise.resolve()).then(() => ({ data: rows, error: null })).then(ok, no);
-  } };
-  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  q.insert = async (row) => { if (insertError) return { error: { message: insertError } }; inserts.push([t, row]); return { error: null }; };
-  return q;
-}
-let authCb, sub, releaseGone = NO_RELEASE;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
-  removeChannel: () => {},
-}) };
+let releaseGone = NO_RELEASE;
+const db = supabase(T, {
+  read: async ({ table, by }) => {
+    const slow = table === "channel_members" && globalThis.__slow?.(by);
+    if (slow === "fail") return { error: { message: "Failed to fetch" } };
+    if (slow) await wait(slow);
+  },
+  write: ({ table, row }) => { if (insertError) return { error: { message: insertError } }; inserts.push([table, row]); },
+  rpc: (fn, args) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: BOSS }, ME), ...NO_WORK, ...aboutChannel(T, BOSS, args) }[fn],
+});
+const ours = hub({ id: WS, name: "W", owner_id: BOSS });
 globalThis.fetch = async (url) => {
   fetched.push(url);
   if (url === MAIN) return new Response('VERSION = "botdle-py/0.11.0"\n');
   if (url === RELEASE) return releaseGone ? new Response("no", { status: 404 })
     : new Response('-----BEGIN SSH SIGNATURE-----\nabc\n-----END SSH SIGNATURE-----\n#!/usr/bin/env python3\nVERSION = "botdle-py/0.10.0"\n');
-  if (url.endsWith("/owner/bootstrap")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
-  return { ok: true, json: async () => ({}) };
+  return ours(url);
 };
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+const app = await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
-await wait(); sub.status("SUBSCRIBED"); await wait();
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+const live = async (ms = 400) => { db.channels.at(-1).status("SUBSCRIBED"); await wait(ms); }; // the live connection is there again: all is read anew
+await wait(); await live(250);
 
 const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.querySelector("b").textContent === h);
 const open = async (h) => { $("bot-sheet").open = false; row(h).click(); await wait(60); return $("bot-body"); };
@@ -161,7 +129,7 @@ if (NO_RELEASE) {
   check("a failed download with no version: nothing for a connector already at main", !pill("dl404") && !block(), text());
   await open("behind404");
   check("and still shown for one behind main, without claiming main's number", pill("behind404") && text().includes("有新版") && !text().includes("有新版 0"), text());
-  const reads = () => fetched.filter((u) => u === RELEASE).length, reread = async () => { sub.status("SUBSCRIBED"); await wait(400); };
+  const reads = () => fetched.filter((u) => u === RELEASE).length, reread = () => live();
   for (const h of ["off", "connect", "elsewhere"]) {
     await open(h);
     check(`release unreadable: ${h} updates from the release, so nothing is claimed`, !pill(h) && !block(), text());
@@ -173,8 +141,7 @@ if (NO_RELEASE) {
   ahead = 11 * 60000; await reread(); await reread();
   await open("crash");
   check("but once more after ten minutes", reads() === 2 && text().includes("有新版 0.10.0"), `${reads()} ${text()}`);
-  console.log(`${results.filter(Boolean).length}/${results.length} passed (no release)`);
-  process.exit(results.every(Boolean) ? 0 : 1);
+  done();
 }
 
 // --- layer 1: it updates itself
@@ -280,9 +247,9 @@ await open("tool");
 await open("start");
 check("before asking, doing it yourself is folded", folded() && mine().querySelector("summary").textContent === "不想等？自己更新" && !mine().open);
 mine().open = true;
-globalThis.__tick(); T.agents[0].display_name = "auto2"; sub.status("SUBSCRIBED"); await wait(400);
+app.tick(); T.agents[0].display_name = "auto2"; await live();
 check("opened, it stays open when the page draws again", folded() && mine().open, text());
-T.agents[0].display_name = "auto"; sub.status("SUBSCRIBED"); await wait(400);
+T.agents[0].display_name = "auto"; await live();
 await open("old");
 check("which machine it is", text().includes("接上 @old 的那台電腦") && text().includes("3/5"), text());
 await open("write");
@@ -290,7 +257,7 @@ check("which machine, by its system", text().includes("那台 Mac"), text());
 check("asked but not yet ten minutes: still folded, and no second press", folded() && !text().includes("還沒更新") && !askBtn(), text());
 ahead = 11 * 60000;
 for (const c of connectors) if (c.status === "connected") c.last_poll_at = c.last_heartbeat_at = iso(5);
-globalThis.__tick(); await wait(500);
+app.tick(); await wait(500);
 const notTaken = () => text().includes("有些 bot 不接受") && text().includes("安全做法");
 const failedThere = () => text().includes("它還沒更新成功，原因看它在 #general 的回覆") && text().includes("也可以在它的電腦上處理") && !text().includes("有些 bot");
 check("ten minutes later it says so by itself: after /update, the reason is in its reply", !folded() && failedThere() && codes().join("|") === UPDATE && text().includes("沒在忙的話"), text() + codes());
@@ -314,16 +281,16 @@ check("in no channel: straight to doing it yourself", !askBtn() && !folded() && 
 await open("theirs");
 check("someone else's bot: a member is told to ask its owner, with no command", !askBtn() && text().includes("有新版") && text().includes("請它的主人更新")
   && !codes().length && !mine() && !text().includes("它的電腦上"), text());
-T.workspace_members[0].role = "admin"; globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400);
+T.workspace_members[0].role = "admin"; app.tick(); await live();
 await open("theirs");
 check("an admin gets it", !!askBtn(), text());
-const listens = (audience) => { for (const x of agents) x.audience = audience; sub.status("SUBSCRIBED"); return wait(400); };
+const listens = (audience) => { for (const x of agents) x.audience = audience; return live(); };
 await listens("owner");
 check("... not when the bot listens only to its owner, who is someone else", !askBtn() && text().includes("請它的主人更新"), text());
 await listens("members");
 check("... and again when it listens to the members", !!askBtn(), text());
 await listens(undefined);
-T.workspace_members[0].role = "member"; sub.status("SUBSCRIBED"); await wait(400);
+T.workspace_members[0].role = "member"; await live();
 
 // --- a bad signature: nothing to install, nothing to ask
 await open("sig");
@@ -364,7 +331,7 @@ await open("start");
 check("the log help says where a foreground run shows it", text().includes("直接開在終端機視窗裡") && text().includes("終端機"), text());
 await open("tool");
 { const more = () => block().querySelector(".learn-more"), closed = !more().open, was = more();
-  more().open = true; globalThis.__tick(); T.agents[0].display_name = "auto3"; sub.status("SUBSCRIBED"); await wait(400);
+  more().open = true; app.tick(); T.agents[0].display_name = "auto3"; await live();
   check("the usual reason for no tool is an old ssh-keygen: one press further, and it stays open when the page draws again", closed && more() !== was && more().open && more().textContent.includes("OpenSSH 8.2"), text()); }
 
 // --- slow and failed reads of where the bot is
@@ -388,9 +355,9 @@ check("sent: the keyboard is on the line saying so", inBlock() && at().textConte
 await open("keys"); insertError = "boom"; askBtn().focus(); askBtn().click(); await wait(80);
 check("refused: back on the button", inBlock() && at() === askBtn(), at().tagName);
 insertError = null;
-block()?.querySelector("summary")?.focus(); T.agents[0].display_name = "auto3"; sub.status("SUBSCRIBED"); await wait(400);
+block()?.querySelector("summary")?.focus(); T.agents[0].display_name = "auto3"; await live();
 check("a redraw leaves it on the fold's title", inBlock() && at().tagName === "SUMMARY", at().tagName);
-askBtn().focus(); T.agents[0].display_name = "auto"; sub.status("SUBSCRIBED"); await wait(400);
+askBtn().focus(); T.agents[0].display_name = "auto"; await live();
 check("and on the button", inBlock() && at() === askBtn(), at().tagName);
 
 // --- asked on another day
@@ -415,14 +382,13 @@ check("the release file is read once", fetched.filter((u) => u === RELEASE).leng
 const proto = Object.getPrototypeOf(w.localStorage), { getItem, setItem } = proto;
 proto.getItem = proto.setItem = () => { throw new Error("blocked"); };
 await open("theirs");
-T.workspace_members[0].role = "admin"; sub.status("SUBSCRIBED"); await wait(400);
+T.workspace_members[0].role = "admin"; await live();
 m = await sent("theirs");
 check("with storage blocked it still sends and remembers", m && !askBtn() && text().includes("請它更新"), text());
 proto.getItem = getItem; proto.setItem = setItem;
 
-const child = spawnSync(process.execPath, [self], { env: { ...process.env, NO_RELEASE: "1" }, encoding: "utf8" });
+const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, NO_RELEASE: "1" }, encoding: "utf8" });
 process.stdout.write(child.stdout + child.stderr);
 check("and with the release file unreadable", child.status === 0);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

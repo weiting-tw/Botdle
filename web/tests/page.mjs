@@ -22,15 +22,17 @@ export const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 // What the stand-ins were asked that the test didn't provide for. The page may catch the error, so done() fails for it too.
 const unexpected = new Set();
 const unforeseen = (what) => { unexpected.add(what); return new Error(what); };
+// What a test's own read, write or rpc says. One that breaks is no answer either.
+const ask = async (f, ...x) => { try { return await f?.(...x); } catch (e) { throw unforeseen(`${f.name || "an answer"}() of this test broke: ${e.message}`); } };
 
 // check(name, ok, info): info is shown when it fails. done() says how many passed and ends the test.
 export function checks() {
-  const results = [];
+  const results = [], print = console.log.bind(console); // also for a test that listens to what the page logs
   return {
-    check: (name, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); },
+    check: (name, ok, info = "") => { results.push(!!ok); print(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); },
     done: () => {
-      for (const what of unexpected) { results.push(false); console.log(`FAIL ${what}`); }
-      console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
+      for (const what of unexpected) { results.push(false); print(`FAIL ${what}`); }
+      print(`\n${results.filter(Boolean).length}/${results.length} passed`);
       process.exit(results.length && results.every(Boolean) ? 0 : 1);
     },
   };
@@ -48,11 +50,13 @@ export function openWindow({ url = "http://localhost:3000/", quiet = false } = {
   return w;
 }
 
-// In place of supabase-js. T has the rows by table; filters, order and limit work on them as in the database, except
-// that a row without the column is kept by a filter (only `is` and `not` take it for null). A table that T doesn't have, or
-// a column that none of its rows has, is an error.
-//   read({ table, columns, by }): called before a read is answered; by: what eq and in ask for, by column. An answer
-//     from it, { data, error }, is given instead. It may take its time: the rows are those of when it was asked.
+// In place of supabase-js. T has the rows by table; filters, order and limit work on them as in the database, and only
+// the columns that were asked for come back (all of them where another table is read along). A row without the column is
+// kept by a filter, but `is` and `not` take it for null. A table that T doesn't have, or a column that none of its rows
+// has, is an error.
+//   read({ table, columns, by }): called before a read is answered; by: every filter, such as { channel_id: { eq: "ch1" },
+//     created_at: { gte: a, lt: b } }. An answer from it, { data, error }, is given instead. It may take its time: the rows
+//     are those of when it was asked.
 //   write({ table, op, row, rows }): what comes of an insert, update or delete; rows: the ones it reaches. Without an
 //     answer from it there was no error. It changes T itself if the change is to be seen.
 //     A test without write() fails when the page writes.
@@ -66,6 +70,8 @@ export function openWindow({ url = "http://localhost:3000/", quiet = false } = {
 export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
   const channels = [];
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  // The `columns` of a row; body:body_text is the body.
+  const cut = (row, columns) => !columns || /[*(]/.test(columns) ? row : Object.fromEntries(columns.split(",").map((c) => c.trim().split(":")[0]).filter((c) => c in row).map((c) => [c, row[c]]));
   function from(table) {
     const filters = [], keys = [], by = {};
     let columns = null, most = Infinity, job = null;
@@ -73,24 +79,34 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
       const reached = () => (T[table] ?? []).filter((r) => filters.every((f) => f(r)));
       if (job) {
         if (!write) throw unforeseen(`this test has no write() for ${job.op} on ${table}`);
-        return { data: null, error: null, ...await write({ table, ...job, rows: reached() }) };
+        return { data: null, error: null, ...await ask(write, { table, ...job, rows: reached() }) };
       }
       if (!T[table]) throw unforeseen(`this test has no table ${table}`);
       const rows = reached().sort((a, b) => keys.reduce((so, [k, way]) => so || way * compare(a[k], b[k]), 0));
-      const data = structuredClone(rows.slice(0, most)), said = await read?.({ table, columns, by });
-      return said ? { data: null, error: null, ...said } : { data, error: null };
+      const found = structuredClone(rows.slice(0, most)), said = await ask(read, { table, columns, by });
+      return said ? { data: null, error: null, ...said } : { data: found.map((r) => cut(r, columns)), error: null };
     }
     const q = { then: (ok, no) => answer().then(ok, no) };
     const keep = (f) => { filters.push(f); return q; };
-    const where = (k, f) => {
+    const asked = (k, op, v) => {
+      if (op in (by[k] ??= {})) throw unforeseen(`${table} is asked for ${k} twice with ${op}: page.mjs can't say that in by`);
+      by[k][op] = v;
+    };
+    const where = (k, op, v, f) => {
       if (T[table]?.length && !T[table].some((r) => k in r)) throw unforeseen(`no row of ${table} in this test has ${k}`);
+      asked(k, op, v);
       return keep((r) => !(k in r) || f(r[k]));
     };
     return Object.assign(q, {
       select: (what) => { columns = what; return q; },
-      eq: (k, v) => { by[k] = v; return where(k, (x) => x === v); }, neq: (k, v) => where(k, (x) => x !== v), in: (k, vs) => { by[k] = vs; return where(k, (x) => vs.includes(x)); },
-      gt: (k, v) => where(k, (x) => x > v), gte: (k, v) => where(k, (x) => x >= v), lt: (k, v) => where(k, (x) => x < v), lte: (k, v) => where(k, (x) => x <= v),
-      is: (k, v) => keep((r) => (r[k] ?? null) === v), not: (k, _is, v) => keep((r) => (r[k] ?? null) !== v),
+      eq: (k, v) => where(k, "eq", v, (x) => x === v), neq: (k, v) => where(k, "neq", v, (x) => x !== v), in: (k, v) => where(k, "in", v, (x) => v.includes(x)),
+      gt: (k, v) => where(k, "gt", v, (x) => x > v), gte: (k, v) => where(k, "gte", v, (x) => x >= v), lt: (k, v) => where(k, "lt", v, (x) => x < v), lte: (k, v) => where(k, "lte", v, (x) => x <= v),
+      is: (k, v) => { asked(k, "is", v); return keep((r) => (r[k] ?? null) === v); },
+      not: (k, op, v) => {
+        if (op !== "is") throw unforeseen(`page.mjs can't read not(${k}, ${op})`);
+        asked(k, "not", v);
+        return keep((r) => (r[k] ?? null) !== v);
+      },
       order: (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; },
       limit: (n) => { most = n; return q; },
       insert: (row) => { job = { op: "insert", row }; return q; },
@@ -119,7 +135,7 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
       for (const c of live) c.tell(table, payload);
     },
     rpc: async (name, args) => {
-      const said = await rpc?.(name, args);
+      const said = await ask(rpc, name, args);
       if (!said) throw unforeseen(`this test has no answer for the rpc ${name}`);
       return { data: null, error: null, ...said };
     },
@@ -180,11 +196,13 @@ export const hub = (workspace, answer) => async (url, { body } = {}) => {
 //   exports: names in app.js that the test wants to have.
 //   files: parts that app.js only loads when they are needed, such as "push.js", with what they import. One that is not
 //     named can't be loaded, as without a network.
+//   instead: { "secret.js": text }, what such a part is here.
+// A page keeps its window when a next one is opened, so one that still hears something late doesn't draw it there.
 let pages = 0, at;
-export async function loadPage(client, { exports = [], files = [] } = {}) {
+export async function loadPage(client, { exports = [], files = [], instead = {} } = {}) {
   at = path.join(tmp, String(++pages));
   const write = (name, text) => fs.writeFileSync(path.join(at, name), text);
-  const ours = new Set(["app.js", "supabase.js", "config.js"]);
+  const ours = new Set(["app.js", "supabase.js", "config.js", ...Object.keys(instead)]);
   const copy = (name) => {
     if (ours.has(name)) return;
     ours.add(name);
@@ -194,6 +212,7 @@ export async function loadPage(client, { exports = [], files = [] } = {}) {
   const copyImports = (name) => { for (const [, from] of fs.readFileSync(WEB + name, "utf8").matchAll(/^(?:import|export) .*from "(\..+?)";/gm)) copy(path.join(path.dirname(name), from)); };
   fs.mkdirSync(at);
   copyImports("app.js"); files.forEach(copy);
+  for (const [name, text] of Object.entries(instead)) { fs.mkdirSync(path.dirname(path.join(at, name)), { recursive: true }); write(name, text); }
   write("package.json", '{"type":"module"}');
   globalThis.__supabase = client;
   write("supabase.js", "const client = globalThis.__supabase;\nexport const createClient = (...x) => typeof client === \"function\" ? client(...x) : client;\n");
@@ -201,8 +220,10 @@ export async function loadPage(client, { exports = [], files = [] } = {}) {
   write("config.js", `export * from "./config-real.js";\nexport const SUPABASE_URL = "${SUPABASE_URL}", SUPABASE_PUBLISHABLE_KEY = "sb_publishable_page", HUB_API = "${HUB_API}", R2_FILES = "";\n`);
   const src = fs.readFileSync(WEB + "app.js", "utf8"), timer = "setInterval(tick, 5000);";
   if (src.split(timer).length !== 2) throw new Error(`app.js no longer has "${timer}" once: change it in page.mjs too`);
-  write("app.js", `${src.replace(timer, "")}\nexport { ${["tick", ...exports].join(", ")} };\n`);
+  write("app.js", `const { document, window, location, history } = globalThis; ${src.replace(timer, "")}\nexport { ${["tick", ...exports].join(", ")} };\n`);
   return import(path.join(at, "app.js"));
 }
 // A file beside app.js, the same one that the page has: const { setLang } = await part("i18n.js").
-export const part = (name) => import(path.join(at, name));
+export const part = (name) => import(beside(name));
+// Where a file beside app.js is, for a test that puts one there itself or takes it away.
+export const beside = (name) => path.join(at, name);

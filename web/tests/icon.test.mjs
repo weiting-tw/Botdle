@@ -1,45 +1,31 @@
 // People's own pictures for their bots: who may change one, on which plan, what is
 // shown and downloaded, and the square that is cut out of a picture.
 //   cd web/tests && npm install jsdom@25 && node icon.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import os from "os";
-import path from "path";
-import { fileURLToPath } from "url";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-icon-"));
-const dom = new JSDOM(fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, ""), { url: "http://localhost:3000/", pretendToBeVisual: true });
-const w = dom.window, d = w.document;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { aboutChannel, beside, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait as waitFor, WEB } from "./page.mjs";
+const w = openWindow(), d = w.document, { check, done } = checks();
+const wait = (ms = 60) => waitFor(ms);
 const U = "u1", WS = "ws1", CH = "ch1", at = new Date().toISOString(), long = new Date(Date.now() - 86400000 * 3).toISOString();
 const P1 = `${WS}/one.webp`, P2 = `${WS}/two.webp`, GONE = `${WS}/gone.webp`;
 const bot = (id, handle, x) => ({ id, handle, display_name: handle, workspace_id: WS, created_by: U, icon: null, ...x });
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [bot("a1", "scout", { icon: P1 }), bot("a2", "coder"), bot("a3", "broken", { icon: GONE }), bot("a4", "sleeper", { icon: P2 }), bot("a5", "theirs", { created_by: "u2" })],
-  workspace_members: [{ user_id: U, role: "member", display_name: null }, { user_id: "u2", role: "owner", display_name: null }],
-  connectors: ["a1", "a2", "a3", "a4", "a5"].map((a) => ({ id: "c" + a, agent_id: a, mode: "polling", status: "connected", last_poll_at: a === "a4" ? long : at, last_heartbeat_at: a === "a4" ? long : at, capabilities: [], version: "botdle-py/0.1.0" })),
-  messages: [1, 2, 3].map((n) => ({ id: "m" + n, sender_kind: "agent", sender_agent_id: "a1", type: "text", body: "hi " + n, created_at: new Date(Date.now() - 3600000 * n).toISOString(), hop: 1, channel_id: CH })),
+  workspace_members: [{ workspace_id: WS, user_id: U, role: "member", display_name: null }, { workspace_id: WS, user_id: "u2", role: "owner", display_name: null }],
+  connectors: ["a1", "a2", "a3", "a4", "a5"].map((a) => ({ id: "c" + a, agent_id: a, workspace_id: WS, mode: "polling", status: "connected", last_poll_at: a === "a4" ? long : at, last_heartbeat_at: a === "a4" ? long : at, capabilities: [], version: "botdle-py/0.1.0" })),
+  messages: [1, 2, 3].map((n) => ({ id: "m" + n, workspace_id: WS, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: "hi " + n, created_at: new Date(Date.now() - 3600000 * n).toISOString(), hop: 1, channel_id: CH, reply_to_id: null })),
+  workspaces: [], channel_members: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
 };
 const selects = [], downloads = [];
 let older = false; // a database from before bots had pictures
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from: (t) => {
-    let cols = "";
-    const q = { then: (res, rej) => Promise.resolve(older && cols.includes(",icon") ? { data: null, error: { code: "42703", message: "column agents.icon does not exist" } } : { data: structuredClone(tables[t] ?? []), error: null }).then(res, rej) };
-    for (const m of ["eq", "is", "order", "limit", "gte", "in", "delete", "update", "insert"]) q[m] = () => q;
-    q.select = (what) => { cols = what; selects.push([t, what]); return q; };
-    return q;
-  },
+const db = supabase(tables, {
+  read: ({ table, columns }) => { selects.push([table, columns]); return older && columns.includes(",icon") ? { error: { code: "42703", message: "column agents.icon does not exist" } } : null; },
+  rpc: (fn, args) => ({ ...opening({ id: WS, name: "Mine", owner_id: "u2" }, U), ...NO_WORK, ...aboutChannel(tables, "u2", args) })[fn],
   storage: { from: (bucket) => ({ download: async (p) => {
     downloads.push(`${bucket}:${p}`);
     return p === GONE ? { data: null, error: new Error("not found") } : { data: new Blob([p], { type: "image/webp" }), error: null };
   } }) },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; } },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {},
-}) };
+});
 // What the browser keeps on the device.
 const kept = new Map(), dropped = [];
 globalThis.caches = { open: async () => ({ match: async (k) => kept.get(k)?.clone(), put: async (k, r) => { kept.set(k, r); } }), delete: async (n) => { dropped.push(n); kept.clear(); return true; } };
@@ -50,46 +36,34 @@ const plans = (x = {}) => ({ enforced: true, plan: "pro", source: "manual", expi
 let plan = { enforced: false }, state = { allowed: true, stored: false, yours: true }, refuse = null;
 const calls = [];
 let pruned = false; // the folder of this page is no longer online, or "offline"
+const answer = hub({ id: WS, name: "Mine", owner_id: "u2" }, (p, body) => {
+  if (p === "/owner/bootstrap") return;
+  if (p === "/owner/plan") return plan;
+  if (p.endsWith("/icon")) {
+    calls.push([p, body]);
+    if (!("image" in body)) return state;
+    if (refuse) return [403, { message: refuse }];
+    return { icon: body.image ? `${WS}/new.webp` : null };
+  }
+  return {};
+});
 globalThis.fetch = async (url, opts) => {
   if (opts?.method === "HEAD") {
     if (pruned === "offline") throw new TypeError("Failed to fetch");
     return new Response(null, { status: pruned ? 404 : 200 });
   }
-  const p = url.split("/functions/v1/api")[1];
-  if (!p) return new Response("");
-  const body = JSON.parse(opts.body || "{}");
-  if (p === "/owner/bootstrap") return Response.json({ workspace: { id: WS, name: "Mine", owner_id: "u2" } });
-  if (p === "/owner/plan") return Response.json(plan);
-  if (p.endsWith("/icon")) {
-    calls.push([p, body]);
-    if (!("image" in body)) return Response.json(state);
-    if (refuse) return new Response(JSON.stringify({ message: refuse }), { status: 403 });
-    return Response.json({ icon: body.image ? `${WS}/new.webp` : null });
-  }
-  return Response.json({});
+  return answer(url, opts);
 };
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-fs.writeFileSync(path.join(tmp, "icon.js"), `export const openPicture = async (f) => { if (f.name === "bad.png") throw new Error("no"); globalThis.__opened = f.name; return {}; };
+const realError = console.error; console.error = () => {}; // the picture that is gone
+const app = await loadPage(db);
+fs.writeFileSync(beside("icon.js"), `export const openPicture = async (f) => { if (f.name === "bad.png") throw new Error("no"); globalThis.__opened = f.name; return {}; };
 export const cropper = (p, c, draw) => ({ zoom: (n) => { globalThis.__zoom = n; } });
 export const toFile = async () => new Blob(["square"], { type: "image/webp" });
 export const toBase64 = async (b) => btoa(await b.text());`);
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })("));
-const realError = console.error; console.error = () => {}; // the picture that is gone
-await import(path.join(tmp, "app.mjs"));
-const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-let ok = 0, n = 0;
-const check = (name, yes, info = "") => { n++; if (yes) ok++; console.log((yes ? "PASS " : "FAIL ") + name + (yes ? "" : "  " + info)); };
 const $ = (id) => d.getElementById(id), all = (sel, root = d) => [...root.querySelectorAll(sel)];
 
 // --- what is shown
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
 await wait(350);
 const side = (handle) => all("#bots li").find((li) => li.textContent.includes(`@${handle}`))?.querySelector(".face");
 for (let i = 0; i < 40 && !(side("scout")?.querySelector("img") && $("messages").querySelector(".face img")); i++) await wait(50); // on a busy machine
@@ -100,7 +74,7 @@ check("also beside its messages", all("#messages .face").length > 0 && all("#mes
 check("a bot without one has its built-in face", !side("coder").querySelector("img") && side("coder").classList.contains("drawn"));
 check("one whose picture can't be read has it too", !side("broken").querySelector("img") && side("broken").classList.contains("drawn"));
 check("a bot that is away is marked so with a picture as well", side("sleeper").className.includes("own") && side("sleeper").className.includes("asleep"), side("sleeper").className);
-globalThis.__tick?.(); await wait(150);
+app.tick(); await wait(150);
 check("each picture is downloaded once, however often it is shown", [...downloads].sort().join() === [P1, P2, GONE].map((p) => `bot-icons:${p}`).sort().join(), downloads.join());
 check("and kept on the device", kept.size === 2 && kept.has(`/bot-icons/${P1}`), [...kept.keys()].join());
 
@@ -112,9 +86,9 @@ check("plans off: nothing about pictures is offered", !changeBtn() && !!$("bot-b
 
 // --- plans on
 plan = plans();
-authCb("SIGNED_OUT", null); await wait(50);
+db.auth.tell("SIGNED_OUT", null); await wait(50);
 check("signing out empties what was kept", dropped.join() === "botdle.icons" && kept.size === 0);
-authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
+db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
 await wait(350);
 await open("theirs");
 check("someone else's bot, as a member: no button", !changeBtn());
@@ -140,7 +114,7 @@ check("nor any other way", text().includes("不能當圖示") && !body.querySele
 await pick("big.png", "image/png", 26 << 20);
 check("one that is too large is refused", text().includes("25 MB") && !body.querySelector("form"), text());
 // icon.js is only loaded here. A page left open through many publishes may not find it any more.
-const tool = path.join(tmp, "icon.js");
+const tool = beside("icon.js");
 fs.renameSync(tool, `${tool}.away`);
 pruned = "offline";
 await pick("me.jpg", "image/jpeg");
@@ -189,16 +163,16 @@ check("a plan that ended: the picture is kept, and can be deleted", text().inclu
 console.error = realError;
 
 // --- published before the migration
-authCb("SIGNED_OUT", null); await wait(50);
+db.auth.tell("SIGNED_OUT", null); await wait(50);
 older = true; plan = { enforced: false }; for (const a of tables.agents) delete a.icon;
-authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
+db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
 await wait(350);
 check("a database without pictures yet: the page opens all the same, with the built-in faces", all("#bots li").length === 5 && side("scout").classList.contains("drawn") && all("#messages .face").length > 0, all("#bots li").length);
 
 // --- the square
 const drawn = [], cx = { clearRect() {}, drawImage: (...a) => drawn.push(a.slice(1, 5).map(Math.round).join()) };
 const canvas = { getContext: () => cx, clientWidth: 256, clientHeight: 256 };
-const { cropper, toFile, toBase64, SIDE } = await import(path.join(dir, "icon.js"));
+const { cropper, toFile, toBase64, SIDE } = await import(WEB + "icon.js");
 const c = cropper({ width: 1000, height: 600 }, canvas);
 check("starts with the middle, as much as fits", drawn.at(-1) === "200,0,600,600" && canvas.width === SIDE, drawn.at(-1));
 canvas.onpointerdown({ pointerId: 1, clientX: 0, clientY: 0 }); canvas.onpointermove({ pointerId: 1, clientX: 64, clientY: 40 });
@@ -218,5 +192,4 @@ const makes = (...can) => ({ toBlob: (cb, type) => cb(can.includes(type) ? { typ
 check("WebP where the browser can, PNG where not", (await toFile(makes("image/webp", "image/png"))).type === "image/webp" && (await toFile(makes("image/png"))).type === "image/png");
 check("as text for the hub", await toBase64(new Blob([Uint8Array.of(0, 255, 128)])) === "AP+A");
 
-console.log(`\n${ok}/${n} passed`);
-process.exit(ok === n ? 0 : 1);
+done();
