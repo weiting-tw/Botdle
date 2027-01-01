@@ -1,4 +1,4 @@
--- Checks for the many_workspaces migration: how many workspaces a person can have, making one
+-- Checks for the many_workspaces migration: how many workspaces a person can have, also by plan, making one
 -- more, what my_workspaces tells whom, and that a plan holds the same with several workspaces as
 -- with one. Run as the database owner on a scratch database that has every migration applied
 -- (e.g. `supabase start`); everything is rolled back. Runs every check, then raises if any
@@ -271,7 +271,86 @@ begin
 end;
 $test$;
 
--- 4. More workspaces, the same plan -----------------------------------------------------------------
+-- 4. How many, by plan -----------------------------------------------------------------------------
+do $test$
+declare
+  u uuid := pg_temp.person('u'); v uuid := pg_temp.person('v'); w uuid := pg_temp.person('w'); off_ uuid := pg_temp.person('off');
+  page_u jsonb := pg_temp.token(u); page_v jsonb := pg_temp.token(v);
+  first_ uuid; last_ uuid; req uuid := gen_random_uuid(); got text; r jsonb;
+  one text := '54000 workspace_limit: at most 1 workspaces of your own'; five text := '54000 workspace_limit: at most 5 workspaces of your own';
+  straight text := 'insert into public.workspaces (name, owner_id) select ''x'', %L from generate_series(1, %s) returning id::text';
+begin
+  perform pg_temp.ok('Free has one, Pro five', (select string_agg(id || ' ' || workspaces_owned, ', ' order by id) = 'free 1, pro 5' from private.plans));
+
+  -- Off, as from the start.
+  perform pg_temp.make(off_), pg_temp.make(off_), pg_temp.make(off_), pg_temp.make(off_), pg_temp.make(off_);
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', off_));
+  r := pg_temp.mine(pg_temp.token(off_));
+  perform pg_temp.ok('limits off: five on Free', pg_temp.owns(off_) = 5 and got = five and r->>'max_owned' = '5', concat_ws(' ', got, r->>'max_owned'));
+
+  update private.plan_settings set enforce = true;
+  r := pg_temp.mine(pg_temp.token(off_));
+  perform pg_temp.ok('limits on: who has five keeps them and gets no more', pg_temp.owns(off_) = 5 and jsonb_array_length(r->'workspaces') = 5 and r->>'max_owned' = '1'
+    and pg_temp.outcome(format('select pg_temp.make(%L)', off_)) = one, r::text);
+
+  -- Free.
+  insert into public.workspace_members (workspace_id, user_id, role) select id, x.who, 'admin' from public.workspaces, unnest(array[u, v]) x (who) where owner_id = off_;
+  r := pg_temp.mine(page_u);
+  perform pg_temp.ok('in five of someone else: none of one''s own yet', (r->>'max_owned', r->>'owned', jsonb_array_length(r->'workspaces')) = ('1', '0', 5), r::text);
+  first_ := pg_temp.make(u, 'x', req);
+  perform pg_temp.ok('... and the first is made', pg_temp.owns(u) = 1);
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', u));
+  perform pg_temp.ok('Free: the second is refused', got = one and pg_temp.owns(u) = 1, got);
+  perform pg_temp.ok('... the same request again gives the first', pg_temp.make(u, 'x', req) = first_ and pg_temp.owns(u) = 1);
+  got := pg_temp.page(page_u, format(straight, u, 1));
+  perform pg_temp.ok('... a row of one''s own as well', got = one and pg_temp.owns(u) = 1, got);
+  got := pg_temp.page(page_v, format(straight, v, 2));
+  perform pg_temp.ok('... and two in one statement', got = one and pg_temp.owns(v) = 0, got);
+  got := pg_temp.page(page_v, format(straight, v, 1));
+  perform pg_temp.ok('a new account''s first, as a row', length(got) = 36 and pg_temp.owns(v) = 1, got);
+  perform pg_temp.ok('a new account''s first, when it signs in', public.hub_own_workspace(w)->'workspace'->>'owner_id' = w::text and pg_temp.owns(w) = 1);
+
+  -- Pro.
+  insert into private.account_plans (user_id, plan_id) values (u, 'pro');
+  perform pg_temp.make(u), pg_temp.make(u), pg_temp.make(u);
+  last_ := pg_temp.make(u);
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', u));
+  perform pg_temp.ok('Pro: five, and the sixth is refused', pg_temp.owns(u) = 5 and got = five and pg_temp.mine(page_u)->>'max_owned' = '5', got);
+
+  -- It ends.
+  update private.account_plans set expires_at = now() where user_id = u;
+  r := pg_temp.mine(page_u);
+  perform pg_temp.ok('Pro ended: all five are there', (r->>'max_owned', r->>'owned') = ('1', '5')
+    and (select count(*) = 5 from jsonb_array_elements(r->'workspaces') x where (x->>'mine')::boolean), r::text);
+  got := pg_temp.page(page_u, format('insert into public.messages (workspace_id, channel_id, sender_kind, sender_user_id, body) values (%L, %L, ''human'', %L, ''still here'') returning body',
+    last_, pg_temp.general(last_), u));
+  perform pg_temp.ok('... and go on', got = 'still here' and public.hub_own_workspace(u)->'workspace'->>'owner_id' = u::text, got);
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', u));
+  perform pg_temp.ok('... but there is no sixth', got = one and pg_temp.page(page_u, format(straight, u, 1)) = one and pg_temp.owns(u) = 5, got);
+  delete from public.workspaces where id = last_;
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', u));
+  perform pg_temp.ok('... nor a new fifth for one that is deleted', got = one and pg_temp.owns(u) = 4, got);
+  update private.account_plans set expires_at = null where user_id = u;
+  perform pg_temp.ok('Pro again: one more', pg_temp.outcome(format('select pg_temp.make(%L)', u)) = 'ok' and pg_temp.owns(u) = 5);
+
+  -- Never more than max_owned, and what the page is told is what counts.
+  r := pg_temp.page(null, format('select public.hub_plan_status(%L)', u), 'service_role')::jsonb;
+  perform pg_temp.ok('the plans say how many', (select string_agg(concat_ws(' ', p->>'id', p->>'workspaces'), ', ' order by p->>'id') = 'free 1, pro 5' from jsonb_array_elements(r->'plans') p), r->>'plans');
+  update private.workspace_settings set max_owned = 3;
+  r := pg_temp.page(null, format('select public.hub_plan_status(%L)', u), 'service_role')::jsonb;
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', u));
+  perform pg_temp.ok('a plan gives no more than max_owned', got like '54000 workspace_limit: at most 3 %' and pg_temp.mine(page_u)->>'max_owned' = '3'
+    and (select string_agg(concat_ws(' ', p->>'id', p->>'workspaces'), ', ' order by p->>'id') = 'free 1, pro 3' from jsonb_array_elements(r->'plans') p), got);
+  update private.workspace_settings set max_owned = 5;
+  update private.plans set workspaces_owned = null where id = 'free';
+  perform pg_temp.ok('a plan without a number: max_owned', pg_temp.mine(page_v)->>'max_owned' = '5' and pg_temp.outcome(format('select pg_temp.make(%L)', v)) = 'ok');
+  perform pg_temp.ok('no plan without a first one', pg_temp.outcome('update private.plans set workspaces_owned = 0') like '23514%');
+  update private.plans set workspaces_owned = 1 where id = 'free';
+  update private.plan_settings set enforce = false;
+end;
+$test$;
+
+-- 5. More workspaces, the same plan -----------------------------------------------------------------
 -- The same bots and messages, once all in one workspace and once each in a workspace of its own:
 -- where it stops has to be the same.
 create function pg_temp.bot(p_user uuid, p_ws uuid, p_h text) returns jsonb language sql as $$
@@ -331,7 +410,7 @@ $$;
 do $test$
 declare one text; four text;
 begin
-  update private.plans set connection_units = 2, bot_messages_per_month = 3 where id = 'free';
+  update private.plans set connection_units = 2, bot_messages_per_month = 3, workspaces_owned = 5 where id = 'free';
   update private.plan_settings set enforce = true, bot_messages_per_hour = 1000, human_messages_per_minute = 1000;
   update private.invite_settings set member_codes_enabled = true, member_codes = 2;
   one := pg_temp.gets(1);

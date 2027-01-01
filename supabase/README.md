@@ -93,6 +93,7 @@ project's migration history.
 | `20261230100000_threads` | Threads, for ordinary channels; no page shows them yet. A trigger lets a message hang only from one of its own channel that is in no thread, and it stays there. `hub_poll` and `hub_bot_read` (new `p_thread_root_id`, old calls go on) keep threads and the channel apart, `messages_dispatch` wakes only mentioned bots in a thread. `channel_threads` gives the page the numbers of many threads at once, `thread_seen` keeps in `private.thread_reads` how far a person has read. Nothing changes until something writes `thread_root_id`. It stops when one of the three functions is not as expected, or when there are threads in threads already. Apply it at any time, before or after the functions and the page. How to go back is at its top |
 | `20261230110000_thread_notifications` | A message in a thread also notifies who wrote the message it hangs from and everyone who wrote in the thread. `push_seen` has a new `p_thread_root_id` and counts as seen only what was looked at, the thread or the channel. `search_messages` and `waiting_on_me` have a new last column, `thread_root_id`. Nobody is told of anything else until something writes `thread_root_id`; old calls go on. Needs `20261230100000_threads`. Changes no data. Stops when one of the five functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before or after the functions and the page. How to go back is at its top |
 | `20270101100000_bots_ask_for_channels` | A bot can ask for a new channel, and a person decides: `hub_create_channel` makes an approval request that says what will be made (`approvals.action`, `action_args`), and `hub_decide_approval` makes the channel in the same transaction as the decision (`private.channel_make`, `approvals.made_channel_id`). `create_channels` in `bot_permission_blocks` says how far a bot may go: `mode` `off` or `allow`, no row: ask; `hub_set_bot_permission` takes `p_mode`. `hub_bot_channels` tells the bot. What signed-in people and AI assistants may insert into `channels` stays as it was. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and publishing the web page |
+| `20270101130000_workspaces_by_plan` | How many workspaces of their own a person can have goes by their plan: `private.plans.workspaces_owned` (free 1, pro 5, null = `max_owned`), only while limits are on, and never more than `private.workspace_settings.max_owned`. Off, as now, it is `max_owned` for everyone. Who has more keeps them all and only gets no further one. `my_workspaces.max_owned` is the person's own number, and the plans in `hub_plan_status` have `workspaces`. Changes no data but that column. Needs `20261227075000_task_limit`. Stops when one of the three functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at before and after, and how to go back, is at its end. See "Plans and invite codes" |
 
 ## Signing out at once
 
@@ -1108,6 +1109,8 @@ update private.plans set intro_price_month = null, intro_until = null where id =
 update private.plans set price_year = 50 where id = 'pro';
 -- how many unfinished tasks at a time; null = no limit, which is what a new plan has
 update private.plans set tasks_at_once = 2 where id = 'free';
+-- how many workspaces of their own; null = max_owned below, which is what a new plan has and the most any plan gives
+update private.plans set workspaces_owned = 1 where id = 'free';
 -- which plans may use their own pictures for bots
 update private.plans set own_icon = true where id = 'pro';
 -- which plans have 🔒 channels, to open and to be let into ("🔒 channels and plans"). Counts also while enforce is false
@@ -1127,8 +1130,8 @@ update private.plan_settings set downgrade_grace_days = 7;
 -- for the month and for each bot's hour.
 update private.plan_settings set enforce = true;
 
--- workspaces of their own a person can have; who has more keeps them. Plans go by person,
--- so more workspaces give nobody more units or messages
+-- workspaces of their own a person can have on any plan, and on all of them while limits are off;
+-- who has more keeps them. Plans go by person, so more workspaces give nobody more units or messages
 update private.workspace_settings set max_owned = 5;
 
 -- who manages codes (one person; a role in a workspace gives nobody this), then codes needed from now on
@@ -1172,7 +1175,17 @@ get their tasks when all of them are written, so `private.tasks_limit` counts ag
 marks those that find no room: what `returning` gave does not show that yet. There is one
 lock per owner (`private.tasks_full`); its place in the order of locks is under "Tasks".
 
-Two things that may happen, both rare:
+`workspaces_owned` counts only the workspaces a person owns, not those they were invited to. Who has
+more, because their plan ended or `enforce` went on, keeps all of them, and they work as before:
+only a further one is refused, at once when the plan ends, without the days that bots get. Who that
+will be, before you switch `enforce` on:
+
+```sql
+select w.owner_id, count(*), (private.account_plan(w.owner_id)).id as plan from public.workspaces w
+group by w.owner_id having count(*) > (private.account_plan(w.owner_id)).workspaces_owned;
+```
+
+Two things that may happen with `tasks_at_once`, both rare:
 
 - At the moment a plan changes or `enforce` goes on, every `task_request` already on its way may go
   on the list without being counted, so there can be more than there is room for. Once they are
@@ -1332,7 +1345,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/m
 python3 supabase/tests/mcp_pick_workspace_migration.py   # rolled back; choices from before that migration: an assistant that works goes on
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_rename.sql            # rolled back; only the owner, only through the hub, always logged
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_default_name.sql      # rolled back; what a new workspace is called, in which language
-psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/many_workspaces.sql             # rolled back; how many, one more, what is new and for whom, and that a plan holds the same with four
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/many_workspaces.sql             # rolled back; how many, also by plan, one more, what is new and for whom, and that a plan holds the same with four
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/threads.sql                     # rolled back; what may be a thread, what bots are told, the numbers, how far somebody has read, and for whom
 python3 supabase/tests/threads_race.py              # answers at the same moment, a thread that is being deleted, two devices; set PSQL to change the connection
 python3 supabase/tests/threads_migration.py         # rolled back; takes the migration back and applies it again, and when it refuses to start
@@ -1375,7 +1388,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_workspace_default_name.py  # lang through the owner routes, and calls without it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
-  python3 supabase/tests/http_many_workspaces.py    # making one more, many at once at the limit and with one request_id; changes the limit and the invite setting for a moment, so run it alone; set PSQL to change the connection
+  python3 supabase/tests/http_many_workspaces.py    # making one more, many at once at the limit and with one request_id; changes the limit and the invite setting and switches plan limits on for a moment, so run it alone; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_audit_view.py          # the audit log as the web page reads it
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
