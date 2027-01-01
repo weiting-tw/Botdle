@@ -132,6 +132,14 @@ check("which plan the person is on, and no yearly price", line().includes("目�
   const rows = () => [...d.querySelectorAll("#plan-body .plan")].map((n) => n.textContent);
   check("a hub without a number of tasks: nothing about them", !line().includes("任務"), line());
   await signIn(withTasks(2, 2, null));
+  check("a hub that doesn't say how often: no line, and the words for a minute", !line().includes("最快每") && line().includes("隔一分鐘以上"), line());
+  const timed = (now) => { const p = on({ poll_seconds: 60 }, now); p.plans[0].poll_seconds = 300; return { ...p, light_per_bot: 2 }; };
+  await signIn(timed("free"));
+  check("how often a bot can pick up messages, on each plan", line().includes("2 個只算 1 個") && rows()[0].includes("最快每 5 分鐘收一次") && rows()[1].includes("最快每 1 分鐘收一次"), line());
+  check("on Free: from five minutes on, and how to get there", line().includes("隔 5 分鐘以上") && line().includes("--interval 300 --max-interval 300"), line());
+  await signIn(timed("pro"));
+  check("on Pro: from a minute on", line().includes("隔一分鐘以上") && !line().includes("--interval 300"), line());
+  await signIn(withTasks(2, 2, null));
   check("how many tasks are unfinished, and what each plan gives", line().includes("未完成的任務 2 個，同時最多 2 個") && rows()[0].includes("同時最多 2 個未完成的任務") && rows()[1].includes("任務數量不限"), line());
   await signIn(withTasks(5, 2, null)); check("more than the plan has room for: as it is", line().includes("未完成的任務 5 個，同時最多 2 個"), line());
   await signIn(withTasks(5, null, null)); check("no limit: no number of one's own", !line().includes("未完成的任務") && rows().every((x) => x.includes("任務數量不限")), line());

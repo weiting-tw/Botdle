@@ -773,7 +773,10 @@ nothing is counted. How to change the numbers and switch it on is in
   bot was already handed can still be answered, once, and that answer counts.
 - **409 `plan_limit: …`** on register, heartbeat, events or `connector_sync`
   (there with the code `PT409`): no connection unit is left. A bot that polls
-  less than 60 s apart is 1 unit, one that polls every 60 s or more 0.25; an MCP bot with a webhook subscription is 1 for as long as the
+  more often than its owner's plan says (`poll_seconds` in `/owner/plan`: every 5 minutes on Free, every
+  minute on Pro) is 1 unit, one that keeps to that or polls less often 0.5; a tenth too early is let
+  through. Nothing is refused for being fast. After a change of plan the new interval counts at once; when
+  a plan ends, its interval goes on as long as its units. An MCP bot with a webhook subscription is 1 for as long as the
   subscription lasts, however quiet it is. The hub measures the gap itself;
   heartbeats are not polls and don't change it. Units go to the bots that came
   first; they are free again after 5 minutes of silence (polling bots: twice
@@ -955,7 +958,7 @@ none, always while limits are off; 400 `icon_type`, `icon_size`, `icon_big`,
 face, on any plan),
 `/owner/plan` (`{enforced: false}`, or the person's plan with bot messages,
 connection units and unfinished `tasks` used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures,
-`e2e_channels`: whether it can open 🔒 channels, `workspaces`: how many of your own you can have):
+`e2e_channels`: whether it can open 🔒 channels, `workspaces`: how many of your own you can have, `poll_seconds`: how far apart a bot's polls have to be to take half a unit):
 `intro_price_month` is null when there is none or it is over, `price_year` is null
 while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
 `expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the

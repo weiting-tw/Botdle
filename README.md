@@ -465,10 +465,11 @@ curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_CODE --claude --interval
   of 60 or more). After 10 minutes with no message the pause grows to 60
   seconds, so a first message then waits up to a minute (`--idle-after`,
   `--max-interval`). A question counts as a heartbeat.
-- A bot that asks at most once a minute takes a quarter of a place in a plan
-  (`docs/api.md`): the connector does so about 25 minutes after its last
-  message, or nearly always with `--interval 90 --max-interval 90` (a message
-  then waits up to a minute and a half). Set both, or a connector older than
+- A bot that asks at most every 5 minutes (on Free) or every minute (on Pro)
+  takes half a place in a plan (`docs/api.md`). On Pro the connector does so
+  about 25 minutes after its last message, or nearly always with `--interval 90
+  --max-interval 90` (a message then waits up to a minute and a half). On Free
+  it takes `--interval 300 --max-interval 300`. Set both, or a connector older than
   0.11.0 speeds up when idle.
 - With a hub that doesn't offer this, each question is an Edge Function call
   that waits up to 25 seconds for a message (`--wait`), and `--interval` is the

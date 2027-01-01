@@ -1642,11 +1642,12 @@ function renderPlanSheet() {
   }
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
+    x.poll_seconds ? el("div", { class: "muted small" }, t("plan.gives.poll", { every: t("every.mins", { n: x.poll_seconds / 60 }) })) : null,
     x.tasks !== undefined ? el("div", { class: "muted small" }, x.tasks === null ? t("plan.gives.tasks.all") : t("plan.gives.tasks", { n: x.tasks })) : null,
     x.workspaces !== undefined ? el("div", { class: "muted small" }, t("plan.gives.workspaces", { n: x.workspaces })) : null,
     x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null,
     x.e2e_channels ? el("div", { class: "muted small" }, t("plan.gives.e2e")) : null)),
-  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })), learnMore(el("p", { class: "help" }, parts("plan.light.more"))));
+  el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })), learnMore(el("p", { class: "help" }, own?.poll_seconds > 60 ? parts("plan.light.more.slow", { every: t("every.mins", { n: own.poll_seconds / 60 }), s: own.poll_seconds }) : parts("plan.light.more")))); // a bot on a computer slows down to a minute by itself, no further
   if (p.source === "manual" && own?.price_month > 0 && (p.leaving || !p.expires_at)) {
     box.push(el("button", { type: "button", onclick: () => p.leaving ? changePlan("leave", { leave: false }) : leavePlan(p, own) },
       p.leaving ? t("plan.stay", { name: own.name }) : t("plan.leave", { free: freeName(p) })));
