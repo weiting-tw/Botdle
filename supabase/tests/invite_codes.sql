@@ -199,7 +199,7 @@ begin
   update private.invite_settings set required_from = now() - interval '2 hours';
   update private.plan_settings set charging_from = now();
   got := pg_temp.redeem(p, c);
-  got := got || (select '/' || source || '/' || (expires_at = now() + interval '90 days') from private.account_term(p));
+  got := got || (select '/' || source || '/' || (expires_at = now() + interval '30 days') from private.account_term(p));
   checks := checks + 1;
   if got <> 'ok/gift/true' or pg_temp.outcome(format('select public.hub_bootstrap(%L)', p)) <> 'ok' or pg_temp.redeem(p, pg_temp.code(boss, 'trial')) <> 'already_on_plan' then
     failures := failures || format('it lets them in, and the gift stays (%s)', got); end if;

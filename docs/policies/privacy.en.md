@@ -41,7 +41,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | For 🔒 channels: public keys, backups locked with your recovery code or your passkey, and member lists | Letting you read and write in 🔒 channels, and restoring access on a new device |
 | Records of actions, such as who changed a role or deleted a channel | Security and accountability |
 | The list of accounts that had signed up when 🔒 channels became a Pro feature: account ID and when it was put on the list | Letting these accounts open and join 🔒 channels on any plan |
-| Records of the use of workspace invites and sign-up invite codes; those for sign-up codes may include an email address | Controlling who can join, preventing repeated trials |
+| Records of the use of workspace invites and sign-up invite codes; those for sign-up codes and trials of Pro may include an email address | Controlling who can join, preventing repeated trials |
 | Records of "Invite friends": whom you invited, who invited you, whether they joined, and whether a bot of their own has replied | Telling the person who invited whether the invite worked, preventing abuse |
 | Number of bot messages and connections (not counted at present, only once limits are in effect) | Working out plan limits |
 | Emails you send us: your address and what you write | Answering questions, handling requests and reports |
@@ -241,7 +241,7 @@ The web page has no button for deleting an account at present. Write to {{contac
 - your account ID in messages that mention you
 - audit log entries, no longer shown with your name, though they may still have your account ID
 - a deletion record with only the account ID, workspace IDs and times
-- if you used a trial invite code, a mark that does not directly show your email address, to prevent repeated trials
+- if you had a trial of Pro, a mark that does not directly show your email address, to prevent repeated trials
 
 If you want particular content in someone else's workspace deleted, say so in your email and we will handle it separately. Accounts that have set up keys for 🔒 channels need separate handling, which we will explain in our reply. We cannot delete what was already passed to bots, AI services and AI assistants. [Lawyer to confirm L5: what may be kept after an account is deleted]
 
