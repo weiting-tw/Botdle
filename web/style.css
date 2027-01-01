@@ -839,7 +839,7 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .chain .fail .body { background: var(--bad-soft); }
 .chain :is(.stuck, .asks) summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
-.chain .hint .cmd { margin: 8px 0; } .chain .to-do code { white-space: nowrap; }
+.chain .hint .cmd { margin: 8px 0; } .to-do code { white-space: nowrap; } /* an option in a sentence */
 @media (max-width: 360px) { .chain .hint .cmd { flex-wrap: wrap; } .chain .hint .cmd code { flex-basis: 100%; } } /* the button below, so that a long word fits */
 .chain .fail .small-btn { margin-top: 8px; display: block; }
 /* Several bots: one line in a frame, which opens a group for each way they are doing. Those that need someone come first, on a tint. */
