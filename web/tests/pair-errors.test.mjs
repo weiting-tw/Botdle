@@ -26,7 +26,7 @@ globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at, body) => {
   const what = /^\/owner\/pair\/(\w+)$/.exec(at)?.[1];
   if (!what) return;
   calls.push({ what, body });
-  if (answer[what] === "offline") throw new TypeError("Failed to fetch");
+  if (answer[what] === "offline") return new TypeError("Failed to fetch");
   return answer[what];
 });
 await loadPage(db);

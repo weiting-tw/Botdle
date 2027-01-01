@@ -22,7 +22,7 @@ export const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 // What the stand-ins were asked that the test didn't provide for. The page may catch the error, so done() fails for it too.
 const unexpected = new Set();
 const unforeseen = (what) => { unexpected.add(what); return new Error(what); };
-// What a test's own read, write or rpc says. One that breaks is no answer either.
+// What a test's own read, write, rpc or answer of the hub says. One that breaks is no answer either.
 const ask = async (f, ...x) => { try { return await f?.(...x); } catch (e) { throw unforeseen(`${f.name || "an answer"}() of this test broke: ${e.message}`); } };
 
 // check(name, ok, info): info is shown when it fails. done() says how many passed and ends the test.
@@ -52,8 +52,8 @@ export function openWindow({ url = "http://localhost:3000/", quiet = false } = {
 
 // In place of supabase-js. T has the rows by table; filters, order and limit work on them as in the database, and only
 // the columns that were asked for come back (all of them where another table is read along). A row without the column is
-// kept by a filter, but `is` and `not` take it for null. A table that T doesn't have, or a column that none of its rows
-// has, is an error.
+// kept by a filter, but `is` and `not` take it for null. A table that T doesn't have is an error,
+// and so is a filter on a column that none of its rows has (not a column that is only asked for).
 //   read({ table, columns, by }): called before a read is answered; by: every filter, such as { channel_id: { eq: "ch1" },
 //     created_at: { gte: a, lt: b } }. An answer from it, { data, error }, is given instead. It may take its time: the rows
 //     are those of when it was asked.
@@ -182,10 +182,11 @@ export const aboutChannel = (T, owner, { p_channel_id: id } = {}) => {
 };
 
 // In place of fetch: the hub knows the workspace, and answer(path, body) says the rest: what it sends back, or
-// [status, what]. Nothing from it, and any address that is not the hub's: 404.
+// [status, what], or an Error, as without a network. Nothing from it, and any address that is not the hub's: 404.
 export const hub = (workspace, answer) => async (url, { body } = {}) => {
   const at = String(url), of = at.startsWith(HUB_API) ? at.slice(HUB_API.length) : null;
-  const said = of === null ? undefined : await answer?.(of, body && JSON.parse(body)) ?? (of === "/owner/bootstrap" ? { workspace } : undefined);
+  const said = of === null ? undefined : await ask(answer, of, body && JSON.parse(body)) ?? (of === "/owner/bootstrap" ? { workspace } : undefined);
+  if (said instanceof Error) throw said;
   const [status, what] = Array.isArray(said) ? said : said === undefined ? [404, { message: "not found" }] : [200, said];
   return new Response(JSON.stringify(what), { status, headers: { "content-type": "application/json" } });
 };

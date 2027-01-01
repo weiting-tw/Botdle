@@ -335,7 +335,7 @@ await open("tool");
   check("the usual reason for no tool is an old ssh-keygen: one press further, and it stays open when the page draws again", closed && more() !== was && more().open && more().textContent.includes("OpenSSH 8.2"), text()); }
 
 // --- slow and failed reads of where the bot is
-globalThis.__slow = (q) => q.agent_id === "a-slow" ? 200 : q.agent_id ? 20 : 0;
+globalThis.__slow = (q) => q.agent_id?.eq === "a-slow" ? 200 : q.agent_id ? 20 : 0;
 $("bot-sheet").open = false; row("slow").click(); $("bot-sheet").open = false; row("quick").click(); await wait(350);
 check("a late answer for another bot does not take over", !!askBtn(), text());
 globalThis.__slow = (q) => q.agent_id ? "fail" : 0;

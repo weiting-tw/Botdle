@@ -61,7 +61,7 @@ for (const [name, answer] of [["not set up", () => [200, { enabled: false }]], [
   check(`${name}: asked once`, probes === 1, probes);
   signOut();
 }
-probes = 0; on = () => { throw new TypeError("Failed to fetch"); };
+probes = 0; on = () => { return new TypeError("Failed to fetch"); };
 await signIn();
 speak("en"); speak("zh-Hant"); speak("en"); speak("zh-Hant");
 check("no connection: no button, and drawing again doesn't ask again at once", !any() && probes === 1, probes);
@@ -131,7 +131,7 @@ reply.fails = async () => [502, { message: "summary_refused: the AI service refu
 await press("fails");
 check("it says that it didn't work", point("fails").querySelector("p").textContent === "這次沒整理出來，原文不受影響。" && original("fails") === text && heard().includes("沒整理出來"), point("fails").textContent);
 check("with a button to try again, where the keyboard is", btn("fails").textContent === "再試一次" && w.document.activeElement === btn("fails"));
-reply.fails = async () => { throw new TypeError("Failed to fetch"); };
+reply.fails = async () => { return new TypeError("Failed to fetch"); };
 await press("fails");
 check("no connection is the same", btn("fails")?.textContent === "再試一次");
 reply.fails = async () => [200, { summary: "" }];
