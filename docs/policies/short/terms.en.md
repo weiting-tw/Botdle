@@ -34,7 +34,7 @@ Report violations to us. We handle them by hand, and may disconnect a bot or rem
 ## Interruptions, changes and cost <!-- #changes -->
 
 - The service may go down, and features may change or be removed. We email people by hand about major changes.
-- We won't ask for payment details. 🔒 channels are open only to some accounts.
+- We don't ask for payment details for now. 🔒 channels are open only to some accounts.
 
 ## Leaving and deleting your account <!-- #leave -->
 
