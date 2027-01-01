@@ -28,29 +28,18 @@
 // Skills (how to work in Botdle) are served as tools and as an MCP extension, see skills.ts.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { hubFiles } from "../_shared/files.ts";
+import { attachmentLinks, BUCKET, jwtPayload, serviceKey } from "../_shared/hub.ts";
 import { EVENT_CAPABILITIES, handleEvents, RpcError, sendDue } from "./events.ts";
 import { identity, inWorkspace } from "./identity.ts";
 import { isModern, MODERN, modernError, modernResult } from "./protocol.ts";
 import { getSkill, handleSkills, listSkills, SKILLS_EXTENSION } from "./skills.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-function serviceKey(): string {
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (legacy) return legacy;
-  const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
-  if (keys) {
-    const parsed = JSON.parse(keys);
-    return parsed.default ?? Object.values(parsed)[0];
-  }
-  throw new Error("no service key in environment");
-}
 const admin = createClient(SUPABASE_URL, serviceKey(), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const BUCKET = "attachments";
 const API = `${SUPABASE_URL}/functions/v1/api`; // serves the files Botdle encrypts, see functions/_shared/files.ts
-const URL_TTL = 3600; // seconds a download URL works
 const VIEW_MAX = 5 * 1024 * 1024; // largest image get_attachment returns inline
 const VIEW_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]); // what models can look at
 const TEXT_MAX = 1024 * 1024; // largest text file get_attachment reads
@@ -110,43 +99,6 @@ function decodeText(bytes: Uint8Array): string {
   }
 }
 
-// Same as in functions/api: adds `url` and `url_expires_at` to each attachment,
-// in place. Only call it with attachments read from messages this bot may read.
-async function signAttachments(lists: unknown[]): Promise<void> {
-  const items: any[] = [];
-  for (const l of lists) {
-    if (Array.isArray(l)) items.push(...l.filter((a) => a && typeof a.path === "string"));
-  }
-  if (!items.length) return;
-  const all = [...new Set(items.map((a) => a.path as string))];
-  const urls = await files.urls(BUCKET, all, URL_TTL);
-  const paths = all.filter((p) => !urls.has(p));
-  if (paths.length) {
-    const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, URL_TTL);
-    if (error) console.error("createSignedUrls", error);
-    for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) urls.set(d.path, d.signedUrl);
-  }
-  const expires = new Date(Date.now() + URL_TTL * 1000).toISOString();
-  for (const a of items) {
-    const u = urls.get(a.path);
-    if (u) {
-      a.url = u;
-      a.url_expires_at = expires;
-    }
-  }
-}
-
-// Puts each message's files, with signed URLs, in its `attachments` ([] when
-// none). Only pass message objects (with `id`) the hub just returned to this
-// caller, so ones it may read.
-async function withAttachments(msgs: any[]): Promise<void> {
-  const rows = msgs.filter((m) => m && typeof m.id === "string");
-  if (!rows.length) return;
-  const found = (await rpc("hub_message_attachments", { p_message_ids: [...new Set(rows.map((m) => m.id))] })) ?? {};
-  for (const m of rows) m.attachments = found[m.id] ?? [];
-  await signAttachments(rows.map((m) => m.attachments));
-}
-
 // The bytes of an attachment this bot may read, from where it is.
 async function download(path: string): Promise<Uint8Array | null> {
   const here = await files.read(BUCKET, path).catch((e) => void console.error("download, R2", e));
@@ -189,20 +141,12 @@ async function rpc(fn: string, args: Record<string, unknown>) {
   return data;
 }
 const files = hubFiles(rpc, API, serviceKey());
+const { signAttachments, withAttachments } = attachmentLinks(admin, rpc, files);
 // Never on to Supabase Storage from here: that would store the file in the clear.
 function refused(e: unknown): never {
   if (e instanceof ToolError || e instanceof Unauthorized) throw e;
   console.error("upload, R2", e);
   throw new ToolError("the hub can't take files right now, its owner has to look at it");
-}
-
-function jwtPayload(token: string): Record<string, unknown> {
-  try {
-    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
-  } catch {
-    return {};
-  }
 }
 
 // Returns the Botdle connector token this request acts with.

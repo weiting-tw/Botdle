@@ -131,22 +131,13 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { direct, hubFiles, NoFiles, ready } from "../_shared/files.ts";
+import { attachmentLinks, BUCKET, jwtPayload, serviceKey, URL_TTL } from "../_shared/hub.ts";
 import { move } from "../_shared/move.ts";
 import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
 import { makeKeys, owner as ownerPush, PushError, sendDue } from "./push.ts";
 import { isLang, NoSummary, PERSON_LIMIT, settings, summarize, WORKSPACE_LIMIT } from "./summary.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-function serviceKey(): string {
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (legacy) return legacy;
-  const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
-  if (keys) {
-    const parsed = JSON.parse(keys);
-    return parsed.default ?? Object.values(parsed)[0];
-  }
-  throw new Error("no service key in environment");
-}
 const admin = createClient(SUPABASE_URL, serviceKey(), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
@@ -177,10 +168,8 @@ function asUser(token: string) {
   });
 }
 
-const BUCKET = "attachments";
 const ICONS = "bot-icons";
 const API = `${SUPABASE_URL}/functions/v1/api`;
-const URL_TTL = 3600; // seconds a download URL works
 const UPLOAD_TTL = 7200; // Storage's fixed lifetime of a signed upload URL
 
 const cors = {
@@ -251,6 +240,7 @@ async function pushRpc(fn: string, args: Record<string, unknown>) {
   throw new HttpError(500, "internal_error", "internal error");
 }
 const files = hubFiles(rpc, API, serviceKey());
+const { downloadUrls, signAttachments, withAttachments } = attachmentLinks(admin, rpc, files);
 
 // A signed upload URL for a slot that SQL has checked.
 async function uploadSlot(slot: Record<string, any>) {
@@ -400,48 +390,6 @@ function approvalRequest(b: Record<string, unknown>) {
   };
 }
 
-// Signed download URLs by path, from where each file is. Only for paths the caller may read.
-async function downloadUrls(bucket: string, paths: string[]): Promise<Map<string, string>> {
-  const urls = await files.urls(bucket, paths, URL_TTL);
-  const rest = paths.filter((p) => !urls.has(p));
-  if (!rest.length) return urls;
-  const { data, error } = await admin.storage.from(bucket).createSignedUrls(rest, URL_TTL);
-  if (error) console.error("createSignedUrls", error);
-  for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) urls.set(d.path, d.signedUrl);
-  return urls;
-}
-
-// Adds `url` (signed download URL) and `url_expires_at` to each attachment, in
-// place. Only call it with attachments read from messages the caller may read.
-async function signAttachments(lists: unknown[]): Promise<void> {
-  const items: any[] = [];
-  for (const l of lists) {
-    if (Array.isArray(l)) items.push(...l.filter((a) => a && typeof a.path === "string"));
-  }
-  if (!items.length) return;
-  const paths = [...new Set(items.map((a) => a.path as string))];
-  const urls = await downloadUrls(BUCKET, paths);
-  const expires = new Date(Date.now() + URL_TTL * 1000).toISOString();
-  for (const a of items) {
-    const u = urls.get(a.path);
-    if (u) {
-      a.url = u;
-      a.url_expires_at = expires;
-    }
-  }
-}
-
-// Puts each message's files, with signed URLs, in its `attachments` ([] when
-// none). Only pass message objects (with `id`) the hub just returned to this
-// caller, so ones it may read.
-async function withAttachments(msgs: any[]): Promise<void> {
-  const rows = msgs.filter((m) => m && typeof m.id === "string");
-  if (!rows.length) return;
-  const found = (await rpc("hub_message_attachments", { p_message_ids: [...new Set(rows.map((m) => m.id))] })) ?? {};
-  for (const m of rows) m.attachments = found[m.id] ?? [];
-  await signAttachments(rows.map((m) => m.attachments));
-}
-
 function bearer(req: Request): string {
   const h = req.headers.get("authorization") ?? "";
   const m = h.match(/^Bearer\s+(.+)$/i);
@@ -458,15 +406,6 @@ async function body(req: Request): Promise<Record<string, any>> {
     if (v && typeof v === "object" && !Array.isArray(v)) return v;
   } catch (_) { /* fall through */ }
   throw new HttpError(400, "bad_request", "body must be a JSON object");
-}
-
-function jwtPayload(token: string): Record<string, unknown> {
-  try {
-    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
-  } catch {
-    return {};
-  }
 }
 
 async function ownerId(req: Request): Promise<string> {
