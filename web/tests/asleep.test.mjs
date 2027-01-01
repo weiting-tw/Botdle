@@ -1,55 +1,28 @@
 // A bot asleep, busy or ready: each has a mark of its own besides the colour, in
 // the list, the channel's title and the bot's sheet: web/app.js and style.css.
 //   cd web/tests && npm install jsdom@25 && node asleep.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import os from "os";
-import path from "path";
-import { fileURLToPath } from "url";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-asleep-"));
-const w = new JSDOM(fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, ""), { url: "http://localhost:3000/", pretendToBeVisual: true }).window, d = w.document;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-w.HTMLElement.prototype.scrollIntoView = function () {};
+import { checks, hub, loadPage, openWindow, part, supabase, wait as waitFor, WEB } from "./page.mjs";
+const w = openWindow(), d = w.document, { check, done } = checks();
+const wait = (ms = 200) => waitFor(ms);
 const U = "u1", WS = "ws1", CH = "ch1", now = new Date().toISOString(), old = new Date(Date.now() - 86400000).toISOString();
 const bots = ["ready", "busy", "sleepy"];
 const T = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: bots.map((handle) => ({ id: handle, handle, display_name: handle, workspace_id: WS, created_by: U })),
-  connectors: bots.map((a) => { const at = a === "sleepy" ? old : now; return { id: `c-${a}`, agent_id: a, mode: "polling", status: "connected", version: "botdle-py/0.9.1", self_status: a === "busy" ? "busy" : "idle", last_poll_at: at, last_heartbeat_at: at, capabilities: [] }; }),
-  workspace_members: [{ user_id: U, role: "owner" }],
-  channel_members: bots.map((a) => ({ id: `m-${a}`, kind: "agent", agent_id: a, channel_id: CH })),
+  connectors: bots.map((a) => { const at = a === "sleepy" ? old : now; return { id: `c-${a}`, agent_id: a, workspace_id: WS, mode: "polling", status: "connected", version: "botdle-py/0.9.1", self_status: a === "busy" ? "busy" : "idle", last_poll_at: at, last_heartbeat_at: at, capabilities: [] }; }),
+  workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
+  channel_members: bots.map((a) => ({ id: `m-${a}`, kind: "agent", agent_id: a, channel_id: CH, workspace_id: WS, user_id: null, permission: "task" })),
   messages: [{ id: "m1", workspace_id: WS, channel_id: CH, sender_kind: "agent", sender_agent_id: "gone", type: "text", body: "hi", created_at: now, hop: 1, attachments: [], meta: {} }],
+  workspaces: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
 };
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from: (t) => {
-    const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-    for (const m of ["select", "eq", "neq", "is", "in", "gt", "gte", "lte", "order", "limit"]) q[m] = () => q;
-    return q;
-  },
-  rpc: async () => ({ data: [], error: null }),
-  auth: { onAuthStateChange: (cb) => { authCb = cb; } },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {},
-}) };
-globalThis.fetch = async () => Response.json({ workspace: { id: WS, name: "W", owner_id: U } });
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { renderAll };";
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
+const db = supabase(T);
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
 const realError = console.error; console.error = () => {};
-const app = await import(path.join(tmp, "app.mjs"));
-const wait = (ms = 200) => new Promise((r) => setTimeout(r, ms));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
+const app = await loadPage(db, { exports: ["renderAll"] });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
 await wait(400);
 
-let n = 0, ok = 0;
-const check = (name, yes, info = "") => { n++; if (yes) ok++; console.log((yes ? "PASS " : "FAIL ") + name + (yes ? "" : "  " + info)); };
 const $ = (id) => d.getElementById(id);
 const row = (h) => [...$("bots").querySelectorAll("li")].find((li) => li.textContent.includes(`@${h}`));
 // The marks that are no colour: the z's, the three small dots, a plain dot.
@@ -77,12 +50,12 @@ check("a message of a bot that left stays the same row", !!was?.querySelector(".
 $("bots-fold").click();
 check("folded, a sleeping bot is still trouble", $("bots-fold").querySelector(".fold-note .bad")?.textContent.includes("1"), $("bots-fold").textContent);
 $("bots-fold").click();
-const { setLang } = await import(path.join(tmp, "i18n.js"));
+const { setLang } = await part("i18n.js");
 setLang("en"); await wait();
 check("English: Offline", row("sleepy").querySelector(".bot-sub").textContent === "Offline", row("sleepy").textContent);
 
 // --- style.css
-const css = fs.readFileSync(dir + "style.css", "utf8");
+const css = fs.readFileSync(WEB + "style.css", "utf8");
 const rules = (sel) => css.split("\n").flatMap((l) => [...l.matchAll(/([^{}]+)\{([^{}]*)\}/g)]).filter((m) => m[1].trim() === sel).map((m) => m[2]).join(" ");
 // How well a name can be read on its ground is measured for every token in theme.test.mjs.
 for (const [what, sel] of [["name", "#bots .off .bot-head b"], ["line under it", ".bot .bot-sub"]]) {
@@ -96,5 +69,4 @@ check("without animation all of it is in sight", [".face .zzz", ".face .zzz span
   && /@media \(prefers-reduced-motion: reduce\) \{ \*, ::before, ::after \{ animation: none !important/.test(css));
 
 console.error = realError;
-console.log(`${ok}/${n} passed`);
-process.exit(ok === n ? 0 : 1);
+done();
