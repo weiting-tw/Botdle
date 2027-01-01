@@ -54,6 +54,15 @@ Deno.test("where the card shows: the only channel, the one given, or the one of 
   equal(asked, want({ p_channel_id: "c2" }), "given");
   await create({ name: "launch", event_id: 7 });
   equal(asked, want({ p_event_id: 7 }), "of a message");
+  await create({ name: "launch", channel: "#ideas", event_id: 7 });
+  equal(asked, want({ p_event_id: 7 }), "both: the message counts");
+  await create({ name: "launch", channel: "#nowhere", event_id: 7 });
+  equal(asked, want({ p_event_id: 7 }), "both: the channel is not even looked up");
+  const listed = await handler(new Request(`${BASE}/functions/v1/mcp`, {
+    method: "POST", headers: { Authorization: "Bearer bdl_test", "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  }));
+  const { channel, event_id } = (await listed.json()).result.tools.find((t: any) => t.name === "create_channel").inputSchema.properties;
+  equal([/Ignored when event_id is given/.test(channel.description), /event_id counts and channel is ignored/.test(event_id.description)], [true, true], "and the tool says so");
 });
 
 Deno.test("a bot in several channels, in paused ones or in none hears what to do, and nobody is asked", async () => {

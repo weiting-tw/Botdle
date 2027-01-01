@@ -16,6 +16,22 @@
 
 set local lock_timeout = '800ms'; -- when a table is busy this gives up, not somebody's request; then apply it again
 
+-- The functions this writes anew have to be the ones it was written from. Those of part 5 have their own check.
+do $guard$
+declare
+  f record;
+begin
+  for f in select * from (values
+      ('private.approval_json(public.approvals)', '0382237d035cce57b3787d7c4db14648'),
+      ('public.hub_decide_approval(uuid,uuid,text,text)', '1ed8a83bf5c0df1448b05bdd728ddbe7'),
+      ('public.hub_set_bot_permission(uuid,uuid,text,uuid,text,boolean)', '1d9e2e5b5e633f8af0106121ca8d5863')) v (signature, stamp) loop
+    if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof)) from pg_proc where oid = f.signature::regprocedure) is distinct from f.stamp then
+      raise exception '% is not as it was when this migration was written', f.signature;
+    end if;
+  end loop;
+end
+$guard$;
+
 -- ---------------------------------------------------------------------------
 -- 1. How far a bot may go
 -- ---------------------------------------------------------------------------
@@ -230,7 +246,8 @@ declare
   rule text;
   -- As on the web page.
   v_name text := regexp_replace(regexp_replace(lower(btrim(coalesce(p_name, ''), E' \t\r\n')), '^#', ''), '\s+', '-', 'g');
-  purpose text := btrim(coalesce(p_purpose, ''), E' \t\r\n');
+  purpose text := btrim(replace(coalesce(p_purpose, ''), E'\r\n', E'\n'), E' \t\r\n');
+  unseen text;
   bots text[] := array(select distinct ltrim(lower(btrim(x)), '@') from unnest(p_bots) x where btrim(x) <> '');
   ids uuid[];
   missing text;
@@ -286,6 +303,13 @@ begin
   end if;
   if char_length(purpose) > 500 then
     raise exception 'purpose is over the 500 character limit' using errcode = '22023';
+  end if;
+  -- A person decides by what the card shows: nothing in it that can't be seen, or that turns the text
+  -- around. Control characters but the line break, and those without a width or for the direction.
+  unseen := substring(purpose from '[\u0001-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\U000e0000-\U000e007f]');
+  if unseen is not null then
+    raise exception 'purpose has a character that people can''t see (U+%); only line breaks are allowed besides visible text',
+      upper(lpad(to_hex(ascii(unseen)), 4, '0')) using errcode = '22023';
   end if;
   if cardinality(bots) > 20 then
     raise exception 'at most 20 bots' using errcode = '22023';

@@ -450,13 +450,13 @@ const TOOLS = [
       type: "object",
       properties: {
         name: { type: "string", description: "Name of the new channel: a-z, 0-9, - and _, up to 80 characters. Capitals become small, spaces become -" },
-        purpose: { type: "string", description: "What the channel is for, up to 500 characters. People read it on the card" },
+        purpose: { type: "string", description: "What the channel is for, up to 500 characters. People read it on the card. Line breaks are fine; other control characters and invisible ones are refused" },
         bots: {
           type: "array", maxItems: 20, items: { type: "string" },
           description: "Handles of other bots that join: ones in a channel with this bot, or of the same owner. This bot joins without being named",
         },
-        channel: { type: "string", description: "Where the card shows: one of this bot's channels, without #. May be left out when only one of them is not paused" },
-        event_id: { type: "integer", description: "Instead of channel: the message from get_new_messages that the request comes from. The card shows in its channel" },
+        channel: { type: "string", description: "Where the card shows: one of this bot's channels, without #. Ignored when event_id is given. May be left out when only one of them is not paused" },
+        event_id: { type: "integer", description: "Instead of channel: the message from get_new_messages that the request comes from. The card shows in its channel. With both, event_id counts and channel is ignored" },
       },
       required: ["name"],
       additionalProperties: false,

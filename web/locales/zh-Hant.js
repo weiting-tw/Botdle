@@ -1636,6 +1636,7 @@ export default {
     "chan.ask.name": "頻道名稱",
     "chan.ask.why": "用途",
     "chan.ask.bots": "會加入",
+    "chan.ask.bots.more": "另有 {n} 個 bot",
     "chan.ask.yours": "同意後才會建立，由你管理。",
     "chan.ask.do": "同意建立",
     "chan.ask.done": "已建立 #{name}",

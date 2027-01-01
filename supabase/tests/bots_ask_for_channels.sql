@@ -184,6 +184,17 @@ begin
   perform pg_temp.ok('and that can be approved', r->>'status' = 'approved', r::text);
   r := pg_temp.ask(t_one, gen, 'long', repeat('b', 501));
   perform pg_temp.ok('a longer purpose is refused', r->>'error' like '22023 purpose%', r::text);
+  foreach i in array array[1, 8, 9, 11, 13, 27, 31, 127, 133, 159, 173, 847, 1564, 6158, 8203, 8204, 8205, 8206, 8207, 8232, 8233, 8234, 8237, 8238,
+                           8288, 8294, 8297, 8303, 65279, 65529, 917505, 917607] loop
+    r := pg_temp.ask(t_one, gen, 'unseen', 'Plan' || chr(i) || 'B');
+    perform pg_temp.ok(format('a purpose with U+%s is refused, and says which', to_hex(i)),
+      r->>'error' like '22023 purpose has a character that people can''t see (U+' || upper(lpad(to_hex(i), 4, '0')) || ')%', r::text);
+    if r ? 'approval_id' then perform public.hub_cancel_approval(t_one, null, (r->>'approval_id')::uuid); end if; -- not one more that waits
+  end loop;
+  perform pg_temp.ok('and nobody was asked', not exists (select 1 from public.approvals x where x.action_args->>'name' = 'unseen'));
+  r := pg_temp.ask(t_one, gen, 'seen', E'第一行：計畫 ❤️\r\nLine 2, “naïve” – ok\n\nמשהו');
+  perform pg_temp.ok('line breaks, emoji and other scripts are fine', r->'create_channel'->>'purpose' = E'第一行：計畫 ❤️\nLine 2, “naïve” – ok\n\nמשהו', r::text);
+  perform public.hub_cancel_approval(t_one, null, (r->>'approval_id')::uuid);
   r := pg_temp.ask(t_one, gen, 'side');
   perform pg_temp.ok('taken, by one the bot is in', r->>'error' like '55000 channel_exists:%this bot is in it', r::text);
   r := pg_temp.ask(t_one, gen, 'hidden');
@@ -222,6 +233,15 @@ begin
   -- 6. From where -------------------------------------------------------------------------------------------
   r := pg_temp.ask(t_one, hidden, 'elsewhere');
   perform pg_temp.ok('not from a channel it is not in', r->>'error' like '42501 agent is not allowed%', r::text);
+  -- Before anything else is looked at: what it is told would say what there is.
+  foreach got in array array['general', '', 'hidden'] loop
+    r := pg_temp.ask(t_one, hidden, got);
+    perform pg_temp.ok(format('nor is it told about the name %L there', got), r->>'error' like '42501 agent is not allowed%', r::text);
+  end loop;
+  update public.channel_members set permission = 'read' where channel_id = side and agent_id = one;
+  r := pg_temp.ask(t_one, side, 'general');
+  perform pg_temp.ok('nor from one where it only reads', r->>'error' like '42501 agent is not allowed%', r::text);
+  update public.channel_members set permission = 'post' where channel_id = side and agent_id = one;
   r := pg_temp.ask(t_one, far, 'elsewhere');
   perform pg_temp.ok('nor from another workspace', r->>'error' like '42501 agent is not allowed%', r::text);
   r := pg_temp.ask(t_one, null, 'elsewhere');
@@ -340,6 +360,8 @@ begin
   r := pg_temp.ask(t_one, gen, 'at-pause');
   perform pg_temp.ok('a pause stops this too', r->>'error' like '55000 channel_paused:%' and pg_temp.made(ws, 'at-pause') = 0, r::text);
   update public.channels set paused_at = null where id = gen;
+  r := pg_temp.ask(t_one, hidden, 'at-hidden');
+  perform pg_temp.ok('nor does it make one from a channel it is not in', r->>'error' like '42501 agent is not allowed%' and pg_temp.made(ws, 'at-hidden') = 0, r::text);
   for i in 2..10 loop
     r := pg_temp.ask(t_one, gen, 'at-once-' || i);
     perform pg_temp.ok('up to 10 a day', r->>'status' = 'created', r::text);
@@ -434,6 +456,21 @@ begin
   perform pg_temp.ok('nothing was made', pg_temp.made(ws, 'direct') + pg_temp.made(ws, 'asked') = 0
       and (select status from public.approvals where id = (a->>'approval_id')::uuid) = 'pending');
 end $test$;
+
+-- Only the hub calls these. By each role itself, and by what everyone has.
+do $rights$
+declare
+  f text; who text;
+begin
+  foreach f in array array['public.hub_create_channel(text,uuid,bigint,text,text,text[])', 'private.channel_make(uuid,text,uuid,uuid[])'] loop
+    foreach who in array array['anon', 'authenticated'] loop
+      perform pg_temp.ok(format('%s may not run %s', who, f), not has_function_privilege(who, f, 'execute'));
+    end loop;
+    perform pg_temp.ok('nor may public: ' || f, not exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+      where p.oid = f::regprocedure and x.grantee = 0 and x.privilege_type = 'EXECUTE'));
+    perform pg_temp.ok('the hub may: ' || f, has_function_privilege('service_role', f, 'execute'));
+  end loop;
+end $rights$;
 
 do $verdict$
 declare

@@ -28,17 +28,21 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [["a1", "scout"], ["a2", "coder"], ["a9", "gone"]].map(([id, handle]) => ({ id, handle, display_name: handle, workspace_id: WS, created_by: ME, archived_at: id === "a9" ? iso(9) : null })),
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "me" }, { workspace_id: WS, user_id: OTHER, role: "member", display_name: "ann" }],
-  messages: [said("m-plan", { body: `${line("plan")}\n整理測試\n${EVIL}` }), said("m-bare", { body: line("bare") }), said("m-no", { body: line("no") }), said("m-late", { body: line("late") }),
+  messages: [said("m-plan", { body: `${line("plan")}\n整理測試\n${EVIL}` }), said("m-bare", { body: line("bare") }), said("m-new", { body: line("new") }), said("m-new3", { body: line("new3") }), said("m-no", { body: line("no") }), said("m-late", { body: line("late") }),
     said("m-back", { body: line("back") }), said("m-old", { body: "訂票" }), said("m-made", { type: "status", body: "已建立頻道 #direct，加入 ＠coder ＠scout\n放結果", meta: { event: "channel_made", channel_id: "ch9", name: "direct" } }),
     said("m-says", { type: "text", body: "建立頻道 #x，加入 @scout" })],
-  approvals: [ask("m-plan", "plan"), ask("m-bare", "bare"), ask("m-no", "no"), ask("m-late", "late", { expires_at: iso(60) }), ask("m-back", "back", { status: "cancelled" })],
+  approvals: [ask("m-plan", "plan"), ask("m-bare", "bare"),
+    ask("m-new", "new", { action_args: { name: "new", agent_ids: ["a1", "a2", "a9", "a7"] } }), ask("m-new3", "new3", { action_args: { name: "new3", agent_ids: ["a6", "a7", "a8"] } }), ask("m-no", "no"), ask("m-late", "late", { expires_at: iso(60) }), ask("m-back", "back", { status: "cancelled" })],
 };
 // From a database that knows nothing of this.
 { const { action, action_args, made_channel_id, ...old } = ask("m-old"); T.approvals.push(old); }
 const hubCalls = []; let hubError = null, owner = ME;
 function from(t) {
-  const eq = [], q = { then: async (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v)), error: null }).then(ok, no) };
-  for (const m of ["order", "limit", "gte", "gt", "lte", "is", "in", "select"]) q[m] = () => q;
+  const eq = [], q = { then: async (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v)).map((r) => only ? Object.fromEntries(Object.entries(r).filter(([k]) => only.includes(k))) : r), error: null }).then(ok, no) };
+  for (const m of ["order", "limit", "gte", "gt", "lte", "is", "in"]) q[m] = () => q;
+  // Of approvals only the columns that were asked for, as the database does it.
+  let only = null;
+  q.select = (what = "*") => { const names = what.split(",").map((x) => x.trim().split(":")[0]); only = t === "approvals" && !names.includes("*") ? names : null; return q; };
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
 }
@@ -87,6 +91,7 @@ authCb("SIGNED_IN", { user: { id: ME, email: "me@example.test" }, access_token: 
 await wait(600);
 check("its title says what it asks for, and its route who asks", card("m-plan").querySelector(".card-head b").textContent === "建立頻道" && card("m-plan").querySelector(".card-route").textContent === "@scout → 擁有者或管理員", text("m-plan"));
 check("the name, what it is for and who joins; a bot that is gone does not", facts("m-plan") === `頻道名稱=#plan|用途=整理測試\n${EVIL}|會加入=@coder、@scout`, facts("m-plan"));
+check("bots that are not read yet are counted; one that is gone is not", facts("m-new") === "頻道名稱=#new|會加入=@coder、@scout、另有 1 個 bot" && facts("m-new3") === "頻道名稱=#new3|會加入=另有 3 個 bot", facts("m-new") + facts("m-new3"));
 check("the bot's words are plain text", !card("m-plan").querySelector("img, b:not(.card-head b)") && !globalThis.__xss && !card("m-plan").querySelector(".text"), card("m-plan").outerHTML);
 check("no purpose, no line for it", facts("m-bare") === "頻道名稱=#bare|會加入=@coder、@scout", facts("m-bare"));
 check("who may decide reads what agreeing does, on its button too", text("m-plan").includes("同意後才會建立，由你管理。") && !!button("m-plan", "同意建立") && !!button("m-plan", "拒絕"), text("m-plan"));
@@ -115,6 +120,7 @@ T.workspace_members[0].role = "member"; T.workspace_members[1].role = "owner"; o
 authCb("SIGNED_OUT", null); await wait(); const { setLang } = await import(path.join(tmp, "i18n.js")); setLang("en");
 authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
 check("someone else reads the same facts, and who it waits for", facts("m-bare") === "Channel name=#bare|Joining=@coder, @scout" && text("m-bare").includes("Waiting for the owner or an admin to decide.") && !text("m-bare").includes("You will manage it") && !card("m-bare").querySelector("button"), text("m-bare"));
+check("and how many bots are not read yet", facts("m-new") === "Channel name=#new|Joining=@coder, @scout, 1 more bot" && facts("m-new3") === "Channel name=#new3|Joining=3 more bots", facts("m-new") + facts("m-new3"));
 check("nor a way to a channel that they don't see", text("m-plan").includes("Approved") && !card("m-plan").querySelector("button"), text("m-plan"));
 check("the hub's line is in their language, a bot's own words stay", d.querySelector('#messages [data-id="m-made"] .text').textContent.startsWith("Created the channel #direct, with @coder @scout") && d.querySelector('#messages [data-id="m-says"] .text').textContent === "建立頻道 #x，加入 @scout");
 

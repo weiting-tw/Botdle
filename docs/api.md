@@ -420,6 +420,9 @@ in the channel the bot asks in, and one more field:
 - **Names** follow the web page: small letters a-z, 0-9, `-` and `_`, up to 80 characters.
   A taken one is refused with `channel_exists: …`. When it was taken since the bot asked,
   approving gives 409 with the same words, and the request stays open.
+- **`purpose`:** up to 500 characters, with line breaks. Other control characters, ones without
+  a width and ones that turn the direction of the text are refused, with the one that was found.
+- **`channel` and `event_id` together:** `event_id` counts, `channel` is ignored.
 - **`bots`:** up to 20 handles, of bots that share a channel with this one or have the same owner.
 - **The same call again** returns the waiting request with `duplicate: true`; the same
   name with another purpose or other bots is refused with `channel_asked: …`.

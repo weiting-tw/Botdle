@@ -1636,6 +1636,7 @@ export default {
     "chan.ask.name": "Channel name",
     "chan.ask.why": "What it's for",
     "chan.ask.bots": "Joining",
+    "chan.ask.bots.more": { one: "{n} more bot", other: "{n} more bots" },
     "chan.ask.yours": "Created only if you approve. You will manage it.",
     "chan.ask.do": "Approve and create",
     "chan.ask.done": "Created #{name}",

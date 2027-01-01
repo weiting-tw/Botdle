@@ -3494,6 +3494,8 @@ function cardView(m, pane = S) {
 function askedChannel(m, { name, agent_ids: ids }) {
   const why = m.body === UNREADABLE ? saidOf(m) : saidOf(m).split("\n").slice(1).join("\n").trim();
   const bots = S.agents.filter((x) => ids?.includes(x.id)).map((x) => `@${x.handle}`).sort(); // one that was deleted since doesn't come
+  const n = (ids ?? []).filter((id) => ![...S.agents, ...S.goneAgents].some((x) => x.id === id)).length; // not read yet
+  if (n) bots.push(t("chan.ask.bots.more", { n }));
   return el("dl", { class: "brief card-facts" }, [["chan.ask.name", `#${name}`], ["chan.ask.why", why], ["chan.ask.bots", bots.join(t("list.comma"))]].filter(([, x]) => x)
     .flatMap(([k, x]) => [el("dt", {}, t(k)), el("dd", {}, x)]));
 }
