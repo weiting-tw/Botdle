@@ -4285,6 +4285,7 @@ function oneDay(pane) {
   if (pane.dayOf !== placeOf(pane)) { hideDay(pane); pane.dayOf = placeOf(pane); pane.steered = -Infinity; }
   for (const { li } of days) li.classList.toggle("held", !li.matches(".unread") && !!li.nextElementSibling && li.nextElementSibling.offsetTop - ol.offsetTop - ol.scrollTop < 32);
   days.forEach(({ li, box }, i) => li.classList.toggle("under", !li.matches(".unread") && days.slice(i + 1).some((x) => x.box.top < box.bottom && x.box.bottom > box.top)));
+  for (const a of pane.dayFade ?? []) if (a.effect.target.matches(".under")) a.cancel(); // it would still be seen under the other one
 }
 // As with acted(), what someone does counts, not "scroll" alone: the page scrolls by itself too. After a finger or a wheel
 // the list goes on for a while, so a scroll soon after one of theirs is theirs as well.

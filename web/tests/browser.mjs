@@ -2720,6 +2720,12 @@ for (const [size, options] of [["wide", {}], ["390 wide", { ...PHONE, viewport: 
     }
     const rest = await box.evaluate((l, id) => { const r = l.getBoundingClientRect(), n = document.elementFromPoint(r.left + l.clientWidth / 2, r.top + 18); return n.closest("li")?.dataset.id ?? n.closest("li")?.className; }, older);
     is("gone, it is in no one's way", rest === older, rest);
+    // The page moves by itself while the day fades, and the next one comes to where it is. The fade is held halfway for it.
+    await to(last, 140); await gone(); await hand(2);
+    await box.evaluate(async (l) => { for (const end = performance.now() + 5000; performance.now() < end; await new Promise(requestAnimationFrame)) { const a = l.querySelector(".day.held:not(.under)")?.getAnimations()[0]; if (a) { a.pause(); a.currentTime = 50; globalThis.__fades = a.effect.target; return; } } });
+    const both = () => box.evaluate((l, id) => { const all = [globalThis.__fades, l.querySelector(`[data-id="${id}"]`).previousElementSibling], [a, b] = all.map((n) => n.getBoundingClientRect()); return { seen: all.map((n) => Number(getComputedStyle(n).opacity)), over: a.bottom > b.top && b.bottom > a.top }; }, last);
+    const halfway = await both(); await move(95); await drawn(); const met = await both();
+    is("it fades and the next day comes there: only that one is seen", halfway.seen[0] > 0 && halfway.seen[0] < 1 && !halfway.over && met.over && met.seen.join() === "0,1", [halfway, met]); await to(older, -10); await gone();
     is("they go on: it stays all the time", (await seen(async () => { for (let i = 0; i < 4; i++) { await hand(i % 2 ? 20 : -20); await page.waitForTimeout(500); } }, 1900)).filter(([ms]) => ms >= 0).every(([, o]) => o === 1)); await gone();
     const on = await seen(() => box.evaluate(async (l) => { l.dispatchEvent(new Event("touchmove", { bubbles: true })); for (const end = performance.now() + 1700; performance.now() < end;) { l.scrollTop += 1; await new Promise(requestAnimationFrame); } }), 1600);
     is("the list goes on by itself after a finger: so does the day", on.filter(([ms]) => ms >= 0).length > 9 && on.filter(([ms]) => ms >= 0).every(([, o]) => o === 1), on.filter(([, o]) => o < 1).slice(0, 5)); await gone();
