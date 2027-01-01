@@ -75,6 +75,7 @@
 //     POST /api/owner/push/test          {endpoint}             one notification, now
 //     POST /api/owner/plan               plan, bot messages and connection units used ({enforced: false} while limits are off)
 //     POST /api/owner/plan/choose        {agent_ids: [bot ids to keep] | null}  null takes the choice back
+//     POST /api/owner/plan/trial         {}                     start the trial, once
 //     POST /api/owner/plan/leave         {leave}                back to the default plan when the introductory price ends, or stay
 //     POST /api/owner/invites/redeem     {code?}  without: the one that opened this account
 //     POST /api/owner/invites/create     {kind: free|trial, count?, label?, max_uses?, valid_days?}  only the person in invite_settings.admin_user_id
@@ -833,6 +834,9 @@ async function route(req: Request): Promise<Response> {
         throw new HttpError(400, "bad_request", "agent_ids must be a list of bot ids, or null");
       }
       return json(await rpc("hub_plan_choose", { p_user_id: uid, p_agent_ids: ids }));
+    }
+    if (path === "/owner/plan/trial") {
+      return json(await rpc("hub_plan_trial", { p_user_id: uid }));
     }
     if (path === "/owner/plan/leave") {
       if (typeof b.leave !== "boolean") throw new HttpError(400, "bad_request", "leave must be true or false");
