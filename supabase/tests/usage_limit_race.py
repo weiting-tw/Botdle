@@ -530,11 +530,12 @@ def main():
         bad, turns, lock, stop = [], {}, threading.Lock(), threading.Event()
         rnd = random.Random(11)
 
-        # A message takes its bots in turn if the limits are on when it begins. So they go on when no message
-        # is on its way, and off when the job is not in the middle of it; off, while messages are, is what is tried.
+        # The limits go on and off when no message is on its way, and off when the job is not in the middle of it:
+        # a message then has them on or off from its beginning to its end. The checks above in a fixed order switch
+        # them off meanwhile.
         alone, shared = (f"select pg_advisory_xact_lock{x}(hashtext('{MAIL} %s'))" for x in ("", "_shared"))
         before = {"a channel": shared % "message", "a bot": shared % "message", "a person": shared % "message", "sweep": shared % "job",
-                  off: alone % "job", "update private.plan_settings set enforce = true": alone % "message"}
+                  off: f"{alone % 'message'}; {alone % 'job'}", "update private.plan_settings set enforce = true": alone % "message"}
 
         def go(s, what, sql):
             s.run("begin")
