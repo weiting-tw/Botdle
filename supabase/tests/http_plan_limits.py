@@ -101,10 +101,10 @@ def main():
     in_mcp = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_new_messages", "arguments": {}}}
     st, r = call("POST", MCP, in_mcp, b)
     check("MCP says why too", st == 200 and r["result"].get("isError") and "plan_limit" in r["result"]["content"][0]["text"], (st, r))
-    sql("update private.plan_settings set polling_units = 0.25")
+    sql("update private.plan_settings set polling_units = 0.5")
 
     # --- which bots to keep
-    sql("update private.plans set connection_units = 0.5 where id = 'free'")
+    sql("update private.plans set connection_units = 1 where id = 'free'")
     on = [x["agent_id"] for x in owner_call("plan", {}, owner)[1]["choice"]["bots"]]
     check("the three that came online are on the list, those that never did are not", len(on) == 3 and set(on) <= set(token_of), on)
     st, r = owner_call("plan/choose", {"agent_ids": on[:2]}, owner)
@@ -211,7 +211,7 @@ def main():
     return 1 if failed else 0
 
 
-OFF = """update private.plan_settings set enforce = false, bot_messages_per_hour = 60, human_messages_per_minute = 30, polling_units = 0.25;
+OFF = """update private.plan_settings set enforce = false, bot_messages_per_hour = 60, human_messages_per_minute = 30, polling_units = 0.5;
 update private.invite_settings set required_from = null, admin_user_id = null, member_codes_enabled = false;
 update private.plans set connection_units = 3 where id = 'free'"""
 
