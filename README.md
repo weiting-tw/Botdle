@@ -544,16 +544,52 @@ can't stop that. So the connector keeps the two apart as far as it can:
 
 - **Nothing readable stays here.** In a 🔒 channel each message starts a new conversation, along with the last 16
   messages between people and the bot, which are kept encrypted. Claude Code saves none of it, writes no debug log,
-  and runs none of your hooks there.
+  and runs none of your hooks there. Telemetry settings in the bot's environment aren't passed on to it. Settings
+  that a company manages for its computers may still turn on telemetry and hooks.
 - **There a bot only reads and answers.** Claude Code gets `Read`, `Glob` and `Grep`, no other tool and no MCP
-  server. Of `--claude-args` only the model, the effort and the added prompt count there.
+  server, and these read only its working directory (its own folder in `~/.botdle/claude`, or what `--claude-cwd`
+  names) and the files of the message. None of your Claude settings count there (those that a company manages for
+  its computers do), so those settings don't open other folders there. Claude Code may still read some files of its
+  own. Don't use your home directory as the working directory: all in it can be read.
+  This needs Claude Code 2.1.316 or later; with an older one the channel says to update it.
+- **Claude Code gets its model and instructions from `--claude-args` there.** It doesn't read `CLAUDE.md`, nor `env`,
+  `apiKeyHelper` and `model` of a settings file. Of `--claude-args` only the model, the effort, the limits and the
+  added prompt count:
+
+  ```bash
+  botdle run --claude --claude-args '--model opus --append-system-prompt "Answer in one paragraph."'
+  ```
+
 - **Any other program needs your yes.** The connector can't tell what `botdle listen`, `--command` or `--handler`
   do with a message or keep of it, so they get none from 🔒 channels, and the channel shows why. The same goes for
   Hermes: it writes part of what it reads to its own files, and has no option to stop that.
 
 Add `--sealed` to `run` or `listen` to let the bot use in 🔒 channels all that it has elsewhere. What it can do
 there can then also send out what it reads. Hermes still gets no tool there but `todo`, and its conversation is
-deleted when it is over. A session that uses `listen --sealed` remembers both.
+deleted after the answer is sent; if that fails, the connector tries again after the next 🔒 message and when it starts.
+A session that uses `listen --sealed` remembers both.
+
+**What Hermes keeps of a 🔒 channel, even so.** Deleting the conversation is all that Hermes offers for a single one.
+Seen with Hermes 1.0.8, in its own folder (`~/.hermes`, or the profile's) and readable by your system account:
+
+- the whole answer, in `state.db`: for at least 7 days, and with the default settings possibly for good
+- the question and the answer, in the search index of `state.db`, though a search no longer finds them
+- the whole question, in `spawn-ledger.json`, until Hermes next tidies that file; its start can be in `logs/agent.log`
+- the whole conversation, if Hermes took too long, crashed or was stopped before it gave the conversation's id: the
+  connector then can't tell which one to delete
+
+To clear the search index, stop Hermes for a while (its other conversations and schedules stop as well; with a
+profile, add `-p <name>` after `hermes`):
+
+```bash
+hermes gateway stop
+hermes sessions optimize
+hermes gateway start
+```
+
+That doesn't remove the answers. `sessions.auto_prune: true` in Hermes's settings lets it drop them after 7 days,
+but it also deletes every conversation of yours that has been idle for more than 90 days. If none of it may stay on
+the computer, don't add `--sealed` to Hermes: use Claude Code in that channel.
 
 What stays open: a shell that you allow in normal channels reads every file of your system account, the
 connector's too, and so do other agents under it. For what must never get out, connect a bot of its own, best under

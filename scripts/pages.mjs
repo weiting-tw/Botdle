@@ -120,7 +120,7 @@ function make(template, it, lang, locales, { www, app }, more) {
     if (page.includes("data-signin href=")) throw new Error("a link to sign in leads somewhere else than to the app");
   }
   page = fill(page, lang, locales);
-  return more.reduce((all, { mark, links }) => once(all, mark, () => links(lang, locales)), page);
+  return more.reduce((all, { mark, links }) => [mark].flat().reduce((all, one) => once(all, one, () => links(lang, locales)), all), page);
 }
 
 // The texts of every language in web/locales/.
@@ -133,7 +133,7 @@ export async function readLocales(web) {
 }
 
 // The pages in every language, in `web`, the copy of web/ for www that sites.mjs has prepared. more: what readGuides()
-// readPricing() and readShort() give, for the links to those pages: mark is where the page gets them.
+// readPricing() and readShort() give, for the links to those pages: mark is where the page gets them, one place or several.
 export async function addPages(web, sites, more = []) {
   const locales = await readLocales(web);
   for (const it of PAGES) {
