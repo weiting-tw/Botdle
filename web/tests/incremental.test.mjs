@@ -1,18 +1,7 @@
 // One change is put in place without reading the channel again, and whatever doesn't fit still reads it: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node incremental.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-incremental-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
@@ -21,60 +10,37 @@ const msg = (id, x = {}) => ({ id, workspace_id: WS, channel_id: "ch1", thread_r
 const T = {
   channels: ["general", "dev"].map((name, i) => ({ id: `ch${i + 1}`, name, workspace_id: WS, hop_limit: 10 })),
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", user_id: null, permission: "task" }],
   messages: [
     msg("ask", { sender_kind: "human", sender_user_id: U, sender_agent_id: null, mentioned_agent_ids: ["a1"], created_at: iso(60) }),
     msg("task", { type: "task_request", sender_kind: "human", sender_user_id: U, sender_agent_id: null, mentioned_agent_ids: ["a1"], created_at: iso(50) }),
   ],
-  message_state_log: [], delivery_events: [],
+  message_state_log: [], delivery_events: [], task_assignments: [], workspaces: [], workspace_members: [], connectors: [], message_reactions: [],
 };
 // Every read: the table, and the ids it asked for. A read of the whole channel asks for none.
 const reads = [], delays = []; let failing = false;
-let flip = false; // rows that the order asked for leaves equal: the other way round, as Postgres may give them
-const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-function from(t) {
-  const test = [], keys = []; let ids = null, most = Infinity;
-  const q = { then: async (ok, no) => {
-    reads.push({ t, ids });
-    const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), fail = failing;
-    if (keys.length) { if (flip) rows.reverse(); rows.sort((a, b) => keys.reduce((so, [k, way]) => so || way * less(a[k], b[k]), 0)); }
+const db = supabase(T, {
+  read: async ({ table: t, by }) => {
+    reads.push({ t, ids: by.id });
+    const fail = failing;
     if (t === "messages" && delays.length) await wait(delays.shift());
-    return Promise.resolve(fail ? { data: null, error: new Error("Failed to fetch") } : { data: rows.slice(0, most), error: null }).then(ok, no);
-  } };
-  q.select = () => q;
-  q.limit = (n) => { most = n; return q; };
-  for (const [m, ok] of [["gte", (x) => x >= 0], ["gt", (x) => x > 0], ["lte", (x) => x <= 0]]) q[m] = (k, v) => { test.push((r) => !(k in r) || ok(less(r[k], v))); return q; };
-  q.order = (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; };
-  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { ids = v; test.push((r) => v.includes(r[k])); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null }, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { heard: {}, on: (_e, f, cb) => { if (f.table) c.heard[f.table] = cb; return c; }, subscribe: (cb) => { c.status = cb; return c; } }; sub = c; return c; }, removeChannel: () => {},
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { S, tick };");
-localStorage.setItem("botdle.lang", "zh-Hant");
-const { S, tick } = await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+    return fail ? { error: new Error("Failed to fetch") } : null;
+  },
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+const { S, tick } = await loadPage(db, { exports: ["S"] });
+const sub = () => db.channels.at(-1);
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(300);
-sub.status("SUBSCRIBED");
+sub().status("SUBSCRIBED");
 await wait(400);
 
-const $ = (id) => w.document.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
+const $ = (id) => w.document.getElementById(id);
 const li = (id) => w.document.querySelector(`#messages li[data-id="${id}"]`);
 const count = (text) => $("messages").textContent.split(text).length - 1;
 // What the event says: the row as it is stored, so without the text.
-const push = (table, row, eventType = "INSERT", x = {}) => sub.heard[table]({ eventType, new: table === "messages" ? { ...row, body: "" } : row, old: {}, errors: null, ...x });
+const push = (table, row, eventType = "INSERT", x = {}) => sub().tell(table, { eventType, new: table === "messages" ? { ...row, body: "" } : row, old: {}, errors: null, ...x });
 const whole = () => reads.filter((r) => r.t === "messages" && !r.ids).length; // reads of the whole channel
 const all = () => reads.map((r) => r.t + (r.ids ? `(${r.ids})` : "")).join();
 const say = (id, x) => { const m = msg(id, x); T.messages.push(m); return m; };
@@ -126,7 +92,7 @@ await falls("an answer to a task", () => push("messages", say("done", { reply_to
 await falls("a task", () => push("messages", say("task2", { type: "task_request" })), () => li("task2"));
 await falls("a notice", () => push("messages", say("note", { type: "status", sender_kind: "system", sender_agent_id: null })));
 await falls("a message that changed, such as by a reaction", () => push("messages", T.messages[0], "UPDATE"));
-await falls("a message that was deleted", () => { const gone = T.messages.splice(T.messages.findIndex((m) => m.id === "two"), 1)[0]; sub.heard.messages({ eventType: "DELETE", new: {}, old: { id: gone.id }, errors: null }); }, () => !li("two"));
+await falls("a message that was deleted", () => { const gone = T.messages.splice(T.messages.findIndex((m) => m.id === "two"), 1)[0]; sub().tell("messages", { eventType: "DELETE", new: {}, old: { id: gone.id }, errors: null }); }, () => !li("two"));
 await falls("an event the server could not fill in", () => push("messages", say("big"), "INSERT", { errors: ["Error 413: Payload Too Large"] }), () => li("big"));
 await falls("a message that isn't there when it is read", () => push("messages", msg("ghost")), () => !li("ghost"));
 await falls("a message that can't be read", () => { failing = true; push("messages", say("unlucky")); const once = setInterval(() => { if (all().includes("messages(")) { failing = false; clearInterval(once); } }, 5); }, () => li("unlucky"));
@@ -150,7 +116,8 @@ S.refreshedAt = 0; tick(); await wait(450);
 check("a message of mine that was deleted at once leaves the page too", was && !shows() && !S.outbox.length, `${was} ${shows()} ${S.outbox.length}`);
 
 // --- several with the very same time, as one transaction writes them
-const reread = async () => { flip = !flip; S.refreshedAt = 0; tick(); await wait(450); };
+// Rows that the order asked for leaves equal come the other way round each time, as Postgres may give them.
+const reread = async () => { T.messages = T.messages.toReversed(); S.refreshedAt = 0; tick(); await wait(450); };
 const shown = (ids) => [...w.document.querySelectorAll("#messages li[data-id]")].map((x) => x.dataset.id).filter((id) => ids.includes(id)).join();
 const same = iso(), tied = ["tie-c", "tie-a", "tie-b"];
 start(); for (const id of tied) { push("messages", say(id, { created_at: same })); await wait(200); }
@@ -170,9 +137,8 @@ T.messages = every; S.at = null; await reread();
 start(); delays.push(200); push("messages", say("behind")); await wait(80);
 [...w.document.querySelectorAll("#channels button")].find((b) => b.textContent.includes("dev")).click(); await wait(500);
 check("a message of the channel you left is not in the next one", S.channelId === "ch2" && !li("behind") && !S.messages.some((m) => m.channel_id === "ch1"), $("messages").textContent);
-sub.status("SUBSCRIBED"); await wait(400);
+sub().status("SUBSCRIBED"); await wait(400);
 start(); push("messages", say("stray")); await wait(450);
 check("nor one that is told late", !li("stray"));
 
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

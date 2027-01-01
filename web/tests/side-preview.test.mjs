@@ -3,23 +3,11 @@
 // where the focus goes, and what Esc and the back button do. web/app.js with a
 // mocked Supabase client. Sizes and places are not checked: jsdom has no layout.
 //   cd web/tests && npm install jsdom@25 && node side-preview.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-side-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } }); // Ctrl-K, on whatever computer this runs
+import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const $ = (id) => document.getElementById(id);
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-const check = (name, ok, detail) => { results.push(!!ok); console.log(ok ? "ok  " : "FAIL", name, ok ? "" : detail ?? ""); };
 
 // A window that can be resized.
 let width = 1400;
@@ -63,40 +51,19 @@ const said = (id, ago, attachments) => ({ id, workspace_id: WS, channel_id: "ch1
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "other", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: "a1", handle: "scout", display_name: "Scout", workspace_id: WS }],
-  connectors: [{ id: "k1", agent_id: "a1", workspace_id: WS, status: "offline", last_heartbeat_at: iso(9000), last_poll_at: iso(9000), created_at: iso(99999) }], channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }],
+  connectors: [{ id: "k1", agent_id: "a1", workspace_id: WS, status: "offline", last_heartbeat_at: iso(9000), last_poll_at: iso(9000), created_at: iso(99999) }], channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", user_id: null, permission: "task" }],
   messages: [said("first", 90, [file("plan.txt", "text/plain"), file("notes.txt", "text/plain")]), said("second", 60, [file("a.png", "image/png"), file("b.png", "image/png")])],
-  message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
+  message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [], message_reactions: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
-function from(t) {
-  const test = [], q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t]).filter((r) => test.every((f) => f(r))).sort((a, b) => (t === "messages" ? (a.created_at < b.created_at ? 1 : -1) : 0)), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit", "insert"]) q[k] = () => q;
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from, removeChannel: () => {}, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-}) };
-globalThis.fetch = async (url) => {
-  if (url.startsWith(SIGN)) return new Response(`inside ${url.slice(SIGN.length).split("?")[0]}`);
+const db = supabase(T);
+const server = hub({ id: WS, name: "W", owner_id: U }, (at) => {
   const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments).map((a) => [a.path, `${SIGN}${a.path}?token=t`]));
-  return { ok: true, json: async () => url.endsWith("/urls") ? { urls, expires_in: 3600 } : { workspace: { id: WS, name: "W", owner_id: U } } };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
+  return at.endsWith("/urls") ? { urls, expires_in: 3600 } : undefined;
+});
+globalThis.fetch = async (url, o) => url.startsWith(SIGN) ? new Response(`inside ${url.slice(SIGN.length).split("?")[0]}`) : server(url, o);
 localStorage.setItem("botdle.folded", "bots"); // from the last visit
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
-authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400);
+await loadPage(db);
+db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400);
 
 const viewer = $("viewer"), body = document.body.classList;
 const card = (name) => [...document.querySelectorAll("[data-file]")].find((n) => n.dataset.file.endsWith(name));
@@ -138,7 +105,7 @@ check("the left side is there, with no menu button", left() === "column" && $("m
 await press($("menu-close"));
 check("it can be put away, and the button to bring it back gets the focus", left() === "away" && !$("menu").hidden && focus() === "menu", `${left()} ${focus()}`);
 check("this device remembers it", localStorage.getItem("botdle.side") === "off");
-authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400);
+db.auth.tell("SIGNED_OUT", null); db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400);
 check("it is still away after signing in again", left() === "away", left());
 await press($("menu"));
 check("and comes back", left() === "column" && $("menu").hidden && focus() === "menu-close" && localStorage.getItem("botdle.side") === null, `${left()} ${focus()}`);
@@ -258,5 +225,4 @@ check("which its back button closes", place() === "closed", place());
 await press($("menu")); $("scrim").click(); await wait();
 check("a tap beside the drawer closes it", left() === "drawer", left());
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

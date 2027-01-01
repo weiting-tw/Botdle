@@ -4,17 +4,8 @@
 // row is as tall as its text is long, a picture 280, and nothing holds the place by itself (a
 // browser does that only as long as the row it holds on to is not replaced).
 //   cd web/tests && npm install jsdom@25 && node scroll.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-scroll-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const d = w.document, ol = d.getElementById("messages");
 const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
 
@@ -56,7 +47,7 @@ const WS = "ws1", U = "u1", A = "a1", start = Date.now() - 3 * 3600e3;
 let count = 0;
 const say = (channel_id = "ch1") => {
   const i = count++;
-  return { id: `m${i}`, channel_id, sender_kind: "agent", sender_agent_id: A, type: "text", body: `${i} ${"long text ".repeat(5 + (i * 7) % 40)}`, hop: 0,
+  return { id: `m${i}`, workspace_id: WS, channel_id, sender_kind: "agent", sender_agent_id: A, type: "text", body: `${i} ${"long text ".repeat(5 + (i * 7) % 40)}`, hop: 0,
     attachments: [], mentioned_agent_ids: [], created_at: new Date(start + i * 1000).toISOString() };
 };
 const T = {
@@ -64,61 +55,23 @@ const T = {
   agents: [{ id: A, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [{ id: "c1", agent_id: A, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], paired_at: new Date(start).toISOString(),
     last_heartbeat_at: new Date().toISOString(), last_poll_at: new Date().toISOString(), observed_poll_interval_seconds: 25 }],
-  channel_members: [{ id: "cm1", kind: "agent", agent_id: A, channel_id: "ch1" }],
-  messages: Array.from({ length: 130 }, () => say()), message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
+  channel_members: [{ id: "cm1", kind: "agent", agent_id: A, channel_id: "ch1", user_id: null, permission: "task" }],
+  messages: Array.from({ length: 130 }, () => say()), message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], workspace_members: [], workspaces: [],
 };
 let logged = 0;
 const status = (message_id, state) => T.message_state_log.push({ id: ++logged, message_id, channel_id: "ch1", connector_id: "c1", state, component: "hub", attempt: 1, detail: { agent_id: A }, at: new Date().toISOString() });
 status("m31", "processing");
-function from(t) {
-  const has = [];
-  let down = false, most = Infinity;
-  const q = {
-    select: () => q,
-    is: (k, v) => { has.push((r) => (r[k] ?? null) === v); return q; },
-    eq: (k, v) => { has.push((r) => !(k in r) || r[k] === v); return q; },
-    in: (k, vs) => { has.push((r) => vs.includes(r[k])); return q; },
-    lte: (k, v) => { has.push((r) => r[k] <= v); return q; },
-    gt: (k, v) => { has.push((r) => r[k] > v); return q; },
-    gte: (k, v) => { has.push((r) => r[k] >= v); return q; },
-    order: (_, o) => { down = o?.ascending === false; return q; },
-    limit: (n) => { most = n; return q; },
-    insert: async (row) => { T.messages.push({ ...say(), ...row, id: "mine", type: "text", hop: 0 }); return { data: null, error: null }; },
-    then: (ok, no) => {
-      const rows = structuredClone(T[t]).filter((r) => has.every((f) => f(r)));
-      return Promise.resolve({ data: (down ? rows.reverse() : rows).slice(0, most), error: null }).then(ok, no);
-    },
-  };
-  return q;
-}
-const subs = [];
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { h: [], on: (_, f, fn) => { c.h.push([f, fn]); return c; }, subscribe: () => c }; subs.push(c); return c; },
-  removeChannel: () => {},
-}) };
+const db = supabase(T, {
+  write: ({ row }) => { T.messages.push({ ...say(), ...row, id: "mine", type: "text", hop: 0 }); },
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+});
 const photo = "ch1/photo.png";
-globalThis.fetch = async (url) => ({ ok: true, json: async () => String(url).endsWith("/attachments/urls")
-  ? { expires_in: 3600, urls: { [photo]: `https://x.supabase.co/storage/v1/object/sign/attachments/${photo}?token=t` } }
-  : { workspace: { id: WS, name: "W", owner_id: U } } });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at.endsWith("/attachments/urls")
+  ? { expires_in: 3600, urls: { [photo]: `https://x.supabase.co/storage/v1/object/sign/attachments/${photo}?token=t` } } : undefined);
+await loadPage(db);
 
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 // Something was written in the database: tell the page, as Realtime would.
-const push = async (table) => { for (const [f, fn] of subs.at(-1).h) if (f.table === table) fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
+const push = async (table) => { db.channels.at(-1).tell(table, { eventType: "INSERT", new: {}, old: {} }); await wait(); };
 const arrives = (n = 1) => { for (let i = 0; i < n; i++) T.messages.push(say()); return push("messages"); };
 const reacted = (message_id) => { // a trigger touches the message itself
   for (const emoji of ["👌", "👍", "👎", "❤️", "😂", "🎉", "👀", "🙏"]) T.message_reactions.push({ message_id, channel_id: "ch1", emoji, user_id: null, agent_id: A, created_at: new Date().toISOString() });
@@ -126,7 +79,7 @@ const reacted = (message_id) => { // a trigger touches the message itself
 };
 const goesOn = (id, state) => { status(id, state); return push("message_state_log"); };
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait();
 check("a channel opens at its newest message", fromBottom() === 0 && li("m129") && !li("m29") && li("m30"), `${fromBottom()} from the bottom`);
 
@@ -260,8 +213,7 @@ d.getElementById("to-latest").click(); await wait();
 check("and back to the newest", fromBottom() === 0 && li(`m${count - 1}`), fromBottom());
 T.messages.push(...Array.from({ length: 20 }, () => say("ch2")));
 scrollTo(500);
-d.querySelectorAll("#channels li")[1].click(); await wait();
+d.querySelectorAll("#channels li")[0].click(); await wait();
 check("another channel opens at its newest message, without the old one's", fromBottom() === 0 && ol.querySelectorAll(".msg").length === 20, `${fromBottom()}, ${ol.querySelectorAll(".msg").length} messages`);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
