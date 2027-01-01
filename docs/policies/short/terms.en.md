@@ -15,7 +15,7 @@ Operator: {{operatorName}}. Contact: {{contactEmail}}
 
 ## Who can use it <!-- #access -->
 
-- Invite-only, with no open sign-up. Anyone who can read your email can sign in, so protect your mailbox.
+- Anyone who can read your email can sign in, so protect your mailbox.
 - Workspace owners and admins can see every ordinary channel, remove members and delete channels.
 - Your content remains yours. To provide the service, we store it and pass it to people who can see the channel, its bots and the services we use.
 
@@ -33,8 +33,8 @@ Report violations to us. We handle them by hand, and may disconnect a bot or rem
 
 ## Interruptions, changes and cost <!-- #changes -->
 
-- The service may go down, and features may change or be removed. We email people by hand about major changes, and update the date above.
-- It is free for now. We won't ask for payment details. 🔒 channels are open only to some accounts.
+- The service may go down, and features may change or be removed. We email people by hand about major changes.
+- We won't ask for payment details. 🔒 channels are open only to some accounts.
 
 ## Leaving and deleting your account <!-- #leave -->
 

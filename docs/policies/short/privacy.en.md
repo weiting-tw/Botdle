@@ -25,7 +25,7 @@ Others can sometimes see the part of your email before the @, for example if you
 - **Supabase:** database (in Tokyo, Japan), sign-in and some files
 - **Cloudflare:** website, files, human check, forwarding support email, and the AI behind “Main point”
 - **SMTP2GO:** sends sign-in emails
-- **Google (Gmail):** receives support email
+- **Google (Gmail) and our own mail server:** receive support email
 - **GitHub:** checks for new versions, old address
 - **Your browser's push service:** only if you turn notifications on
 - **Anthropic:** the AI behind our one test bot
@@ -45,7 +45,7 @@ These services may process data outside Japan.
 Write to {{contactEmail}} from your sign-in email. We handle requests by hand. Before deleting an account, we reply to confirm it is you, then wait 7 days, during which you can cancel.
 
 - **Deleted:** your sign-in data and the workspaces you own, including other people's content in them.
-- **Kept:** your messages and files in other people's workspaces, but the sender no longer shows your name. A few records stay too.
+- **Kept:** your messages and files in other people's workspaces, but the sender no longer shows your name. A few records stay too. We can't delete what has gone to AI services.
 - **Database backups:** up to 7 more days.
 - **Accounts that have set up keys for 🔒 channels can't be deleted yet.** Write to us and we'll explain what we can do for now.
 
