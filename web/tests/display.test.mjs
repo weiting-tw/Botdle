@@ -176,12 +176,21 @@ back = await says("removed", "a4");
 check("the same without a name that fits", back.copy.join() === "botdle join", back.copy.join());
 for (const code of ["fork", "prev_mismatch", "other_roster", "grant_mismatch", "anchor_mismatch", "missing_roster", "epoch_gap", "bad_state"]) {
   const x = await says(code, "a1", "k1");
-  check(`${code}: compare the code first, and a status that names the bot`, x.lead.includes("核對頻道代碼") && x.lead.indexOf("核對") < x.lead.indexOf("botdle join") && x.copy.join() === "~/.local/bin/botdle status --profile scout", JSON.stringify(x));
+  check(`${code}: compare the code first, and a status that names the bot`, x.lead.includes("核對頻道代碼") && x.lead.indexOf("核對") < x.lead.indexOf("botdle join") && x.copy[0] === "~/.local/bin/botdle status --profile scout", JSON.stringify(x));
 }
 // One message that is refused stops no channel, so a status doesn't tell of it: only what the bot prints does.
 for (const code of ["from_future", "not_encrypted", "bad_signature", "replay"]) {
   const x = await says(code, "a1", "k1");
-  check(`${code}: where else the reason is, as a status doesn't tell it`, /沒有列出原因的話.*執行畫面.*紀錄檔.*最後幾行/.test(x.lead), JSON.stringify(x));
+  check(`${code}: where else the reason is, as a status doesn't tell it`, /沒有列出原因的話.*執行畫面.*開機會自己啟動的.*紀錄/.test(x.lead), JSON.stringify(x));
+}
+// Where install.sh leaves the log: a file on a Mac, the journal on Linux. Else one sentence that is true of both.
+for (const [os, agent_id, connector_id, log] of [["Linux", "a1", "k1", "journalctl --user -u botdle-scout -n 50"], ["a Mac", "a2", "k2", "tail -n 50 ~/.botdle/logs/coder.log"]]) {
+  const x = await says("replay", agent_id, connector_id);
+  check(`the log on ${os}: a line to copy`, x.copy.length === 2 && x.copy[1] === log && !x.lead.includes("紀錄檔"), JSON.stringify(x));
+}
+for (const [what, agent_id, connector_id] of [["Windows", "a3", "k3"], ["a system that isn't known", "a1", null], ["a name that can't go into a command", "a4", null]]) {
+  const x = await says("replay", agent_id, connector_id);
+  check(`the log, ${what}: no place is named`, /沒有列出原因的話，看 bot 的執行畫面，或執行紀錄的最後幾行。/.test(x.lead) && !/journalctl|logs\/|紀錄檔/.test(x.line), JSON.stringify(x));
 }
 T.connectors.length = 0; T.agents.find((a) => a.id === "a4").handle = "muse"; await refresh();
 refuse = "the hub is busy"; why("not-here").value = "再想想"; why("not-here").dispatchEvent(new w.Event("input")); buttons("not-here")[0].click();

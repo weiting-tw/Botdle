@@ -518,6 +518,8 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
   "session_reset", "permission_denied", "lease_expired", "other"];
 // Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
 const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", owner_off: "e2e_owner", removed: "e2e_rejoin", agent_too_old: "e2e_agent" };
+// Where install.sh leaves what a bot prints that starts at login: a file on a Mac, the journal on Linux.
+const logLine = (os, handle) => !HANDLE.test(handle ?? "") ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${handle}.log` : os === "linux" ? `journalctl --user -u botdle-${handle} -n 50` : null;
 // The lines to run for it, under the sentence that says what to do. null: the sentence is enough.
 function sealedRows(code, c, handle) {
   const named = HANDLE.test(handle ?? ""), name = named ? handle : t("sealed.name"), u = c && updateCaps(c);
@@ -526,7 +528,8 @@ function sealedRows(code, c, handle) {
   const row = (cmd) => named ? cmdRow(cmd) : toFill(cmd);
   const more = (key, ...inside) => leftOpen(`sealed|${code}|${handle}`, el("details", { class: "learn-more" }, el("summary", {}, t(key)), ...inside));
   if (code === "e2e_rejoin") return [cmdRow(`${botdle} join${named ? ` --bot ${name}` : ""}`)];
-  if (code === "e2e_check") return [row(`${botdle} status --profile ${name}`), el("p", {}, t("sealed.log")), more("sealed.which", say("sealed.profile"))];
+  const log = c && byInstaller(c) ? logLine(u.os, handle) : null;
+  if (code === "e2e_check") return [row(`${botdle} status --profile ${name}`), el("p", {}, t(log ? "sealed.log.line" : "sealed.log")), log && cmdRow(log), more("sealed.which", say("sealed.profile"))];
   if (code !== "e2e_owner") return null;
   // What install.sh made. Which options the bot was started with is not known here, so none are guessed.
   const services = { macos: ["macOS", `launchctl kickstart -k gui/$(id -u)/dev.botdle.${name}`], linux: ["Linux", `systemctl --user restart botdle-${name}`] };
@@ -673,7 +676,7 @@ function chainFor(msg, pane = S) {
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (by) hint = t("chain.fix", { fix: deniedFix(msg, terminal) });
       const rows = sealedRows(code, conn, agent?.handle);
-      if (rows) hint = el("span", {}, parts("chain.fix", { fix: el("span", {}, parts(`why.${code}.fix`)) }), ...rows.filter(Boolean));
+      if (rows) hint = el("span", {}, parts("chain.fix", { fix: el("span", { class: "to-do" }, parts(`why.${code}.fix`)) }), ...rows.filter(Boolean));
       if (terminal.reason_code === "not_in_channel" && agent && pane.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) { hint = addItHint(agent, pane) ?? hint; out = true; }
@@ -2624,7 +2627,7 @@ function byHand(a, c, u) {
     { date: c.paired_at && date(c.paired_at, { year: "numeric", month: "numeric", day: "numeric" }), handle: a.handle, what: t(`upd.os.${os}`) })];
   if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
     out.push(help("upd.retry"), cmdRow(RETRY));
-    const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
+    const log = logLine(os, a.handle);
     if (log) out.push(help("upd.log"), cmdRow(log), learnMore(help("upd.log.more")));
   } else if (u.code === "download") { // nothing to install: it tries again by itself
     out.push(help("upd.network"));

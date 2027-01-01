@@ -898,7 +898,7 @@ node reactions.test.mjs                                         # 43 checks: emo
 node reply-search.test.mjs                                      # 176 checks: replying, searching or jumping, @all
 node mention-picker.test.mjs                                    # 91 checks: the list that opens when you type @, and the @ button of a phone
 node mention-people.test.mjs                                    # 131 checks: calling a person with @, sent by id, and how the message shows it
-node display.test.mjs                                           # 63 checks: reading steps, deciding approvals, send button, handles
+node display.test.mjs                                           # 68 checks: reading steps, deciding approvals, send button, handles
 node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node live.test.mjs                                              # 64 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads

@@ -4973,6 +4973,9 @@ for (const [where, options] of [["a small phone", { ...LOCK, viewport: { width: 
   await line.locator(".learn-more > summary").click(); await line.locator(".learn-more .cmd").last().waitFor();
   const cut = await line.evaluate((n) => [n.querySelector(".hint")].flatMap((c) => { const words = []; const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); for (let t; (t = walk.nextNode());) for (const m of t.data.matchAll(/[!-~]*-[!-~]+/g)) { const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) words.push(m[0]); } return words; }));
   check(`${name}: no command or option is cut in two`, !cut.length, cut.join(" | "));
+  // At any width, as where a line ends changes with the words: the sentence on top, whose options are no line of their own.
+  const split = await line.evaluate((n) => { const hint = n.querySelector(".hint"), codes = [...hint.querySelectorAll(".to-do code")], at = []; hint.style.display = "block"; for (let w = 160; w <= 320; w += 4) { hint.style.width = `${w}px`; if (codes.some((c) => c.getClientRects().length > 1)) at.push(w); } hint.removeAttribute("style"); return { codes: codes.length, at }; });
+  check(`${name}: an option in the sentence stays whole at any width`, split.codes > 0 && !split.at.length, JSON.stringify(split));
   check(`${name}: nothing is wider than the page`, !(await tooWide(b, "#messages .chain")).length, await tooWide(b, "#messages .chain"));
   check(`${name}: the line for listen can be copied, the one without its options can't`, await line.locator(".cmd", { hasText: "listen" }).locator("button").count() === 1 && await line.locator(".cmd", { hasText: "run --profile" }).locator("button").count() === 0);
 });
