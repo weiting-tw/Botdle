@@ -219,7 +219,7 @@ export const hub = (workspace, answer) => async (url, { body, method } = {}) => 
 
 function appText() {
   const src = fs.readFileSync(WEB + "app.js", "utf8"), timer = "setInterval(tick, 5000);";
-  if (src.split(timer).length !== 2) throw new Error(`app.js no longer has "${timer}" once: change it in page.mjs too`);
+  if (src.split(timer).length !== 2) throw new Error(`app.js must have "${timer}" exactly once, so that a test can call tick() itself. Changed in app.js? Then change it in appText() of page.mjs, and the 5 s that work.test.mjs counts with its timers`);
   return src.replace(timer, "");
 }
 // Runs app.js as it is, next to a supabase.js that gives `client` and a config.js with the addresses above. What it

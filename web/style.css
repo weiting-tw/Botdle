@@ -619,7 +619,7 @@ html[lang="en"] .policies[lang="zh-Hant"], html[lang="zh-Hant"] .policies[lang="
 /* Room for a time, a place and a note on a small phone. */
 @media (max-width: 760px) { .msg .text table { font-size: 15px; } .msg .text :is(th, td) { min-width: 5em; padding-right: 10px; } }
 .msg .text :is(th, td).mid { text-align: center; } .msg .text :is(th, td).end { text-align: right; }
-/* A day's plan (tableView in app.js): the same table as a timeline. The times share a column as wide as the widest. */
+/* A day's plan (tableView in message-text.js): the same table as a timeline. The times share a column as wide as the widest. */
 .msg .text .table.itinerary { width: 26rem; max-width: 100%; margin: 8px 0; padding: 6px 14px; overflow: visible; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); }
 .msg .text .itinerary table { position: relative; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; font-size: 15px; line-height: 24px; }
 .msg .text .itinerary :is(tbody, tr) { display: grid; grid-column: 1 / -1; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }

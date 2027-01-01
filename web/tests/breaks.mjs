@@ -34,7 +34,7 @@ export const BREAKS = {
   "older-read-wins": ["switch", "app.js", "const gone = () => S.channelId !== ch || S.at !== wanted || turn < (readChannel.done ?? 0);", "const gone = () => false;"],
   "nothing-folds": ["bots", "app.js", "? folded(said) : null", "? null : null"],
   "person-folded": ["bots", "app.js", 'm.sender_kind === "agent" && m.type === "text" ? folded(said)', 'm.type === "text" ? folded(said)'],
-  "last-paragraph-folded": ["bots", "app.js", "last = all.findLastIndex((p) => !p.whole)", "last = -1"],
+  "last-paragraph-folded": ["bots", "message-text.js", "last = all.findLastIndex((p) => !p.whole)", "last = -1"],
   "short-gets-button": ["bots", "app.js", 'cut ? el("button"', 'cut || m.sender_kind === "agent" ? el("button"'],
   "button-dead": ["bots", "app.js", "if (open) opened.add(key); else opened.delete(key);", ""],
   "no-refold": ["bots", "app.js", "if (open) opened.add(key); else opened.delete(key);", "opened.add(key);"],

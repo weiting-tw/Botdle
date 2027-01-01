@@ -20,7 +20,7 @@ check("a colour written into a rule is found", ["a { color: #fff; }", "a { borde
 for (const [file, text] of [["style.css", rules], ["about/about.css", bare(read("about/about.css"))], ["oauth/consent/consent.css", bare(read("oauth/consent/consent.css"))], ...["policies", "licenses"].map((f) => `scripts/${f}/page.css`).map((f) => [f, bare(read(`../${f}`))])]) {
   check(`${file}: rules only use the tokens`, at > 0 && !literals(text).length, literals(text).join(" "));
 }
-const code = ["app.js", "home.js", "faces.js", "theme.js"].flatMap((f) => (read(f).replace(/^\s*\/\/.*$/gm, "").match(/["'`]#[0-9a-f]{6}["'`]|rgba?\(/gi) ?? []).map((m) => `${f}: ${m}`));
+const code = ["app.js", "el.js", "message-text.js", "home.js", "faces.js", "theme.js"].flatMap((f) => (read(f).replace(/^\s*\/\/.*$/gm, "").match(/["'`]#[0-9a-f]{6}["'`]|rgba?\(/gi) ?? []).map((m) => `${f}: ${m}`));
 check("the scripts write no colour either", !code.length, code.join(" "));
 
 // --- the tokens as a browser has them, for each mode and each part of the page with values of its own
