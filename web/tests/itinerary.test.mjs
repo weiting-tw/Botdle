@@ -2,7 +2,7 @@
 // in it, and that it stays the same words. web/app.js with a mocked Supabase
 // client. How it looks is not checked here: jsdom has no layout.
 //   cd web/tests && npm install jsdom@25 && node itinerary.test.mjs
-import { checks, hub, loadPage, opening, openWindow, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, part, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 globalThis.getSelection = () => w.getSelection();
 const WS = "ws1", U = "u1";
@@ -77,7 +77,7 @@ const T = {
 // All the messages, which are more than the page asks for at once.
 const db = supabase(T, { rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn], read: ({ table }) => table === "messages" ? { data: structuredClone(messages).reverse() } : null });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
-const app = await loadPage(db, { exports: ["S", "renderAll", "tableAt", "tableView", "setLang"] });
+const app = await loadPage(db, { exports: ["S", "renderAll", "setLang"] }), { tableAt, tableView } = await part("message-text.js");
 db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(600);
 
@@ -205,7 +205,7 @@ const slow = {
 const unit = piece();
 for (const k in slow) {
   const each = slow[k].split("\n"), since = process.threadCpuUsage();
-  for (let i = 0; i < each.length; i++) { const t = app.tableAt(each, i); if (t) { app.tableView(t); i = t.end - 1; } }
+  for (let i = 0; i < each.length; i++) { const t = tableAt(each, i); if (t) { tableView(t, { bot: () => null, people: (x) => [x] }); i = t.end - 1; } }
   const took = cpu(since);
   check(`doesn't hold the page up: ${k}`, took < 3 * unit, `${Math.round(took)} ms of CPU time, ${Math.round(unit)} for the known piece`);
 }

@@ -52,7 +52,8 @@ async function open(T, { tab = {}, lang = "zh-Hant", user = ME } = {}) {
   const owner = T.workspace_members.find((p) => p.role === "owner")?.user_id, here = { id: WS, name: "W", owner_id: owner };
   const db = supabase(T, {
     read: ({ table }) => table === "agents" ? { data: structuredClone(T.agents) } : null, // in the order of team(), not by their handles: a check below goes by it
-    write: async ({ row }) => {
+    write: async ({ table, op, row }) => {
+      if (table !== "messages" || op !== "insert") throw new Error(`no answer for ${op} on ${table}`);
       P.inserts.push(row);
       const error = await P.next; P.next = null;
       if (!error) T.messages.push({ id: `real-${T.messages.length}`, type: "text", hop: 0, reply_to_id: null, attachments: [], meta: {}, sender_agent_id: null, created_at: iso(), ...row, ...noted(T, row.body) });
