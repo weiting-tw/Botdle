@@ -120,7 +120,7 @@ for (const lang of Object.keys(LOCALES)) {
   says("the page about Botdle links to it", lang === "en" ? foot.split("|").sort().join("|") === [wanted("en"), wanted("zh-Hant")].join("|") : foot === wanted(lang), foot);
   for (const x of d.querySelectorAll(".gu-lang, script")) x.remove();
   const words = d.body.textContent;
-  says("that nobody can try Pro yet", words.includes(lang === "en" ? "Trials start together with the limits on numbers, and aren't open yet." : "和數量限制同時開始，現在還不能試用。") && cards[1].textContent.includes(lang === "en" ? "14-day trial later" : "之後可以試用 14 天"));
+  says("that nobody can try Pro yet", words.includes(lang === "en" ? "Trials start together with the limits on numbers, and aren't open yet." : "和數量限制同時開始，現在還不能試用。") && cards[1].textContent.includes(lang === "en" ? "Not open yet: 14-day trial" : "還沒開放：試用 14 天"));
   says("that Pro can't be bought yet, first of all", d.querySelector(".pr-now b")?.textContent.includes(lang === "en" ? "Pro can't be bought yet" : "還買不到 Pro"));
   says("the button for the trial as the app calls it, and that nothing is charged after it", words.includes(T["plan.trial"]) && words.includes(lang === "en" ? "you are not charged" : "不會扣款"));
   says("the day of the 🔒 channels, and how many messages an hour", words.split(lang === "en" ? "before December 27, 2026" : "2026年12月27日之前").length === 3 && /\b60\b/.test(words));
