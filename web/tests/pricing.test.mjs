@@ -37,11 +37,12 @@ function plansOf(files) {
     else throw new Error(`not understood: ${write}`);
   }
   const setting = (name) => { const all = [...sql.matchAll(new RegExp(`\\b${name}\\s+(?:numeric\\([^)]*\\)|boolean|timestamptz)([^,]*)`, "gi"))]; return value(/\bdefault\s+([\w.]+)/i.exec(all[0][1])?.[1] ?? "null"); };
-  for (const [, s] of sql.matchAll(/update\s+private\.plan_settings\s+set\s+([^;]*);/gi)) if (/realtime_units|polling_units|enforce|charging_from/.test(s)) throw new Error(`not understood: ${s}`);
-  return { plans, settings: Object.fromEntries(["realtime_units", "polling_units", "enforce", "charging_from"].map((k) => [k, setting(k)])) };
+  for (const [, s] of sql.matchAll(/update\s+private\.plan_settings\s+set\s+([^;]*);/gi)) if (/realtime_units|enforce|charging_from/.test(s)) throw new Error(`not understood: ${s}`);
+  return { plans, settings: Object.fromEntries(["realtime_units", "enforce", "charging_from"].map((k) => [k, setting(k)])) };
 }
 const folder = path.join(root, "supabase/migrations"), files = fs.readdirSync(folder).filter((f) => f.endsWith(".sql")).sort().map((f) => text(folder, f));
-// The workspaces are not in private.plans yet, so that number is not held against anything.
+// Not in the database yet, and so not held against it: the workspaces, how often a timed bot may come, how many of them
+// take the room of a live one, and the trial.
 const differ = (said, { plans, settings }) => ["free", "pro"].flatMap((id) => {
   const p = said[id], d = plans[id];
   return Object.entries({ name: [p.name, d.name], price: [p.price, d.price_month], introPrice: [p.introPrice ?? null, d.intro_price_month], introMonths: [p.introMonths ?? null, d.intro_months], year: [null, d.price_year ?? null], currency: ["USD", d.currency ?? "USD"],
@@ -51,7 +52,6 @@ const differ = (said, { plans, settings }) => ["free", "pro"].flatMap((id) => {
 const db = plansOf(files);
 check("the page has the prices and limits of the database", !differ(PLANS, db).length, differ(PLANS, db).join("\n"));
 check("there are two plans, as on the page", Object.keys(db.plans).sort().join() === "free,pro", Object.keys(db.plans));
-check("so many bots that only look in now and then count as 1", PLANS.lightBots === db.settings.realtime_units / db.settings.polling_units);
 check("limits and charging are off, as the page says", db.settings.enforce === false && db.settings.charging_from === null, JSON.stringify(db.settings));
 for (const [what, sql] of [["price", "update private.plans set price_month = 6 where id = 'pro';"], ["introPrice", "update private.plans\n  set intro_price_month = 4, intro_months = 6\n  where id = 'pro';"], ["introMonths", "update private.plans set intro_months = 3 where id = 'pro';"], ["bots", "update private.plans set connection_units = 5 where id = 'free';"], ["messages", "update private.plans set bot_messages_per_month = 1;"], ["tasks", "do $$ begin\n  update private.plans set tasks_at_once = 9 where id = 'pro';\nend; $$;"]]) {
   const said = differ(PLANS, plansOf([...files, sql]));
@@ -73,8 +73,8 @@ const front = (lang) => lang === "en" ? WWW : `${WWW}${lang}/`, at = (lang) => `
 const fileOf = (url) => { const f = new URL(url).pathname.slice(1); return f.endsWith("/") || !f ? `${f}index.html` : f; };
 const page = (url) => new JSDOM(text(www, fileOf(url)), { url }).window.document;
 const ROWS = {
-  en: [["US$0 a month", "3", "3,000", "Up to 2 at a time", "1", "No", "No"], ["US$5 a month", "10", "30,000", "No limit", "Up to 5", "Yes", "Open and join"]],
-  "zh-Hant": [["0 美元 每月", "3", "3,000", "同時最多 2 個", "1 個", "沒有", "沒有"], ["5 美元 每月", "10", "30,000", "不限", "最多 5 個", "有", "可以開、可以加入"]],
+  en: [["US$0 a month", "3 live, or 6 timed", "Every 5 min", "3,000", "Up to 2 at a time", "1", "No", "No"], ["US$5 a month", "10 live, or 20 timed", "Every 1 min", "30,000", "No limit", "Up to 5", "Yes", "Open and join"]],
+  "zh-Hant": [["0 美元 每月", "3 台即時，或 6 台定時", "最快每 5 分鐘", "3,000", "同時最多 2 個", "1 個", "沒有", "沒有"], ["5 美元 每月", "10 台即時，或 20 台定時", "最快每 1 分鐘", "30,000", "不限", "最多 5 個", "有", "可以開、可以加入"]],
 };
 for (const lang of Object.keys(LOCALES)) {
   const d = page(at(lang)), T = LOCALES[lang].text, other = lang === "en" ? "zh-Hant" : "en", says = (what, ok, extra) => check(`${lang}: ${what}`, ok, extra);
@@ -84,9 +84,10 @@ for (const lang of Object.keys(LOCALES)) {
   says("it is the main address of itself, and names both languages and the one for all others", d.querySelector("link[rel=canonical]").href === at(lang) && links === [`en ${at("en")}`, `x-default ${at("en")}`, `zh-Hant ${at("zh-Hant")}`].join(), links);
   const cards = [...d.querySelectorAll(".pr-plan")], rows = cards.map((c) => [c.querySelector(".pr-price").textContent, ...[...c.querySelectorAll("dd")].map((x) => x.textContent)]);
   says("the two plans with what they have", JSON.stringify(rows) === JSON.stringify(ROWS[lang]), JSON.stringify(rows));
-  says("each is a part with its name, and both have the same lines", cards.map((c) => d.getElementById(c.getAttribute("aria-labelledby")).textContent).join() === "Free,Pro" && cards.every((c) => [...c.querySelectorAll("dt")].map((x) => x.textContent).join() === ["bots", "messages", "tasks", "workspaces", "icon", "e2e"].map((k) => T[`pricing.${k}`]).join()));
+  says("each is a part with its name, and both have the same lines", cards.map((c) => d.getElementById(c.getAttribute("aria-labelledby")).textContent).join() === "Free,Pro" && cards.every((c) => [...c.querySelectorAll("dt")].map((x) => x.textContent).join() === ["bots", "every", "messages", "tasks", "workspaces", "icon", "e2e"].map((k) => T[`pricing.${k}`]).join()));
   says("the lower price at the start, for Pro alone", d.querySelectorAll(".pr-intro").length === 1 && /3\D+6|6\D+3/.test(cards[1].querySelector(".pr-intro").textContent));
   const now = d.querySelector(".pr-now");
+  says("the trial, for Pro alone: how long, and that it needs no card", d.querySelectorAll(".pr-try").length === 1 && cards[1].querySelector(".pr-try").textContent === T["pricing.try"].replace("{n}", "14"));
   says("before the prices it says that nothing is charged yet", now.compareDocumentPosition(cards[0]) & 4 && now.querySelector("b").textContent === T["pricing.now"].split("**")[1]);
   const asked = [...d.querySelectorAll("details")].map((x) => [x.querySelector("summary").textContent, x.querySelector("p").textContent]), json = [...d.querySelectorAll('script[type="application/ld+json"]')].map((s) => JSON.parse(s.textContent));
   says("at most five questions, and programs are told those alone: no offer", asked.length === 5 && json.length === 1 && json[0]["@type"] === "FAQPage" && JSON.stringify(json[0].mainEntity.map((q) => [q.name, q.acceptedAnswer.text])) === JSON.stringify(asked) && !/Offer|Product|"price/.test(JSON.stringify(json)));
