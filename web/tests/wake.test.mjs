@@ -1,21 +1,10 @@
 // A bot that connects for the first time wakes up, once: in the add sheet, or in
 // the note at the top when that isn't open. web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node wake.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-wake-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, part, supabase, wait as waitFor } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
+const wait = (ms = 230) => waitFor(ms);
 const d = w.document, $ = (id) => d.getElementById(id);
-const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
 
 // --- what moves, what is heard, and whether anybody looks
 let moves = [], less = false, sounds = 0, hidden = false;
@@ -33,39 +22,18 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: "a0", handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("k0", "a0", { capabilities: ["echo", "hosted"], version: "hosted-echo/1" })],
-  channel_members: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspace_members: [],
+  channel_members: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspace_members: [], workspaces: [],
 };
-function from(t) {
-  const eq = [], q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v)), error: null }).then(ok, no) };
-  for (const m of ["select", "order", "limit", "gte", "is", "gt", "lte", "in"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { h: [], on(_, f, fn) { this.h.push([f, fn]); return this; }, subscribe(cb) { this.say = cb; return this; } }),
-}) };
-globalThis.fetch = async (url, o) => ({ ok: true, json: async () => {
-  if (!String(url).endsWith("/owner/connect")) return { workspace: { id: WS, name: "W", owner_id: ME } };
-  const b = JSON.parse(o.body);
+const db = supabase(T);
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at, b) => {
+  if (at !== "/owner/connect") return;
   let a = T.agents.find((x) => x.handle === b.handle);
   if (!a) T.agents.push(a = { id: `a-${b.handle}`, handle: b.handle, display_name: b.display_name, workspace_id: WS });
   return { agent: a, connect_code: "bdd_TEST", expires_at: new Date(Date.now() + 1800e3).toISOString(), joins_existing: false };
-} });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "sound.js"]) fs.cpSync(dir + f, path.join(tmp, f));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+});
+await loadPage(db, { files: ["sound.js"] });
 
-const push = async () => { for (const [f, fn] of sub.h) if (f.table === "connectors") fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
+const push = async () => { db.tell("connectors", { eventType: "INSERT", new: {}, old: {} }); await wait(); };
 const change = async (id, x) => { Object.assign(T.connectors.find((c) => c.id === id), x); await push(); };
 const fresh = () => { moves = []; sounds = 0; $("toast").hidden = true; $("toast").replaceChildren(); };
 const box = $("connect-status"), f = () => box.querySelector(".face"), toast = $("toast");
@@ -81,8 +49,8 @@ async function add(handle) {
 }
 const shut = async () => { $("connect-done").click(); await wait(20); if ($("add-sheet").open) $("add-sheet").close(); };
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
-await wait(); sub.say("SUBSCRIBED"); await wait();
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait();
 still("loading the page: a bot that is there already doesn't wake up");
 
 // --- the first bot of your own, in the add sheet
@@ -145,11 +113,9 @@ const throwing = new Set(pieces().map((m) => m.node.parentNode));
 check("two first bots at the same time: both wake up, one of them with pieces", toast.querySelectorAll(".face").length === 2 && eyes().length === 2 && throwing.size === 1 && sounds === 1, `${eyes().length} ${throwing.size} ${sounds}`);
 
 // --- the sound
-const { notes, JOINED } = await import(path.join(tmp, "sound.js"));
+const { notes, JOINED } = await part("sound.js");
 const out = notes(48000, JOINED), peak = out.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
 check("as quiet as a message, and under half a second", Math.abs(peak - 0.11) < 0.001 && out.length / 48000 <= 0.45, `${peak} ${out.length / 48000}`);
 check("no click at either end", Math.abs(out[0]) < 1e-4 && Math.abs(out.at(-1)) < 1e-6);
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
