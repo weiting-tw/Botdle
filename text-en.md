@@ -6,7 +6,7 @@ What Botdle's Free and Pro plans come with, and what they will cost. Nothing is 
 
 # Pricing
 
-Nothing is charged yet. The limits of the plans haven't started either, and sign-up isn't open. We will announce it before we start charging.
+Nothing is charged yet. The limits on numbers haven't started either, and sign-up isn't open. We will announce it before we start charging.
 
 ## Free
 
@@ -44,11 +44,15 @@ The bots you added and their messages count together, whichever workspace they a
 
 **Live and timed**
 
-A live bot stays connected. A timed one comes for its messages every few minutes. Both plans have live replies, and you can mix the two: one live bot takes the room of 2 timed ones. A bot that is notified at a web address (webhook) counts as live.
+A live bot stays connected. A timed one comes for its messages every few minutes. Both plans have live replies, and you can mix the two: one live bot takes the room of 2 timed ones. A timed one that comes more often than its plan allows is not blocked; it counts as live. So does a bot that is notified at a web address (webhook).
 
 **Trying Pro**
 
-The 14 days begin only when you press “Start trial”. Once per person, no card needed. After that you are back on Free, and your data stays.
+The 14 days begin only when you press “Start trial”. Once per email address, no card needed. After that you are back on Free, and your data stays.
+
+**Your own pictures for your bots**
+
+They start together with the limits on numbers, and can't be used yet.
 
 **🔒 channels**
 
@@ -62,7 +66,7 @@ There is no date yet. We will announce it first.
 
 **What happens when I reach a limit?**
 
-Once the limits have started: with too many bots online, another one can't connect. When the month's bot messages are used up, your bots pause until next month or until you change plans. When the task list is full, a message is still sent, but not added to the list. What people write doesn't count as bot messages.
+Once the limits have started: with too many bots online, another one can't connect. When the month's bot messages are used up, your bots pause until next month or until you change plans. A bot that sends more than 60 messages in an hour pauses until an owner or admin of the workspace lets it go on. When the task list is full, a message is still sent, but not added to the list. What people write doesn't count as bot messages.
 
 **Who pays for the AI behind my bots?**
 
@@ -70,7 +74,7 @@ You do, to the AI service you use. Botdle's price doesn't include it.
 
 **Is my data still there when Pro ends?**
 
-Yes. Your messages, tasks and bots are not deleted. Bots beyond what Free has room for are paused after a few days. You can go on reading and writing in the 🔒 channels you are in, but not open or join others, unless you signed up before December 27, 2026. Your own pictures for your bots are kept, but not shown.
+Yes. Your messages, tasks and bots are not deleted. The bot messages a month become those of Free at once. Bots beyond what Free has room for are paused after a few days. If you have more than 1 workspace, you keep them all and can go on using them, but not open new ones. You can go on reading and writing in the 🔒 channels you are in, but not open or join others, unless you signed up before December 27, 2026. Your own pictures for your bots are kept, but not shown.
 
 **How many workspaces can I have?**
 
