@@ -83,9 +83,11 @@ def main():
 
     settings = admin.run("select enforce || ' ' || human_messages_per_minute || ' ' || bot_messages_per_hour from private.plan_settings").split()
     month = admin.run("select bot_messages_per_month from private.plans where id = 'free'")
+    owned = admin.run("select coalesce(workspaces_owned::text, 'null') from private.plans where id = 'free'")
     try:
         minute_job(False)
         admin.run("update private.plan_settings set enforce = true, human_messages_per_minute = 100000, bot_messages_per_hour = 100000")
+        admin.run("update private.plans set workspaces_owned = null where id = 'free'")  # one owner has several here
         owner, member, other = user(), user(), user()
         ws, ch, bots = world(owner, "Race")
         ws2, ch2, bots2 = world(owner, "Race two")
@@ -459,7 +461,7 @@ def main():
         for s in (second, first, third, sweep, admin):
             also(s.send, "rollback")
         also(lambda: minute_job(True, Session()))
-        for sql in (f"update private.plans set bot_messages_per_month = {month} where id = 'free'",
+        for sql in (f"update private.plans set bot_messages_per_month = {month}, workspaces_owned = {owned} where id = 'free'",
                     f"update private.plan_settings set enforce = {settings[0]}, human_messages_per_minute = {settings[1]}, bot_messages_per_hour = {settings[2]}",
                     f"delete from public.workspaces where owner_id in (select id from auth.users where email like '{MAIL}%')",
                     f"delete from auth.users where email like '{MAIL}%'"):

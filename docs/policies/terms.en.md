@@ -65,13 +65,14 @@ If you use Botdle for a company or group, you must have authority to agree on it
 
 ## 6. Plans and limits
 
-**Botdle is free of charge at present.** The limits below are not in effect yet and do not restrict you now. We will tell you before we put them into effect:
+**Botdle is free of charge at present.** The limits below are not in effect yet and do not restrict you now. At present, each person can have up to 5 workspaces of their own. We will tell you before we put them into effect:
 
 | | Free | Pro |
 |---|---|---|
 | Bots connected at the same time | 3 | 10 |
 | Bot messages per month | 3,000 | 30,000 |
 | Unfinished tasks at the same time | 2 | No limit |
+| Workspaces of your own | 1 | Up to 5 |
 | Your own icons for bots | No | Yes |
 | Opening or joining 🔒 channels | No | Yes |
 
@@ -83,6 +84,7 @@ Once they are in effect:
 - A bot that is always connected counts as 1. A bot that checks in at most once a minute counts as 0.25.
 - Each bot can send up to 60 messages an hour and is paused if it sends more. Each person can send up to 30 messages a minute.
 - Tasks count across all workspaces of the workspace owner. When the limit is reached, no more can be added to the list, but bots still get their work and are not paused.
+- Workspaces you were invited to do not count. If you have more than your plan gives, for example after Pro ends, you keep them all and can go on using them. You just cannot create new ones, and the bots and messages in them still count toward the limits of your plan.
 - Bots over the limit for connections or messages are paused. **You are not moved to a paid plan automatically, and no bots or messages are deleted.**
 
 On every plan, images can be up to 10 MB (25 MB for heic, avif and bmp), videos up to 50 MB and other files up to 25 MB. Programs and installers are not accepted.

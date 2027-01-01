@@ -1949,6 +1949,9 @@ async function limit(b) {
     await work(); await $("#work-quota").waitFor();
     check("limit: on: how many of how many, on which plan, all of them listed", await quota() === "未完成的任務 2 / 2" && await $("#work-full").innerText() === FULL && await $("#work-unlisted").isHidden(), await $("#work").innerText());
     await picture(b, "limit-full");
+    await $("#ws-name").click();
+    check("limit: on Free the one workspace is all there is room for, and the menu says so", await until(async () => (await $('#ws-menu [data-key="add"]').innerText()).includes("Free 可以開 1 個，Pro 最多 5 個")) && await $('#ws-menu [data-key="add"]').getAttribute("aria-disabled") === "true", await $("#ws-menu").innerText());
+    await page.keyboard.press("Escape");
     await $("#channels button", { hasText: "general" }).first().click();
     await said(three).hover(); await said(three).locator(".more-btn").click(); await $("#msg-menu button:last-child").click();
     b.full = true; await $("#task-add-go").click(); // the hub answers 409, and the browser notes that

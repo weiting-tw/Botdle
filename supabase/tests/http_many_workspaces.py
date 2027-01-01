@@ -7,7 +7,7 @@ by one are checked in many_workspaces.sql.
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' \\
         python3 supabase/tests/http_many_workspaces.py
 
-Changes the limit and the invite setting of the whole scratch database for a moment: run it
+Changes the limit and the invite setting of the whole scratch database, and switches plan limits on, for a moment: run it
 alone. Leaves its throwaway users there. Never point it at the hosted project. Standard
 library only.
 """
@@ -122,6 +122,35 @@ def main():
     finally:
         sql("update private.workspace_settings set max_owned = 5")
         sql("update private.invite_settings set required_from = null")
+
+    # By plan, while the limits are on.
+    try:
+        sql("update private.plan_settings set enforce = true")
+        st, r = call("POST", API + "/owner/plan", {}, ben)
+        check("the plans say how many", st == 200 and {p["id"]: p["workspaces"] for p in r["plans"]} == {"free": 1, "pro": 5}, (st, r))
+        check("who has six on Free keeps them, and gets no more", create(ben)[0] == 429 and (owns(ben_id), mine(ben)[1]["max_owned"], len(mine(ben)[1]["workspaces"])) == (6, 1, 6), mine(ben))
+        dan, dan_id = sign_up("dan")
+        join(ann, first, dan, dan_id, "admin")
+        got = at_once([lambda: create(dan), lambda: create(dan)])
+        check("two at once on Free: one", owns(dan_id) == 1 and sorted(g[0] for g in got) == [200, 429] and sum(map(over, got)) == 1, (owns(dan_id), got))
+        eve, eve_id = sign_up("eve")
+        rid = str(uuid.uuid4())
+        got = at_once([lambda: create(eve, "Twin", rid)] * 8)
+        check("the same request eight times at once on Free: one, for all", [g[0] for g in got] == [200] * 8 and len({g[1]["workspace"]["id"] for g in got}) == 1 and owns(eve_id) == 1, (got, owns(eve_id)))
+        fay, fay_id = sign_up("fay")
+        got = at_once([lambda: direct(fay, fay_id), lambda: create(fay), lambda: call("POST", API + "/owner/workspaces/own", {}, fay)] * 3)
+        check("the first of a new account, every way at once: one", owns(fay_id) == 1 and all(g[0] in (200, 201) or over(g) for g in got), (owns(fay_id), got))
+        # The plan changes, and the job that looks at the plans runs, as workspaces are made.
+        sql(f"insert into private.account_plans (user_id, plan_id) values ('{dan_id}', 'pro')")
+        got = at_once([lambda: create(dan), lambda: direct(dan, dan_id), lambda: sql("select private.plan_sweep()"),
+                       lambda: sql(f"update private.account_plans set updated_at = now() where user_id = '{dan_id}'")] * 4)
+        made = [g for g in got if isinstance(g, tuple)]
+        check("Pro: five, and nobody gets in the way of another", owns(dan_id) == 5 and sum(g[0] in (200, 201) for g in made) == 4 and sum(map(over, made)) == 4, (owns(dan_id), got))
+        sql(f"update private.account_plans set expires_at = now() where user_id = '{dan_id}'")
+        st, r = mine(dan)
+        check("Pro ended: all are there, and there is no further one", create(dan)[0] == 429 and owns(dan_id) == 5 and (r["max_owned"], r["owned"], len(r["workspaces"])) == (1, 5, 6), (st, r))
+    finally:
+        sql("update private.plan_settings set enforce = false")
 
     # News, and the end of a sign-in.
     st, r = mine(cat)

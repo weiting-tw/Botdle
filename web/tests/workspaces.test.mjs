@@ -593,11 +593,40 @@ const missing = async () => ({ data: null, error: { message: "Could not find the
   M.row("settings").click(); await until(() => T.$("ws-body").querySelector(".to-spaces")); T.press("Open the workspace menu", T.$("ws-body"));
   check("... also in the menu as the settings open it", M.shown() && M.row("add").getAttribute("aria-disabled") === "true" && /at most 3 workspaces/.test(M.row("add").textContent), M.text());
 }
-for (const [what, rpc, says] of [["with the number, where it is known", {}, /at most 5 workspaces/], ["in plain words without it", { my_workspaces: missing }, /as many workspaces of your own as you can have/]]) {
+for (const [what, rpc, says, error = "workspace_limit: at most 5 workspaces of your own"] of [["with the number, where it is known", {}, /at most 5 workspaces/], ["in plain words without it", { my_workspaces: missing }, /as many workspaces of your own as you can have/, "workspace_limit"]]) {
   const T = tab(world(), { session: BEN, rpc }), M = menu(T); await T.at("from my place"); await until(() => reads(T)); await wait();
-  T.hub[CREATE] = () => new Error("workspace_limit: at most 5 workspaces of your own"); M.open(); M.row("add").click(); T.type(T.$("ws-new-name"), "One more"); T.submit(T.$("ws-new"));
+  T.hub[CREATE] = () => new Error(error); M.open(); M.row("add").click(); T.type(T.$("ws-new-name"), "One more"); T.submit(T.$("ws-new"));
   await until(() => T.$("ws-new-msg").textContent);
   check(`refused by the hub because of the limit: it says so ${what}`, says.test(T.$("ws-new-msg").textContent) && !/workspace_limit/.test(T.$("ws-new-msg").textContent) && T.pages === 1, T.$("ws-new-msg").textContent);
+}
+{ // how many depends on the plan, while limits are on
+  const plans = (own, free, pro) => ({ enforced: true, plan: own, source: "default", expires_at: null, choice: { plan: own, units: 3, bots: [] }, bot_messages: { used: 0 }, light_per_bot: 4,
+    plans: [["free", "Free", free], ["pro", "Pro", pro]].map(([id, name, workspaces]) => ({ id, name, workspaces, currency: "USD", price_month: id === "pro" ? 5 : 0, bots: 3, bot_messages_per_month: 3000 })) });
+  const owns = (n, max) => { const B = world(); B.max = max; for (let i = 1; i < n; i++) { B.workspaces.push({ id: `o${i}`, name: `o${i}`, owner_id: "u-ben" }); B.workspace_members.push({ workspace_id: `o${i}`, user_id: "u-ben", role: "owner" }); } return B; };
+  const opened = async (n, max, plan, lang = "en") => {
+    const T = tab(owns(n, max), { session: BEN, local: { "botdle.lang": lang } }), M = menu(T); T.hub["/owner/plan"] = () => plan;
+    await T.at("from my place"); await until(() => reads(T) && T.did("/owner/plan").length); await wait(); M.open(); await wait();
+    return { T, M, says: () => M.row("add").querySelector("small")?.textContent ?? "" };
+  };
+  const FREE = "Free lets you have 1 workspace of your own, Pro up to 5", FIVE = "You can have at most 5 workspaces of your own", ONE = "You can have at most 1 workspace of your own";
+  for (const [what, n, max, plan, says, lang] of [
+    ["Free", 1, 1, plans("free", 1, 5), FREE], ["Free, in Chinese", 1, 1, plans("free", 1, 5), "Free 可以開 1 個，Pro 最多 5 個", "zh-Hant"],
+    ["Free with room for two", 2, 2, plans("free", 2, 4), "Free lets you have 2 workspaces of your own, Pro up to 4"],
+    ["more than Free has room for", 3, 1, plans("free", 1, 5), FREE],
+    ["Pro, which has the most", 5, 5, plans("pro", 1, 5), FIVE], ["limits are off", 5, 5, { ...plans("free", 1, 5), enforced: false }, FIVE],
+    ["a database that doesn't say it of the plans", 5, 5, plans("free"), FIVE], ["the plan is not the one that the number is of", 5, 5, plans("free", 1, 5), FIVE],
+    ["one, and nothing of a plan", 1, 1, { enforced: false }, ONE], ["... in Chinese", 1, 1, { enforced: false }, "自己的工作區最多 1 個", "zh-Hant"]]) {
+    const { M, says: said } = await opened(n, max, plan, lang);
+    check(`full, ${what}: the menu says ${says}`, said() === says && M.row("add").getAttribute("aria-disabled") === "true" && !M.row("add").querySelector("a, button"), said());
+  }
+  const plan = plans("pro", 1, 5), { T, M, says } = await opened(1, 1, plan), before = says();
+  T.hub["/owner/plan"] = () => plans("free", 1, 5); const now = Date.now; Date.now = () => now() + 300000; try { T.tick(); } finally { Date.now = now; }
+  check("the plan is read again while the menu is open: the words follow", before === ONE && await until(() => says() === FREE) && M.shown(), `${before} -> ${says()}`);
+  for (const [what, n, answer, want] of [["the number is the hub's, not the older one of the menu", 1, 1, FREE], ["the plan's words only for the plan's number", 1, 5, FIVE]]) {
+    const { T, M } = await opened(n, 3, plans("free", 1, 5)), msg = () => T.$("ws-new-msg").textContent;
+    T.hub[CREATE] = () => new Error(`workspace_limit: at most ${answer} workspaces of your own`); M.row("add").click(); T.type(T.$("ws-new-name"), "One more"); T.submit(T.$("ws-new")); await until(msg);
+    check(`refused, ${what}`, msg() === want && T.pages === 1, msg());
+  }
 }
 
 // ---- what was looked at is no news elsewhere ----
