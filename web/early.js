@@ -1,6 +1,6 @@
 // The first thing the page does, long before app.js is there: it picks the language, and back from the sign-in
 // mail it already asks who this is and for their workspace. No module, and before style.css, so that nothing has to
-// arrive first. boot.js says what is going on, and app.js takes the answers (askedEarly() there).
+// arrive first. The page about Botdle has it only for the language (scripts/pages.mjs). boot.js says what is going on, and app.js takes the answers (askedEarly() there).
 (() => {
   const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } }; // storage may be blocked
   const inTab = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
@@ -10,6 +10,7 @@
   const device = () => { for (const tag of navigator.languages ?? [navigator.language]) for (const code in LANGS) if (LANGS[code].test(tag ?? "")) return code; return "en"; };
   const lang = document.documentElement.lang = known(new URLSearchParams(location.search).get("lang")) || known(kept("botdle.lang")) || device();
 
+  if (document.documentElement.dataset.words) return; // the page about Botdle: nobody signs in there
   const token = new URLSearchParams(location.hash.slice(1)).get("access_token");
   if (!token) return;
   const early = globalThis.botdleEarly = new Map(); // address -> { bearer, answer }

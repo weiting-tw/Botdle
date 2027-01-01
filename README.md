@@ -707,7 +707,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   ```
 
   The old address, on `gh-pages`, needs publishing again only when `install.sh` or `llms.txt`
-  changed: `publish https://weiting-tw.github.io/Botdle/`. Don't delete that branch, see
+  changed, or `"search"` (below): `publish https://weiting-tw.github.io/Botdle/`. Don't delete that branch, see
   [docs/domain-move.md](docs/domain-move.md#搬完以後) (繁體中文).
 
   Each takes `web/` as it is on `origin`'s `main` (never what is in your checkout) and puts it,
@@ -741,6 +741,12 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   made in the same step from what `main` has in `web/vendor/`, `supabase/functions/`, `connector/`, `proxy/` and
   `scripts/components/`, and do not wait for the policies. They get a link in the settings' help and at the foot of the
   about page. When a package is missing in that data, publishing stops before it pushes anything, and names it.
+
+  While `"search"` of `www` is `true` in `scripts/sites.json`, botdle.com is made for search engines too: `/` in English
+  and `/zh-Hant/` in Chinese have their words in the HTML, filled in from `web/locales/` in the same step, with
+  `robots.txt` and `sitemap.xml`; the app answers with `X-Robots-Tag: noindex`, so never block it in a `robots.txt`.
+  A text that is missing stops publishing before it pushes anything. To take all of it back, set it to `false` and
+  publish the three addresses: [docs/domain-move.md](docs/domain-move.md#給搜尋引擎看的內容) (繁體中文).
 
   `node scripts/publish-web.mjs build <dir> <version>` only makes the copy, of your checkout, to
   look at or test. `web/` itself also runs as it is on any static file server. Another host has to
@@ -796,6 +802,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
 | `web/tests/` | Web page tests with a mocked backend |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to the branch of each address: `site-app`, `site-www`, `gh-pages` |
+| `scripts/pages.mjs` | Writes the words of `web/locales/` into the page about Botdle, one page for each language, and makes `sitemap.xml` and `robots.txt`, for botdle.com |
 | `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |
 | `scripts/components.mjs`, `scripts/components/` | Lists every third-party package in the web page, the edge functions and the connector, and makes the software list (CycloneDX) from it. One that is not in the data is an error |
 | `scripts/licenses.mjs`, `scripts/licenses/` | Makes the page of third-party licenses (繁體中文 and English), and puts it and the software list from `scripts/components.mjs` into the copy that is published |
@@ -862,7 +869,8 @@ python3 connector/tests/test_version_bump.py              # botdle.py changed ag
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 16 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 71 checks: the published copy and the publisher, against a repository on disk (needs only git)
-node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node move.test.mjs                                              # 55 checks: the copy for each address, before and after the move to botdle.com (needs only git)
+node pages.test.mjs                                             # 68 checks: what search engines read at botdle.com: the page in each language, sitemap, robots, noindex, and switching it off (needs git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
 node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)

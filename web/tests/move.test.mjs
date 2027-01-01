@@ -19,7 +19,8 @@ fs.writeFileSync(path.join(tmp, "values.json"), '{ "values": { "x": { "value": n
 process.env.PUBLISH_POLICY_VALUES = path.join(tmp, "values.json");
 
 const SITES = JSON.parse(fs.readFileSync(path.join(root, "scripts/sites.json"), "utf8"));
-SITES.mcp.shown = false; // the other switch, which changes files too: mcp-address.test.mjs
+SITES.mcp.shown = false; // the other switches, which change files too: mcp-address.test.mjs and pages.test.mjs
+SITES.www.search = true;
 const OLD = "https://weiting-tw.github.io/Botdle/", APP = "https://app.botdle.com/", WWW = "https://botdle.com/";
 check("sites.json has the three addresses, and the move has been made", SITES.moved && SITES.old.url === OLD && SITES.old.branch === "gh-pages" && SITES.app.url === APP && SITES.www.url === WWW, JSON.stringify(SITES));
 
@@ -113,11 +114,12 @@ check("and so is the human check, for the same pages", human(one).join() === HUM
 const changed = unlike(old, moved);
 check("after the move only the pages differ, and what they need is added", changed.join() === ["about/index.html", "index.html", "licenses/index.html", "oauth/consent/index.html", "old.html", "v81/moved.css", "v81/moved.js"].join(), changed.join(" "));
 check("install.sh, llms.txt and every version folder stay", ["install.sh", "llms.txt", "v81/app.js"].every((f) => bytes(moved, f) === bytes(plain, f)));
-check("the app stays at old.html", bytes(moved, "old.html") === bytes(plain, "index.html"));
-for (const [file, to, up] of [["index.html", APP, ""], ["about/index.html", WWW, "../"], ["licenses/index.html", `${WWW}licenses/`, "../"], ["oauth/consent/index.html", `${APP}oauth/consent/`, "../../"]]) {
+check("the app stays at old.html, and only tells search engines to leave it out", bytes(moved, "old.html") === bytes(plain, "index.html").replace("</head>", '<meta name="robots" content="noindex">\n</head>'));
+for (const [file, to, up, known = to] of [["index.html", APP, "", WWW], ["about/index.html", WWW, "../"], ["licenses/index.html", `${WWW}licenses/`, "../"], ["oauth/consent/index.html", `${APP}oauth/consent/`, "../../"]]) {
   const text = bytes(moved, file), local = [...text.matchAll(/\s(?:src|href)="([^"]*)"/g)].map((m) => m[1]).filter((r) => r && !/^https:/.test(r));
   const lost = local.filter((r) => !r.startsWith(up) || bytes(moved, path.posix.join(path.posix.dirname(file), r)) === null);
-  check(`${file} sends people to ${to}, also without scripts`, text.includes(`<a id="go" href="${to}">`) && text.includes(`rel="canonical" href="${to}"`) && !text.includes("{{") && !lost.length, `${lost.join(" ")} ${text.slice(0, 400)}`);
+  // known: the address for search engines. The app is not for them (pages.test.mjs), so the main page has the one of the page about Botdle.
+  check(`${file} sends people to ${to}, also without scripts`, text.includes(`<a id="go" href="${to}">`) && text.includes(`rel="canonical" href="${known}"`) && !text.includes("{{") && !lost.length, `${lost.join(" ")} ${text.slice(0, 400)}`);
 }
 check("open pages and installed apps find a newer version there, and load it", /app\.js\?v=(\d+)/.exec(bytes(moved, "index.html"))?.[1] === "81");
 check("only the main page looks for keys", bytes(moved, "index.html").includes('id="old" href="old.html"') && bytes(moved, "about/index.html").includes('id="old" href=""'));
