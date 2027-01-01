@@ -9,6 +9,8 @@ import copy
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -763,7 +765,7 @@ def by_hand():
     w = World("hand")
     w.post(w.write(f"@helper {SECRET}"))
     code, out = cli("listen", "--profile", "hand", "--minutes", "0.05")
-    check("listen hands over no message of a 🔒 channel, and the channel is told why", code == 0 and "--sealed" in out and SECRET not in out
+    check("listen hands over no message of a 🔒 channel, and the channel is told why", code == 0 and "listen --profile hand --sealed --minutes 0.05" in out and SECRET not in out
           and [b["detail"] for _, p, b in w.st.edge_calls if p.endswith("/status") and b["state"] == "failed"] == [{"e2e": "owner_off"}], out)
     n = w.st.post_human("一般頻道的問題")
     code, out = cli("listen", "--profile", "hand", "--minutes", "0.05")
@@ -940,11 +942,11 @@ def claude():
     a = given("--model opus")
     shut = a[a.index("--disallowedTools") + 1]
     check("Claude Code can read and nothing else in a 🔒 channel, and keeps nothing", a[:4] == ["--no-session-persistence", "--tools", "Read,Glob,Grep", "--strict-mcp-config"]
-          and shut.startswith("mcp__*,") and a[6:] == ["--settings", '{"disableAllHooks":true}', "--model", "opus"] and botdle.ClaudeRunner("claude").careful().env, a)
+          and shut.startswith("mcp__*,") and a[6:] == ["--settings", '{"disableAllHooks":true}', "--restricted", "--model", "opus"] and botdle.ClaudeRunner("claude").careful().env, a)
     for extra in ('--allowedTools "WebSearch,Bash(git *)"', "--allowedTools=Bash", "--tools default", '--tools "Read" "Bash"', "--tools=default", "--mcp-config x.json",
                   "--permission-mode bypassPermissions", "--dangerously-skip-permissions", "--add-dir / --settings x.json", "--append-system-prompt"):
-        check(f"still so with {extra}", given(extra)[:8] == a[:8] and (given(extra)[8:] in ([], ["--append-system-prompt"])), given(extra))
-    check("what only tells it how to answer stays", given('--tools default --append-system-prompt "--tools are few" --effort=high')[8:] ==
+        check(f"still so with {extra}", given(extra)[:9] == a[:9] and (given(extra)[9:] in ([], ["--append-system-prompt"])), given(extra))
+    check("what only tells it how to answer stays", given('--tools default --append-system-prompt "--tools are few" --effort=high')[9:] ==
           ["--append-system-prompt", "--tools are few", "--effort=high"])
     open_ = given("--tools default --mcp-config x.json", True)
     check("--sealed: all that its owner gave it, and still nothing kept", open_[:2] == ["--no-session-persistence", "--disallowedTools"]
@@ -952,9 +954,12 @@ def claude():
     for what, args in (("without", shut), ("with", open_[2])):
         check(f"{what} --sealed, the keys and other conversations stay shut", all(f"{tool}(/{d}/**)" in args.split(",") for tool in ("Read", "Edit")
               for d in (botdle.CONFIG_DIR, botdle.STATE_DIR, Path.home() / ".claude" / "projects")), args)
+    check("in a 🔒 channel Claude Code is started with --restricted", "--restricted" in a and "--restricted" not in open_
+          and "--restricted" not in botdle.ClaudeRunner("claude").beside().argv(None) + botdle.ClaudeRunner("claude").argv(None), (a, open_))
     os.environ.update(DEBUG="1", CLAUDE_CODE_DEBUG_LOGS_DIR=str(TMP / "debug.txt"))
     tell = TMP / "tell"
     tell.write_text(f"#!{PYTHON}\nimport json, os, signal, sys, time\n"
+                    "if sys.argv[1:] == ['--version']:\n    print('2.1.358 (Claude Code)'); sys.exit(0)\n"
                     f"signal.signal(signal.SIGTERM, lambda *_: (open({str(TMP / 'ended')!r}, 'w').close(), sys.exit(143)))\n"
                     "if sys.stdin.read() == 'wait':\n    print('x', flush=True); time.sleep(60)\n"
                     "print(json.dumps({'result': json.dumps([k for k in os.environ if 'DEBUG' in k or 'AUTO_MEMORY' in k]), 'session_id': 's'}))\n")
@@ -987,20 +992,145 @@ def claude():
     calls = [json.loads(x) for x in (TMP / "claude" / "calls.jsonl").read_text().splitlines()]
     check("each time a new conversation in the 🔒 channel, with what was said before", "--resume" not in calls[1]["argv"] and "嗨" in calls[1]["prompt"]
           and not w.saved()["session"] and "嗨" not in calls[2]["prompt"] and w.st.session_log, calls)
+    check("it knows that it only reads there, that this is the 🔒 channel's limit and how its owner opens it", all("--sealed" in calls[i]["prompt"] and "工作資料夾" in calls[i]["prompt"] for i in (0, 1))
+          and "--sealed" not in calls[2]["prompt"], [c["prompt"] for c in calls])
     used = [c["argv"][c["argv"].index("--disallowedTools") + 1] for c in calls if "--disallowedTools" in c["argv"]]
     check("each of the three was started with what holds there", len(used) == 3 and "--strict-mcp-config" in calls[0]["argv"]
           and "--strict-mcp-config" not in calls[2]["argv"] and all(str(botdle.CONFIG_DIR) in x for x in used), calls)
     check("only what is needed of a message is kept", all(set(t["row"]) == {*w.e.ROW_FIELDS, "sender_kind"} and set(t["envelope"]) == {"h", "n", "ct", "s"}
           for t in w.saved()["talk"]) and len(w.saved()["talk"]) == 4, w.saved()["talk"])
+    open_to = botdle.ClaudeRunner(str(HERE / "fake_claude.py"), cwd=str(TMP))
+    open_to.sealed = True
+    w.post(w.write("開放了"))
+    w.run(botdle.claude_handler(open_to, log=w.logs.append))
+    check("with --sealed it isn't told of a limit it doesn't have", "--sealed" not in [json.loads(x) for x in (TMP / "claude" / "calls.jsonl").read_text().splitlines()][-1]["prompt"])
+    os.environ["FAKE_CLAUDE_DENIED"] = "Grep"
+    del w.logs[:]
+    w.post(w.write("找找看"))
+    w.run(fake, sealed=False)
+    check("a folder that it may not read isn't told as a tool that is not allowed", any("Grep" in x and "資料夾" in x for x in w.logs) and not any("沒有開放的工具" in x for x in w.logs), w.logs)
+    os.environ["FAKE_CLAUDE_DENIED"] = "Bash"
+    w.post(w.write("跑跑看"))
+    w.run(fake, sealed=False)
+    check("another tool is", any("沒有開放的工具：Bash" in x for x in w.logs), w.logs)
+    del os.environ["FAKE_CLAUDE_DENIED"]
+    for flag in ("--no-session-persistence", "--restricted"):
+        os.environ.update(FAKE_CLAUDE_MODE="old", FAKE_CLAUDE_UNKNOWN=flag)
+        eid = w.post(w.write("太舊"))
+        w.run(fake, sealed=False)
+        check(f"a Claude Code that doesn't know {flag} gets nothing there, and the channel says to update it", w.reason(eid) == "agent_too_old", w.logs[-2:])
+    os.environ["FAKE_CLAUDE_MODE"] = "cloud"
+    eid = w.post(w.write("別的環境"))
+    w.run(fake, sealed=False)
+    check("one that can't restrict itself where it runs is not called too old", w.state(eid) == "failed" and w.reason(eid) != "agent_too_old", (w.reason(eid), w.logs[-2:]))
+    del os.environ["FAKE_CLAUDE_MODE"], os.environ["FAKE_CLAUDE_UNKNOWN"]
+    told = {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_LOG_USER_PROMPTS": "1", "OTEL_LOG_TOOL_DETAILS": "1",
+            "ENABLE_BETA_TRACING_DETAILED": "1", "BETA_TRACING_ENDPOINT": "http://127.0.0.1:9"}
+    os.environ.update(told)
+    got = []
+    for handler, sealed_one in ((fake, True), (botdle.claude_handler(open_to, log=w.logs.append), True), (fake, False)):
+        w.post(w.write("量一下")) if sealed_one else w.st.post_human("量一下")
+        w.run(handler, sealed=False)
+        got.append(json.loads((TMP / "claude" / "calls.jsonl").read_text().splitlines()[-1])["env"])
+    for k in told:
+        del os.environ[k]
+    check("in a 🔒 channel Claude Code gets no telemetry or tracing variables", got == [[], [], sorted(told)], got)
     fresh = World("claude-new", trusted=False)          # keys, and in no channel yet
     fresh.st.post_human("嗨")
     fresh.run(fake, sealed=False)
     last = [json.loads(x)["argv"] for x in (TMP / "claude" / "calls.jsonl").read_text().splitlines()][-1]
+    check("Claude Code leaves no conversation to delete, and no list of them", not list((TMP / "state").glob("claude*.forget.*")))
     check("with keys and no 🔒 channel yet, the keys are shut already", "--disallowedTools" in last and str(botdle.CONFIG_DIR) in last[last.index("--disallowedTools") + 1], last)
     grants = w.st.grants.pop(w.ch)
     w.run(fake, sealed=False)
     check("out of the channel: what was said there is no longer kept", w.saved()["talk"] == [], w.saved()["talk"])
     w.st.grants[w.ch] = grants
+
+
+def versions():
+    """The oldest Claude Code for a 🔒 channel."""
+    w = World("versions")
+    home = TMP / "versions"
+    os.environ["FAKE_CLAUDE_DIR"] = str(home)
+    runner = botdle.ClaudeRunner(str(HERE / "fake_claude.py"), cwd=str(TMP))
+    fake = botdle.claude_handler(runner, log=w.logs.append)
+
+    def count(name):
+        p = home / f"{name}.jsonl"
+        return len(p.read_text().splitlines()) if p.exists() else 0
+
+    def asked(version, code="0", handler=fake, sealed_one=True):
+        os.environ.update(FAKE_CLAUDE_VERSION=version, FAKE_CLAUDE_VERSION_CODE=code)
+        del w.logs[:]
+        before = count("calls"), count("versions")
+        eid = w.post(w.write("嗨")) if sealed_one else w.st.post_human("嗨")
+        w.run(handler, sealed=False)
+        return eid, count("calls") - before[0], count("versions") - before[1]
+
+    for version in ("2.1.316", "2.1.358", "2.1.1000", "2.2.0", "3.0.0"):
+        eid, turns, looked = asked(version)
+        check(f"version {version}: a 🔒 message is answered", w.state(eid) == "replied" and (turns, looked) == (1, 1), (turns, looked, w.logs))
+    was, botdle.CLAUDE_VERSION_WAIT = getattr(botdle, "CLAUDE_VERSION_WAIT", None), 1
+    for what, version, code, says in (("2.1.315", "2.1.315", "0", "2.1.315"), ("2.0.999", "2.0.999", "0", "2.0.999"), ("1.9.999", "1.9.999", "0", "1.9.999"),
+                                      ("no number", "garbage", "0", "讀不出版本"), ("exit code 1", "2.1.358", "1", "讀不出版本"),
+                                      ("no answer in time", "slow", "0", "讀不出版本")):
+        eid, turns, looked = asked(version, code)
+        check(f"version, {what}: refused, and no turn is run", w.reason(eid) == "agent_too_old" and (turns, looked) == (0, 1), (w.reason(eid), turns, looked, w.logs))
+        check(f"version, {what}: the log here says so", any(says in x for x in w.logs) and any("2.1.316" in x and "claude update" in x for x in w.logs), w.logs)
+        details = [b["detail"] for _, p, b in w.st.edge_calls if p == f"/v1/events/{eid}/status" and b["state"] == "failed"]
+        check(f"version, {what}: the hub gets the code only", details == [{"e2e": "agent_too_old"}], details)
+    botdle.CLAUDE_VERSION_WAIT = was
+    gone = botdle.claude_handler(botdle.ClaudeRunner(str(TMP / "nothing"), cwd=str(TMP)), log=w.logs.append)
+    eid, _, _ = asked("2.1.358", handler=gone)
+    check("no Claude Code at all: it is not called too old", w.reason(eid) == "agent_not_running", (w.reason(eid), w.logs))
+    opened = botdle.ClaudeRunner(str(HERE / "fake_claude.py"), cwd=str(TMP))
+    opened.sealed = True
+    for more in ({"handler": botdle.claude_handler(opened, log=w.logs.append)}, {"sealed_one": False}):
+        eid, turns, looked = asked("1.0.0", **more)
+        check("the version is asked for only where --restricted is used", w.state(eid) == "replied" and (turns, looked) == (1, 0), (more, turns, looked, w.logs))
+    del os.environ["FAKE_CLAUDE_VERSION"], os.environ["FAKE_CLAUDE_VERSION_CODE"]
+
+
+def start_notes():
+    """What `run` says when it starts."""
+    w = World("notes")
+    botdle.save_profile("nokeys", {"hub": w.url, "token": "tok", "agent": w.st.agent, "capabilities": []})
+    home = TMP / "someone" / "home"
+    (home / "project").mkdir(parents=True)
+    (TMP / "link").symlink_to(home)
+    claude = ("--claude", "--claude-bin", str(HERE / "fake_claude.py"))
+
+    def started(*args, profile="notes"):
+        code, out = cli("run", "--profile", profile, "--once", *args, env={"HOME": str(home)})
+        assert code == 0, out
+        return out
+
+    note = "Claude Code 不讀 CLAUDE.md 和設定檔"
+    out = started(*claude)
+    check("keys for 🔒 channels and Claude Code: told once what it doesn't read there", out.count(note) == 1 and "--append-system-prompt" in out, out)
+    for what, args, profile in (("with --sealed", (*claude, "--sealed"), "notes"), ("without keys", claude, "nokeys"),
+                                ("with --command", ("--command", "cat"), "notes"),
+                                ("with Hermes", ("--hermes", "--hermes-bin", str(HERE / "fake_hermes.py")), "notes")):
+        out = started(*args, profile=profile)
+        check(f"not told {what}", note not in out, out)
+    warning = "包含你的整個家目錄"
+    check("the usual working directory: no warning", warning not in started(*claude), "")
+    for what, cwd, warns in (("the home folder", str(home), True), ("above it", str(home.parent), True), ("the root", "/", True),
+                             ("a link to it", str(TMP / "link"), True), ("with ..", f"{home}/project/..", True),
+                             ("a folder in it", str(home / "project"), False),
+                             ("a folder beside it", str(TMP / "someone" / "else"), False)):
+        out = started(*claude, f"--claude-cwd={cwd}")
+        check(f"working directory, {what}: {'warned' if warns else 'no warning'}", (warning in out) == warns and ("--claude-cwd" in out or not warns), out)
+    for program, flag in ((claude, "--claude-args"), (("--hermes", "--hermes-bin", str(HERE / "fake_hermes.py")), "--hermes-args")):
+        out = started(*program, f"{flag}=--model sk-abcdef", profile="nokeys")
+        line = next((x for x in out.splitlines() if x.startswith("使用 ")), "")
+        check(f"the start line has {flag} without its value", f"{flag} <照原本的>" in line and "sk-abcdef" not in out, out)
+        out = started(*program, profile="nokeys")
+        check(f"... and no {flag} when none was given", flag not in out, out)
+    for command, flags in (("claude-test", ("--claude-bin", str(HERE / "fake_claude.py"), "--claude-args=--model sk-abcdef")),
+                           ("hermes-test", ("--hermes-bin", str(HERE / "fake_hermes.py"), "--hermes-args=-m sk-abcdef"))):
+        code, out = cli(command, *flags, env={"HOME": str(home), "FAKE_CLAUDE_DIR": str(TMP / "t"), "FAKE_HERMES_DIR": str(TMP / "t-h")})
+        check(f"{command} shows the command without the value", "<照原本的>" in out and "sk-abcdef" not in out, out)
 
 
 def hermes():
@@ -1021,12 +1151,254 @@ def hermes():
     os.environ["FAKE_HERMES_MODE"] = "nodelete"
     w.post(w.write("二"))
     w.run(run)
-    check("if that fails, its owner is told", any("hermes sessions delete" in x for x in w.logs) and not leaks(w, SECRET), w.logs[-3:])
+    check("if that fails, its owner is told", any("hermes -p work sessions delete" in x for x in w.logs) and not leaks(w, SECRET), w.logs[-3:])
     os.environ.pop("FAKE_HERMES_MODE")
     w.st.post_human("一般")
     w.run(run)
     last = json.loads((TMP / "hermes" / "calls.jsonl").read_text().splitlines()[-1])["argv"]
     check("an ordinary channel is as before, and its conversation is kept", "web,terminal" in last and json.loads((TMP / "hermes" / "sessions.json").read_text()), last)
+
+
+def forgetting():
+    """A 🔒 conversation of Hermes is deleted after the answer has left, and in the end whatever happens."""
+    home = TMP / "forgetting"
+    os.environ["FAKE_HERMES_DIR"] = str(home)
+    fake = str(HERE / "fake_hermes.py")
+
+    def calls():
+        p = home / "calls.jsonl"
+        return [json.loads(x)["argv"] for x in p.read_text().splitlines()] if p.exists() else []
+
+    def deletes():
+        return [a for a in calls() if "delete" in a]
+
+    def kept():
+        p = home / "sessions.json"
+        return list(json.loads(p.read_text())) if p.exists() else []
+
+    def listed(w):
+        p = TMP / "state" / f"{w.profile}.forget.json"
+        return [x["id"] for x in json.loads(p.read_text())["sessions"]] if p.exists() else []
+
+    def world(name, mode=""):
+        shutil.rmtree(home, ignore_errors=True)
+        os.environ["FAKE_HERMES_MODE"] = mode
+        w = World(name)
+        runner = botdle.HermesRunner(fake, profile="work", cwd=str(TMP))
+        return w, botdle.hermes_handler(runner, log=w.logs.append)
+
+    def told(w, sid):
+        return sum(f"hermes -p work sessions delete {sid}" in x for x in w.logs)
+
+    def late(*a, **k):
+        raise botdle.HandlerFailure("session_busy_timeout", "")
+
+    w, run = world("source", "gateway")
+    w.post(w.write("一"))
+    w.run(run)
+    before = len(calls())
+    w.post(w.write("二"))
+    w.run(run)
+    chats = [a for a in calls()[before:] if "chat" in a]
+    check("a --source that Hermes refused is not tried again in a 🔒 channel", len(chats) == 1 and "--source" not in chats[0], calls())
+
+    w, run = world("order")
+    at = []
+
+    class Heard(list):
+        def append(self, m):
+            p = TMP / "state" / "order.forget.json"
+            at.append((deletes(), kept(), listed(w), p.read_text() if p.exists() else ""))
+            super().append(m)
+    w.st.messages = Heard()
+    w.post(w.write(SECRET))
+    w.run(run)
+    was_deleted, there, noted, text = at[0]
+    check("the answer leaves before the conversation is deleted, which is written down by then", not was_deleted and there and noted == there, at)
+    check("... with nothing that was said", json.loads(text or "null") == {"sessions": [{"id": i, "profile": "work"} for i in noted]} and not leaks(w, SECRET), text)
+    check("... and deleted right after", len(deletes()) == 1 and not kept() and not listed(w), (calls(), kept(), listed(w)))
+    w.st.post_human("一般")
+    (TMP / "state" / "order.forget.json").unlink(missing_ok=True)
+    w.run(run)
+    check("an ordinary channel writes no such list", not (TMP / "state" / "order.forget.json").exists() and len(kept()) == 1)
+
+    w, run = world("stuck", "nodelete")
+    w.post(w.write("一"))
+    w.post(w.write("二"))
+    w.run(run)
+    first, second = listed(w)
+    check("what can't be deleted is kept on the list, and the answers went out", len(w.st.messages) == 2 and kept() == [first, second], (listed(w), kept()))
+    check("... and said once each, with a command that works", told(w, first) == 1 and told(w, second) == 1 and len(deletes()) > 2, (w.logs, deletes()))
+    w.run(run)
+    check("... and once more after a restart", told(w, first) == 2, w.logs)
+    os.environ["FAKE_HERMES_MODE"] = ""
+    w.post(w.write("三"))
+    w.run(run)
+    check("once Hermes can again, all are deleted", not kept() and not listed(w) and len(w.st.messages) == 3, (kept(), listed(w)))
+    check("a Hermes that can't be started deletes nothing, and raises nothing",
+          botdle.HermesRunner("/nope/hermes").forget("s_1", None) is False)
+
+    w, run = world("gone")
+    (TMP / "state" / "gone.forget.json").write_text(json.dumps({"sessions": [{"id": "s_gone", "profile": "old"}]}))
+    w.run(run)
+    check("at the start, with the Hermes profile it had; one that is gone already counts as deleted",
+          deletes() == [["-p", "old", "sessions", "delete", "s_gone"]] and not listed(w) and not any("s_gone" in x for x in w.logs), (calls(), w.logs))
+
+    w, run = world("silent", "silent")
+    eid = w.post(w.write("嗨"))
+    w.run(run)
+    check("a turn that failed is deleted too", w.state(eid) == "failed" and len(deletes()) == 1 and not kept() and not listed(w), (calls(), kept()))
+
+    w, run = world("rejected")
+    at = []
+    eid = w.post(w.write("嗨"))
+    w.st.send_errors.append((400, "not taken", lambda: None))
+    c = w.connector(run)
+    real = c.hub.call
+
+    def call(method, to, *args, **kw):
+        if to == f"/v1/events/{eid}/status" and "failed" in json.dumps(args + tuple(kw.values())):
+            at.append((deletes(), listed(w)))
+        return real(method, to, *args, **kw)
+    c.hub.call = call
+    c.run()
+    check("an answer the hub refuses: deleted after the failure is reported", at and not at[0][0] and at[0][1] and w.state(eid) == "failed"
+          and len(deletes()) == 1 and not kept() and not listed(w), (at, calls()))
+
+    w, run = world("unsent")
+    w.post(w.write("嗨"))
+    w.st.send_errors.append((503, "away", lambda: None))
+    try:
+        w.run(run)
+        ended = None
+    except botdle.HubError as e:
+        ended = e.status
+    check("an answer that can't be sent, and the run ends over it: still deleted", ended == 503 and len(deletes()) == 1 and not kept() and not listed(w), (ended, calls()))
+
+    for name, text in (("notjson", "{"), ("badshape", "[1]"), ("badentry", json.dumps({"sessions": [
+            {"id": "--all", "profile": None}, {"id": "s_1", "profile": 5}, "x"]}))):
+        w, run = world(name)
+        (TMP / "state" / f"{name}.forget.json").write_text(text)
+        eid = w.post(w.write("嗨"))
+        w.run(run)
+        check(f"a broken list ({name}) is said once, and stops nothing", w.state(eid) == "replied" and not kept() and len(deletes()) == 1
+              and sum(f"{name}.forget.json" in x for x in w.logs) == 1, (calls(), w.logs))
+
+    w, run = world("nolock")
+    (TMP / "state" / "nolock.forget.lock").mkdir()
+    w.post(w.write("嗨"))
+    w.run(run)
+    check("when the list can't be written, the conversation is deleted all the same", len(deletes()) == 1 and not kept(), (calls(), w.logs))
+
+    w, _ = world("nowrite")
+    (TMP / "state" / "nowrite.forget.json").write_text(json.dumps({"sessions": [{"id": f"s_{i}", "profile": "work"} for i in range(2)]}))
+    lock = TMP / "state" / "nowrite.forget.lock"
+    lock.mkdir()
+    asked, todo = [], botdle.Forgetting("nowrite", w.logs.append)
+    for _ in range(2):
+        todo.sweep(lambda *x: asked.append(x[0]) or True)
+    was = list(asked)
+    lock.rmdir()
+    todo.sweep(lambda *x: asked.append(x[0]) or True)
+    check("a list that can't be changed now: each is deleted once, and off it when it can be", was == ["s_0", "s_1"] == asked and not listed(w), (asked, listed(w), w.logs))
+
+    if os.name == "posix" and os.geteuid():
+        w, run = world("noread")
+        p = TMP / "state" / "noread.forget.json"
+        p.write_text(json.dumps({"sessions": [{"id": "s_old", "profile": "work"}]}))
+        p.chmod(0)
+        w.post(w.write("嗨"))
+        w.run(run)
+        p.chmod(0o600)
+        check("a list that can't be read now is not replaced", listed(w) == ["s_old"] and not kept() and sum("noread.forget.json" in x for x in w.logs) == 1, (listed(w), w.logs))
+
+    w, _ = world("budget")
+    p = TMP / "state" / "budget.forget.json"
+    p.write_text(json.dumps({"sessions": [{"id": f"s_{i}", "profile": None} for i in range(4)]}))
+    asked, now, real = [], [0.0], botdle.time.monotonic
+    todo = botdle.Forgetting("budget", w.logs.append)
+    botdle.time.monotonic = lambda: now[0]
+    try:
+        todo.sweep(lambda *x: asked.append(x) or now.__setitem__(0, now[0] + 60))
+    finally:
+        botdle.time.monotonic = real
+    check("a Hermes that hangs is not asked again for each one that is left, which are all said", len(asked) == 1
+          and all(any(f"delete s_{i}" in x for x in w.logs) for i in range(4)) and len(listed(w)) == 4, (asked, w.logs))
+
+    w, _ = world("default")
+    (TMP / "state" / "default.forget.json").write_text(json.dumps({"sessions": [{"id": "s_gone", "profile": None}]}))
+    w.run(botdle.hermes_handler(botdle.HermesRunner(fake, cwd=str(TMP)), log=w.logs.append))
+    check("one that isn't in the default profile, which may be another by now: said, and off the list",
+          not listed(w) and sum("s_gone" in x and "-p" in x for x in w.logs) == 1, w.logs)
+
+    for name, give, no in (("noid", lambda *a, **k: botdle.HermesResult(1, "", None, ""), None),
+                           ("badid", lambda *a, **k: botdle.HermesResult(0, "好", "藍鯨 案", ""), "藍鯨"),
+                           ("late", None, None)):
+        w, _ = world(name)
+        runner = botdle.HermesRunner(fake, cwd=str(TMP))
+        runner.careful = lambda give=give: type("R", (), {"profile": None, "run": staticmethod(give or late)})()
+        w.post(w.write("嗨"))
+        w.run(botdle.hermes_handler(runner, log=w.logs.append))
+        check(f"without the id of the conversation ({name}) the owner is told that it may still be here",
+              sum("可能還留在這台電腦" in x for x in w.logs) == 1 and not (no and any(no in x for x in w.logs)), w.logs)
+
+    w, run = world("switched", "nodelete")
+    w.post(w.write("嗨"))
+    w.run(run)
+    sid, = listed(w)
+    before, w.logs[:] = len(calls()), []
+    w.run()                     # now with another program
+    w.post(w.write("再一句"))
+    w.run()
+    check("with another program, no hermes is looked for: the command is printed and the list stays",
+          len(calls()) == before and listed(w) == [sid] and told(w, sid) == 2, (calls(), w.logs))
+    code, out = cli("forget", "--profile", "switched")
+    check("forget: says how to delete what is left, and takes the list along", f"hermes -p work sessions delete {sid}" in out
+          and not list((TMP / "state").glob("switched*")), out)
+
+    if os.name == "posix" and os.geteuid():
+        w, run = world("noforget")
+        p = TMP / "state" / "noforget.forget.json"
+        p.write_text("{}")
+        p.chmod(0)
+        code, out = cli("forget", "--profile", "noforget")
+        check("forget: a list that can't be read is said, and the rest is done", code == 0 and "noforget.forget.json" in out
+              and not p.exists() and not (TMP / "cfg" / "noforget.json").exists(), out)
+
+    def killed(w, mode, before=None):
+        """`run` in a process of its own, ended by SIGKILL: by `before` at the hub, or by the fake hermes."""
+        os.environ["FAKE_HERMES_MODE"] = mode
+        p = subprocess.Popen([PYTHON, "-I", BOT, "run", "--profile", w.profile, "--once", "--sealed", "--hermes", "--hermes-bin", fake,
+                              "--hermes-profile", "work", "--hermes-cwd", str(TMP)], env=dict(os.environ),
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if before:
+            ready = threading.Event()
+
+            def first():
+                ready.wait()
+                before()
+                p.kill()
+                p.wait()
+            w.st.send_errors.append((503, "gone", first))
+            ready.set()
+        out = p.communicate(timeout=300)[0].decode()
+        os.environ["FAKE_HERMES_MODE"] = ""
+        return p.returncode, out
+
+    for when in ("before", "after"):
+        w, run = world(f"killed-{when}")
+        eid = w.post(w.write(SECRET))
+        seen = []
+        code, out = killed(w, "", lambda: seen.append((listed(w), kept()))) if when == "before" else killed(w, "killdelete")
+        left = listed(w)
+        check(f"killed {when} the answer left: the conversation is on the list", code == -9 and left and left == kept()
+              and len(w.st.messages) == (when == "after") and not leaks(w, SECRET), (code, left, kept(), out))
+        before = len(calls())
+        w.run(run)
+        check(f"killed {when} the answer left: what is on the list is deleted first, at the next start", calls()[before][2:] == ["sessions", "delete", left[0]], calls()[before:])
+        check(f"killed {when} the answer left: deleted after a restart, and answered once", not kept() and not listed(w)
+              and len(w.st.messages) == 1 and w.state(eid) == "replied", (kept(), listed(w), w.logs[-4:]))
+    os.environ.pop("FAKE_HERMES_MODE")
 
 
 def hub_away():
@@ -1063,6 +1435,179 @@ def hub_away():
         check(f"{what}: nothing is in the clear", not leaks(w, ANSWER), leaks(w, ANSWER))
 
 
+def clues():
+    """A failure in a 🔒 channel leaves a trace here, made of our own words and numbers only."""
+    w = World("clues")
+    boom = TMP / "boom"
+    boom.write_text(f"#!{PYTHON}\nimport json, os, sys, time\n"
+                    "if sys.argv[1:] == ['--version']:\n    print('2.1.358 (Claude Code)'); sys.exit(0)\n"
+                    "sys.stdin.isatty() or sys.stdin.read()\nhow = os.environ['BOOM']\n"
+                    f"s = {SECRET!r}\n"
+                    "if how == 'crash':\n    print(s); print('API Error: 529 Overloaded ' + s, file=sys.stderr); sys.exit(3)\n"
+                    "if how == 'words':\n    print(s); sys.exit(0)\n"
+                    "if how == 'slow':\n    time.sleep(30)\n"
+                    "if how == 'limit':\n    print(json.dumps({'is_error': True, 'result': '429 rate limit ' + s, 'session_id': 's1'})); sys.exit(1)\n"
+                    "if how == 'login':\n    print(json.dumps({'is_error': True, 'result': 'Not logged in · Please run /login', 'session_id': 's1'})); sys.exit(1)\n"
+                    "if how == 'odd':\n    print(s, file=sys.stderr); sys.exit(7)\n"
+                    "print(json.dumps({'result': '', 'session_id': 's1'}))\n")
+    boom.chmod(0o755)
+
+    def failed(how, handler, *wanted):
+        os.environ["BOOM"] = how
+        w.logs.clear()
+        eid = w.post(w.write(SECRET))
+        w.run(handler)
+        line = next((x for x in w.logs if f"事件 {eid} 失敗" in x or f"事件 {eid} 處理錯誤" in x), "")
+        check(f"🔒 failure, {how}: the log says {'、'.join(wanted)}", all(x in line for x in wanted), w.logs[-3:])
+        details = [b["detail"] for _, p, b in w.st.edge_calls if p == f"/v1/events/{eid}/status" and b["state"] == "failed"]
+        check(f"🔒 failure, {how}: nothing of the message or the output leaves", details == [{"e2e": w.reason(eid)}] or details == [{}], details)
+        return line
+
+    claude = botdle.claude_handler(botdle.ClaudeRunner(str(boom), cwd=str(TMP), timeout=2), log=w.logs.append)
+    hermes = botdle.hermes_handler(botdle.HermesRunner(str(boom), cwd=str(TMP), timeout=2), log=w.logs.append)
+    opened = botdle.ClaudeRunner(str(boom), cwd=str(TMP), timeout=2)
+    opened.sealed = True
+    gone = botdle.claude_handler(botdle.ClaudeRunner(str(TMP / "nothing"), cwd=str(TMP)), log=w.logs.append)
+    failed("crash", claude, "Claude Code", "結束代碼 3", "沒有回覆文字", "錯誤輸出", "看起來像", "模型伺服器出錯", "claude-test --profile clues", "一般頻道")
+    failed("crash", hermes, "Hermes", "結束代碼 3", "有回覆文字", "模型伺服器出錯", "hermes-test")
+    failed("words", claude, "結束代碼 0", "不是預期的 JSON")
+    failed("limit", claude, "結束代碼 1", "有回覆文字", "額度用完或太頻繁")
+    failed("login", claude, "model_auth_failed", "登入或金鑰失效", "apiKeyHelper")
+    line = failed("login", botdle.claude_handler(opened, log=w.logs.append), "model_auth_failed", "登入或金鑰失效")
+    check("🔒 failure: with --sealed its settings count, so they aren't blamed", "apiKeyHelper" not in line, line)
+    failed("odd", claude, "結束代碼 7", "未分類")
+    failed("empty", claude, "結束代碼 0", "沒有回覆文字", "沒有錯誤輸出")
+    failed("slow", claude, "Claude Code", "秒", "逾時")
+    failed("crash", gone, "Claude Code", "找不到程式")
+    failed("odd", botdle.command_handler(str(boom)), "boom", "結束代碼 7", "沒有回覆文字", "錯誤輸出", "未分類")
+    failed("slow", botdle.command_handler(str(boom), 1), "boom", "逾時")
+    failed("crash", botdle.command_handler(str(TMP / "nothing")), "nothing", "找不到程式")
+
+    Named = type(SECRET, (ValueError,), {})
+
+    def own(ev, ctx):
+        raise Named(SECRET)
+    line = failed("own", own, "ValueError", "botdle.py", "_process", "test_secret.py", "行")
+    check("🔒 failure: where it happened, and no line of the source", "raise" not in line, line)
+    check("🔒 failures: neither the log nor the disk has anything of them", not leaks(w, SECRET), leaks(w, SECRET))
+
+
+def how_to_seal():
+    """What refuses a 🔒 message for lack of --sealed says what to run."""
+    w = World("how")
+
+    def lines(out):
+        return [x.strip() for x in out.splitlines() if x.startswith("    ") and "--sealed" in x]
+    ids = [w.post(w.write("一")), w.post(w.write("二"))]
+    code, out = cli("run", "--profile", "how", "--once", "--command", "cat -u", "--timeout", "99")
+    line = lines(out)
+    check("no --sealed: the whole command, the first time only", code == 0 and len(line) == 1 and "停掉" in out and "服務" in out
+          and "完整指令見前面" in out and [w.reason(i) for i in ids] == ["owner_off"] * 2, out)
+    argv = shlex.split(line[0]) if line else []
+    check("and it is this bot's own", len(argv) > 2 and Path(argv[0]).parent.resolve() == Path(PYTHON).parent.resolve() and argv[1] == BOT and argv[2:] == ["run", "--profile", "how", "--command", "<照原本的>", "--once", "--timeout", "99", "--sealed"], argv)
+    eid = w.post(w.write("照做"))
+    r = subprocess.run(["cat -u" if x == "<照原本的>" else x for x in argv] or ["false"], env=os.environ, capture_output=True, text=True, timeout=60)
+    check("and it works", r.returncode == 0 and w.state(eid) == "replied", r.stdout + r.stderr)
+    w.post(w.write("鑰匙"))
+    code, out = cli("run", "--profile", "how", "--once", "--command", "cat --token=abc123xyz")
+    check("the command is not shown", "abc123xyz" not in out and "<照原本的>" in out and "--sealed" in out, out)
+    for flag in ("--command", "--hermes-args", "--claude-args"):
+        for value in ("cat", "--model opus", "-m openai/gpt-5", "cat --pw hunter2"):
+            check(f"{flag} {value!r} is not shown", botdle._option(flag, value) == f"{flag} <照原本的>", botdle._option(flag, value))
+    for hub in ("https://u:hunter2@h/", "https://h/api?k=hunter2"):
+        check(f"a hub address with {'@' if '@' in hub else '?'} is not shown", botdle._option("--hub", hub) == "--hub <照原本的>", botdle._option("--hub", hub))
+    check("a name, a folder and a plain hub address are shown", [botdle._option("--profile", "secretary"), botdle._option("--claude-cwd", "/src/token-service"),
+          botdle._option("--hub", "http://127.0.0.1:54321")] == ["--profile secretary", "--claude-cwd /src/token-service", "--hub http://127.0.0.1:54321"])
+    w.post(w.write("零"))
+    code, out = cli("run", "--profile", "how", "--once", "--command", "cat", "--wait", "0")
+    check("an option that is 0 is in the command", "--wait 0" in out, out)
+    w.post(w.write("服務"))
+    code, out = cli("run", "--profile", "how", "--once", "--command", "cat", "--service")
+    check("started by a service: its setting is what to change", "服務設定" in out and "--sealed" in out and "Ctrl+C" not in out, out)
+    w.post(w.write("h"))
+    os.environ["FAKE_HERMES_DIR"] = str(TMP / "hermes-how")
+    code, out = cli("run", "--profile", "how", "--once", "--hermes", "--hermes-bin", str(HERE / "fake_hermes.py"), "--hermes-profile", "work")
+    check("Hermes: what --sealed means for it", "--hermes-profile work" in (lines(out) or [""])[0] and "沒有工具" in out and "留下" in out, out)
+    w.st.pairings["bdd_how"] = {"status": "approved"}
+    w.post(w.write("c"))
+    code, out = cli("connect", "bdd_how", "--hub", w.url, "--command", "cat", "--once")
+    line = (lines(out) or [""])[0]
+    check("connect: told to start it with run, and without the code", " run --profile helper " in line and "--command <照原本的>" in line
+          and "bdd_how" not in out and " connect " not in line, out)
+
+    home, program, was = TMP / "home", botdle.PROGRAM, os.environ.get("HOME")
+    (home / ".local" / "bin").mkdir(parents=True)
+    (home / ".local" / "bin" / "botdle").write_text("")
+    try:
+        os.environ["HOME"], botdle.PROGRAM = str(home), (home / ".botdle" / "botdle.py").resolve()
+        check("installed by install.sh: the command is the one that works there", botdle._me() == "~/.local/bin/botdle", botdle._me())
+    finally:
+        os.environ["HOME"], botdle.PROGRAM = was, program
+
+    for caps, wanted, not_wanted in ((["hermes"], ("--sealed", "run --profile said-hermes --hermes --sealed", "已經加了", "--hermes-profile"), ("正在跑的 bot 不用重新啟動",)),
+                                     (["claude"], ("正在跑的 bot 不用重新啟動",), ("--sealed",)),
+                                     (["chat"], ("--command", "listen", "--sealed", "已經加了"), ("正在跑的 bot 不用重新啟動",))):
+        v = World(f"said-{caps[0]}", trusted=False)
+        prof = TMP / "cfg" / f"said-{caps[0]}.json"
+        prof.write_text(json.dumps(dict(json.loads(prof.read_text()), capabilities=caps)))
+        code, out = cli("trust", v.room.code(), "--profile", f"said-{caps[0]}")
+        after = out.split("已加入 🔒", 1)[-1]
+        check(f"joined, {caps[0]}: what to do about a running bot is right", code == 0 and all(x in after for x in wanted)
+              and not any(x in after for x in not_wanted), out)
+        check(f"joined, {caps[0]}: no line that reads as if it had failed", "尚未加入頻道" not in out and "已上線" not in out, out)
+        if caps == ["hermes"]:
+            prof.write_text(json.dumps(dict(json.loads(prof.read_text()), e2e_agreed=False)))
+            code, out = cli("key", "--profile", "said-hermes")
+            check("before it joins: the command for Hermes", "run --profile said-hermes --hermes --sealed" in out and "尚未加入頻道" not in out, out)
+            code, out = cli("join", "--profile", "said-hermes", "--yes")
+            check("join again: says that it is in already", code == 0 and "已經在 🔒 #vault" in out and "botdle join 代碼" in out
+                  and "把 bot 加進 🔒 頻道，核對" not in out, out)
+    fresh = World("said-new", trusted=False)
+    fresh.st.grants.clear()
+    code, out = cli("join", "--profile", "said-new")
+    check("join, in no channel yet: no line that reads as if it had failed", code == 0 and "尚未加入頻道" not in out and "已經在" not in out, out)
+    fresh.logs.clear()
+    fresh.connector().register()
+    check("a run still says which channels it is in", any("已上線" in x and "頻道" in x for x in fresh.logs), fresh.logs)
+
+
+def unnamed():
+    """`run` without --profile finds the bot, and never another one."""
+    st = State()
+    _, url = serve(st)
+    st.token = "tok"
+    cfg = TMP / "cfg-unnamed"
+    env = {"BOTDLE_CONFIG_DIR": str(cfg)}
+    was, botdle.CONFIG_DIR = botdle.CONFIG_DIR, cfg
+    try:
+        def add(name):
+            botdle.save_profile(name, {"hub": url, "token": "tok", "agent": st.agent, "capabilities": []})
+        add("solo")
+        eid = st.post_human("嗨")
+        code, out = cli("run", "--echo", "--once", env=env)
+        check("run: the only bot here", code == 0 and st.events[eid]["state"] == "replied", out)
+        code, out = cli("run", "--profile", "default", "--echo", "--once", env=env)
+        check("run --profile default without one: no guess", code != 0 and "default.json" in out, out)
+        seen, real, argv = [], botdle.cmd_run, sys.argv
+        botdle.cmd_run = lambda a: seen.append((a.profile, list(sys.argv[1:]))) or 0
+        try:
+            sys.argv = ["botdle.py", "run", "--echo"]
+            botdle.main()
+        finally:
+            botdle.cmd_run, sys.argv = real, argv
+        check("and a restart after an update is told which one", seen == [("solo", ["run", "--echo", "--profile", "solo"])], seen)
+        add("other")
+        code, out = cli("run", "--echo", "--once", env=env)
+        check("run: several and no default, nobody to ask", code != 0 and "other、solo" in out and "--profile" in out, out)
+        add("default")
+        eid = st.post_human("嗨")
+        code, out = cli("run", "--echo", "--once", env=env)
+        check("run: the one called default", code == 0 and st.events[eid]["state"] == "replied"
+              and (TMP / "state" / "default.state.json").exists(), out)
+    finally:
+        botdle.CONFIG_DIR = was
+
+
 def main():
     if sys.version_info < (3, 9, 2):
         print("SKIP the encryption package needs Python 3.9.2")
@@ -1075,7 +1620,7 @@ def main():
     (site / "keyring.py").write_text("import cryptography\n")
     packed()
     commands()
-    for part in (talk, failures, stops, limits, restart, swapped, once, after_trial, same_number, terminal, installs, package_gone, broken, by_hand, gate, names, talking, owner, claude, hermes, hub_away):
+    for part in (talk, failures, stops, limits, restart, swapped, once, after_trial, same_number, terminal, installs, package_gone, broken, by_hand, gate, names, talking, owner, claude, versions, start_notes, hermes, forgetting, clues, how_to_seal, unnamed, hub_away):
         part()
     print(f"\n{OK} passed, {FAIL} failed")
     return 1 if FAIL else 0
