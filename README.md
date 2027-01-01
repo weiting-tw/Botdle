@@ -932,9 +932,9 @@ stopped. A draft runs nothing and has no `ci-ok`: marking it ready for review
 starts them. A pull request that changes only documents runs only the tests that
 read them (`changes` in `ci.yml` names the documents). The files of
 `web/tests/` and those of `supabase/tests/` are dealt out to two jobs each, by
-themselves, a new file too (`SHARD` in `.github/run-tests.sh`). So are the parts of
-`browser.mjs`, which is one file: `PART=1/2` walks every other one, so no part may count
-on another one before it. The jobs of
+themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The parts of
+`browser.mjs`, which is one file, are dealt out to three: `PART=1/3` walks every third one,
+so no part may count on another one before it. The jobs of
 `web/tests/` and `connector/tests/` run two files at a time (`JOBS`), so a test
 there must not count on a fixed port or a fixed place for its files.
 
