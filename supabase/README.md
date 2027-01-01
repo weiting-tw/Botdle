@@ -93,8 +93,10 @@ project's migration history.
 | `20261230100000_threads` | Threads, for ordinary channels; no page shows them yet. A trigger lets a message hang only from one of its own channel that is in no thread, and it stays there. `hub_poll` and `hub_bot_read` (new `p_thread_root_id`, old calls go on) keep threads and the channel apart, `messages_dispatch` wakes only mentioned bots in a thread. `channel_threads` gives the page the numbers of many threads at once, `thread_seen` keeps in `private.thread_reads` how far a person has read. Nothing changes until something writes `thread_root_id`. It stops when one of the three functions is not as expected, or when there are threads in threads already. Apply it at any time, before or after the functions and the page. How to go back is at its top |
 | `20261230110000_thread_notifications` | A message in a thread also notifies who wrote the message it hangs from and everyone who wrote in the thread. `push_seen` has a new `p_thread_root_id` and counts as seen only what was looked at, the thread or the channel. `search_messages` and `waiting_on_me` have a new last column, `thread_root_id`. Nobody is told of anything else until something writes `thread_root_id`; old calls go on. Needs `20261230100000_threads`. Changes no data. Stops when one of the five functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before or after the functions and the page. How to go back is at its top |
 | `20270101100000_bots_ask_for_channels` | A bot can ask for a new channel, and a person decides: `hub_create_channel` makes an approval request that says what will be made (`approvals.action`, `action_args`), and `hub_decide_approval` makes the channel in the same transaction as the decision (`private.channel_make`, `approvals.made_channel_id`). `create_channels` in `bot_permission_blocks` says how far a bot may go: `mode` `off` or `allow`, no row: ask; `hub_set_bot_permission` takes `p_mode`. `hub_bot_channels` tells the bot. What signed-in people and AI assistants may insert into `channels` stays as it was. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and publishing the web page |
+| `20270101110000_plan_lock_order` | Messages, channels that bots ask for, `plan_sweep` and switching the limits off take bots in the order of their ids. While plan limits are on, the messages of an account's bots go one at a time, and each takes the channel's budget, the account's turn and the bots it needs before anything else (`private.bots_in_turn`, called by `messages_a_bot_in_turn` and `hub_create_channel`); `hub_decide_approval` takes the person's turn before the bots of a new channel. The built-in @echo waits for nothing that is in use, and answers in its next run (`private.hosted_echo_run`). `plan_sweep` clears a pause that is left while the limits are off. What is refused, paused and told stays the same. Changes no data, needs no deploy. Needs `20270101100000_bots_ask_for_channels`. Stops after 0.8 seconds without its lock: run it again, the whole file in one transaction |
 | `20270101130000_workspaces_by_plan` | How many workspaces of their own a person can have goes by their plan: `private.plans.workspaces_owned` (free 1, pro 5, null = `max_owned`), only while limits are on, and never more than `private.workspace_settings.max_owned`. Off, as now, it is `max_owned` for everyone. Who has more keeps them all and only gets no further one. `my_workspaces.max_owned` is the person's own number, and the plans in `hub_plan_status` have `workspaces`. Changes no data but that column. Needs `20261227075000_task_limit`. Stops when one of the three functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at before and after, and how to go back, is at its end. See "Plans and invite codes" |
 | `20270101140000_poll_interval_by_plan` | From which gap between two polls a bot takes less of a connection unit goes by its owner's plan: `private.plans.polling_min_seconds` (free 300, pro 60), which takes the place of the one in `private.plan_settings`. Such a bot takes 0.5 (was 0.25). A tenth too early is let through (`private.poll_gap`). Seats keep the interval they were judged by (`connection_seats.poll_seconds`), so another plan counts at once. Limits stay off. Replaces `private.account_term`, `bots_with_units` (both with a new signature), `left_out`, `live_seats`, `connectors_take_seat` and `hub_plan_status`. Changes only settings. Needs `20270101130000_workspaces_by_plan`. Stops when one of them is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at, and how to go back, is at its end |
+| `20270101150000_pro_trial` | A person on Free can start the trial of the invite codes themselves, once, without a code: `hub_plan_trial`, `private.trial_open`, and `trial` in `hub_plan_status`. Uses `invite_settings.trial_plan` and `trial_days`; a trial is a row in `invite_redemptions`, whose `code_id` can now be null. Nothing to start while limits are off. Also makes the gift 30 days instead of 90 (`plan_settings.gift_days`), and stops when `charging_from` is set or the number is not 90. Needs `20270101140000_poll_interval_by_plan`. Apply it, then deploy `api`, then publish the web page. What to look at, and how to go back, is at its end |
 
 ## Signing out at once
 
@@ -692,10 +694,11 @@ insert into private.e2e_people (user_id) values ('<the account''s id>') on confl
 or be let into one, also while `enforce` is false. It can:
 
 - while it has a row in `private.account_plans` for a plan with `e2e_channels`, put there by hand or
-  by an invite code for a trial, until `expires_at`;
+  by a trial (an invite code, or the button on the list of plans), until `expires_at`;
 - while it has the gift: once `charging_from` is set and that day has come, everyone who signed up
   before that day is on `gift_plan` for `gift_days`. While `charging_from` is null, the default, there
-  is no gift. Who signs up on that day or later gets none. This too does not wait for `enforce`.
+  is no gift. Who never had a trial can start one when it is over; one that the gift begins in is not
+  made longer. Who signs up on that day or later gets none. This too does not wait for `enforce`.
 
 Someone on two plans at once counts as on the one with more connection units: a new plan above
 Pro needs `e2e_channels = true` as well.
@@ -1020,7 +1023,14 @@ update private.connector_settings set min_version = null;     -- off again
 - The order of locks: the bot's token, workspace, channel, delivery events, the
   owner's place on the list (`private.tasks_full`, only with a plan limit; it counts under its
   lock; a message takes it in its first trigger, `messages_a_a_task_limit`; who comes to it later than here only tries, see "Plans and invite codes"), task, its assignment, bots, connectors, other assignments. Several connectors go in the
-  order of their bots' ids (`private.messages_dispatch`). Keep to it, also in a function that has
+  order of their bots' ids (`private.messages_dispatch`): a bot, its connectors, the next bot. Who
+  takes several bots does so in the order of their ids, whoever owns them. While plan limits are on,
+  a bot's message takes the channel's budget, then the turn of its account, so that the bots of one
+  account send one message at a time, and who waits for either has no bot yet; then its bots, the
+  one that sends it among them (`private.messages_bot_turn`, `usage_limit_race.py`). A function
+  that needs a bot before it writes a bot's message calls `private.bots_in_turn` first, with all
+  the bots it needs; one that writes a person's message takes the person's turn
+  (`private.messages_plan_check`) before its bots. Keep to it, also in a function that has
   nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
   fixed order; for the owner's place it is `task_limit_race.py`. One exception: a bot that takes
   the task while its answer is on the way holds bots by then, so `messages_task_reply` locks
@@ -1031,16 +1041,20 @@ update private.connector_settings set min_version = null;     -- off again
   |---|---|
   | a person's call on a task (`task_lock`), `hub_reassign_task` | workspace (share), channel (share), events, task, assignment, bot (share), connectors |
   | `hub_task_add` | workspace (share), channel (share), events of a `task_request`, the owner's place, its new task, then as above when it is given to a bot |
-  | a `task_request`, of a person or a bot | token and the event it answers (a bot), the owner's place, the bot that sends it (share), the channel's budget, its new task, bots (share), connectors |
+  | a `task_request`, of a person or a bot | token and the event it answers (a bot), the owner's place; the rest as a bot's answer or a person's message, its new task before it wakes anyone |
   | a bot's call on a task | token, channel (share), events, task, assignment, bot (share) |
-  | a bot's answer (`hub_send_message`) | token, event, task, its assignment, bots (share), connectors |
+  | a bot's answer (`hub_send_message`) | token, event, task, its assignment, with plan limits: the channel's budget, the account's turn, bots (share), itself among them, connectors. Without: itself, the budget, the other bots, connectors |
+  | ... that reaches its plan's limit (`messages_bot_turn`) | the same, but the bots it pauses for itself; events and assignments that are not in use |
+  | `hub_create_channel` | workspace (share), token, the bot's other calls of it, with plan limits: the channel's budget, the account's turn; bots (share), itself and those of the new channel, and for itself those that its message pauses; the new channel |
+  | `hub_decide_approval` | workspace (share), the request; when it makes a channel, with plan limits: the person's turn; bots (share), the one that asked with its connectors; the new channel |
   | `hub_set_member_role`, `hub_set_member_name`, `hub_rename_workspace` | workspace |
   | `hub_remove_member` | workspace, tokens, events, connectors; tasks in use are left |
   | `hub_archive_channel`, `hub_delete_channel` (`channel_to_manage`) | workspace, channel, events, tasks, assignments |
   | `hub_rename_agent`, `hub_set_agent_face`, its icon, `hub_set_bot_duty`, `hub_set_bot_permission`, `hub_resume_agent`, `hub_delete_agent` | workspace, bot, connectors |
   | `hub_set_bot_audience`, `hub_set_human_only` (`bot_and_waiting`) | events that wait for the bot, bot |
   | `hub_delete_account` | workspaces, tokens, channels, events, then all that goes |
-  | `plan_sweep`, a bot that reaches its plan's limit | bots; events and assignments that are not in use |
+  | the built-in bot (`hosted_echo_run`), one bot after another | without waiting: with plan limits, the account's turn and the bots its answers may pause; its token and connector. Then events, and the rest as an answer |
+  | `plan_sweep`, switching the limits off (`plan_settings_changed`) | bots, of all accounts together; events and assignments that are not in use. While the limits are off, `plan_sweep` takes only paused bots that are not in use |
   | `hub_sweep`, `hub_task_sweep` | what is not in use, the rest the next minute |
   | `messages_seal`, `messages_unseal` | rows of one table for each call |
 - The message that gives a task to a bot answers the message the task came from, but sends
@@ -1101,7 +1115,7 @@ update private.plans set price_month = 5, connection_units = 10, bot_messages_pe
 -- From that day: who signed up before it is on gift_plan for gift_days, and the
 -- introductory price lasts intro_months. It charges nobody by itself.
 update private.plan_settings set charging_from = '2027-04-01 00:00+08';
-update private.plan_settings set gift_plan = 'pro', gift_days = 90;
+update private.plan_settings set gift_plan = 'pro', gift_days = 30;
 update private.plans set intro_price_month = 3, intro_months = 6 where id = 'pro';
 -- another end for the introductory price than those months, or no such price; the page then shows price_month
 update private.plans set intro_until = '2027-12-01 00:00+08' where id = 'pro';
@@ -1129,7 +1143,7 @@ update private.account_plans set expires_at = now(), leaving = false where user_
 -- how long all bots of a plan that ended go on when their owner has not chosen which to keep
 update private.plan_settings set downgrade_grace_days = 7;
 
--- limits on; false again frees every paused bot at once. Counting starts at that moment,
+-- limits on; false again frees every paused bot at once, one in use within a minute. Counting starts at that moment,
 -- for the month and for each bot's hour.
 update private.plan_settings set enforce = true;
 
@@ -1332,6 +1346,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_archive.py     # the owner routes, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_interval.sql               # rolled back; from which interval a bot takes half a unit, by plan, and what a change of plan does
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pro_trial.sql                   # rolled back; who can start a trial, once, and what is left after it
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_friends.sql              # rolled back; accounts that a code opens, and that nothing else does
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
@@ -1367,6 +1382,7 @@ python3 supabase/tests/thread_notifications_migration.py  # rolled back; takes t
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/wake_block.sql                  # rolled back; every combination of the rules that keep a message from a bot, for a new message and a reassigned task
 python3 supabase/tests/wake_block_race.py          # a bot or the budget changes while a message is on its way; set PSQL to change the connection
+python3 supabase/tests/usage_limit_race.py         # a bot reaches a limit of its plan while other messages are on their way; switches limits on for the whole database, run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/echo_language.sql               # rolled back; the language of the built-in bot's answers
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_summaries.sql           # rolled back; who gets a main point, limits, encryption, edits
 python3 supabase/tests/invite_friends_race.py       # one invite code in several hands at once; switches invite codes on while it runs, so run it alone; set PSQL to change the connection

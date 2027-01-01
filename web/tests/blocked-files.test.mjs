@@ -2,19 +2,14 @@
 // The lists and what doesn't count in a name are read out of supabase/migrations and compared with web/app.js,
 // so neither changes without the other. Then web/app.js with a mocked Supabase client, by paperclip, paste and drop.
 //   cd web/tests && npm install jsdom@25 && node blocked-files.test.mjs
-// WEB_DIR tests another copy of web/.
-import { JSDOM, VirtualConsole } from "jsdom";
 import fs from "fs";
-import os from "os";
 import path from "path";
-import { fileURLToPath } from "url";
-const here = path.dirname(fileURLToPath(import.meta.url)), dir = (process.env.WEB_DIR || path.join(here, "..")) + "/";
-const results = [];
-const check = (name, ok, detail) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${detail ?? ""}`}`); };
-const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+import { checks, hub, loadPage, openWindow, part, supabase, WEB, wait as waitFor } from "./page.mjs";
+const { check, done } = checks();
+const wait = (ms = 60) => waitFor(ms);
 
 // ---- the rule, as the database has it: the last definition counts ----
-const migrations = path.join(here, "../../supabase/migrations");
+const migrations = path.join(WEB, "../supabase/migrations");
 const sql = fs.readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort().map((f) => fs.readFileSync(path.join(migrations, f), "utf8")).join("\n");
 const bodyOf = (name) => [...sql.matchAll(new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+private\\.${name}\\s*\\([^$]*\\$(\\w*)\\$([\\s\\S]*?)\\$\\1\\$`, "gi"))].at(-1)[2].replace(/--.*$/gm, "").replace(/\s+/g, " ").trim();
 const listOf = (name) => [...bodyOf(name).split(/ in \(/).at(-1).matchAll(/'([^']*)'/g)].map((m) => m[1]);
@@ -25,13 +20,10 @@ const points = (s) => s.replace(/\\U([0-9a-f]{8})/g, (_, x) => `\\u{${parseInt(x
 const isHidden = new RegExp(`^${points(hidden ?? "[]")}$`, "u"), isEnd = new RegExp(`^[${points(atEnd ?? "")}]$`, "u");
 
 // ---- the page ----
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-blocked-"));
-const w = new JSDOM(fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, ""), { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "Element", "HTMLElement", "Event", "DOMParser"]) globalThis[k] = w[k];
-globalThis.window = w;
+const w = openWindow({ quiet: true });
+for (const k of ["Element", "DOMParser"]) globalThis[k] = w[k];
 globalThis.addEventListener = w.addEventListener.bind(w);
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
 w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { this.open = false; };
 const WS = "ws1", U = "u1", at = new Date().toISOString();
@@ -40,30 +32,16 @@ const oldText = { path: "ws1/ch1/bat", name: "start.bat", mime: "text/plain", si
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
   messages: [{ id: "m1", workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "text", body: "from before", created_at: at, hop: 0, meta: {}, attachments: [old, oldText] }],
+  workspaces: [], agents: [], connectors: [], channel_members: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
 };
-const from = (t) => {
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const m of ["select", "gte", "is", "gt", "lte", "in", "eq", "limit", "order", "insert"]) q[m] = () => q;
-  return q;
-};
-let authCb; const asked = [];
-globalThis.__mock = { createClient: () => ({ from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {}, storage: { from: () => ({}) } }) };
+const db = supabase(T, { storage: { from: () => ({}) } });
+const asked = [];
 const SIGNED = "https://x.supabase.co/storage/v1/object/sign/attachments/";
-globalThis.fetch = async (url) => {
-  asked.push(url);
-  return { ok: true, status: 200, json: async () => url.endsWith("/urls") ? { urls: { [old.path]: `${SIGNED}old?token=t`, [oldText.path]: `${SIGNED}bat?token=t` }, expires_in: 3600 } : { workspace: { id: WS, name: "W", owner_id: U } } };
-};
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), `${fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})(")}\nexport { BLOCKED_EXT, BLOCKED_TYPE, extOf };`);
-localStorage.setItem("botdle.lang", "zh-Hant");
-const page = await import(path.join(tmp, "app.mjs"));
-const { setLang } = await import(path.join(tmp, "i18n.js"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+const answer = hub({ id: WS, name: "W", owner_id: U }, (at) => at.endsWith("/urls") ? { urls: { [old.path]: `${SIGNED}old?token=t`, [oldText.path]: `${SIGNED}bat?token=t` }, expires_in: 3600 } : null);
+globalThis.fetch = (url, init) => { asked.push(url); return answer(url, init); };
+const page = await loadPage(db, { exports: ["BLOCKED_EXT", "BLOCKED_TYPE", "extOf"] });
+const { setLang } = await part("i18n.js");
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
 // ---- the page and the database have the same rule ----
@@ -143,5 +121,4 @@ const link = [...w.document.querySelectorAll("#messages a")].find((a) => a.href.
 check("a program on an old message is still there to download", w.document.querySelector("#messages").textContent.includes("old-setup.exe") && link?.href.includes("download=old-setup.exe"), $("messages").textContent);
 check("an old .bat can still be previewed", !!w.document.querySelector(`#messages button.file-main[data-file="${oldText.path}"]`), w.document.querySelector("#messages .attachments")?.innerHTML);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
