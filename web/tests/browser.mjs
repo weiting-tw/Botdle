@@ -4914,7 +4914,7 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   check(`${what}: that fits too`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 comparing who will manage", "#e2e-sheet", [".primary", ".e2e-number"]); await pictures("manage-compare");
   await go.click(); await $("#e2e-sheet").waitFor({ state: "hidden" });
   check(`${what}: then Mei manages it, and nobody went`, listOf(p).length === 3 && listOf(p).find((m) => m.id === MEI).manage && await until(async () => !await $("#e2e-sole").count()), listOf(p));
-  await $("#e2e-chcode, #channel-people .e2e-more button").last().click(); const code = await $("#e2e-body code").first().textContent(); await $("#e2e-sheet .sheet-close").click(); await $("#channel-sheet .sheet-close:visible").click();
+  await $("#e2e-chcode, #channel-people .e2e-more button").last().click(); const code = await $("#e2e-body code").first().textContent(); await $("#e2e-sheet .sheet-close").click(); await $("#channel-sheet .sheet-close:visible").click(); await until(() => page.evaluate(() => !history.state?.room)); // as above
   // Bo writes something; then his account is deleted.
   const room = T.e2e_channels.at(-1).channel_id, grant = T.e2e_grants.at(-1), id = crypto.randomUUID(), channel = await e2e.Channel.join(bo, { code });
   await channel.accept({ h: grant.h, s: grant.s, w: T.e2e_roster.findLast((m) => m.channel_id === room && m.ref === BO).w });
