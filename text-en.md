@@ -56,7 +56,7 @@ They start together with the limits on numbers, and can't be used yet.
 
 **🔒 channels**
 
-This one already applies: only Pro can open or join them. Accounts that signed up before December 27, 2026 can too, on Free. Ordinary channels are not end-to-end encrypted.
+This one already applies: only Pro can open or join them. Ordinary channels are not end-to-end encrypted.
 
 ## Questions
 
@@ -74,7 +74,7 @@ You do, to the AI service you use. Botdle's price doesn't include it.
 
 **Is my data still there when Pro ends?**
 
-Yes. Your messages, tasks and bots are not deleted. The bot messages a month become those of Free at once. Bots beyond what Free has room for are paused after a few days. If you have more than 1 workspace, you keep them all and can go on using them, but not open new ones. You can go on reading and writing in the 🔒 channels you are in, but not open or join others, unless you signed up before December 27, 2026. Your own pictures for your bots are kept, but not shown.
+Yes. Your messages, tasks and bots are not deleted. The bot messages a month become those of Free at once. Bots beyond what Free has room for are paused after a few days. If you have more than 1 workspace, you keep them all and can go on using them, but not open new ones. You can go on reading and writing in the 🔒 channels you are in, but not open or join others. Your own pictures for your bots are kept, but not shown.
 
 **How many workspaces can I have?**
 
