@@ -393,7 +393,7 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 
 - `botdle.com/` 是英文，打開後照讀者選的語言或裝置的語言顯示；`botdle.com/zh-Hant/` 固定是中文。文字都直接寫在 HTML 裡，來源只有 `web/locales/`。少了任何一句，發佈會停下來，線上不變。
 - `botdle.com/guides/<名稱>/` 和 `botdle.com/zh-Hant/guides/<名稱>/` 是使用指南，由 `scripts/guides.mjs` 從 `docs/guides/` 產生，介紹頁最下面有連結。
-- `botdle.com/pricing/` 和 `botdle.com/zh-Hant/pricing/` 是價格頁，由 `scripts/pricing.mjs` 產生，數字在 `scripts/pricing/plans.json`，介紹頁最下面有連結。
+- `botdle.com/pricing/` 和 `botdle.com/zh-Hant/pricing/` 是價格頁，由 `scripts/pricing.mjs` 產生，數字在 `scripts/pricing/plans.json`，介紹頁最上面和最下面都有連結。
 - `botdle.com` 有 `robots.txt` 和 `sitemap.xml`。還沒上線的政策頁不會列進去，上線後自動加入。
 - `app.botdle.com` 每個回應都帶 `X-Robots-Tag: noindex`，不出現在搜尋結果。**不要用 `robots.txt` 擋 `app.botdle.com`**，也不要在 Cloudflare 開會擋它的設定：擋了，搜尋引擎就讀不到 noindex。
 - 舊網址的主頁告訴搜尋引擎，正式的頁面是 `botdle.com`。人還是一樣轉到 `app.botdle.com`。
