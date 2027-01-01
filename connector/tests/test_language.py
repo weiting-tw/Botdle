@@ -71,6 +71,10 @@ CASES = [   # what is set, on which system, what `defaults` does, Chinese?
     ({"LC_ALL": "zh_TW.UTF-8", "LANG": "en_US.UTF-8"}, "Linux", "", True),
     ({"LC_MESSAGES": "zh_TW.UTF-8", "LANG": "en_US.UTF-8"}, "Linux", "", True),
     ({"LC_ALL": "", "LANG": "zh_TW.UTF-8"}, "Linux", "", True),
+    # LC_ALL for the encoding only, as in containers. A plain C is someone's choice.
+    ({"LC_ALL": "C.UTF-8", "LANG": "zh_TW.UTF-8"}, "Linux", "", True), ({"LC_ALL": "C.UTF-8", "LC_MESSAGES": "zh_TW.UTF-8"}, "Linux", "", True),
+    ({"LC_ALL": "C.UTF-8", "LANG": "en_US.UTF-8"}, "Linux", "", False), ({"LC_ALL": "C.UTF-8"}, "Linux", "", False),
+    ({"LC_ALL": "C", "LANG": "zh_TW.UTF-8"}, "Linux", "", False),
     ({}, "Darwin", APPLE_ZH, True), ({"LANG": "C.UTF-8"}, "Darwin", APPLE_ZH, True),
     ({"LANG": "en_US.UTF-8"}, "Darwin", APPLE_ZH, False), ({"LANG": "zh_TW.UTF-8"}, "Darwin", languages("en-US"), True),
     ({}, "Darwin", languages("en-TW", "zh-Hant-TW"), False), ({}, "Darwin", languages("ja-JP", "fr-FR"), False),
@@ -378,6 +382,10 @@ def everything(tag, locale):
     for what, cmd in (("the botdle command", [home2 / ".local/bin/botdle", "pair", "--finish"]), ("the run script", ["sh", home2 / ".botdle" / "run-echo.sh"])):
         said = run(cmd, bare)
         check(f"[{tag}] {what} without a locale keeps the language", said.strip() and bool(CJK.search(said)) == locale.startswith("zh"), said)
+        said = run(cmd, dict(bare, LANG="C.UTF-8"))
+        check(f"[{tag}] {what} with C.UTF-8, which is no language, keeps it too", said.strip() and bool(CJK.search(said)) == locale.startswith("zh"), said)
+        said = run(cmd, dict(bare, LC_ALL="C.UTF-8"))
+        check(f"[{tag}] {what} with LC_ALL=C.UTF-8 keeps it too", said.strip() and bool(CJK.search(said)) == locale.startswith("zh"), said)
         other = "en_US.UTF-8" if locale.startswith("zh") else "zh_TW.UTF-8"
         said = run(cmd, dict(bare, LANG=other))
         check(f"[{tag}] {what}: a locale that is set decides", said.strip() and bool(CJK.search(said)) == other.startswith("zh"), said)

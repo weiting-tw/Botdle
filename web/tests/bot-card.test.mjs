@@ -217,10 +217,20 @@ check("it can be taken out of a paused channel", !!row("ch4").querySelector(".re
   boom = false; Object.defineProperty(T, "channel_members", { configurable: true, writable: true, value: real }); shut();
 }
 // Who is in a 🔒 channel is signed with its key, in its settings.
-T.channels.push(more("ch7", "vault", { e2e: true })); await settle(); await press(li("n1").querySelector("button"));
-check("a 🔒 channel is listed without a button: no bot can join one yet, and no word of a place to add it", !!add("ch7") && !add("ch7").querySelector("button") && add("ch7").textContent.includes("bot 還不能加入 🔒 頻道") && !add("ch7").textContent.includes("設定"), row("add").textContent);
+T.channels.push(more("ch7", "vault", { e2e: true })); await settle();
+{ const real = T.connectors, runs = { ...real[0], id: "k7", agent_id: "a2" }, SET = "要到這個頻道的設定加入或移出。";
+  const told7 = async (...connectors) => { T.connectors = [...real, ...connectors]; await settle(); await press(li("n1").querySelector("button")); return add("ch7").querySelector("button") ? "a button" : add("ch7").querySelector(".row-sub, span[id^=seat-no]").textContent; };
+  const is = async (name, want, ...connectors) => { const got = await told7(...connectors); check(`a 🔒 channel in the list, ${name}: no button, and what to do or why not`, got === want, got); };
+  await is("a bot that can join", SET, { ...runs, version: "botdle-py/0.19.0" });
+  await is("one with an older connector", "連線程式要先更新，才能加入", { ...runs, version: "botdle-py/0.18.1" });
+  await is("one connected with an address", "這種 bot 會讓 Botdle 讀到內容，所以不能加入", { ...runs, version: null, capabilities: ["mcp"] });
+  T.channels.at(-1).paused_at = iso(9);
+  await is("paused, a bot that can join", "恢復後才能加入", { ...runs, version: "botdle-py/0.19.0" });
+  await is("paused, one that never can", "這種 bot 會讓 Botdle 讀到內容，所以不能加入", { ...runs, version: null, capabilities: ["mcp"] });
+  delete T.channels.at(-1).paused_at; T.connectors = real; await settle(); }
 T.channel_members.push({ id: "m7", kind: "agent", agent_id: "a3", channel_id: "ch7", duty: null }); await press(li("b4").querySelector(".avatar button"));
-check("a bot in one: it says where it is taken out, without a button, and no other channel is offered", row("ch7")?.matches("details") && !row("ch7").querySelector(".remove-bot") && row("ch7").querySelector(".fold-body").textContent.includes("這個頻道的設定") && !row("add"), first().textContent);
+check("a bot in one: it says where it is taken out, without a button", row("ch7")?.matches("details") && !row("ch7").querySelector(".remove-bot") && row("ch7").querySelector(".fold-body").textContent.includes("這個頻道的設定"), first().textContent);
+check("... and ordinary channels are offered to it as well", [...row("add")?.querySelectorAll(".add-seat") ?? []].length > 0, first().textContent);
 T.channels.pop(); T.channel_members = T.channel_members.filter((x) => x.id !== "m7");
 // Someone who manages one channel, and is a plain member otherwise.
 T.workspace_members[0].role = "member"; T.channel_members.push(...["ch1", "ch3"].map((channel_id) => ({ id: `me-${channel_id}`, kind: "human", user_id: ME, agent_id: null, channel_id, permission: "admin" })));

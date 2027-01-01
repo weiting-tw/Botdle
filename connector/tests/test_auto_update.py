@@ -73,6 +73,7 @@ class Release:
 
     def __init__(self):
         self.body, self.hits, self.answers, self.cut, self.missing, self.go_http = b"", 0, [], False, False, False
+        self.on_get = None          # called before each answer
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -81,6 +82,8 @@ class Release:
 
             def do_GET(self):
                 outer.hits += 1
+                if outer.on_get:
+                    outer.on_get()
                 etag = '"' + hashlib.sha256(outer.body).hexdigest()[:16] + '"'
                 missing = outer.missing[min(outer.hits, len(outer.missing)) - 1] if isinstance(outer.missing, list) else outer.missing    # a list: in turn, the last one for good
                 code = missing if missing else 304 if self.headers.get("If-None-Match") == etag else 200
@@ -291,7 +294,7 @@ SK_KEY = sk_sign.new_key(SK)
 P384, P384_KEY = key("p384", "ecdsa", "-b", "384")
 P384_OTHER, _ = key("p384-other", "ecdsa", "-b", "384")
 BROKEN = ("def main(argv=None):\n", "def main(argv=None):\n    sys.exit(5)\n")
-RUN = "    def run(self):\n        if self.register("
+RUN = "    def _run(self):\n        if self.register("
 RAISES = (RUN, RUN.replace("        if", "        if not self.trial:\n            raise KeyError('boom')\n        if", 1))
 DIES = (RUN, RUN.replace("        if", "        if not self.trial:\n            os._exit(9)\n        if", 1))
 
@@ -537,9 +540,16 @@ def network_error_after_the_update(m, ok):
     p.kill()
     p.wait()
     hub.down = True
-    for _ in range(4):
-        m.start().wait(20)
-    ok("starts that end because the hub is away don't count", m.version() == NEW and not m.state()["failed"], m.state())
+    for i in range(4):
+        p = m.start()
+        ok(f"start {i + 1} while the hub is away: it waits", until(lambda: "後重試" in m.log().partition(f"PID {p.pid} ")[2]) and p.poll() is None, p.poll())
+        p.send_signal(signal.SIGTERM)
+        ok(f"start {i + 1}: it can still be stopped", p.wait(10) == 0, p.returncode)
+    ok("starts that were stopped while the hub was away don't count", m.version() == NEW and not m.state()["failed"], m.state())
+    p = m.start()
+    until(lambda: "後重試" in m.log().partition(f"PID {p.pid} ")[2])
+    hub.down = False
+    ok("when the hub is back the same process goes on", until(lambda: m.on(p, NEW)) and len(m.ask("@echo back", timeout=20)) == 1 and p.poll() is None, p.poll())
 
 
 @scenario()
@@ -1667,6 +1677,254 @@ def security_key_first(m, ok):
 @scenario()
 def security_key_second(m, ok):
     either_key(m, ok, [KEY, SK_KEY])
+
+
+# -- botdle listen: it updates the file and goes on waiting; the next one is the new version --
+class Listen:
+    """One `botdle listen`, with what the agent reads (out) apart from the log (err)."""
+
+    def __init__(self, m, minutes="1", check=True):
+        if check:                               # one is due at the first poll that brings nothing
+            m.set_state(next_check=time.time())
+        self.m, self.n = m, len(m.procs)
+        with open(self.file("out"), "w") as out, open(self.file("err"), "w") as err:
+            self.p = subprocess.Popen([sys.executable, str(m.prog), "listen", "--profile", "one", "--minutes", minutes],
+                                      env=m.env, cwd=m.home, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+        m.procs.append(self.p)
+
+    def file(self, what):
+        return self.m.home / f"listen-{self.n}.{what}"
+
+    out = property(lambda self: self.file("out").read_text())
+    err = property(lambda self: self.file("err").read_text())
+    info = property(lambda self: f"exit {self.p.poll()}\n{self.out}\n{self.err}\n{self.m.state()}")
+
+    def got(self, *texts):
+        """It ended by handing over exactly these messages, each once."""
+        until(lambda: self.p.poll() is not None)
+        return self.p.returncode == 0 and self.out.count("===== Botdle 訊息") == len(texts) and all(self.out.count(t) == 1 for t in texts)
+
+
+def listen_registered(m, version):
+    return m.hubs["one"].seen.count((version, "/v1/register"))
+
+
+def listen_put(m, version, *edits):
+    """As an update leaves it: `version` installed, the one before it kept."""
+    data = m.build(version, *edits)
+    (m.dir / "botdle.py.old").write_bytes(m.prog.read_bytes())
+    m.prog.write_bytes(data)
+    m.set_state(installed={"version": version, "sha256": hashlib.sha256(data).hexdigest()}, next_check=time.time() + 1)
+
+
+def listen_answers(m, ok, e):
+    r = m.cmd("reply", "--profile", "one", str(e), input="the answer")
+    ok("and `botdle reply` answers it, once", r.returncode == 0 and m.hubs["one"].replies(e) == ["the answer"] and not m.pending(), r.stdout + r.stderr)
+
+
+HANDOVER = "        c.updates.handed = True\n"
+
+
+@scenario()
+def listen_update(m, ok):
+    hub, new = m.hubs["one"], m.build(NEW)
+    m.release.body = sign(new, GOOD)
+    a = Listen(m)
+    ok("the new version is put in place while it waits", until(lambda: m.version() == NEW) and m.prog.read_bytes() == new and a.p.poll() is None, a.info)
+    ok("it goes on as the old version, and the hub knows", until(lambda: hub.seen[-1][0] == NOW and listen_registered(m, NOW) == 2)
+       and hub.caps() == ["echo", OS_CAP, "auto_update"], (hub.seen, hub.caps()))
+    hits = m.release.hits
+    ok("later checks try nothing again", until(lambda: m.release.hits >= hits + 2) and listen_registered(m, NEW) == 1 and a.p.poll() is None, a.info)
+    ok("the trial only registered", {path for who, path in hub.seen if who == NEW} == {"/v1/register"}, hub.seen)
+    e = hub.post_human("@echo hello")
+    ok("a message comes to the same listen", a.got("@echo hello"), a.info)
+    ok("which prints nothing about the update, only logs it", "自動更新" not in a.out and "已上線" not in a.out and f"下次執行就是 {NEW}" in a.err, a.info)
+    caps = hub.caps()
+    listen_answers(m, ok, e)
+    ok("reply leaves what the hub knows as it is", hub.caps() == caps, hub.caps())
+    b = Listen(m, "0", check=False)
+    ok("the next listen is the new version", b.got() and listen_registered(m, NEW) == 2 and not m.state()["failed"], b.info)
+
+
+@scenario(sync=True, consts=dict(FAST, RPC_INTERVAL="0.3"))
+def listen_update_through_the_rpc(m, ok):
+    hub = m.hubs["one"]
+    m.release.body = sign(m.build(NEW), GOOD)
+
+    def calls(version, what):
+        return [c for c in hub.rpc_calls if c["headers"]["user-agent"].endswith(version) and what(c["body"])]
+    a = Listen(m)
+    ok("the new version is put in place", until(lambda: m.version() == NEW), a.info)
+    ok("its trial took no message", calls(NEW, lambda b: b.get("p_register")) and not calls(NEW, lambda b: b.get("p_poll", True)), hub.rpc_calls)
+    ok("the listen that goes on registers again", until(lambda: calls(NOW, lambda b: b.get("p_register"))), hub.rpc_calls)
+    e = hub.post_human("@echo hello")
+    ok("and gets the message", a.got("@echo hello"), a.info)
+    listen_answers(m, ok, e)
+
+
+@scenario()
+def listen_message_during_the_update(m, ok):
+    """One comes while the release is fetched and one while it is tried."""
+    hub, events = m.hubs["one"], []
+    m.release.on_get = lambda: events or events.append(hub.post_human("@echo download"))
+    hub.on_register = lambda who: who == NEW and len(events) == 1 and events.append(hub.post_human("@echo trial"))
+    m.release.body = sign(m.build(NEW), GOOD)
+    a = Listen(m)
+    ok("both are handed over once, by the listen that was waiting", a.got("@echo download", "@echo trial") and m.version() == NEW, a.info)
+    ok("the hub handed them out once, not to the trial", [hub.events[e]["attempt"] for e in events] == [1, 1]
+       and (NEW, "/v1/events") not in hub.seen, hub.events)
+    for e in events:
+        r = m.cmd("reply", "--profile", "one", str(e), input=f"answer {e}")
+        ok(f"message {e} is answered", r.returncode == 0 and hub.replies(e) == [f"answer {e}"], r.stderr)
+
+
+def listen_goes_on(m, ok, a, cap):
+    """Nothing was installed, the hub knows why, and messages still come."""
+    hub = m.hubs["one"]
+    ok(f"reported as {cap}, without update_command", until(lambda: hub.caps() == ["echo", OS_CAP, cap]), (hub.caps(), a.info))
+    ok("the file is as it was", m.version() == NOW and a.p.poll() is None, a.info)
+    hub.post_human("@echo hello")
+    ok("the message is received", a.got("@echo hello"), a.info)
+
+
+@scenario()
+def listen_wrong_signature(m, ok):
+    m.release.body = sign(m.build(NEW), OTHER)
+    listen_goes_on(m, ok, Listen(m), "update_failed::signature")
+    ok("and nothing was tried", not listen_registered(m, NEW))
+
+
+@scenario()
+def listen_download_fails(m, ok):
+    m.release.missing = 503
+    listen_goes_on(m, ok, Listen(m), "update_failed::download")
+
+
+@scenario()
+def listen_failed_trial(m, ok):
+    m.release.body = sign(m.build(NEW, BROKEN), GOOD)
+    listen_goes_on(m, ok, Listen(m), f"update_failed:{NEW}:start")
+
+
+def listen_by_hand(m, ok, code):
+    m.release.body = sign(m.build(NEW), GOOD)
+    listen_goes_on(m, ok, Listen(m), f"update_manual:{code}")
+    ok("nothing is fetched", m.release.hits == 0, m.release.answers)
+
+
+@scenario()
+def listen_switched_off(m, ok):
+    m.cmd("auto-update", "off")
+    listen_by_hand(m, ok, "off")
+
+
+@scenario(ssh="/nonexistent/ssh-keygen")
+def listen_without_ssh_keygen(m, ok):
+    m.env["PATH"] = "/nonexistent"
+    listen_by_hand(m, ok, "tool")
+
+
+@scenario(folder="clone/connector")
+def listen_in_a_clone(m, ok):
+    (m.home / "clone" / ".git").mkdir()
+    listen_by_hand(m, ok, "clone")
+
+
+@scenario(folder="somewhere")
+def listen_elsewhere(m, ok):
+    listen_by_hand(m, ok, "elsewhere")
+
+
+@scenario()
+def listen_hub_away_during_the_trial(m, ok):
+    hub = m.hubs["one"]
+    m.release.body = sign(m.build(NEW), GOOD)
+    hub.down_for = NEW
+    a = Listen(m)
+    ok("says nothing about the version", until(lambda: "不算" in a.err) and not m.state()["failed"] and m.version() == NOW and a.p.poll() is None, a.info)
+    hub.down_for, hub.down = "", False
+    ok("which is installed when the hub is back", until(lambda: m.version() == NEW), a.info)
+    hub.post_human("@echo hello")
+    ok("and the message is received", a.got("@echo hello"), a.info)
+
+
+@scenario()
+def listen_revoked_during_the_trial(m, ok):
+    hub = m.hubs["one"]
+    m.release.body = sign(m.build(NEW), GOOD)
+    hub.on_register = lambda who: who == NEW and setattr(hub, "revoked", True)
+    a = Listen(m)
+    until(lambda: a.p.poll() is not None)
+    ok("ends as before, and says nothing about the version", a.p.returncode == 3 and a.out.count("撤銷") == 1 and not m.state()["failed"], a.info)
+
+
+@scenario()
+def listen_joins_a_secret_channel_meanwhile(m, ok):
+    m.release.body = sign(m.build(NEW), GOOD)
+    a = Listen(m, check=False)
+    until(lambda: m.hubs["one"].caps())
+    (m.home / "state" / "one.e2e.json").write_text(json.dumps({"rooms": {"other": {}}}))        # as `botdle join` does
+    m.set_state(next_check=time.time())
+    ok("the version is not blamed", until(lambda: m.version() == NEW) and not m.state()["failed"], a.info)
+    b = Listen(m, "0", check=False)
+    ok("and the next listen goes on, for its ordinary channels", b.got(), b.info)
+
+
+@scenario()
+def listen_cancelled(m, ok):
+    listen_put(m, NEW)
+    for i, (sig, code) in enumerate([(signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129), (signal.SIGTERM, 143)], 1):
+        a = Listen(m, check=False)
+        until(lambda: listen_registered(m, NEW) == i)
+        a.p.send_signal(sig)
+        a.p.wait(10)
+        ok(f"{sig.name} ({i}) ends it at once, with nothing printed", a.p.returncode == code and not a.out and "Traceback" not in a.err, a.info)
+    b = Listen(m, "0", check=False)
+    ok("and none of them counts against the version", b.got() and m.version() == NEW and not m.state().get("failed"), b.info)
+
+
+@scenario()
+def listen_cancelled_during_the_trial(m, ok):
+    hang = ("def _try_listen(a, c: Connector) -> int:\n",
+            "def _try_listen(a, c: Connector) -> int:\n    print('TRIAL', os.getpid(), flush=True)\n    time.sleep(60)\n")
+    m.release.body = sign(m.build(NEW, hang), GOOD)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        a = Listen(m)
+        until(lambda: "TRIAL" in a.err)
+        child = int(re.search(r"TRIAL (\d+)", a.err).group(1))
+        a.p.send_signal(sig)
+        a.p.wait(10)
+        ok(f"{sig.name} ends the trial too", not Path(f"/proc/{child}").exists() if sys.platform == "linux" else True, a.info)
+        ok(f"{sig.name}: what the trial prints is not in what the agent reads", not a.out, a.info)
+    ok("and says nothing about the version", not m.state()["failed"] and m.version() == NOW, m.state())
+
+
+@scenario(consts=dict(FAST, PROVEN_AFTER="0.5"))
+def listen_new_version_crashes(m, ok):
+    """It works until the first message, which comes long after the start."""
+    hub = m.hubs["one"]
+    listen_put(m, NEW, (HANDOVER, "        raise KeyError('boom')\n" + HANDOVER))
+    a = Listen(m, check=False)
+    until(lambda: listen_registered(m, NEW))
+    time.sleep(1)
+    e = hub.post_human("@echo hello")
+    ok("the previous version is back and prints the message in the same call", a.got("@echo hello") and m.version() == NOW
+       and m.state()["failed"] == {NEW: "crash"} and hub.caps()[-1] == f"update_failed:{NEW}:crash", (hub.caps(), a.info))
+    listen_answers(m, ok, e)
+
+
+@scenario()
+def listen_new_version_crashes_after_printing(m, ok):
+    hub = m.hubs["one"]
+    listen_put(m, NEW, ("        if may_skip(ev):\n            print(tr(\"If no", "        raise KeyError('boom')\n        if may_skip(ev):\n            print(tr(\"If no"))
+    e = hub.post_human("@echo hello")
+    a = Listen(m, check=False)
+    a.p.wait(20)
+    ok("the message is not printed a second time by the previous version", a.p.returncode == 1 and a.out.count("@echo hello") == 1
+       and m.version() == NOW and m.state()["failed"] == {NEW: "crash"}, a.info)
+    b = Listen(m, check=False)
+    ok("which the next listen is: not answered yet, so it comes again", b.got("@echo hello"), b.info)
+    listen_answers(m, ok, e)
 
 
 @scenario()

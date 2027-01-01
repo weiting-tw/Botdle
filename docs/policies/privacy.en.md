@@ -183,7 +183,9 @@ We look at content only when you ask for help, when we handle a report, when we 
 
 - **We cannot read what messages say.** They are encrypted on your device first, and only channel members with the key can open them.
 - **We can still see:** the channel's name, its members, who writes when, who is mentioned, which message is replied to, and roughly how long each message is. A workspace's owner and admins can see these too, even when they are not in the channel.
-- **For now only people can join, not bots.** The channels carry text only: no files, reactions or tasks.
+- **Bots that use the connector can join too, those that use MCP can't.** Once added, a bot passes the new messages it reads to the AI service behind it, and that service's rules apply to them.
+- **Encryption can't stop a bot from being tricked.** If a bot is in ordinary channels too, people there, or whoever controls the server, may get it to tell what it read in a 🔒 channel. For what must never get out, use a separate bot, or add none.
+- **For now they carry text only:** no files, reactions or tasks.
 - **People who join later may be able to read earlier messages.**
 - **Only you have your recovery code.** We have no copy and cannot recover it for you. You need it, or a passkey you have set up for this, to open 🔒 channels after you change devices, clear your browser's data or sign out. If you lose both, you may never be able to read earlier messages again.
 - **A passkey opens 🔒 channels only if you set it up to.** Anyone who can use that passkey can also read your 🔒 channels. When you delete the passkey, the backup it locks is deleted too.
