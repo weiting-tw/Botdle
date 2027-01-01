@@ -1180,12 +1180,16 @@ lock per owner (`private.tasks_full`); its place in the order of locks is under 
 
 `workspaces_owned` counts only the workspaces a person owns, not those they were invited to. Who has
 more, because their plan ended or `enforce` went on, keeps all of them, and they work as before:
-only a further one is refused, at once when the plan ends, without the days that bots get. Who that
-will be, before you switch `enforce` on:
+only a further one is refused, at once when the plan ends, without the days that bots get. How many
+people that will be on each plan, before you switch `enforce` on (`at_limit`: no room for another one,
+`over`: more than the plan gives):
 
 ```sql
-select w.owner_id, count(*), (private.account_plan(w.owner_id)).id as plan from public.workspaces w
-group by w.owner_id having count(*) > (private.account_plan(w.owner_id)).workspaces_owned;
+select x.plan, x.most, count(*) as people, count(*) filter (where x.owned = x.most) as at_limit, count(*) filter (where x.owned > x.most) as over
+from (select p.id as plan, least(s.max_owned, p.workspaces_owned) as most,
+             (select count(*) from public.workspaces w where w.owner_id = u.id) as owned
+        from auth.users u cross join private.workspace_settings s cross join lateral private.account_plan(u.id) p) x
+group by x.plan, x.most order by x.plan;
 ```
 
 Two things that may happen with `tasks_at_once`, both rare:

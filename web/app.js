@@ -3491,9 +3491,9 @@ function cardView(m, pane = S) {
     ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, t("approval.details")), el("pre", {}, JSON.stringify(a.payload, null, 2))) : null;
   return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), to,
-    newOne && askedChannel(m, newOne),
+    newOne && [askedChannel(m, newOne), textActs(pointButton(m, pane))],
     // Requests from before the hub took them have a summary of their own.
-    a.action_summary ? el("div", { class: "text card-action" }, a.action_summary) : null,
+    a.action_summary ? el("div", { class: "text card-action" }, a.action_summary, !newOne && m.body === a.action_summary ? textActs(pointButton(m, pane)) : null) : null,
     !newOne && m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
     newOne && channelMade(a, status),
@@ -3841,8 +3841,10 @@ function textView(m, pane = S) {
   const open = !!cut && pane.unfolded.has(m.id);
   return el("div", { class: "text" },
     !cut || open ? rich(said, everyone) : cut.flatMap((part) => part === null ? el("div", { class: "gap" }, t("fold.gap")) : rich(part, everyone)),
-    cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id, pane.unfolded, pane) }, t(open ? "fold.less" : "fold.more")) : null);
+    textActs(cut ? el("button", { type: "button", class: "fold-btn", "aria-expanded": String(open), onclick: (e) => toggleText(e.currentTarget, m.id, pane.unfolded, pane) }, t(open ? "fold.less" : "fold.more")) : null, pointButton(m, pane)));
 }
+// The row that ends a text, when there is something to press.
+const textActs = (...buttons) => buttons.some(Boolean) ? el("div", { class: "text-acts" }, buttons) : null;
 // ---- the main point of a long message ----
 // Made by an AI service when someone presses for it, never before. on: has this hub got it (null: not known),
 // again: not to ask that before then; of: by message and language, { body: the text it was asked for, state, text, until }.
@@ -3856,14 +3858,19 @@ function pointOf(m) {
   if (got && (got.body !== m.body || got.until <= Date.now())) S.points.of.delete(key);
   return S.points.of.get(key);
 }
+function mayPoint(m) {
+  if (!m.body || m.out || m.closed || !isLong(m.body) || isLocked(m.channel_id)) return false;
+  if (!S.points.on) lookForPoints();
+  return S.points.on === true;
+}
+// The button ends the text. What came of it stands under the message, in place of the button.
+const pointButton = (m, pane) => mayPoint(m) && !pointOf(m) ? el("button", { type: "button", class: "point-btn", onclick: () => askPoint(m.id, pane) }, t("point.do")) : null;
 function pointView(m, pane = S) {
-  if (!m.body || m.out || m.closed || !isLong(m.body) || isLocked(m.channel_id)) return null;
-  if (!S.points.on) { lookForPoints(); return null; }
-  const got = pointOf(m), press = (words) => el("button", { type: "button", class: "small-btn", onclick: () => askPoint(m.id, pane) }, words);
-  if (!got) return el("div", { class: "point" }, press(t("point.do")));
+  const got = mayPoint(m) && pointOf(m);
+  if (!got) return null;
   return el("div", { class: `point ${got.state}`, tabindex: "-1" },
     got.state === "done" ? [el("b", {}, t("point.by")), el("p", {}, got.text)] : el("p", {}, pointSays(got)),
-    got.state === "failed" ? press(t("retry")) : null);
+    got.state === "failed" ? el("button", { type: "button", class: "small-btn", onclick: () => askPoint(m.id, pane) }, t("retry")) : null);
 }
 const pointSays = ({ state, text, until }) => state === "busy" ? t("point.busy") : state === "failed" ? t("point.failed")
   : state === "used" ? t("point.used", { time: dayTime(until) }) : t("arrived.one", { who: t("point.by"), text });
@@ -3882,6 +3889,7 @@ async function askPoint(id, pane = S) {
   const put = (got) => { mine.of.set(key, got); for (const p of panes) drawPoints(id, p); if (key === `${id}|${lang}` && pane.messages.some((x) => x.id === id && x.body === body)) pane.$("arrived").textContent = pointSays(got); };
   const asked = { body, state: "busy" };
   put(asked);
+  [...pane.$("messages").children].find((li) => li.dataset.id === id)?.querySelector(".point")?.scrollIntoView?.({ block: "nearest" }); // pressed at the lower edge
   let got;
   try {
     const { summary } = await within(45000, hub(`/owner/messages/${id}/summary`, { lang }));
@@ -3892,17 +3900,19 @@ async function askPoint(id, pane = S) {
   }
   if (S.points === mine && mine.of.get(key) === asked) put(got); // not signed out, and the text is still the same
 }
-// Something comes or goes above the text of messages, and what is being read stays where it is: the text when its
-// start is out of sight, else the row. id: the one that was pressed; in sight, it stays put at the very bottom too.
+// Something comes or goes under the text of messages, and what is being read stays where it is: the text while any of it
+// is in sight, else what follows. At the very bottom the newest stays in sight, with what came under it; only when an
+// earlier one was pressed, and is in sight, does that one stay instead. id: the one that was pressed.
 function drawPoints(id, pane = S) {
   const ol = pane.$("messages"), { top, bottom } = ol.getBoundingClientRect(), row = (x) => [...ol.children].find((li) => li.dataset.id === x);
-  const text = (li) => li && [...li.children].find((n) => n.matches(".text, .card")), at = (n) => n?.getBoundingClientRect().top;
-  const point = at(row(id)?.querySelector(".point")), first = rowsInView(ol)[0]?.[0], inside = at(text(row(first))) < top;
-  if (pane.atEnd && !(point >= top && point < bottom)) return renderMessages(pane);
-  const held = () => inside ? text(row(first)) : row(first), before = at(held());
+  const pressed = row(id), at = pressed?.querySelector(".point, .point-btn")?.getBoundingClientRect();
+  const last = pressed === [...ol.children].findLast((li) => li.matches(".msg")), inSight = at?.bottom > top && at.top < bottom;
+  if (pane.atEnd && (last || !inSight)) return renderMessages(pane);
+  const first = rowsInView(ol)[0]?.[0], text = [...row(first)?.children ?? []].find((n) => n.matches(".text, .card"));
+  const edge = text?.getBoundingClientRect().bottom <= top ? "bottom" : "top", held = () => row(first)?.getBoundingClientRect()[edge], before = held();
   renderMessages(pane);
-  if (!held() || before === undefined) return;
-  scrollOn(ol, at(held()) - before);
+  if (before === undefined || held() === undefined) return;
+  scrollOn(ol, held() - before);
   pane.stick = nearBottom(pane); pane.atEnd = false;
 }
 // "Orca joined the channel" and the like, written by the database. The text is
@@ -4418,15 +4428,15 @@ function renderMessages(pane = S) {
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above, pane), point = pointView(m, pane), { eyes, chain, agents: told } = chainFor(m, pane) ?? {};
     const opens = talk && !m.out && mayThread(pane) && (!isArchived(pane.channelId) || pane.threads.has(m.id)); // where a button for it is too
-    const li = el("li", { class: `msg ${m.sender_kind}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${point ? " pointed" : ""}${m.id === pane.found ? " found" : ""}${m.id === pane.thread ? " root" : ""}${!pane.thread && m.id === threadPane()?.thread ? " open" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1", "aria-current": !pane.thread && m.id === threadPane()?.thread && "true" },
+    const li = el("li", { class: `msg ${m.sender_kind}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === pane.found ? " found" : ""}${m.id === pane.thread ? " root" : ""}${!pane.thread && m.id === threadPane()?.thread ? " open" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1", "aria-current": !pane.thread && m.id === threadPane()?.thread && "true" },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, shareButton(m, pane), reactButton(m, pane), replyButton(m, pane), moreOnMessage(m, pane)) : null),
-      quote, point,
-      CARDS.includes(m.type) ? cardView(m, pane) : m.share && S.secret ? S.secret.shareView(m) : talk ? textView(m, pane) : null,
+      quote,
+      CARDS.includes(m.type) ? cardView(m, pane) : m.share && S.secret ? S.secret.shareView(m) : talk ? textView(m, pane) : null, point,
       m.closed ? el("div", { class: "closed" }, icon("lock"), closedText(m)) : null,
       m.marks?.length ? m.marks.map((k) => el("div", { class: "closed warn" }, t(`e2e.mark.${k}`))) : null,
       m.type === "text" && notUsed(m, pane) ? el("div", {}, pill(notUsedPill())) : null,
@@ -4448,11 +4458,11 @@ function renderMessages(pane = S) {
   const on = ol.contains(document.activeElement) ? document.activeElement : null;
   const typing = on?.dataset.why ? on : null;
   const picked = typing && [typing.selectionStart, typing.selectionEnd, typing.selectionDirection];
-  const onPoint = on?.closest(".point")?.closest("li").dataset.id;
+  const onPoint = on?.closest(".point, .point-btn")?.closest("li").dataset.id;
   // So does the line or the emoji under a message that the keyboard is on.
   const held = on?.closest(":is(.chain summary, .chain [data-key], .eyes-open, [data-emoji])"), heldOf = held?.closest("li").dataset.id;
-  // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
-  const act = on?.closest(".reply-btn, .share-btn, .react-btn, .more-btn, .thread-row"), actOf = act?.closest("li").dataset.id;
+  // And the buttons that answer a message, mark it or show all of it: a mouse or the keyboard on them is all that keeps them in sight.
+  const act = on?.closest(".reply-btn, .share-btn, .react-btn, .more-btn, .thread-row, .fold-btn"), actOf = act?.closest("li").dataset.id;
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = pane.retried || !!on?.closest(".empty button");
   bareSwipe(pane); putRows(ol, rows); keepSwipe(pane); // bare, or its row would not be the same
@@ -4472,8 +4482,8 @@ function renderMessages(pane = S) {
   }
   if (act && !act.isConnected) [...ol.children].find((li) => li.dataset.id === actOf)?.querySelector(`.${act.className}`)?.focus({ preventScroll: true });
   // The button gives way to what came of it, and the keyboard goes on from there.
-  if (onPoint && !document.activeElement?.closest?.(".point")) {
-    const point = [...ol.children].find((li) => li.dataset.id === onPoint)?.querySelector(".point");
+  if (onPoint && !document.activeElement?.closest?.(".point, .point-btn")) {
+    const point = [...ol.children].find((li) => li.dataset.id === onPoint)?.querySelector(".point, .point-btn");
     (point?.querySelector("button") ?? point)?.focus({ preventScroll: true });
   }
   if (typing && document.activeElement !== typing) {
@@ -6682,18 +6692,23 @@ const moreOnMessage = (m, pane = S) => (!work.off || mayThread(pane)) && !isArch
 const TWICE = 400, HELD = 500; // ms. TWICE: a finger says nothing of a second press, so that is one soon after, near the first
 const OPENED = ["emoji-pick", "msg-menu", "channel-menu", "ws-menu", "account-menu"];
 let pressed = null; // the press that is down
-const opensAt = (n) => n?.closest?.("a, button, [role=button], summary, input, textarea, select, audio, video, .at-bot, .at-person") ? null : n?.closest?.(".msg.opens > .text")?.parentNode;
+// The button for the main point goes away as it is pressed, and what stands there then is no aim of a second press.
+const GONE = 1500; // ms
+let wentAt = null; // that press
+const onGone = (e) => !!wentAt && e.timeStamp - wentAt.at < GONE && Math.hypot(e.clientX - wentAt.x, e.clientY - wentAt.y) <= 30;
+const opensAt = (n) => n?.closest?.("a, button, [role=button], summary, input, textarea, select, audio, video, .at-bot, .at-person, .text-acts") ? null : n?.closest?.(".msg.opens > .text")?.parentNode;
 const picksAny = () => { const s = getSelection(); return !!s && !s.isCollapsed; };
 function pressDown(e) {
   const shuts = OPENED.some((id) => !$(id).hidden) || [...panes].some((p) => !p.$("mention-list").hidden) || picksAny()
     || (touch && document.activeElement?.matches("input, textarea")); // the keyboard of a phone
-  pressed = !shuts && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: e.timeStamp, finger: e.pointerType !== "mouse" };
+  pressed = !shuts && !onGone(e) && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: e.timeStamp, finger: e.pointerType !== "mouse" };
 }
 const pressUp = (e) => { if (pressed) pressed.up = e.timeStamp; }; // the click may come much later, on a phone that is busy
 const pressOff = () => { pressed = null; };
 function pressMessage(e) {
   const was = pressed, id = opensAt(e.target)?.dataset.id;
   pressed = null;
+  if (e.target.closest(".point-btn")) wentAt = { x: e.clientX, y: e.clientY, at: e.timeStamp };
   if (!was || !id || was.id !== id || e.detail > 1 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey
     || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 10 || (was.finger && (was.up ?? e.timeStamp) - was.at >= HELD) || picksAny() || threadPane()?.thread === id) return;
   openedBy = { id, finger: was.finger, at: was.up ?? e.timeStamp, x: e.clientX, y: e.clientY, ...wordAt(e, opensAt(e.target).querySelector(":scope > .text")) };

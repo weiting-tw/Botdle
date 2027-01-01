@@ -1,0 +1,5 @@
+/* The guides, after the rules of ../policies/page.css, which they share (scripts/guides.mjs puts the two in one file). */
+.gu-lang { flex: none; display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
+.ab-top .gu-lang:hover { text-decoration: underline; text-underline-offset: 4px; }
+.gu .ab-end { padding-top: 20px; }
+.gu .ab-guides { justify-content: center; margin-top: 0; }

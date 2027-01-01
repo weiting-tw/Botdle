@@ -333,6 +333,23 @@ begin
   update private.account_plans set expires_at = null where user_id = u;
   perform pg_temp.ok('Pro again: one more', pg_temp.outcome(format('select pg_temp.make(%L)', u)) = 'ok' and pg_temp.owns(u) = 5);
 
+  -- The only one is deleted.
+  delete from public.workspaces where owner_id = v;
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', v));
+  perform pg_temp.ok('Free: another one for the only one, deleted', got = 'ok' and pg_temp.owns(v) = 1 and pg_temp.outcome(format('select pg_temp.make(%L)', v)) = one, got);
+
+  -- The gift: Pro for who was there before charging began, until gift_days are over.
+  update auth.users set created_at = now() - interval '1 year' where id = w;
+  update private.plan_settings set charging_from = now() - interval '1 day';
+  perform pg_temp.make(w), pg_temp.make(w), pg_temp.make(w), pg_temp.make(w);
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', w));
+  perform pg_temp.ok('on the gift: five, and the sixth is refused', (select source = 'gift' from private.account_term(w)) and pg_temp.owns(w) = 5 and got = five, got);
+  update private.plan_settings set charging_from = now() - make_interval(days => gift_days);
+  delete from public.workspaces where id = (select id from public.workspaces where owner_id = w limit 1);
+  got := pg_temp.outcome(format('select pg_temp.make(%L)', w));
+  perform pg_temp.ok('the gift is over: what is there stays, and there is no new one', (select source = 'default' from private.account_term(w)) and pg_temp.owns(w) = 4 and got = one, got);
+  update private.plan_settings set charging_from = null;
+
   -- Never more than max_owned, and what the page is told is what counts.
   r := pg_temp.page(null, format('select public.hub_plan_status(%L)', u), 'service_role')::jsonb;
   perform pg_temp.ok('the plans say how many', (select string_agg(concat_ws(' ', p->>'id', p->>'workspaces'), ', ' order by p->>'id') = 'free 1, pro 5' from jsonb_array_elements(r->'plans') p), r->>'plans');
