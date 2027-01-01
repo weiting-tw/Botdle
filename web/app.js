@@ -245,7 +245,6 @@ const ERRORS = [
   [/^captcha verification/, "err.server"], // Cloudflare did not answer it
   [/^confirm_first/, "err.confirmfirst"],
   [/^e2e_stopped/, "err.e2e.stopped"],
-  [/^e2e_dedicated/, "err.e2e.dedicated"],
   [/^e2e_(epoch|stale_epoch|state_behind)/, "err.e2e.epoch"],
   [/^e2e_member/, "err.e2e.member"],
   [/^e2e_(not_yet|required)/, "err.e2e.notyet"],
@@ -513,7 +512,7 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 // Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
-const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again" };
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", owner_off: "e2e_owner", agent_too_old: "e2e_agent" };
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
@@ -1768,6 +1767,10 @@ function steadyBox(id, kids) {
   return box;
 }
 const openFirst = (list) => [...list].sort((x, y) => (y.id === S.channelId) - (x.id === S.channelId));
+// Which bots can be in a 🔒 channel, and why another can't.
+const byConnector = (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !isMcp(c); };
+const canLock = (a) => { const c = liveConnector(a.id); return !!versionOf(c?.version) && !older(c, [0, 19, 0]); }; // before 0.19.0 none can; none said is no yes
+const notInLocked = (a) => !liveConnector(a.id) ? "e2e.add.noconnection" : !byConnector(a) ? "e2e.add.mcp" : canLock(a) ? null : "e2e.add.oldconnector";
 const channelTitle = (c) => [hashName(c), pausedPill(c), c.archived_at && [" ", el("span", { class: "pill paused" }, t("archived.pill"))], c.id === S.channelId && [" ", el("span", { class: "pill you" }, t("seats.here"))]].flat().filter(Boolean);
 const managesThe = (c) => !onlyMember() || S.manages.has(c.id); // as private.is_channel_manager
 // What it usually does, then the channels it is in and what it does in each. Only who may change a thing has something to press.
@@ -1780,15 +1783,15 @@ function channelsOf(a) {
   if (!seats?.channels) { if (!seats) box.push(el("p", { class: "muted small", "data-row": "loading" }, t("loading"))); return steadyBox(`channels ${a.id}`, box); }
   // An archived one only while it is open: there is nothing to change in it, but what the bot did there is still read.
   const inside = openFirst([...S.channels, ...S.archived.filter((c) => c.id === S.channelId)].filter((c) => seats.channels.has(c.id)));
-  // Who is in a 🔒 channel is signed on a device that has its key; a bot in one can't be in others.
-  const others = openFirst(S.channels.filter((c) => !seats.channels.has(c.id) && managesThe(c) && (isLocked(c.id) || !inside.some((x) => isLocked(x.id)))));
+  // Who is in a 🔒 channel is signed on a device that has its key, in its settings.
+  const others = openFirst(S.channels.filter((c) => !seats.channels.has(c.id) && managesThe(c)));
   const rows = inside.map((c) => {
     const duty = seats.duties.get(c.id), locked = isLocked(c.id), out = managesThe(c) && !locked && outButton(a, c);
     if (c.archived_at) return row(c.id, titled(channelTitle(c), says(duty, t("duty.same"))), []);
     return row(c.id, titled(channelTitle(c), says(duty, t("duty.same"))), [runsWorkspace() ? dutyForm(a, c, duty, t("duty.same.help"), out) : out, managesThe(c) && locked && el("p", { class: "help" }, t("seats.locked"))].filter(Boolean));
   });
   if (others.length) rows.push(foldRow("add", [el("span", { class: "row-plus" }, icon("plus")), el("b", { class: "row-text" }, t("seats.add"))], others.map((c) => {
-    const no = isLocked(c.id) ? "seats.nolock" : isPaused(c) ? "seats.paused" : null, why = no && `seat-no-${c.id}`;
+    const no = (isLocked(c.id) && notInLocked(a)) || (isPaused(c) ? "seats.paused" : isLocked(c.id) ? "seats.locked" : null), why = no && `seat-no-${c.id}`;
     return el("div", { class: "member", "data-row": c.id }, titled(channelTitle(c), ...no ? [el("span", { id: why }, t(no))] : []),
       !isLocked(c.id) && el("button", { type: "button", class: "small-btn add-seat", "aria-label": t("members.add.label", { handle: a.handle, channel: c.name }), disabled: !!no, "aria-describedby": why, onclick: async () => { if (await addBot(a.id, c.id)) loadSeats(a.id); } }, t("members.add")));
   })));
@@ -2403,7 +2406,7 @@ async function loadLatestVersion() {
 }
 // Only read when a connector can update from it.
 async function loadPublishedVersion() {
-  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.command || u.failed; })) return;
+  if (publishedVersion || Date.now() - publishedAskedAt < RELEASE_RETRY || !S.connectors.some((c) => { const u = updateCaps(c); return u.command || u.failed || usesRelease(u); })) return;
   publishedAskedAt = Date.now();
   publishedVersion = await readVersion(RELEASE_URL);
   if (publishedVersion && S.workspace) renderBots();
@@ -2429,9 +2432,10 @@ function updateCaps(c) {
   }
   return u;
 }
-// A connector with update_command updates from the release, by itself or with
-// `botdle update`, except where that can't check or replace the file.
-const usesRelease = (u) => u.command && !["tool", "clone", "platform"].includes(u.manual);
+// A connector that says anything of these updates from the release, by itself or
+// with `botdle update`, except where that can't check or replace the file. One that
+// runs `botdle listen` has no update_command: a "/update" goes to its agent.
+const usesRelease = (u) => !!(u.command || u.auto === "self" || u.failed || u.manual) && !["tool", "clone", "platform"].includes(u.manual);
 // Where a connector stands, or null when there is nothing to update. todo: a
 // person has to do something, as the connector won't by itself.
 function updateState(c) {
@@ -2495,8 +2499,10 @@ function channelToAsk(a) {
   return (S.members.some((m) => m.agent_id === a.id && m.channel_id === S.channelId) && open.find((c) => c.id === S.channelId))
     || open.find((c) => S.seats.channels.has(c.id));
 }
-// The line that updates a connector installed by install.sh.
-const oneLine = (u) => usesRelease(u) ? "~/.local/bin/botdle update" : updateCmd();
+// The line that updates a connector installed by install.sh. A version that failed
+// is tried again before it is put in place, which `botdle update` doesn't do.
+const RETRY = "~/.local/bin/botdle auto-update retry";
+const oneLine = (u) => ["start", "crash"].includes(u.code) ? RETRY : usesRelease(u) ? "~/.local/bin/botdle update" : updateCmd();
 // A connector that knows /update does it itself; an older one hands the request
 // to its agent, which may say no.
 const takesSlash = (u) => u.command && !NO_SLASH.includes(u.code);
@@ -2530,7 +2536,7 @@ function byHand(a, c, u) {
   const out = [help(c.paired_at ? "upd.machine" : "upd.machine.nodate",
     { date: c.paired_at && date(c.paired_at, { year: "numeric", month: "numeric", day: "numeric" }), handle: a.handle, what: t(`upd.os.${os}`) })];
   if (u.code === "start" || u.code === "crash") { // install.sh would put in the very version that fails
-    out.push(help("upd.retry"), cmdRow("~/.local/bin/botdle auto-update retry"));
+    out.push(help("upd.retry"), cmdRow(RETRY));
     const log = !named ? null : os === "macos" ? `tail -n 50 ~/.botdle/logs/${a.handle}.log` : os === "linux" ? `journalctl --user -u botdle-${a.handle} -n 50` : null;
     if (log) out.push(help("upd.log"), cmdRow(log), learnMore(help("upd.log.more")));
   } else if (u.code === "download") { // nothing to install: it tries again by itself
@@ -3266,6 +3272,9 @@ function renderReplyTo(pane = S) {
     el("div", {}, el("b", {}, t("reply.to", { who: senderName(m) })), el("span", {}, gist(m))),
     el("button", { type: "button", class: "icon-btn", "aria-label": t("reply.cancel"), title: t("reply.cancel"), onclick: () => endReply(pane) }, icon("x"))] : []));
 }
+// Out of a 🔒 channel, to a bot that can't be in it: secret-share.js.
+const shareButton = (m, pane = S) => pane === S && isLocked(S.channelId) && !isArchived() && maySay(S.channelId) && S.secret.canShare(m)
+  ? el("button", { type: "button", class: "share-btn", "aria-label": t("share.label", { who: senderName(m) }), title: t("share"), onclick: () => S.secret.startShare(m) }, icon("share"), el("span", { class: "word" }, t("share"))) : null;
 const replyButton = (m, pane = S) => !isArchived(pane.channelId) && el("button", { type: "button", class: "reply-btn", "aria-label": t("reply.label", { who: senderName(m) }), title: t("reply"), onclick: () => startReply(m, pane) }, icon("reply"), el("span", { class: "word" }, t("reply")));
 // ---- emoji on messages ----
 // They wake nobody and use up no round. A bot that has nothing to add puts one in place of a reply;
@@ -4299,15 +4308,15 @@ function renderMessages(pane = S) {
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
-        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, reactButton(m, pane), replyButton(m, pane), moreOnMessage(m, pane)) : null),
+        m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, shareButton(m, pane), reactButton(m, pane), replyButton(m, pane), moreOnMessage(m, pane)) : null),
       quote, point,
-      CARDS.includes(m.type) ? cardView(m, pane) : talk ? textView(m, pane) : null,
+      CARDS.includes(m.type) ? cardView(m, pane) : m.share && S.secret ? S.secret.shareView(m) : talk ? textView(m, pane) : null,
       m.closed ? el("div", { class: "closed" }, icon("lock"), closedText(m)) : null,
       m.marks?.length ? m.marks.map((k) => el("div", { class: "closed warn" }, t(`e2e.mark.${k}`))) : null,
       m.type === "text" && notUsed(m, pane) ? el("div", {}, pill(notUsedPill())) : null,
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map((a, i, all) => attachmentView(a, i, all, pane))) : null,
       threadRow(m, pane), m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out, pane) :
-      me ? el("div", { class: "acts" }, reactionChips(m, eyes, told, pane)) : el("div", { class: "acts" }, reactionChips(m, eyes, told, pane), replyButton(m, pane), reactButton(m, pane), moreOnMessage(m, pane)),
+      me ? el("div", { class: "acts" }, reactionChips(m, eyes, told, pane)) : el("div", { class: "acts" }, reactionChips(m, eyes, told, pane), replyButton(m, pane), reactButton(m, pane), shareButton(m, pane), moreOnMessage(m, pane)),
       eyes?.all, chain);
     above = m;
     rows.push(li);
@@ -4327,7 +4336,7 @@ function renderMessages(pane = S) {
   // So does the line or the emoji under a message that the keyboard is on.
   const held = on?.closest(":is(.chain summary, .chain [data-key], .eyes-open, [data-emoji])"), heldOf = held?.closest("li").dataset.id;
   // And the buttons that answer a message or mark it: a mouse or the keyboard on them is all that keeps them in sight.
-  const act = on?.closest(".reply-btn, .react-btn, .more-btn, .thread-row"), actOf = act?.closest("li").dataset.id;
+  const act = on?.closest(".reply-btn, .share-btn, .react-btn, .more-btn, .thread-row"), actOf = act?.closest("li").dataset.id;
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = pane.retried || !!on?.closest(".empty button");
   bareSwipe(pane); putRows(ol, rows); keepSwipe(pane); // bare, or its row would not be the same
@@ -7096,7 +7105,7 @@ function newKind() {
   const { plan: name, open } = S.lock ?? {}, on = wantsLocked(), pill = $("new-kind-plan");
   $("new-channel-kind").hidden = !on && !open && !name;
   pill.hidden = !!open || !name; pill.textContent = name ?? "";
-  $("new-channel-pick").hidden = !S.agents.length || on; // no bot can be in a 🔒 one yet
+  $("new-channel-pick").hidden = !S.agents.length || on; // bots come into a 🔒 one after comparing keys
   const note = $("new-kind-note"), next = [
     !open && (on || lockAsked) ? el("div", { class: "lock-plan" },
       el("p", {}, t(name ? "new.kind.plan" : "new.kind.noplan", { name }), S.secret?.hasKeys ? el("span", {}, t("new.kind.kept")) : null),
@@ -8537,9 +8546,11 @@ async function loadSecret(session) {
       changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (S.secret?.vault.state === "ready") toldLocked(); if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       shortList, needsLook: (id, m) => { const a = S.agents.find((x) => x.id === m.id), ch = channelById(id); return !!a && !!ch && needsLook(ch, a); }, stateOf: (m) => { const a = S.agents.find((x) => x.id === m.id); return a && stateText(botHealth(a)); },
-      byConnector: (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !hasCap(c, "mcp"); },
-      noLockYet: (a) => older(liveConnector(a.id), [0, 18, 1]), // no version up to 0.18.0 can be in a 🔒 channel; what a later one can do isn't known here
-      around: () => ({ workspace: S.workspace.id, channel: S.channelId, agents: S.agents, people: S.people, plan: S.lock?.plan ?? null, paused: (id) => isPaused(channelById(id)) }) });
+      notInLocked,
+      byMcp: (a) => { const c = liveConnector(a.id); return !!c && isMcp(c); },
+      writer: (m, handle = false) => m.sender_kind === "agent" ? (handle ? `@${S.agents.find((a) => a.id === m.sender_agent_id)?.handle ?? "bot"}` : senderName(m)) : handle ? person(m.sender_user_id)?.display_name ?? t("member") : senderName(m),
+      when: (m) => fmtTime(m.created_at), isLocked, within, goTo, goChannel: (id) => openChannel(id).catch((e) => toast(t("load.failed", { why: friendly(e) }))),
+      around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, plan: S.lock?.plan ?? null, channels: S.channels, channel: S.channelId, messages: S.messages, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); tellLocked(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
   finally {
@@ -9194,7 +9205,7 @@ function wire(pane) {
   on("at-btn", "click", () => pressAt(pane));
   for (const id of ["mention-list", "at-btn"]) on(id, "mousedown", (e) => e.preventDefault()); // the box keeps the focus, and a phone its keyboard
   on("messages", "scroll", () => { if (emojiFor && emojiIn === pane) closeEmoji(); if (msgMenuIn === pane) closeMsgMenu(); }, { passive: true });
-  on("messages", "click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, { capture: true });
+  on("messages", "click", (e) => { const btn = e.pointerType === "touch" && e.target.closest(".reply-btn, .share-btn, .react-btn, .more-btn"); if (btn && unseen && !btn.contains(downOn)) e.stopPropagation(); }, { capture: true });
   on("messages", "touchstart", (e) => swipeStart(e, pane), { passive: true });
   on("messages", "click", (e) => { if (Date.now() - pane.swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
   on("messages", "click", pressMessage);
