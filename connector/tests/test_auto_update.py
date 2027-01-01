@@ -1863,6 +1863,7 @@ def listen_joins_a_secret_channel_meanwhile(m, ok):
     m.release.body = sign(m.build(NEW), GOOD)
     a = Listen(m, check=False)
     until(lambda: m.hubs["one"].caps())
+    (m.home / "state").mkdir(exist_ok=True)         # the bot has registered, but may not have saved anything yet
     (m.home / "state" / "one.e2e.json").write_text(json.dumps({"rooms": {"other": {}}}))        # as `botdle join` does
     m.set_state(next_check=time.time())
     ok("the version is not blamed", until(lambda: m.version() == NEW) and not m.state()["failed"], a.info)
