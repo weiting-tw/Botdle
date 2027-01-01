@@ -3,19 +3,9 @@
 // button, and the handle fields. web/app.js with a mocked Supabase client.
 // Colours and places are not checked here: jsdom has no layout.
 //   cd web/tests && npm install jsdom@25 && node display.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-display-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", U = "u1";
 const ask = (id, agent, ago) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: agent, type: "approval_request", body: `do ${id}`, created_at: iso(ago), hop: 1, attachments: [], meta: {} });
@@ -24,7 +14,7 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "small", workspace_id: WS, hop_limit: 10 }, { id: "ch3", name: "quiet", workspace_id: WS, hop_limit: 10 }],
   agents: ["scout", "coder", "editor", "muse", "away"].map((handle, i) => ({ id: `a${i + 1}`, handle, display_name: handle, workspace_id: WS })),
   connectors: [],
-  channel_members: [["a1", "ch1"], ["a2", "ch1"], ["a3", "ch1"], ["a4", "ch1"], ["a1", "ch2"], ["a2", "ch2"], ["a1", "ch3"]].map(([agent_id, channel_id], i) => ({ id: `m${i}`, kind: "agent", agent_id, channel_id })),
+  channel_members: [["a1", "ch1"], ["a2", "ch1"], ["a3", "ch1"], ["a4", "ch1"], ["a1", "ch2"], ["a2", "ch2"], ["a1", "ch3"]].map(([agent_id, channel_id], i) => ({ id: `m${i}`, workspace_id: WS, kind: "agent", user_id: null, agent_id, channel_id, permission: "task" })),
   messages: [
     { id: "said", workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "text", body: "@scout @coder thanks", created_at: iso(900), hop: 0, attachments: [], meta: {} },
     ask("open", "a1", 800), ask("late", "a1", 700), ask("done", "a1", 600), ask("not-here", "a5", 500), ask("gone", "a1", 400), ask("no", "a1", 300)],
@@ -33,62 +23,38 @@ const T = {
     { id: 2, message_id: "said", channel_id: "ch1", connector_id: "c1", state: "replied", at: iso(890), detail: { agent_id: "a1", no_reply: true } },
     { id: 3, message_id: "said", channel_id: "ch1", connector_id: "c2", state: "dispatched", at: iso(900), detail: { agent_id: "a2" } },
     { id: 4, message_id: "said", channel_id: "ch1", connector_id: "c2", state: "replied", at: iso(880), detail: { agent_id: "a2" } }],
-  delivery_events: [], task_assignments: [],
+  workspaces: [], delivery_events: [], task_assignments: [], message_reactions: [],
   approvals: [approval("open"), approval("late", { expires_at: iso(60) }), approval("done", { status: "approved", decided_by: U, decided_at: iso(1) }), approval("not-here"), approval("gone", { status: "cancelled" }), approval("no")],
   workspace_members: [{ workspace_id: WS, user_id: U, role: "member" }],
 };
 const inserts = [];
 let failing = null; // a table that can't be read
-function from(t) {
-  let cols = null; // approvals: only what the page asks for comes back
-  const picked = (r) => cols ? Object.fromEntries(cols.map((k) => [k, r[k]])) : r;
-  const test = [], q = { then: (ok, no) => Promise.resolve(t === failing ? { data: null, error: new Error("no") } : { data: structuredClone(T[t]).filter((r) => test.every((f) => f(r))).map(picked).sort((a, b) => (t === "messages" ? (a.created_at < b.created_at ? 1 : -1) : 0)), error: null }).then(ok, no) };
-  q.select = (list) => { if (t === "approvals") cols = list.startsWith("*") ? null : list.split(",").map((c) => c.split(":")[0]); return q; };
-  for (const k of ["gte", "is", "gt", "lte", "order", "limit"]) q[k] = () => q;
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
-  q.insert = (row) => { q.then = async (ok, no) => { await wait(30); inserts.push(row); return Promise.resolve({ data: null, error: null }).then(ok, no); }; return q; };
-  return q;
-}
-let authCb, owner = U;
+const db = supabase(T, {
+  read: ({ table }) => table === failing ? { error: { message: "no" } } : null,
+  write: async ({ row }) => { await wait(30); inserts.push(row); },
+  rpc: (fn, args) => ({ ...opening({ ...workspace, role: T.workspace_members[0].role }, U), ...NO_WORK, ...aboutChannel(T, workspace.owner_id, args) })[fn],
+});
+const workspace = { id: WS, name: "W", owner_id: U };
 const hubCalls = [], sent = [];
 let refuse = null; // what the hub answers instead of deciding
-globalThis.__mock = { createClient: () => ({
-  from,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async (url, init) => {
-  hubCalls.push(url); sent.push([url, JSON.parse(init?.body ?? "null")]);
-  if (url.endsWith("/decide")) {
+globalThis.fetch = hub(workspace, async (at, body) => {
+  hubCalls.push(at); sent.push([at, body]);
+  if (at.endsWith("/decide")) {
     await wait(30);
-    if (refuse) return { ok: false, status: 409, json: async () => ({ message: refuse }) };
-    const a = T.approvals.find((x) => url.includes(`/${x.id}/`)), { decision, note } = sent.at(-1)[1];
+    if (refuse) return [409, { message: refuse }];
+    const a = T.approvals.find((x) => at.includes(`/${x.id}/`)), { decision, note } = body;
     Object.assign(a, { status: decision, note, decided_by: U, decided_at: iso(0) });
     T.messages.push({ id: `said-${a.request_message_id}`, workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "status", reply_to_id: a.request_message_id, body: `${decision === "approved" ? "已核准" : "已拒絕"}\n${note}`, created_at: iso(0), hop: 0, attachments: [], meta: { event: "approval_decided", status: decision } });
-    return { ok: true, json: async () => ({}) };
+    return {};
   }
-  return { ok: true, json: async () => url.endsWith("/lookup") ? { requested_name: "Echo", requested_mode: "polling", expires_at: iso(-600) } : url.endsWith("/approve") ? { agent: { handle: "echo" } } : { workspace: { id: WS, name: "W", owner_id: owner } } };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+  if (at !== "/owner/bootstrap") return at.endsWith("/lookup") ? { requested_name: "Echo", requested_mode: "polling", expires_at: iso(-600) } : at.endsWith("/approve") ? { agent: { handle: "echo" } } : {};
+});
+await loadPage(db);
 // Sign in again as someone with this role.
-const signIn = async (who) => { owner = who === "owner" ? U : "u9"; T.workspace_members[0].role = who; authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400); };
+const signIn = async (who) => { workspace.owner_id = who === "owner" ? U : "u9"; T.workspace_members[0].role = who; db.auth.tell("SIGNED_OUT", null); db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(400); };
 await signIn("owner");
 
 const $ = (id) => w.document.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const li = (id) => $("messages").querySelector(`[data-id="${id}"]`);
 const type = (text) => { $("body").value = text; $("body").dispatchEvent(new w.Event("input", { bubbles: true })); };
 const submit = async () => { $("composer").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(90); };
@@ -155,7 +121,7 @@ const says = async (e2e, agent_id = "a1", connector_id = null) => {
   const text = hint?.textContent ?? "", folded = fold?.textContent ?? "";
   return { line: stopped("not-here"), lead: text.replace(folded, ""), folded, open: !!fold?.open, copy: [...hint?.querySelectorAll(".cmd") ?? []].filter((x) => x.querySelector("button")).map((x) => x.querySelector("code").textContent) };
 };
-T.connectors.push(...[["k1", "a1", ["os:linux"]], ["k2", "a2", ["os:macos"]], ["k3", "a3", ["os:windows"]]].map(([id, agent_id, capabilities]) => ({ id, agent_id, capabilities, status: "online", last_poll_at: iso(0), created_at: iso(900) })));
+T.connectors.push(...[["k1", "a1", ["os:linux"]], ["k2", "a2", ["os:macos"]], ["k3", "a3", ["os:windows"]]].map(([id, agent_id, capabilities]) => ({ id, agent_id, workspace_id: WS, capabilities, status: "online", last_poll_at: iso(0), created_at: iso(900) })));
 T.agents.find((a) => a.id === "a4").handle = "Odd Name";
 let off = await says("owner_off", "a1", "k1");
 check("not allowed by its owner: stop the one that runs, its own line with the name and --sealed, and send it again", ["先停掉", "開機會自己啟動的，看下面", "~/.local/bin/botdle run --profile scout 〈原本的參數〉 --sealed", "不會補送", "再發一次"].every((x) => off.lead.includes(x)), JSON.stringify(off));
@@ -259,5 +225,4 @@ check("pairing with a wrong handle is stopped before it is sent", !hubCalls.some
 $("pair-handle").value = "echo"; $("pair-approve").click(); await wait(50);
 check("and goes through with a right one", hubCalls.some((u) => u.endsWith("/pair/approve")));
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

@@ -1,7 +1,7 @@
 // Change your own name and a bot's name, and see them on the page:
 // web/app.js with a mocked Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node names.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 
@@ -21,7 +21,7 @@ const T = {
 const hubCalls = []; let hubError = null, broken = false;
 const db = supabase(T, {
   read: ({ table }) => broken && table === "workspace_members" ? { error: { message: "column display_name does not exist" } } : null,
-  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+  rpc: (fn, args) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: BOSS }, ME), ...NO_WORK, ...aboutChannel(T, BOSS, args) }[fn],
 });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (p, body) => {
   if (!body || p === "/owner/bootstrap") return;

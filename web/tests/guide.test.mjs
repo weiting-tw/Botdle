@@ -1,36 +1,26 @@
 // The first steps for someone new: say hello to the built-in bot, connect their
 // own, get its first answer. web/app.js with a mocked Supabase client and hub.
 //   cd web/tests && npm install jsdom@25 && node guide.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
+import { checks, hub, loadPage, opening, openWindow, supabase } from "./page.mjs";
+const { check, done } = checks();
 const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
 const WS = "ws1", ME = "u1", iso = (s = 0) => new Date(Date.now() - s * 1000).toISOString();
 const store = { local: new Map(), session: new Map() };
 const storage = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
 
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle[0].toUpperCase() + handle.slice(1), workspace_id: WS, created_by: ME, ...x });
 const conn = (id, agent_id, x = {}) => ({ id, agent_id, workspace_id: WS, status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.10.0", paired_at: iso(5), last_poll_at: iso(), last_heartbeat_at: iso(), observed_poll_interval_seconds: 10, ...x });
-const member = (agent_id, channel_id = "ch1") => ({ id: `m-${agent_id}-${channel_id}`, kind: "agent", agent_id, channel_id });
+const member = (agent_id, channel_id = "ch1") => ({ id: `m-${agent_id}-${channel_id}`, workspace_id: WS, kind: "agent", user_id: null, agent_id, channel_id, permission: "task" });
 let n = 0;
-const msg = (who, body, x = {}) => ({ id: `msg${++n}`, channel_id: "ch1", type: "text", body, hop: 0, attachments: [], mentioned_agent_ids: [], sender_user_id: null, reply_to_id: null, created_at: iso(-n),
+const msg = (who, body, x = {}) => ({ id: `msg${++n}`, workspace_id: WS, channel_id: "ch1", type: "text", body, hop: 0, attachments: [], mentioned_agent_ids: [], sender_user_id: null, reply_to_id: null, created_at: iso(-n),
   ...(who === ME ? { sender_kind: "human", sender_user_id: ME } : { sender_kind: "agent", sender_agent_id: who }), ...x });
 // What a new person has: #general with the built-in bot in it.
 const fresh = () => ({ channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "echo")], connectors: [conn("k1", "a1", { capabilities: ["echo", "hosted"], version: "hosted-echo/1" })], channel_members: [member("a1")],
   messages: [msg("x", "", { sender_kind: "system", type: "status", meta: { event: "bot_joined", agent_id: "a1", handle: "echo", display_name: "Echo" } })],
-  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [] });
-let T, d, w, authCb, expires = 1800;
+  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  workspaces: [], workspace_members: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [] });
+let T, d, w, db, expires = 1800;
 // What the server has: `account` is each person's user_metadata, the same for every device.
 // asked: the requests for it and for who has spoken. broken, held: these fail, or wait.
 let account, asked, broken, held;
@@ -45,42 +35,29 @@ async function load(user = ME, stale) {
   asked = [];
   const session = (meta) => ({ access_token: "jwt", user: { id: user, email: "me@example.com", user_metadata: structuredClone(meta) } });
   // Like supabase-js (getUser with a token only asks whether the sign-in is still there): what goes wrong is in `error`, and an update is told to the page before it returns.
-  const auth = { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {},
+  const auth = { signOut: async () => {},
     getUser: (token) => token ? Promise.resolve({ data: { user: session({}).user }, error: null }) : request("getUser", () => ({ data: { user: session(account[user] ?? {}).user }, error: null })).catch((error) => ({ data: { user: null }, error })),
-    updateUser: ({ data }) => request("updateUser", () => { account[user] = { ...account[user], ...data }; authCb("USER_UPDATED", session(account[user])); return { data: {}, error: null }; }).catch((error) => ({ data: { user: null }, error })) };
-  w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window; d = w.document;
-  for (const k of ["document", "location", "history", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-  globalThis.window = w; globalThis.localStorage = storage(store.local); globalThis.sessionStorage = storage(store.session);
-  const from = (t) => {
-    const eq = [], among = []; let made = null, max = Infinity;
-    const q = { then: (ok, no) => { const rows = made ?? structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v) && among.every(([k, v]) => v.includes(r[k])));
-      const answer = () => ({ data: (["messages", "message_state_log"].includes(t) ? rows.reverse() : rows).slice(0, max), error: null });
-      return (t === "messages" && (among.some(([k]) => k === "sender_agent_id") || eq.some(([k]) => k === "sender_user_id")) ? request("spoke", answer).catch((error) => ({ data: null, error })) : Promise.resolve(answer())).then(ok, no); } };
-    for (const m of ["select", "order", "gte", "is", "gt", "lte"]) q[m] = () => q;
-    q.eq = (k, v) => { eq.push([k, v]); return q; };
-    q.in = (k, v) => { among.push([k, v]); return q; };
-    q.limit = (n) => { max = n; return q; };
-    q.insert = (r) => { made = [msg(ME, r.body, r)]; T[t].push(made[0]); return q; };
-    return q;
-  };
-  globalThis.__mock = { createClient: () => ({ from, removeChannel() {}, auth, ...(sealed ? { rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: fn === "e2e_access" ? { open: true, keys: true, plan: "Pro" } : [], error: null }) } : {}),
-    channel: () => ({ on() { return this; }, subscribe() { return this; } }) }) };
-  globalThis.fetch = async (url, o) => {
-    await held.hub;
-    const b = JSON.parse(o?.body || "{}");
-    if (!String(url).endsWith("/owner/connect")) return { ok: true, json: async () => ({ workspace: T.workspaces?.[0] ?? { id: WS, name: "W", owner_id: ME } }), text: async () => "" };
+    updateUser: ({ data }) => request("updateUser", () => { account[user] = { ...account[user], ...data }; db.auth.tell("USER_UPDATED", session(account[user])); return { data: {}, error: null }; }).catch((error) => ({ data: { user: null }, error })) };
+  w = openWindow(); d = w.document;
+  globalThis.localStorage = storage(store.local); globalThis.sessionStorage = storage(store.session);
+  db = supabase(T, {
+    auth,
+    read: async ({ table, by }) => { if (table === "messages" && (by.sender_agent_id || by.sender_user_id)) try { await request("spoke", () => {}); } catch (error) { return { error }; } },
+    write: ({ table, row }) => { const made = msg(ME, row.body, row); T[table].push(made); return { data: [made] }; },
+    // Without `sealed` a database that has none of these functions yet.
+    rpc: (fn) => !sealed || fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : fn === "e2e_access" ? { data: { open: true, keys: true, plan: "Pro" } } : opening(T.workspaces[0], ME)[fn],
+  });
+  const api = hub(T.workspaces?.[0] ?? { id: WS, name: "W", owner_id: ME }, (at, b) => {
+    if (at !== "/owner/connect") return;
     if (!T.agents.some((a) => a.handle === b.handle)) { T.agents.push(agent("a2", b.handle, { display_name: b.display_name })); T.channel_members.push(member("a2")); }
-    return { ok: true, json: async () => ({ connect_code: "bdd_code", agent: { handle: b.handle, display_name: b.display_name }, expires_at: iso(-expires) }) };
-  };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-guide-"));
-  fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-  fs.writeFileSync(path.join(tmp, "app.mjs"), src);
+    return { connect_code: "bdd_code", agent: { handle: b.handle, display_name: b.display_name }, expires_at: iso(-expires) };
+  });
+  globalThis.fetch = async (...x) => { await held.hub; return api(...x); };
   // The keys for 🔒 channels, in the state `sealed`.
-  if (sealed) fs.writeFileSync(path.join(tmp, "secret.js"), `const has = { rooms: { has: () => false, open: async () => {}, look: async () => {}, roster: () => [], send: async (c, x) => x }, status: () => ({ state: "${sealed}" }), panel: () => [], why: () => null, open: async (x) => x, banner: () => null };
-    export const openSecret = async () => new Proxy(has, { get: (o, k) => k === "then" ? undefined : k in o ? o[k] : async () => {} });`);
-  await import(path.join(tmp, "app.mjs"));
-  authCb("INITIAL_SESSION", session(stale ?? account[user] ?? {}));
+  const instead = sealed ? { "secret.js": `const has = { rooms: { has: () => false, open: async () => {}, look: async () => {}, roster: () => [], send: async (c, x) => x }, status: () => ({ state: "${sealed}" }), panel: () => [], why: () => null, open: async (x) => x, banner: () => null };
+    export const openSecret = async () => new Proxy(has, { get: (o, k) => k === "then" ? undefined : k in o ? o[k] : async () => {} });` } : {};
+  await loadPage(db, { instead });
+  db.auth.tell("INITIAL_SESSION", session(stale ?? account[user] ?? {}));
   await wait();
 }
 // The same person on another device: nothing is kept there yet.
@@ -328,9 +305,9 @@ T.channel_members.at(-1).duty = "只在這裡做的事"; await load();
 check("member: of several, the button is for the one that listens and is there, listed first", go()?.textContent === "跟 @whale 打招呼" && listed()[0].includes("whale") && listed()[0].includes("只在這裡做的事"), text());
 check("member: a long list is cut, and says how many more", listed().length === 5 && listed()[4] === "還有 1 個", listed().join("|"));
 joinAs(); await load(); await press(HELLO); await send();
-T.message_state_log.push({ id: 1, channel_id: "ch1", message_id: T.messages.at(-1).id, connector_id: null, state: "failed", reason_code: "budget_exceeded", detail: { agent_id: "a2" }, at: iso() }); await again();
+T.message_state_log.push({ id: 1, channel_id: "ch1", message_id: T.messages.at(-1).id, connector_id: null, state: "failed", reason_code: "budget_exceeded", detail: { agent_id: "a2" }, at: iso(-n) }); await again();
 check("member: what they sent failed: says so instead of waiting", text().includes("原因寫在你那則訊息下面") && !$("guide").querySelector(".wait") && !go(), text());
-T.message_state_log.push({ id: 2, channel_id: "ch1", message_id: T.messages.at(-1).id, connector_id: "k2", state: "replied", detail: { reaction: "👍" }, at: iso() }); await again();
+T.message_state_log.push({ id: 2, channel_id: "ch1", message_id: T.messages.at(-1).id, connector_id: "k2", state: "replied", detail: { reaction: "👍" }, at: iso(-n) }); await again();
 check("member: answered with only an emoji: that is an answer", !shown() && memberMark() === "off", text());
 joinAs(); await load(); T.workspace_members[1].role = "admin"; await again(); await wait();
 check("member: made an admin while it is open: the three steps instead", shown() && !text().includes("歡迎來到「Lab」") && text().includes("叫它做第一件事"), text());
@@ -343,15 +320,15 @@ check("member: in English", text().includes("Welcome to “Lab”") && text().in
 reset(); store.session.set("botdle.connect", JSON.stringify({ user: "u2", handle: "theirs", code: "bdd_theirs", expiresAt: iso(-900) })); await load();
 check("another person's code is not shown, and not kept", !text().includes("theirs") && !store.session.has("botdle.connect"));
 // The first one's bot has answered, which is only read once the next one is signing in.
-const next = (meta = {}) => authCb("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "u2@example.com", user_metadata: meta } });
+const next = (meta = {}) => db.auth.tell("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "u2@example.com", user_metadata: meta } });
 reset(); orca(); T.messages.push(msg("a2", "Hi")); const answer = hold("spoke"); await load();
-authCb("SIGNED_OUT", null); hold("hub"); next(); await answer();
+db.auth.tell("SIGNED_OUT", null); hold("hub"); next(); await answer();
 check("an answer that comes late changes nothing for the next person", !asked.includes("updateUser") && !store.local.has("botdle.guide.u2"), asked.join());
 reset(); T.messages.push(msg("a1", "echo: hi")); await load(); $("guide").querySelector(".guide-fold").click();
-authCb("SIGNED_OUT", null); check("signed out, it is gone", !shown());
+db.auth.tell("SIGNED_OUT", null); check("signed out, it is gone", !shown());
 hold("getUser"); next(); await wait();
 check("the next person doesn't get the first one's steps meanwhile", $("me-mail").textContent === "u2@example.com" && !$("app").hidden && !shown(), text());
-reset(); orca(); await load(); authCb("SIGNED_OUT", null); hold("hub"); next();
+reset(); orca(); await load(); db.auth.tell("SIGNED_OUT", null); hold("hub"); next();
 T.messages.push(msg("a2", "Hi")); await again();
 check("nor is the end of the first one's steps theirs", !asked.includes("updateUser") && !$("toast").textContent.includes("完成"), asked.join());
 
@@ -359,5 +336,4 @@ for (const [lang, more] of [["zh-Hant", ["設定", "教學與條款"]], ["en", [
   const { text } = (await import(`../locales/${lang}.js`)).default;
   check(`${lang}: skipping says where to find it again, by the names that are there`, more.every((x) => text["guide.skipped"].includes(x)) && more[1] === text["set.help"], text["guide.skipped"]);
 }
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

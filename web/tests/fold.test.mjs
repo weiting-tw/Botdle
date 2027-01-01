@@ -1,7 +1,7 @@
 // Long answers folded, and the status of several bots in one line: web/app.js
 // with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node fold.test.mjs
-import { checks, hub, loadPage, openWindow, part, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, part, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 
@@ -71,6 +71,7 @@ T.message_state_log = [
 ];
 const asked = {}, inserts = []; // an insert gets no answer until the test gives one
 const db = supabase(T, {
+  rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn],
   read: ({ table, columns }) => { asked[table] = columns; },
   write: ({ row }) => new Promise((ok) => inserts.push({ row, ok })),
 });

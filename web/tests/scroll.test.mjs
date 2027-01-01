@@ -4,7 +4,7 @@
 // row is as tall as its text is long, a picture 280, and nothing holds the place by itself (a
 // browser does that only as long as the row it holds on to is not replaced).
 //   cd web/tests && npm install jsdom@25 && node scroll.test.mjs
-import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, supabase } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const d = w.document, ol = d.getElementById("messages");
 const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
@@ -63,7 +63,7 @@ const status = (message_id, state) => T.message_state_log.push({ id: ++logged, m
 status("m31", "processing");
 const db = supabase(T, {
   write: ({ row }) => { T.messages.push({ ...say(), ...row, id: "mine", type: "text", hop: 0 }); },
-  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : opening({ id: WS, name: "W", owner_id: U })[fn],
 });
 const photo = "ch1/photo.png";
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at.endsWith("/attachments/urls")

@@ -2,7 +2,7 @@
 // button for it does, and only where there is that button. web/app.js with a mocked Supabase client and hub. The test DOM
 // has no layout and makes no gestures: what a browser does with them itself is in browser.mjs.
 //   cd web/tests && npm install jsdom@25 && node swipe.test.mjs
-import { checks, hub as server, loadPage, openWindow, supabase } from "./page.mjs";
+import { checks, hub as server, loadPage, NO_WORK, opening, openWindow, supabase } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 for (const k of ["getComputedStyle", "getSelection"]) globalThis[k] = w[k];
 globalThis.innerWidth = w.innerWidth = 390;
@@ -33,7 +33,7 @@ const T = {
 const TASKS = [{ task_id: "t1", channel_id: "ch1", source_message_id: "had", message_id: null, title: "已經是任務", goal_id: null, goal_name: null, state: "open", agent_id: null, agent_handle: null, claimed_until: null, handed_in: null, reason: null, reason_code: null,
   waiting_user_id: null, waiting_agent_id: null, confirm_user_id: U, added_by_user_id: U, added_by_agent_id: null, created_at: iso(900), state_at: iso(600), also: [] }];
 const hub = [];
-const db = supabase(T, { rpc: (fn) => fn === "task_list" ? { data: structuredClone(TASKS) } : null }), { channel } = db;
+const db = supabase(T, { rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK, task_list: { data: structuredClone(TASKS) } }[fn]) }), { channel } = db;
 db.channel = (name) => { const c = channel(name); setTimeout(() => c.status("SUBSCRIBED")); return c; };
 globalThis.fetch = server({ id: WS, name: "W", owner_id: U }, (at) => { if (/^\/owner\/(tasks|goals)/.test(at)) hub.push(at); });
 localStorage.setItem(`botdle.guide.${U}`, "off");

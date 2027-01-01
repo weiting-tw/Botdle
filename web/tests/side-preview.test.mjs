@@ -3,7 +3,7 @@
 // where the focus goes, and what Esc and the back button do. web/app.js with a
 // mocked Supabase client. Sizes and places are not checked: jsdom has no layout.
 //   cd web/tests && npm install jsdom@25 && node side-preview.test.mjs
-import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const $ = (id) => document.getElementById(id);
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
@@ -55,7 +55,7 @@ const T = {
   messages: [said("first", 90, [file("plan.txt", "text/plain"), file("notes.txt", "text/plain")]), said("second", 60, [file("a.png", "image/png"), file("b.png", "image/png")])],
   message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [], message_reactions: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
-const db = supabase(T);
+const db = supabase(T, { rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK }[fn]) });
 const server = hub({ id: WS, name: "W", owner_id: U }, (at) => {
   const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments).map((a) => [a.path, `${SIGN}${a.path}?token=t`]));
   return at.endsWith("/urls") ? { urls, expires_in: 3600 } : undefined;

@@ -3,7 +3,7 @@
 // Supabase client.
 //   cd web/tests && npm install jsdom@25 && node new-channel.test.mjs
 import fs from "fs";
-import { checks, hub, loadPage, openWindow, supabase, wait as waitFor, WEB } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, supabase, wait as waitFor, WEB } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const wait = (ms = 100) => waitFor(ms);
 let later = 0; // the clock, moved forward by hand
@@ -17,6 +17,7 @@ const T = {
   messages: [], message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [],
 };
 const db = supabase(T, {
+  rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn],
   write: ({ table, row }) => { const made = [row].flat().map((r, i) => ({ id: `${table}-${T[table].length + i}`, hop_limit: 10, ...r })); T[table].push(...made); return { data: made }; },
 });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });

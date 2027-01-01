@@ -1,6 +1,6 @@
 // Your own message is on the page at once, and is there once, whatever comes first or gets lost: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node outbox.test.mjs
-import { checks, hub, loadPage, openWindow, part, supabase } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -20,6 +20,7 @@ let uploadError = null, offline = false, stuckUpload = false, stuckSlot = false,
 let next = [];
 const lost = () => new Error("Failed to fetch"); // supabase-js gives no code when there was no answer
 const db = supabase(T, {
+  rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK }[fn]),
   read: () => offline ? { error: lost() } : null,
   write: async ({ row }) => {
     inserts.push(row);

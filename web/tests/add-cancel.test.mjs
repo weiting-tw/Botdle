@@ -1,6 +1,6 @@
 // A bot that was added and never connected can be taken back: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node add-cancel.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait as waitFor } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const wait = (ms = 60) => waitFor(ms);
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
@@ -15,7 +15,7 @@ const T = {
   channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", workspace_id: WS, user_id: null, permission: "task" }], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }], messages: [],
   workspaces: [], message_state_log: [], delivery_events: [], task_assignments: [], bot_permission_blocks: [], channel_briefs: [],
 };
-const db = supabase(T);
+const db = supabase(T, { rpc: (fn, args) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK, ...aboutChannel(T, U, args) }[fn]) });
 const calls = []; let refuse = null, code = null;
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (p, sent) => {
   calls.push([p, sent]);

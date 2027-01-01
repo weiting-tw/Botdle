@@ -3,7 +3,7 @@
 // Sizes, places and what the browser itself does with Tab are checked in browser.mjs; the 🔒 keys
 // when signing out from here in e2e-keys.test.mjs, what is left for the next person in signout.test.mjs.
 //   cd web/tests && npm install jsdom@25 && node account-menu.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait as waitFor } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
 const w = openWindow({ quiet: true }), { check, done } = checks();
 w.localStorage.clear(); // no language chosen yet: the one of the device
@@ -32,7 +32,7 @@ const T = {
 };
 let signOutAnswer = async () => ({ error: null });
 const outs = []; // what each signing out was asked with
-const db = supabase(T, { auth: signsOut(async (options) => { outs.push(options); return signOutAnswer(); }) });
+const db = supabase(T, { rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: ME }), ...NO_WORK }[fn]), auth: signsOut(async (options) => { outs.push(options); return signOutAnswer(); }) });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at, body) => at === "/owner/me/name"
   ? { display_name: T.workspace_members[0].display_name = body.name } : undefined);
 await loadPage(db);
