@@ -158,16 +158,16 @@ const says = async (e2e, agent_id = "a1", connector_id = null) => {
 T.connectors.push(...[["k1", "a1", ["os:linux"]], ["k2", "a2", ["os:macos"]], ["k3", "a3", ["os:windows"]]].map(([id, agent_id, capabilities]) => ({ id, agent_id, capabilities, status: "online", last_poll_at: iso(0), created_at: iso(900) })));
 T.agents.find((a) => a.id === "a4").handle = "Odd Name";
 let off = await says("owner_off", "a1", "k1");
-check("not allowed by its owner: stop the one that runs, its own line with the name and --sealed, and send it again", ["先停掉", "botdle run --profile scout 〈原本的參數〉 --sealed", "不會補送", "再發一次"].every((x) => off.lead.includes(x)), JSON.stringify(off));
+check("not allowed by its owner: stop the one that runs, its own line with the name and --sealed, and send it again", ["先停掉", "開機會自己啟動的，看下面", "~/.local/bin/botdle run --profile scout 〈原本的參數〉 --sealed", "不會補送", "再發一次"].every((x) => off.lead.includes(x)), JSON.stringify(off));
 check("nothing to copy that leaves out its options", !off.copy.some((x) => x.includes("botdle run")), off.copy.join());
-check("folded: the file of a service and how to start that again, listen, and where its name is", !off.open && ["sh ~/.botdle/run-scout.sh", "最後一行的最後面", "botdle listen --profile scout --sealed", "ls ~/.config/botdle"].every((x) => off.folded.includes(x)) && off.copy.join() === "systemctl --user restart botdle-scout", JSON.stringify(off));
+check("folded: the file of a service and how to start that again, listen, and where its name is", !off.open && ["sh ~/.botdle/run-scout.sh", "最後一行的最後面", "--minutes", "ls ~/.config/botdle"].every((x) => off.folded.includes(x)) && !/不用先停掉|再跑起來/.test(off.folded) && off.copy.join() === "systemctl --user restart botdle-scout,~/.local/bin/botdle listen --profile scout --sealed", JSON.stringify(off));
 li("not-here").querySelector(".chain .hint details")?.setAttribute("open", ""); await wait(50);
 off = await says("owner_off", "a1", "k1");
 check("it stays open when the page is drawn again", off.open, JSON.stringify(off));
 off = await says("owner_off", "a2", "k2");
-check("on a Mac the service has another name", off.copy.join() === "launchctl kickstart -k gui/$(id -u)/dev.botdle.coder", off.copy.join());
+check("on a Mac the service has another name", off.copy[0] === "launchctl kickstart -k gui/$(id -u)/dev.botdle.coder", off.copy.join());
 off = await says("owner_off", "a3", "k3");
-check("on Windows there is no such file", !off.folded.includes("run-") && off.folded.includes("botdle listen") && !off.copy.length, JSON.stringify(off));
+check("on Windows there is no such file, nor a word of it", !off.folded.includes("run-") && !off.lead.includes("開機") && !off.line.includes("~/.local") && off.copy.length === 1 && /^botdle listen --profile \S+ --sealed$/.test(off.copy[0]), JSON.stringify(off));
 off = await says("owner_off", "a4");
 check("a name that can't go into a command: a word for it, and nothing to copy", off.lead.includes("--profile 名稱 ") && !off.line.includes("Odd Name --") && !off.copy.length, JSON.stringify(off));
 let back = await says("removed", "a1", "k1");
@@ -177,6 +177,11 @@ check("the same without a name that fits", back.copy.join() === "botdle join", b
 for (const code of ["fork", "prev_mismatch", "other_roster", "grant_mismatch", "anchor_mismatch", "missing_roster", "epoch_gap", "bad_state"]) {
   const x = await says(code, "a1", "k1");
   check(`${code}: compare the code first, and a status that names the bot`, x.lead.includes("核對頻道代碼") && x.lead.indexOf("核對") < x.lead.indexOf("botdle join") && x.copy.join() === "~/.local/bin/botdle status --profile scout", JSON.stringify(x));
+}
+// One message that is refused stops no channel, so a status doesn't tell of it: only what the bot prints does.
+for (const code of ["from_future", "not_encrypted", "bad_signature", "replay"]) {
+  const x = await says(code, "a1", "k1");
+  check(`${code}: where else the reason is, as a status doesn't tell it`, /沒有列出原因的話.*執行畫面.*紀錄檔.*最後幾行/.test(x.lead), JSON.stringify(x));
 }
 T.connectors.length = 0; T.agents.find((a) => a.id === "a4").handle = "muse"; await refresh();
 refuse = "the hub is busy"; why("not-here").value = "再想想"; why("not-here").dispatchEvent(new w.Event("input")); buttons("not-here")[0].click();

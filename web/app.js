@@ -520,17 +520,18 @@ const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_aga
 // The lines to run for it, under the sentence that says what to do. null: the sentence is enough.
 function sealedRows(code, c, handle) {
   const named = HANDLE.test(handle ?? ""), name = named ? handle : t("sealed.name"), u = c && updateCaps(c);
-  const botdle = `${c && byInstaller(c) ? "~/.local/bin/" : ""}botdle`, say = (key) => el("p", {}, parts(key, { name }));
-  const toFill = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd)); // no button: it can't be run as it is
+  const at = c && byInstaller(c) ? "~/.local/bin/" : "", botdle = `${at}botdle`, say = (key) => el("p", {}, parts(key, { name }));
+  const toFill = (cmd) => el("div", { class: "cmd" }, el("code", {}, ...inWords(cmd))); // no button: it can't be run as it is
   const row = (cmd) => named ? cmdRow(cmd) : toFill(cmd);
   const more = (key, ...inside) => leftOpen(`sealed|${code}|${handle}`, el("details", { class: "learn-more" }, el("summary", {}, t(key)), ...inside));
   if (code === "e2e_rejoin") return [cmdRow(`${botdle} join${named ? ` --bot ${name}` : ""}`)];
-  if (code === "e2e_check") return [row(`${botdle} status --profile ${name}`), more("sealed.which", say("sealed.profile"))];
+  if (code === "e2e_check") return [row(`${botdle} status --profile ${name}`), el("p", {}, t("sealed.log")), more("sealed.which", say("sealed.profile"))];
   if (code !== "e2e_owner") return null;
   // What install.sh made. Which options the bot was started with is not known here, so none are guessed.
   const services = { macos: ["macOS", `launchctl kickstart -k gui/$(id -u)/dev.botdle.${name}`], linux: ["Linux", `systemctl --user restart botdle-${name}`] };
   const service = c && !byInstaller(c) ? [] : [say("sealed.service"), ...(services[u?.os] ? [services[u.os]] : Object.values(services)).flatMap(([os, cmd]) => [el("p", {}, os), row(cmd)])];
-  return [toFill(`${runCmd(name)} ${t("sealed.options")} --sealed`), more("sealed.more", ...service, say("sealed.listen"), say("sealed.profile"), say("sealed.means"))];
+  return [service.length > 0 && el("span", {}, t("sealed.auto")), toFill(`${at}${runCmd(name)} ${t("sealed.options")} --sealed`),
+    more("sealed.more", ...service, say("sealed.listen"), row(`${botdle} listen --profile ${name} --sealed`), say("sealed.profile"), say("sealed.means"))];
 }
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
@@ -671,7 +672,7 @@ function chainFor(msg, pane = S) {
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (by) hint = t("chain.fix", { fix: deniedFix(msg, terminal) });
       const rows = sealedRows(code, conn, agent?.handle);
-      if (rows) hint = el("span", {}, hint, ...rows);
+      if (rows) hint = el("span", {}, parts("chain.fix", { fix: el("span", {}, parts(`why.${code}.fix`)) }), ...rows.filter(Boolean));
       if (terminal.reason_code === "not_in_channel" && agent && pane.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) { hint = addItHint(agent, pane) ?? hint; out = true; }
@@ -1448,7 +1449,9 @@ function renderPaused(ch, pane = S) {
   box.replaceChildren(...(on ? [el("span", {}, t("paused.note")), may ? el("button", { type: "button", id: `${pane.ids}paused-resume`, onclick: () => savePause(channelById(ch.id) ?? ch, false) }, t("option.resume")) : el("span", {}, t("paused.ask"))] : []));
   if (had && !on && !touch) pane.$("body").focus(); // the button is gone
 }
-const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, ...cmd.split(/( --[\w-]+)/).map((x) => x.startsWith(" --") ? [" ", el("span", { class: "flag" }, x.slice(1))] : x).flat()), copyChip(cmd, "command"));
+// Each word goes to the next line whole: a break after one of its hyphens looks like a space.
+const inWords = (cmd) => cmd.split(/( )/).map((x) => x === " " ? x : el("span", { class: x.startsWith("--") ? "flag" : "word" }, x));
+const cmdRow = (cmd) => el("div", { class: "cmd" }, el("code", {}, ...inWords(cmd)), copyChip(cmd, "command"));
 const learnMore = (...inside) => el("details", { class: "learn-more" }, el("summary", {}, t("more.about")), ...inside);
 function copyChip(text, what) {
   const b = el("button", { type: "button", class: "small-btn", "data-i18n": "copy", onclick: () => copyText(text, what, b) }, t("copy"));
@@ -1813,9 +1816,9 @@ const openFirst = (list) => [...list].sort((x, y) => (y.id === S.channelId) - (x
 const byConnector = (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !isMcp(c); };
 const canLock = (a) => { const c = liveConnector(a.id); return !!versionOf(c?.version) && !older(c, [0, 19, 0]); }; // before 0.19.0 none can; none said is no yes
 const notInLocked = (a) => !liveConnector(a.id) ? "e2e.add.noconnection" : !byConnector(a) ? "e2e.add.mcp" : canLock(a) ? null : "e2e.add.oldconnector";
-// Hermes, and programs of their own, answer in a 🔒 channel only when started with --sealed. The connector doesn't say
-// whether it was, and install.sh tells no kind: see KINDS.
-const askSealed = (a) => { const c = a && liveConnector(a.id); return !c ? null : hasCap(c, "hermes") ? "e2e.sealed.hermes" : knowsKind(c) ? null : "e2e.sealed.maybe"; };
+// Hermes, programs of their own and `botdle listen` answer in a 🔒 channel only when started with --sealed. The connector
+// doesn't say whether it was, and install.sh tells no kind: see KINDS. One that `run` keeps up says update_command, one with listen never does.
+const askSealed = (a) => { const c = a && liveConnector(a.id); return !c ? null : hasCap(c, "hermes") ? "e2e.sealed.hermes" : !knowsKind(c) ? "e2e.sealed.maybe" : updateCaps(c).command ? null : "e2e.sealed.listen"; };
 const channelTitle = (c) => [hashName(c), pausedPill(c), c.archived_at && [" ", el("span", { class: "pill paused" }, t("archived.pill"))], c.id === S.channelId && [" ", el("span", { class: "pill you" }, t("seats.here"))]].flat().filter(Boolean);
 const managesThe = (c) => !onlyMember() || S.manages.has(c.id); // as private.is_channel_manager
 // What it usually does, then the channels it is in and what it does in each. Only who may change a thing has something to press.

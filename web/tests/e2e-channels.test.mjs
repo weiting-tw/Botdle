@@ -774,8 +774,11 @@ check("sent again: the same message, sealed both times, and there once", sentHer
   let end = await last("hermes", "session_wake");
   check("a Hermes: the last step says once what to add, and to start it again", end.split("Hermes").length === 2 && /@one 用的是 Hermes，要用 --sealed 啟動.*先停掉.*啟動指令後面加上 --sealed.*再啟動/.test(end), end);
   end = await last("update_command");
-  check("one whose kind isn't known: the same, if it is a Hermes or a program of their own", /@one 如果是 Hermes 或自己寫的程式，要用 --sealed 啟動.*先停掉.*啟動指令後面加上 --sealed.*再啟動/.test(end), end);
-  for (const kind of ["claude", "echo"]) { end = await last(kind); check(`${kind}: nothing about it`, end.includes("最後一步") && !end.includes("--sealed"), end); }
+  check("one whose kind isn't known: the same, if it is a Hermes or a program of their own", /@one 如果是 Hermes、自己寫的程式，或用 botdle listen 收訊息，要用 --sealed 啟動.*先停掉.*啟動指令後面加上 --sealed.*再啟動/.test(end), end);
+  for (const kind of ["claude", "echo"]) {
+    end = await last(kind); check(`${kind} that may get its messages with listen: what to add to that line`, /@one 如果用 botdle listen 收訊息，.*後面加上 --sealed/.test(end) && !end.includes("Hermes"), end);
+    end = await last(kind, "update_command"); check(`${kind} that runs: nothing about it`, end.includes("最後一步") && !end.includes("--sealed"), end);
+  }
   let looks = 0; Object.defineProperty(T, "e2e_bot_keys", { configurable: true, get: () => (looks++, keys) });
   S.secret.openRoom(ROOM, "add"); await until(theOne); theOne().querySelector("button").click(); await wait(200); looks = 0; await wait(3500);
   check("it looks while the page is open", looks > 0, looks);
