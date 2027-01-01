@@ -130,9 +130,9 @@ begin
 
   -- 1. Not charging yet --------------------------------------------------------------
   checks := checks + 1;
-  if (select (charging_from, gift_plan, gift_days, downgrade_grace_days) from private.plan_settings) is distinct from (null::timestamptz, 'pro'::text, 90, 7)
+  if (select (charging_from, gift_plan, gift_days, downgrade_grace_days) from private.plan_settings) is distinct from (null::timestamptz, 'pro'::text, 30, 7)
      or (select intro_months from private.plans where id = 'pro') is distinct from 6 then
-    failures := failures || 'charging has not started; 90 days of Pro, 6 months, 7 days'::text; end if;
+    failures := failures || 'charging has not started; 30 days of Pro, 6 months, 7 days'::text; end if;
   update private.plan_settings set enforce = true;
   update private.plan_settings set enforced_at = now() - interval '2 hours', bot_messages_per_hour = 1000, human_messages_per_minute = 1000;
   checks := checks + 1;
@@ -147,21 +147,21 @@ begin
   update private.plan_settings set charging_from = now();
   checks := checks + 1;
   r := pg_temp.st(u);
-  if r->>'plan' <> 'pro' or r->>'source' <> 'gift' or (r->>'expires_at')::timestamptz <> now() + interval '90 days' then
-    failures := failures || format('from the day it starts, 90 days of Pro for who was there (%s)', r - 'plans'); end if;
+  if r->>'plan' <> 'pro' or r->>'source' <> 'gift' or (r->>'expires_at')::timestamptz <> now() + interval '30 days' then
+    failures := failures || format('from the day it starts, 30 days of Pro for who was there (%s)', r - 'plans'); end if;
   checks := checks + 1;
   if pg_temp.st(v)->>'plan' <> 'free' or pg_temp.st(v)->'expires_at' <> 'null' then failures := failures || 'not for who signs up on that day or later'::text; end if;
-  update private.plan_settings set charging_from = now() - interval '90 days' + interval '1 second';
+  update private.plan_settings set charging_from = now() - interval '30 days' + interval '1 second';
   checks := checks + 1;
-  if pg_temp.st(u)->>'plan' <> 'pro' then failures := failures || 'the gift lasts 90 days'::text; end if;
-  update private.plan_settings set charging_from = now() - interval '90 days';
+  if pg_temp.st(u)->>'plan' <> 'pro' then failures := failures || 'the gift lasts 30 days'::text; end if;
+  update private.plan_settings set charging_from = now() - interval '30 days';
   checks := checks + 1;
   if pg_temp.st(u)->>'plan' <> 'free' then failures := failures || 'then it is Free'::text; end if;
   -- A plan of their own that is better or longer goes first; a worse one takes nothing away.
   update private.plan_settings set charging_from = now();
   insert into private.account_plans (user_id, plan_id, expires_at, source) values (u, 'pro', now() + interval '5 days', 'trial');
   checks := checks + 1;
-  if (pg_temp.st(u)->>'expires_at')::timestamptz <> now() + interval '90 days' then failures := failures || 'a shorter trial does not shorten the gift'::text; end if;
+  if (pg_temp.st(u)->>'expires_at')::timestamptz <> now() + interval '30 days' then failures := failures || 'a shorter trial does not shorten the gift'::text; end if;
   update private.account_plans set plan_id = 'free', expires_at = null, source = 'manual' where user_id = u;
   checks := checks + 1;
   if pg_temp.st(u)->>'plan' <> 'pro' then failures := failures || 'nor does a Free row'::text; end if;
