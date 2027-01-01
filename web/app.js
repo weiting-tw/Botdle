@@ -263,6 +263,9 @@ const ERRORS = [
   [/^name_mismatch/, "err.channel.name"],
   [/^channel_archived/, "err.channel.archived"],
   [/^thread_root/, "err.thread"],
+  [/^channel_exists/, "chan.ask.err.exists"],
+  [/^channel_asker_gone/, "chan.ask.err.gone"],
+  [/^channel_asker_off/, "chan.ask.err.off"],
   [/^channel_paused/, "err.channel.paused"],
   [/^channel not (found|in workspace)/i, "err.channel.gone"],
   [/or an admin of the channel, can do this/i, "err.channel.manage"],
@@ -2280,13 +2283,15 @@ function audienceSetting(a) {
 // change the two layers, each its own: the bot's owner, and the workspace's
 // owner or admins, who can also do it for one channel.
 const GUARDED = ["wake_bots", "create_tasks", "attach_files"];
+// And one that has three answers, for the workspace as a whole: no row is "ask".
+const ASKED_FIRST = "create_channels", RULES = ["off", "ask", "allow"];
 async function loadGuard(failedAt = 0) { // failedAt: when the message failed that asks
   const run = ++S.guardRun; S.guardAt = Math.max(S.guardFor === S.workspace.id ? S.guardAt : 0, failedAt); S.guardFor = S.workspace.id;
   if (failedAt) { await null; if (S.guardRun !== run) return; } // several messages drawn at once ask once
   let guard;
   try {
     const [blocks, people] = await Promise.all([
-      sb.from("bot_permission_blocks").select("agent_id,channel_id,layer,action").eq("workspace_id", S.workspace.id).then(must),
+      sb.from("bot_permission_blocks").select("*").eq("workspace_id", S.workspace.id).then(must),
       sb.from("workspace_members").select("user_id,role").eq("workspace_id", S.workspace.id).then(must)]);
     guard = { blocks, people };
   } catch (err) { guard = { failed: err }; } // said where the settings would be
@@ -2301,7 +2306,13 @@ const isAdmin = () => S.workspace.owner_id === S.session.user.id
   || S.guard.people.some((p) => p.user_id === S.session.user.id && ["owner", "admin"].includes(p.role));
 // As the hub decides it: who added the bot, while they are still here.
 const ownerOf = (a) => S.guard.people.some((p) => p.user_id === a.created_by) ? a.created_by : S.workspace.owner_id;
-const blocksOf = (a) => S.guard.blocks.filter((b) => b.agent_id === a.id);
+// What was taken away. A row can also give something: then it is no block.
+const blocksOf = (a) => S.guard.blocks.filter((b) => b.agent_id === a.id && b.mode !== "allow");
+// As private.bot_channel_rule: what a former owner of the bot allowed no longer counts.
+function ruleOf(a, layer) {
+  const row = S.guard.blocks.find((b) => b.agent_id === a.id && b.action === ASKED_FIRST && b.layer === layer);
+  return !row || (layer === "bot_owner" && row.mode === "allow" && row.set_by !== ownerOf(a)) ? "ask" : row.mode ?? "off";
+}
 const same = (b, layer, channel) => b.layer === layer && (b.channel_id ?? null) === channel;
 // A task needs waking as well, as in the hub (private.bot_denied_by).
 const stoppedBy = (action) => action === "create_tasks" ? ["create_tasks", "wake_bots"] : [action];
@@ -2345,7 +2356,7 @@ const guardChannels = (a) => S.channels.map((c) => [c, blocksOf(a).filter((b) =>
 function limitsBox(a) {
   if (!S.guard || S.guard.failed) return null;
   const no = new Map();
-  for (const action of GUARDED) { const why = whyNot(a, action); if (why) no.set(why, [...(no.get(why) ?? []), t(`guard.${action}`)]); }
+  for (const action of [...GUARDED, ASKED_FIRST]) { const why = whyNot(a, action); if (why) no.set(why, [...(no.get(why) ?? []), t(`guard.${action}`)]); }
   const n = [...no.values()].flat().length, channels = guardChannels(a);
   return n || channels.length ? el("div", { class: "fix limits", "data-id": "limits" }, n ? el("b", {}, t("guard.cannot", { n })) : null,
     [...no].map(([why, what]) => el("div", {}, t("guard.cannot.why", { what: what.join(t("list.comma")), why: t(why) }))), channels,
@@ -2353,6 +2364,28 @@ function limitsBox(a) {
 }
 const guardLine = (key, cls = "pill") => el("p", { class: "help" }, el("span", { class: cls }, t(key)), " ", t(`${key}.help`));
 const guardMore = () => [guardLine("guard.sure", "pill ok"), ...["guard.claim.more", "guard.sent"].map((k) => el("p", { class: "help" }, t(k)))];
+// Making channels: how far each side lets it go, and what comes of both.
+function askedFirst(a, layers, may) {
+  const why = whyNot(a, ASKED_FIRST), what = t(`guard.${ASKED_FIRST}`);
+  const pick = (layer) => {
+    const was = ruleOf(a, layer), sel = el("select", { disabled: !may[layer], "data-guard": [a.id, layer, "", ASKED_FIRST].join(" "), "aria-label": t("guard.box", { what, who: t(`guard.${layer}`) }),
+      onchange: async () => {
+        const mode = sel.value;
+        sel.disabled = true;
+        try {
+          await hub(`/owner/agents/${a.id}/permissions`, { layer, action: ASKED_FIRST, mode });
+          toast(t("guard.create_channels.saved", { handle: a.handle, mode: t(`guard.create_channels.${mode}`) }));
+        } catch (err) { sel.value = was; toast(t("save.failed", { why: friendly(err) })); }
+        sel.disabled = false; sel.focus(); // before it is drawn again, which leaves the keyboard where it is
+        loadGuard();
+      } }, RULES.map((m) => el("option", { value: m }, t(`guard.create_channels.${m}`))));
+    sel.value = was;
+    return el("label", {}, el("span", {}, t(`guard.${layer}`)), sel);
+  };
+  return el("div", { class: "guard-ask", role: "group", "aria-label": what }, el("div", {}, el("b", {}, what),
+    why ? el("span", { class: "why" }, t(why)) : el("span", { class: "help" }, t(layers.every((l) => ruleOf(a, l) === "allow") ? "guard.create_channels.direct" : "guard.create_channels.asks"))),
+    el("div", { class: "guard-picks" }, layers.map(pick)), el("p", { class: "help" }, t("guard.create_channels.both")));
+}
 const guardFailed = () => el("p", { class: "help" }, t("guard.failed", { why: friendly(S.guard.failed) }));
 function guardSection(a) {
   if (S.guard.failed) return el("div", { class: "section guard" }, el("h3", {}, t("guard.title")), guardFailed());
@@ -2366,7 +2399,7 @@ function guardSection(a) {
         return el("tr", {}, el("th", { scope: "row" }, t(`guard.${action}`), why ? el("span", { class: "why" }, t(why)) : el("span", { class: "help" }, t("guard.can"))),
           layers.map((l) => el("td", {}, el("label", {}, guardBox(a, l, null, action, may[l], { "aria-label": t("guard.box", { what: t(`guard.${action}`), who: t(`guard.${l}`) }) })))));
       }))),
-    !may.workspace && guardChannels(a), el("p", { class: "help" }, t("guard.both")), guardLine("guard.claim"), more);
+    !may.workspace && guardChannels(a), el("p", { class: "help" }, t("guard.both")), askedFirst(a, layers, may), guardLine("guard.claim"), more);
 }
 // What an owner or admin of the workspace allows it in one channel only; the others read above what was taken away there.
 function guardEach(a) {
@@ -3406,9 +3439,10 @@ function taskStatus(m, agentId, pane = S) {
 // Handed off while the plan had no room for one more task: the bot has it, the list has not. It can be added later.
 const notListed = (m) => m.type === "task_request" && m.task_listed === false && !taskOf(m.id);
 function cardView(m, pane = S) {
-  const from = senderName(m);
+  const from = senderName(m), a = m.type === "approval_request" ? pane.approvals.find((x) => x.request_message_id === m.id) : null;
+  const newOne = a?.action === "create_channel" ? a.action_args ?? {} : null; // the channel that a bot asks for
   const card = (pills, to, ...rest) => el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("b", {}, t(`card.${m.type}`)), pills),
+    el("div", { class: "card-head" }, el("b", {}, t(newOne ? "chan.ask.title" : `card.${m.type}`)), pills),
     el("div", { class: "card-route muted small" }, to ? `${from} → ${to}` : from),
     rest);
   const text = m.body ? textView(m, pane) : null;
@@ -3430,7 +3464,6 @@ function cardView(m, pane = S) {
       : m.reply_to_id ? t("task.about.earlier") : null;
     return card(pill(notUsed(m, pane) ? notUsedPill() : taskPill("result")), task ? senderName(task) : null, about ? el("div", { class: "card-about muted small" }, about) : null, text);
   }
-  const a = pane.approvals.find((x) => x.request_message_id === m.id);
   if (!a) return card(pane.filling ? null : pill([t("approval.unknown"), ""]), t("approval.to"), text);
   const status = approvalStatus(a);
   if (status !== "pending") { S.reasons.delete(a.id); S.deciding.delete(a.id); } // it has its answer
@@ -3448,16 +3481,37 @@ function cardView(m, pane = S) {
     ontoggle: (e) => { if (e.target.open) S.openSteps.add(key); else S.openSteps.delete(key); } },
     el("summary", {}, t("approval.details")), el("pre", {}, JSON.stringify(a.payload, null, 2))) : null;
   return card(pill(Object.hasOwn(APPROVAL_CLASS, status) ? [t(`approval.${status}`), APPROVAL_CLASS[status]] : [t("approval.unknown"), ""]), to,
+    newOne && askedChannel(m, newOne),
     // Requests from before the hub took them have a summary of their own.
     a.action_summary ? el("div", { class: "text card-action" }, a.action_summary) : null,
-    m.body && m.body !== a.action_summary ? text : null,
+    !newOne && m.body && m.body !== a.action_summary ? text : null,
     ...facts.map((f) => el("div", { class: "muted small" }, f)), payload,
-    status === "pending" && !isArchived(pane.channelId) ? (pane.decides || mine ? decideView(a, a.action_summary ?? gist(m)) : el("div", { class: "card-note" }, t(named ? "approval.wait.named" : "approval.wait"))) : null);
+    newOne && channelMade(a, status),
+    status === "pending" && !isArchived(pane.channelId) ? (pane.decides || mine ? [newOne && el("div", { class: "card-note" }, t("chan.ask.yours")), decideView(a, a.action_summary ?? gist(m), newOne)] : el("div", { class: "card-note" }, t(named ? "approval.wait.named" : "approval.wait"))) : null);
 }
+// What the channel would be. The database has its name and the bots; what it is for is the rest of
+// the message, in the bot's own words and shown as plain text.
+function askedChannel(m, { name, agent_ids: ids }) {
+  const why = m.body === UNREADABLE ? saidOf(m) : saidOf(m).split("\n").slice(1).join("\n").trim();
+  const bots = S.agents.filter((x) => ids?.includes(x.id)).map((x) => `@${x.handle}`).sort(); // one that was deleted since doesn't come
+  const n = (ids ?? []).filter((id) => ![...S.agents, ...S.goneAgents].some((x) => x.id === id)).length; // not read yet
+  if (n) bots.push(t("chan.ask.bots.more", { n }));
+  return el("dl", { class: "brief card-facts" }, [["chan.ask.name", `#${name}`], ["chan.ask.why", why], ["chan.ask.bots", bots.join(t("list.comma"))]].filter(([, x]) => x)
+    .flatMap(([k, x]) => [el("dt", {}, t(k)), el("dd", {}, x)]));
+}
+// And what came of it.
+function channelMade(a, status) {
+  if (["rejected", "expired", "cancelled"].includes(status)) return el("div", { class: "muted small" }, t("chan.ask.none"));
+  const c = status === "approved" && S.channels.find((x) => x.id === a.made_channel_id);
+  return c ? el("button", { type: "button", class: "small-btn card-open", onclick: () => openChannel(c.id).catch((e) => { console.error(e); toast(t("load.failed", { why: friendly(e) })); }) }, t("chan.ask.open", { name: c.name })) : null;
+}
+// The line the hub writes for a new channel, in this page's language.
+const CHANNEL_LINE = /^(已?)建立頻道 #([a-z0-9][a-z0-9_-]*)，加入 ([@＠][\w-]+(?: [@＠][\w-]+)*)(?=\n|$)/;
+const channelLine = (text) => text.replace(CHANNEL_LINE, (_, made, name, bots) => t(made ? "chan.ask.line.made" : "chan.ask.line", { name, bots: bots.replaceAll("\uFF20", "@") }));
 // Only the hub says who may decide, and that it happens once: here the buttons
 // just are not offered to others.
 let composing = null; // the reason box an input method is writing in: putRows leaves its row
-function decideView(a, what) {
+function decideView(a, what, newOne = null) {
   const disabled = S.deciding.has(a.id);
   const note = el("textarea", { rows: 1, maxlength: 2000, placeholder: t("approval.why"), "aria-label": t("approval.why"), "data-why": a.id, disabled,
     oninput: () => S.reasons.set(a.id, note.value),
@@ -3473,7 +3527,8 @@ function decideView(a, what) {
       try {
         await hub(`/owner/approvals/${a.id}/decide`, { decision, note: note.value });
         S.reasons.delete(a.id);
-        toast(t(`approval.done.${decision}`));
+        toast(newOne && decision === "approved" ? t("chan.ask.done", { name: newOne.name }) : t(`approval.done.${decision}`));
+        if (newOne) refreshSoon(true); // the channel is in the list then
         readWorkAgain();
       } catch (err) {
         if (S.session?.user.id !== me) return; // signed out meanwhile: not for the next person
@@ -3482,7 +3537,7 @@ function decideView(a, what) {
         renderLists(); // the row may have been drawn again, locked
       }
       refreshSoon(); // someone else decided it: the next read draws how
-    } }, t(`approval.do.${decision}`)));
+    } }, t(newOne && decision === "approved" ? "chan.ask.do" : `approval.do.${decision}`)));
   }
   return box;
 }
@@ -3767,7 +3822,8 @@ function toggleText(btn, key, opened, pane = S) {
 // A decision is told in this page's language; the note is under the hub's first line. So is what the hub
 // has in place of a text it can't read.
 const UNREADABLE = "（這則訊息無法解密）", DECIDED = /^已(核准|拒絕)(\n|$)/;
-const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? inPlaces(m, (p) => nameNow(p, m)) : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+const ofChannel = (m, text) => m.sender_kind === "agent" && (m.type === "approval_request" || m.meta?.event === "channel_made") ? channelLine(text) : text;
+const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? ofChannel(m, inPlaces(m, (p) => nameNow(p, m))) : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
 function textView(m, pane = S) {
   const said = withSigns(m) ?? saidOf(m);
   const everyone = m.sender_kind === "human";
@@ -5482,7 +5538,8 @@ async function loadChannel() {
   openAwaited();
 }
 const readApprovals = async (asks) => asks.length ? must(await sb.from("approvals")
-  .select("id,request_message_id,action_summary,payload,status,decided_by,decided_at,note:approval_note,expires_at,approver_ids").in("request_message_id", asks)) : [];
+  .select("*,note:approval_note") // all: a database from before bots_ask_for_channels has fewer
+  .in("request_message_id", asks)) : [];
 const LOG = "id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at", DELIVERY = "id,message_id,connector_id,state,attempt";
 async function readChannel() {
   if (!S.channelId) { Object.assign(S, NOTHING(), { at: null, shown: null, deliveries: [] }); return; }
@@ -5573,7 +5630,7 @@ const AUDIT_KINDS = {
   bots: ["agent.renamed", "agent.face_changed", "agent.icon_changed", "agent.icon_removed", "agent.duty_changed", "agent.human_only_changed", "agent.audience_changed", "agent.permission_changed", "agent.deleted"],
   connections: ["pairing.approved", "connector.paired", "connector.credential_added", "connector.token_reissued",
     "connector.connected", "connector.disconnected", "connector.revoked"],
-  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed", "channel.archived", "channel.restored", "channel.deleted"],
+  channels: ["channel.brief_changed", "channel.paused", "channel.resumed", "channel.daily_budget_changed", "channel.archived", "channel.restored", "channel.deleted", "channel.created"],
   tasks: ["task.reassigned", "task.deleted"],
   approvals: ["approval.requested", "approval.cancelled", "approval.approved", "approval.rejected"],
   e2e: ["e2e.channel_created", "e2e.rekeyed", "e2e.identity_changed", "e2e.bot_key"],
@@ -5629,7 +5686,8 @@ const AUDIT_SAYS = {
   "agent.human_only_changed": (e, x) => [x.human_only ? "audit.is.humanonly" : "audit.is.anyone"],
   "agent.audience_changed": (e, x) => [x.audience === "members" ? "audit.is.audience.members" : "audit.is.audience.owner"],
   "agent.duty_changed": (e, x) => x.channel_id ? ["audit.is.duty.here", { channel: auditChannel(x.channel_id) }] : ["audit.is.duty"],
-  "agent.permission_changed": (e, x) => [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
+  "agent.permission_changed": (e, x) => x.action === ASKED_FIRST ? ["audit.is.rule", { what: t(`guard.${ASKED_FIRST}`), rule: RULES.includes(x.mode) ? t(`guard.create_channels.${x.mode}`) : x.mode,
+    where: t(x.layer === "bot_owner" ? "audit.side.owner" : "audit.side.workspace") }] : [x.allowed ? "audit.is.allowed" : "audit.is.blocked", {
     what: ["wake_bots", "create_tasks", "attach_files"].includes(x.action) ? t(`guard.${x.action}`) : x.action,
     where: x.channel_id ? auditChannel(x.channel_id) : t(x.layer === "bot_owner" ? "audit.side.owner" : "audit.side.workspace") }],
   "channel.brief_changed": (e, x) => x.version && Array.isArray(x.changed)
@@ -5642,6 +5700,8 @@ const AUDIT_SAYS = {
   "e2e.rekeyed": (e) => ["audit.is.e2e.rekeyed", { channel: auditTarget(e) }],
   "e2e.identity_changed": () => ["audit.is.e2e.keys"],
   "e2e.bot_key": () => ["audit.is.e2e.bot"],
+  "channel.created": (e, x) => [x.requested_by_agent_id ? "audit.is.made" : e.actor_kind === "agent" ? "audit.is.made.direct" : "audit.is.made.plain",
+    { channel: x.name ? `#${x.name}` : auditTarget(e), ...(x.requested_by_agent_id && { bot: botName(x.requested_by_agent_id) }) }],
   // By the name it had then: a deleted one is not there to look up.
   "channel.archived": (e, x) => ["audit.is.archived", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
   "channel.restored": (e, x) => ["audit.is.restored", { channel: x.name ? `#${x.name}` : auditTarget(e) }],
@@ -5659,7 +5719,7 @@ function auditSentence(e) {
   const [key, values] = Object.hasOwn(AUDIT_SAYS, e.action) ? AUDIT_SAYS[e.action](e, e.detail ?? {})
     : [target ? "audit.is.other" : "audit.is.other.plain", { action: e.action, target }];
   const named = { who: auditActor(e), bot: botName(e.actor_agent_id), ...values };
-  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what", "action"].includes(k) ? String(v) : el("b", {}, v)])));
+  return parts(key, Object.fromEntries(Object.entries(named).map(([k, v]) => [k, ["version", "what", "action", "rule"].includes(k) ? String(v) : el("b", {}, v)])));
 }
 const auditRow = (e) => el("li", {}, el("time", { datetime: e.at, class: "muted small" }, date(e.at, { dateStyle: "medium", timeStyle: "short" })),
   el("p", { class: "audit-what" }, auditSentence(e)),
@@ -6167,7 +6227,7 @@ function firstLine({ body, files = [] }, name) {
 }
 // Of a 🔒 channel never anything, whatever the server sent or was opened here.
 const workTitle = ({ kind, x }) => isLocked(x.channel_id) ? t("work.locked") : kind === "task" ? sayNames(x.title) || t("message.unreadable")
-  : firstLine(x) || t(x.body === UNREADABLE ? "message.unreadable" : kind === "approval" ? "card.approval_request" : "body.label");
+  : firstLine(kind === "approval" ? { ...x, body: channelLine(x.body ?? "") } : x) || t(x.body === UNREADABLE ? "message.unreadable" : kind === "approval" ? "card.approval_request" : "body.label");
 const taskPillOf = (x) => pill(x.state === "review" ? [isMe(x.confirm_user_id) ? t("work.review.you") : t("work.review", { who: personName(x.confirm_user_id) }), "you"]
   : { open: [t("work.open"), ""], doing: [t("work.doing"), "warn"], blocked: [t("work.blocked"), "bad"], done: [t("work.done"), "ok"] }[x.state]);
 const taskBot = (x) => !x.agent_id ? null : S.agents.some((a) => a.id === x.agent_id) || S.goneAgents.some((a) => a.id === x.agent_id) ? botName(x.agent_id) : `@${x.agent_handle}`;
