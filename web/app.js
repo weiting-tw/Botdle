@@ -2926,7 +2926,7 @@ function renderChannelPanel(ch) {
   panelFor(ch);
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
-  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, noKeysSay())] : []);
+  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, secretBusy ? t("loading") : noKeysSay())] : []);
   renderRoom(ch);
   if (!ch || ch.archived_at) return fill($("channel-settings"), []);
   const manages = managesChannel(), hops = ch.hop_limit ?? 10;
@@ -7265,7 +7265,9 @@ function openNewChannel() {
   newKind();
   $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
-  askLock().then(() => { if ($("new-sheet").open) newKind(); });
+  const look = () => { if ($("new-sheet").open) newKind(); };
+  S.secretReady?.then(look); // what is known by then: askLock() may ask once more
+  askLock().then(look);
 }
 // Everyone sees the switch where some plan has 🔒 channels. Pressed by who may not make one, it stays off and says why;
 // by who may but has no keys here yet, it leads to them, and is on once they are made. Only the person turns it off:
@@ -8723,11 +8725,12 @@ async function signedIn(session) {
 }
 // The keys for 🔒 channels, for an account the server lets have some. Everyone else loads none of it.
 // Having them doesn't depend on a plan that is over: whoever made keys can always read, write and repair what they are in.
-let secretRun = 0;
+let secretRun = 0, secretBusy = false;
 async function loadSecret(session) {
   // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
   const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
   S.secret?.stop(); S.secret = null; // loading was tried again
+  secretBusy = true;
   try {
     const { data: lock } = await sb.rpc("e2e_access");
     if (gone()) return;
@@ -8747,6 +8750,8 @@ async function loadSecret(session) {
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); tellLocked(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
   finally {
+    if (run === secretRun) secretBusy = false;
+    if (!gone() && !S.secret && $("channel-sheet").open) renderChannelPanel(channelById()); // it says that it is loading
     if (!gone() && (S.secret || S.lock?.keys === false)) withPasskey = null; // another run that has begun still needs it
   }
 }

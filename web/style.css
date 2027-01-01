@@ -1383,6 +1383,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* ---- account and settings ---- */
 #e2e-body h3 { margin: 0; font-size: 14px; font-weight: 550; } #e2e-body p { margin: 0; }
 #e2e-body { display: grid; gap: 16px; align-content: start; grid-auto-rows: max-content; } #e2e-body > button.link-btn { justify-self: start; min-height: 44px; }
+#e2e-body:has(> .e2e-number) { gap: 12px; } #e2e-body > .check + .help { margin-top: -8px; } /* a long page: its last button is seen without scrolling at 800 px */
 .e2e-facts { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); }
 .e2e-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; } .e2e-facts .e2e-list + h3 { margin-top: 8px; }
 .e2e-code { display: grid; gap: 12px; justify-items: center; padding: 18px 12px; border-radius: 14px; background: var(--mist); }
@@ -1501,7 +1502,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 #new-kind-note { display: grid; gap: 10px; font-size: 14px; line-height: 1.5; background: var(--mist); } #new-kind-note:not(:empty) { padding: 12px 14px; } #new-channel-kind > #new-kind-note:empty { border: 0; } /* not display: none, or its first words may not be read out */
 #new-kind-note ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; } .lock-plan { display: flex; align-items: center; gap: 12px; } .lock-plan p { flex: 1; min-width: 0; margin: 0; font-weight: 550; } .lock-plan p span { display: block; font-weight: 400; } .lock-plan button { flex: none; min-height: 44px; }
 .e2e-code.long code { display: block; font-size: 15px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
-.e2e-pick { display: grid; gap: 12px; } #channel-people .e2e-more button { width: auto; }
+.e2e-pick { display: grid; gap: 12px; } .e2e-along { display: grid; gap: 8px; } .e2e-along:empty { display: none; } #channel-people .e2e-more button { width: auto; }
 #e2e-body .check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 14px; }
 .e2e-way { display: grid; gap: 12px; } .e2e-or { text-align: center; font-size: 14px; color: var(--muted); }
 .e2e-also { display: grid; gap: 4px; margin: 12px 0; } #e2e-body .e2e-also .help { padding-left: 28px; }
