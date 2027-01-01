@@ -20,8 +20,14 @@ And several paused bots that go on at once, while a message is on its way:
   10. plan_sweep, or switching the limits off: a bot that wakes another, a person who mentions two
       bots of two accounts, and the two jobs together
   11. the limits go on while a message is on its way, and another follows
-  12. everything at once, in the channel and in threads, while bots are paused and go on, plans change,
-      tasks are deleted and the limits go off and on
+  12. a bot asks for a channel or makes one, and another bot of the account sends the last message of
+      the month, or the plans are looked at
+  13. an approval makes a channel, and a message reaches the hour, or is of the person who decides
+  14. what an approval request or a text only seems to mention is not waited for
+  15. the built-in bot waits neither to fetch nor to say that it is there
+  16. a pause that is left while the limits are off is cleared
+  17. everything at once, in the channel and in threads, while bots are paused and go on, plans change,
+      tasks are deleted, channels are asked for and made, and the limits go off and on
 
 Both messages get through or are told why not, nobody gets past the limit, and the bots are paused
 as when nothing else is going on. In every one a third session holds something the first one needs,
@@ -411,7 +417,104 @@ def main():
         check("the limits are switched on while a message is on its way, and one of another bot follows: both are sent", fine(got), got)
         check("... and both are counted", admin.run(f"select private.bot_messages_used('{w.boss}')") == "2")
 
-        # 12. Two workspaces, the bots of two accounts in both.
+        # 12. The bot in the middle asks; each of its account's bots comes before or after it.
+        def channel(w, i, name, rule="ask", bots=()):
+            """The call that asks for a channel, or makes it."""
+            for layer, who in (("bot_owner", f"private.bot_owner('{w.bots[i][0]}')"), ("workspace", f"'{w.boss}'")):
+                admin.run(f"select public.hub_set_bot_permission({who}, '{w.bots[i][0]}', '{layer}', null, 'create_channels', null, '{rule}')")
+            return (f"select r->>'status' || coalesce(' ' || (r->>'approval_id'), '') from public.hub_create_channel('{w.bots[i][2]}', '{w.ch}', null, "
+                    f"'{name}', null, array[{', '.join(f"'{w.bots[b][1]}'" for b in bots)}]::text[]) r")
+
+        def members(w, name):
+            """The bots of the channel, if it is there."""
+            return admin.run("select string_agg(a.handle, ' ' order by a.id) from public.channels c join public.channel_members m on m.channel_id = c.id "
+                             f"join public.agents a on a.id = m.agent_id where c.workspace_id = '{w.ws}' and c.name = '{name}'")
+        for rule in ("ask", "allow"):
+            for budget in ("null", "100000"):
+                limits(month=1)
+                w = World(*[user()] * 3)
+                admin.run(f"update public.channels set daily_message_budget = {budget} where id = '{w.ch}'")
+                got = w.both(w.post(2, f"{w.at(0)} hi"), channel(w, 1, "side", rule), [0])
+                check(f"the last message of the month, and another bot of the account wants a channel ({rule}, budget {budget}): it is told that they are used up",
+                      got[0] and not got[1].startswith("ERROR") and got[2].startswith("ERROR 54000 plan_limit: the bot messages of its owner")
+                      and w.paused() == "quota quota quota" and members(w, "side") == "", (got, w.paused()))
+            limits()
+            w = paused_in([user()] * 3, 0, 1, 2)
+            admin.run(f"insert into private.bot_message_usage (user_id, month, plan_id, messages) values ('{w.boss}', private.usage_month(now()), 'free', 1)")
+            got = meets(f"select 1 from private.bot_message_usage where user_id = '{w.boss}' for update", channel(w, 1, "side", rule, (0, 2)), sweep)
+            check(f"the plans are looked at while a bot wants a channel with two others ({rule}): it gets its answer and the bots go on",
+                  fine(got) and got[1].startswith("pending" if rule == "ask" else "created") and w.paused() == "- - -"
+                  and members(w, "side") == ("" if rule == "ask" else " ".join(b[1] for b in w.bots)), (got, w.paused(), members(w, "side")))
+
+        # 13. The third bot reaches its hour and is to be in the channel too.
+        def decide(w, asked):
+            return f"select public.hub_decide_approval('{w.boss}', '{asked.split()[-1]}', 'approved', null)->>'status'"
+        limits()
+        w = World(*[user()] * 3)
+        asked = admin.run(channel(w, 0, "side", "ask", (2,)))
+        admin.run(w.post(2, "one"))
+        limits(hour=1)
+        got = w.both(w.post(2, f"{w.at(0, 1)} two"), decide(w, asked), [1])
+        check("a message reaches the hour while an approval makes a channel with its bot: it is sent and the channel is there",
+              fine(got) and got[2] == "approved" and w.paused() == "- - rate" and members(w, "side") == f"{w.bots[0][1]} {w.bots[2][1]}", (got, w.paused(), members(w, "side")))
+        limits()
+        w = World(*[user()] * 3)
+        asked = admin.run(channel(w, 1, "side", "ask", (0,)))
+        got = w.both(w.say(f"{w.at(0, 1)} hello"), decide(w, asked), [0])
+        check("a person's message is on its way while they approve a channel: it is sent and the channel is there",
+              fine(got) and got[2] == "approved" and w.woke(got[1]) == f"{w.bots[0][1]} dispatched, {w.bots[1][1]} dispatched"
+              and members(w, "side") == f"{w.bots[0][1]} {w.bots[1][1]}", (got, members(w, "side")))
+
+        # 14, 15.
+        def passes(s, hold, sql):
+            """Does `sql` end while the rows `hold` are in use? And its answer."""
+            holder.run("begin")
+            for row in hold:
+                holder.run(f"select 1 from {row} for update")
+            before = s.run("select now()")
+            s.send(sql)
+            ended = waits_or_ends(s, before)
+            holder.run("rollback")
+            return ended, s.answer()
+        w = World(*[user()] * 3)
+        row, conn = f"public.agents where id = '{w.bots[0][0]}'", f"public.connectors where agent_id = '{w.bots[0][0]}'"
+        name = w.bots[0][1]
+        for what, hold, sql in (
+                ("an approval request names a bot in its text", (row, conn),
+                 f"select public.hub_request_approval('{w.bots[1][2]}', null, '{w.ch}', null, '@{name} may do it', '{{}}', null, null)->>'approval_id'"),
+                ("a bot asks for a channel with another bot", (conn,), channel(w, 1, "side", "ask", (0,))),
+                ("a text has a bot's name in an address and in a longer name", (row, conn), w.post(1, f"me@{name} and @{name}-x and .@{name}"))):
+            got = passes(first, hold, sql)
+            check(f"{what}, which is in use: it doesn't wait for that bot", fine(got), got)
+        got = passes(first, (conn,), w.post(1, f"(@{name.upper()})"))
+        check("... but one that mentions it does", not got[0] and w.woke(got[1]) == f"{name} dispatched", got)
+
+        w = World(*[user()] * 3)
+        bot, handle, event = echo(w)
+        conn, run = f"public.connectors where agent_id = '{bot}'", "select private.hosted_echo_run()"
+        token = f"public.connector_credentials where connector_id = (select id from {conn})"
+        seen = f"select coalesce(last_heartbeat_at > now() - interval '10 seconds', false) from {conn}"
+        for what, hold in (("connector", conn), ("token", token)):
+            admin.run(f"update public.connectors set last_heartbeat_at = null where agent_id = '{bot}'")
+            got = passes(cron, (hold,), run), admin.run(seen), cron.run(run), admin.run(seen)
+            check(f"the built-in bot would say that it is there, and its {what} is in use: it doesn't wait, and says so in the next run",
+                  got == ((True, "0"), "f", "0", "t"), got)
+        for what, hold in (("connector", conn), ("token", token)):
+            admin.run(f"update public.delivery_events set next_attempt_at = null where id = {event}")
+            got = passes(cron, (hold,), run), state(event), cron.run(run), state(event)
+            check(f"the built-in bot has something to answer, and its {what} is in use: it doesn't wait, and answers in the next run",
+                  got == ((True, "0"), "dispatched", "1", "replied"), got)
+            event = admin.run(f"select id from public.delivery_events where message_id = '{admin.run(w.say(f'@{handle} again'))}'")
+
+        # 16.
+        w = paused_in([user()] * 3, 0, 1, 2)
+        admin.run(off)
+        admin.run(f"update public.agents set plan_pause = 'connections' where workspace_id = '{w.ws}'")
+        got = passes(cron, (f"public.agents where id = '{w.bots[1][0]}'",), sweep), w.paused(), cron.run(sweep), w.paused()
+        check("bots are left paused while the limits are off: the plans are looked at and they go on, one in use the next time",
+              got == ((True, ""), "- connections -", "", "- - -"), got)
+
+        # 17. Two workspaces, the bots of two accounts in both.
         limits()
         one, two = user(), user()
         worlds = World(one, two, one), World(two, one, two)
@@ -423,7 +526,7 @@ def main():
         # A message takes its bots in turn if the limits are on when it begins. So they go on when no message
         # is on its way, and off when the job is not in the middle of it; off, while messages are, is what is tried.
         alone, shared = (f"select pg_advisory_xact_lock{x}(hashtext('{MAIL} %s'))" for x in ("", "_shared"))
-        before = {"a bot": shared % "message", "a person": shared % "message", "sweep": shared % "job",
+        before = {"a channel": shared % "message", "a bot": shared % "message", "a person": shared % "message", "sweep": shared % "job",
                   off: alone % "job", "update private.plan_settings set enforce = true": alone % "message"}
 
         def go(s, what, sql):
@@ -432,7 +535,7 @@ def main():
                 s.run(before.get(what) or before[sql])
             r = s.run(sql)
             s.run("commit")
-            if r.startswith("ERROR") and not r.startswith(("ERROR 55000 task_limit", "ERROR 54000 plan_limit")):
+            if r.startswith("ERROR") and not r.startswith(("ERROR 55000 task_limit", "ERROR 54000 plan_limit", "ERROR 54000 channel_requests")):
                 with lock:
                     bad.append((what, r))
 
@@ -464,6 +567,9 @@ def main():
         bots = [b[0] for w in worlds for b in w.bots]
         work = (("pause", *(f"update public.agents set plan_pause = 'connections' where id = '{b}'" for b in rnd.sample(bots, 6))),
                 ("sweep", sweep),
+                ("a channel", *(x for w in worlds for i in range(3) for x in (
+                    channel(w, i, "NAME", ("ask", "ask", "allow")[i], {0, 1, 2} - {i}).replace("'NAME'", "'c-' || md5(random()::text)"),
+                    f"select public.hub_decide_approval('{w.boss}', x.id, 'approved', null) from (select id from public.approvals where workspace_id = '{w.ws}' and status = 'pending' limit 1) x"))),
                 ("switch", off, "select pg_sleep(0.01)", "update private.plan_settings set enforce = true", "select pg_sleep(0.05)"),
                 ("plan", f"insert into private.account_plans (user_id, plan_id) values ('{one}', 'pro')", f"delete from private.account_plans where user_id = '{one}'", "select pg_sleep(0.02)"),
                 ("delete", *(f"select public.hub_task_delete('{w.boss}', t.id) from (select id from public.tasks where workspace_id = '{w.ws}' order by random() limit 1) t" for w in worlds), "select pg_sleep(0.02)"))
@@ -481,6 +587,8 @@ def main():
         check("... some of them in threads, of people and of bots", min(map(int, there)) > 5, there)
         gone = int(admin.run(f"select count(*) from private.deleted_tasks d join public.messages m on m.id = d.source_message_id where m.workspace_id in ('{worlds[0].ws}', '{worlds[1].ws}')"))
         check("... and some of their tasks were deleted meanwhile", gone > 5, gone)
+        made = int(admin.run(f"select count(*) from public.approvals where made_channel_id is not null and workspace_id in ('{worlds[0].ws}', '{worlds[1].ws}')"))
+        check("... and channels were made", made > 5, made)
         limits()
         admin.run(sweep)
         check("... and in the end no bot is left paused", [w.paused() for w in worlds] == ["- - -"] * 2, [w.paused() for w in worlds])

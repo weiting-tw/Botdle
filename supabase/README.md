@@ -93,7 +93,7 @@ project's migration history.
 | `20261230100000_threads` | Threads, for ordinary channels; no page shows them yet. A trigger lets a message hang only from one of its own channel that is in no thread, and it stays there. `hub_poll` and `hub_bot_read` (new `p_thread_root_id`, old calls go on) keep threads and the channel apart, `messages_dispatch` wakes only mentioned bots in a thread. `channel_threads` gives the page the numbers of many threads at once, `thread_seen` keeps in `private.thread_reads` how far a person has read. Nothing changes until something writes `thread_root_id`. It stops when one of the three functions is not as expected, or when there are threads in threads already. Apply it at any time, before or after the functions and the page. How to go back is at its top |
 | `20261230110000_thread_notifications` | A message in a thread also notifies who wrote the message it hangs from and everyone who wrote in the thread. `push_seen` has a new `p_thread_root_id` and counts as seen only what was looked at, the thread or the channel. `search_messages` and `waiting_on_me` have a new last column, `thread_root_id`. Nobody is told of anything else until something writes `thread_root_id`; old calls go on. Needs `20261230100000_threads`. Changes no data. Stops when one of the five functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before or after the functions and the page. How to go back is at its top |
 | `20270101100000_bots_ask_for_channels` | A bot can ask for a new channel, and a person decides: `hub_create_channel` makes an approval request that says what will be made (`approvals.action`, `action_args`), and `hub_decide_approval` makes the channel in the same transaction as the decision (`private.channel_make`, `approvals.made_channel_id`). `create_channels` in `bot_permission_blocks` says how far a bot may go: `mode` `off` or `allow`, no row: ask; `hub_set_bot_permission` takes `p_mode`. `hub_bot_channels` tells the bot. What signed-in people and AI assistants may insert into `channels` stays as it was. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and publishing the web page |
-| `20270101110000_plan_lock_order` | Messages, `plan_sweep` and switching the limits off take bots in the order of their ids, so that none of them waits for another in a circle. While plan limits are on, the messages of an account's bots go one at a time from the start, and each takes the bots it needs before anything else (`messages_a_bot_in_turn`); the built-in @echo does before it fetches, and answers in its next run when they are in use (`private.hosted_echo_run`). What is refused, paused and told is as before. Changes no data, needs no deploy. Needs `20261227075000_task_limit`. Stops after 0.8 seconds without its lock: run it again, the whole file in one transaction |
+| `20270101110000_plan_lock_order` | Messages, channels that bots ask for, `plan_sweep` and switching the limits off take bots in the order of their ids. While plan limits are on, the messages of an account's bots go one at a time, and each takes the channel's budget, the account's turn and the bots it needs before anything else (`private.bots_in_turn`, called by `messages_a_bot_in_turn` and `hub_create_channel`); `hub_decide_approval` takes the person's turn before the bots of a new channel. The built-in @echo waits for nothing that is in use, and answers in its next run (`private.hosted_echo_run`). `plan_sweep` clears a pause that is left while the limits are off. What is refused, paused and told stays the same. Changes no data, needs no deploy. Needs `20270101100000_bots_ask_for_channels`. Stops after 0.8 seconds without its lock: run it again, the whole file in one transaction |
 
 ## Signing out at once
 
@@ -1023,8 +1023,10 @@ update private.connector_settings set min_version = null;     -- off again
   takes several bots does so in the order of their ids, whoever owns them. While plan limits are on,
   a bot's message takes the channel's budget, then the turn of its account, so that the bots of one
   account send one message at a time, and who waits for either has no bot yet; then its bots, the
-  one that sends it among them (`private.messages_bot_turn`,
-  `usage_limit_race.py`). Keep to it, also in a function that has
+  one that sends it among them (`private.messages_bot_turn`, `usage_limit_race.py`). A function
+  that needs a bot before it writes a bot's message calls `private.bots_in_turn` first, with all
+  the bots it needs; one that writes a person's message takes the person's turn
+  (`private.messages_plan_check`) before its bots. Keep to it, also in a function that has
   nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
   fixed order; for the owner's place it is `task_limit_race.py`. One exception: a bot that takes
   the task while its answer is on the way holds bots by then, so `messages_task_reply` locks
@@ -1039,14 +1041,16 @@ update private.connector_settings set min_version = null;     -- off again
   | a bot's call on a task | token, channel (share), events, task, assignment, bot (share) |
   | a bot's answer (`hub_send_message`) | token, event, task, its assignment, with plan limits: the channel's budget, the account's turn, bots (share), itself among them, connectors. Without: itself, the budget, the other bots, connectors |
   | ... that reaches its plan's limit (`messages_bot_turn`) | the same, but the bots it pauses for itself; events and assignments that are not in use |
+  | `hub_create_channel` | workspace (share), token, the bot's other calls of it, with plan limits: the channel's budget, the account's turn; bots (share), itself and those of the new channel, and for itself those that its message pauses; the new channel |
+  | `hub_decide_approval` | workspace (share), the request; when it makes a channel, with plan limits: the person's turn; bots (share), the one that asked with its connectors; the new channel |
   | `hub_set_member_role`, `hub_set_member_name`, `hub_rename_workspace` | workspace |
   | `hub_remove_member` | workspace, tokens, events, connectors; tasks in use are left |
   | `hub_archive_channel`, `hub_delete_channel` (`channel_to_manage`) | workspace, channel, events, tasks, assignments |
   | `hub_rename_agent`, `hub_set_agent_face`, its icon, `hub_set_bot_duty`, `hub_set_bot_permission`, `hub_resume_agent`, `hub_delete_agent` | workspace, bot, connectors |
   | `hub_set_bot_audience`, `hub_set_human_only` (`bot_and_waiting`) | events that wait for the bot, bot |
   | `hub_delete_account` | workspaces, tokens, channels, events, then all that goes |
-  | the built-in bot (`hosted_echo_run`), one bot after another | only with plan limits, and without waiting: the account's turn, the bots its answers may pause; then its connector, events, and the rest as an answer |
-  | `plan_sweep`, switching the limits off (`plan_settings_changed`) | bots, of all accounts together; events and assignments that are not in use |
+  | the built-in bot (`hosted_echo_run`), one bot after another | without waiting: with plan limits, the account's turn and the bots its answers may pause; its token and connector. Then events, and the rest as an answer |
+  | `plan_sweep`, switching the limits off (`plan_settings_changed`) | bots, of all accounts together; events and assignments that are not in use. While the limits are off, `plan_sweep` takes only paused bots that are not in use |
   | `hub_sweep`, `hub_task_sweep` | what is not in use, the rest the next minute |
   | `messages_seal`, `messages_unseal` | rows of one table for each call |
 - The message that gives a task to a bot answers the message the task came from, but sends
@@ -1131,7 +1135,7 @@ update private.account_plans set expires_at = now(), leaving = false where user_
 -- how long all bots of a plan that ended go on when their owner has not chosen which to keep
 update private.plan_settings set downgrade_grace_days = 7;
 
--- limits on; false again frees every paused bot at once. Counting starts at that moment,
+-- limits on; false again frees every paused bot at once, one in use within a minute. Counting starts at that moment,
 -- for the month and for each bot's hour.
 update private.plan_settings set enforce = true;
 
