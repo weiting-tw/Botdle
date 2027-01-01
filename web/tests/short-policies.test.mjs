@@ -99,8 +99,8 @@ for (const name of SHORT) for (const lang of LANGS) {
   shape[lang] = [...article.querySelectorAll("h1, h2, h3, p, ul, ol, li")].map((x) => x.localName + (x.id ? `#${x.id}` : ""));
   for (const x of d.querySelectorAll(".gu-lang, script")) x.remove();
   says("nothing is in the other language", lang === "en" ? !CJK.test(d.body.textContent) : [...article.querySelectorAll("h1, h2, p, li")].every((x) => CJK.test(x.textContent)));
-  // About 450 Chinese characters or 230 words in a minute. The privacy page has more that must be said.
-  const most = name === "privacy" ? 3.7 : 3;
+  // About 450 Chinese characters or 230 words in a minute. Kept short on purpose: take a sentence out before raising this.
+  const most = name === "privacy" ? 2 : 1.5;
   const long = lang === "en" ? article.textContent.match(/[\w’'-]+/g).length / 230 : article.textContent.replace(/\s/g, "").length / 450;
   says(`it can be read in ${most} minutes`, long <= most, long.toFixed(3));
   if (shape.en && shape["zh-Hant"]) { check(`${name}: both languages have the same headings, paragraphs and lists`, shape.en.join() === shape["zh-Hant"].join(), `${shape.en}\n${shape["zh-Hant"]}`); delete shape.en; delete shape["zh-Hant"]; }

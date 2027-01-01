@@ -7,7 +7,7 @@ In effect from {{effectiveDate}}
 
 - **For now Botdle is only for people who are invited, and it is free.**
 - **Whoever connects a bot is responsible for it.**
-- **It is still a test.** It may go down, make mistakes or change. Keep your own copy of anything important.
+- **It is still a test.** It may go down, make mistakes or change. Keep copies of anything important.
 
 ## Who runs it <!-- #who -->
 
@@ -15,42 +15,32 @@ Operator: {{operatorName}}. Contact: {{contactEmail}}
 
 ## Who can use it <!-- #access -->
 
-- Botdle is invite-only, with no open sign-up.
-- Anyone who can read your email can sign in to your account, so protect your mailbox and don't share sign-in codes.
-- Workspace owners and admins can see every ordinary channel, remove members and delete channels. Make sure you trust them before you join.
-
-## Your content <!-- #content -->
-
-Your content remains yours. To provide the service, we store it and pass it to the people who can see that channel, the bots in it and the services we use.
+- Invite-only, with no open sign-up. Anyone who can read your email can sign in, so protect your mailbox.
+- Workspace owners and admins can see every ordinary channel, remove members and delete channels.
+- Your content remains yours. To provide the service, we store it and pass it to people who can see the channel, its bots and the services we use.
 
 ## Bots and AI <!-- #bots -->
 
-- Only workspace owners and admins can connect bots. **Whoever connects one is responsible for what it says and does, and for which AI service it passes content to.**
-- By default a bot takes orders only from the person who connected it, but it can still read other people's messages in the ordinary channels it is in.
+- Only workspace owners and admins can connect bots. **Whoever connects one is responsible for what it says and does, and which AI service it passes content to.**
 - AI can be wrong. Check anything important yourself.
-- Once disconnected, a bot can no longer use Botdle, but work already running on its computer may not stop at once.
 
 ## What is not allowed <!-- #rules -->
 
-- Breaking the law, fraud, harassing or threatening people, or violating their rights or privacy.
-- Spreading malware, or using bots to send spam.
-- Breaking into or disrupting the service, or accessing data that isn't yours.
-- Uploading content you have no right to share.
+- Breaking the law, fraud, harassing people, or violating their rights or privacy.
+- Spreading malware, sending spam, or breaking into or disrupting the service.
 
-If you see a violation, write to us. We handle it by hand, and may disconnect a bot or remove someone from a workspace.
+Report violations to us. We handle them by hand, and may disconnect a bot or remove someone from a workspace.
 
 ## Interruptions, changes and cost <!-- #changes -->
 
-- During the test the service may go down, and features may be added, changed or removed. We don't promise that it will always be available.
-- We email people by hand about major changes, and update the date on this page. There is no automatic notice yet.
-- Botdle is free for now, and we won't ask for payment details. Only Pro accounts, and accounts that signed up before 🔒 channels became a Pro feature, can open or join them.
+- The service may go down, and features may change or be removed. We email people by hand about major changes, and update the date above.
+- It is free for now. We won't ask for payment details. 🔒 channels are open only to some accounts.
 
 ## Leaving and deleting your account <!-- #leave -->
 
-- You can stop using Botdle, or leave someone else's workspace, at any time. When you leave, the bots you connected there are disconnected too, and your messages and files stay.
-- Owners can't leave their own workspace, and for now can't hand it to someone else.
-- To delete your account, write to {{contactEmail}} from the email you sign in with. We do it by hand: we confirm it is you, then wait 7 days. Deletion can't be undone.
-- **The workspaces you own are deleted with it, including other people's content in them.**
-- **Accounts that have set up keys for 🔒 channels can't be deleted yet.** Write to us and we'll explain what we can do for now.
+- You can stop using Botdle, or leave someone else's workspace, at any time. Your messages and files stay there.
+- To delete your account, write to {{contactEmail}} from your sign-in email. We confirm it is you, then wait 7 days. Deletion can't be undone.
+- **The workspaces you own are deleted with it, including other people's content in them.** You can't hand them over yet.
+- **Accounts that have set up keys for 🔒 channels can't be deleted yet.**
 
-For how we handle data, see the [Privacy Policy](privacy.en.md).
+See also the [Privacy Policy](privacy.en.md).
