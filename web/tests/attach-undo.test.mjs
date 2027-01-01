@@ -20,9 +20,10 @@ const wait = (ms = 60) => new Promise((r) => soon(r, ms));
 const WS = "ws1", U = "u1", at = new Date().toISOString();
 const T = {
   channels: ["general", "dev", "ops", "old"].map((name, i) => ({ id: `ch${i + 1}`, name, workspace_id: WS, hop_limit: 10 })),
-  agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }], connectors: [], channel_members: [],
+  agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }], connectors: [], channel_members: [], workspaces: [],
   workspace_members: [U, "u2"].map((user_id) => ({ user_id, workspace_id: WS, role: "member", display_name: user_id })),
-  messages: [{ id: "g1", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: "a1", type: "text", body: "general says hi", created_at: at, hop: 1, attachments: [], meta: {} }],
+  messages: [{ id: "g1", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: "general says hi", created_at: at, hop: 1, reply_to_id: null, idempotency_key: null, attachments: [], meta: {} }],
+  message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
 };
 const inserts = [], slots = [];
 let sent = async () => null;

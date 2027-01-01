@@ -18,7 +18,7 @@ const session = { access_token: "jwt", user: { id: ME, email: "me@example.com" }
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "weiting" }],
-  agents: [], connectors: [], channel_members: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
+  agents: [], connectors: [], channel_members: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], workspaces: [], audit_log: [],
 };
 let signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
 const db = supabase(T, {

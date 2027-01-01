@@ -12,8 +12,8 @@ const human = (id, u, ago) => said(id, { sender_kind: "human", sender_user_id: u
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "scout"), agent("a2", "coder", { created_by: ME })],
-  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1" }],
+  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], workspaces: [], message_reactions: [], bot_permission_blocks: [],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1" }, { id: "m2", kind: "agent", agent_id: "a2" }].map((m) => ({ ...m, workspace_id: WS, channel_id: "ch1", user_id: null, permission: "task" })),
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member", display_name: null }, { workspace_id: WS, user_id: BOSS, role: "owner", display_name: "<i>Boss</i>" },
     { workspace_id: WS, user_id: ANN, role: "member", display_name: null }],
   messages: [human("h1", ME, 900), human("h2", BOSS, 800), human("h3", ANN, 700), human("h4", LEFT, 600), said("b1", { sender_kind: "agent", sender_agent_id: "a2" }, 500)],

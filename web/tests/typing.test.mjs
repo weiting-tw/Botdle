@@ -14,11 +14,12 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: ["coder", "scout", "keeper", "editor"].map((h, i) => ({ id: `a${i + 1}`, handle: h, display_name: h[0].toUpperCase() + h.slice(1), workspace_id: WS })),
   connectors: [conn("k1", "a1"), conn("k2", "a2", { capabilities: ["mcp"], version: "botdle-mcp/1" }), conn("k3", "a3"), conn("k4", "a4")],
-  channel_members: [1, 2, 3, 4].map((n) => ({ id: `cm${n}`, kind: "agent", agent_id: `a${n}`, channel_id: "ch1" })),
-  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  channel_members: [1, 2, 3, 4].map((n) => ({ id: `cm${n}`, kind: "agent", agent_id: `a${n}`, channel_id: "ch1", user_id: null, permission: "task" })),
+  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspaces: [], workspace_members: [], message_reactions: [],
 };
 let queries = 0;
-const db = supabase(T, { read: () => { queries++; } });
+const asks = () => { queries++; };
+const db = supabase(T, { read: asks, write: asks, rpc: asks });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME });
 const app = await loadPage(db);
 
@@ -53,7 +54,7 @@ check("a newer message goes above them", row() === same && ol.lastElementChild =
 await readAll();
 const before = queries;
 app.tick(); await wait();
-check("they ask the database for nothing", queries === before, `${queries - before} reads`);
+check("they ask the database for nothing", queries === before, `asked ${queries - before} times`);
 await answer("a1", "做好了", q); await goes(q, 1, "replied");
 check("the answer is there: the dots are gone", !row() && ol.lastElementChild.textContent.includes("做好了"));
 

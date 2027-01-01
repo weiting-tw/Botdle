@@ -28,6 +28,7 @@ const WS = "ws1", ME = "u1", MAIL = "me@example.com";
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: null }],
+  workspaces: [], agents: [], connectors: [], channel_members: [], messages: [], message_state_log: [], delivery_events: [], task_assignments: [],
 };
 let signOutAnswer = async () => ({ error: null });
 const outs = []; // what each signing out was asked with

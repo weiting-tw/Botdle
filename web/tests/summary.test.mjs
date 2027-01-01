@@ -14,7 +14,7 @@ const T = {
   channels: [{ id: "ch1", name: "general" }, { id: "ch2", name: "secret", e2e: true }, { id: "ch3", name: "quiet" }].map((c) => ({ workspace_id: WS, hop_limit: 10, ...c })),
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }],
   connectors: [], workspace_members: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
-  channel_members: [1, 2, 3].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: "a1", channel_id: `ch${i}` })),
+  channel_members: [1, 2, 3].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: "a1", channel_id: `ch${i}`, user_id: null, permission: "task" })), workspaces: [],
   approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", request_message_id: "ap", action_summary: null, payload: {}, status: "pending", created_at: iso(10) }],
   messages: [
     ...["long", "fails", "person", "workspace", "all", "edited", "late", "double"].map((id) => bot(id, LONG)),

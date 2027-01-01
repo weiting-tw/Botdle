@@ -19,12 +19,20 @@ process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 
 export const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
+// What the stand-ins were asked that the test didn't provide for. The page may catch the error, so done() fails for it too.
+const unexpected = new Set();
+const unforeseen = (what) => { unexpected.add(what); return new Error(what); };
+
 // check(name, ok, info): info is shown when it fails. done() says how many passed and ends the test.
 export function checks() {
   const results = [];
   return {
     check: (name, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); },
-    done: () => { console.log(`\n${results.filter(Boolean).length}/${results.length} passed`); process.exit(results.length && results.every(Boolean) ? 0 : 1); },
+    done: () => {
+      for (const what of unexpected) { results.push(false); console.log(`FAIL ${what}`); }
+      console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
+      process.exit(results.length && results.every(Boolean) ? 0 : 1);
+    },
   };
 }
 
@@ -41,11 +49,12 @@ export function openWindow({ url = "http://localhost:3000/", quiet = false } = {
 }
 
 // In place of supabase-js. T has the rows by table; filters, order and limit work on them as in the database, except
-// that a row without the column is kept by a filter (only `is` and `not` take it for null), so a test can leave out what
-// it doesn't need.
+// that a row without the column is kept by a filter (only `is` and `not` take it for null). A table that T doesn't have, or
+// a column that none of its rows has, is an error.
 //   read({ table, columns }): called before a read is answered. An answer from it, { data, error }, is given instead.
 //   write({ table, op, row, rows }): what comes of an insert, update or delete; rows: the ones it reaches. Without an
 //     answer from it there was no error. It changes T itself if the change is to be seen.
+//     A test without write() fails when the page writes.
 //   rpc(name, args): { data, error }; without an answer, no rows.
 //   auth, more: put over what is here.
 // auth.tell(event, session) is what supabase-js says about signing in. tell(table, payload) is a change that every live
@@ -59,9 +68,10 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
     async function answer() {
       const reached = () => (T[table] ?? []).filter((r) => filters.every((f) => f(r)));
       if (job) {
-        if (!write) throw new Error(`this test has no write() for ${job.op} on ${table}`);
+        if (!write) throw unforeseen(`this test has no write() for ${job.op} on ${table}`);
         return { data: null, error: null, ...await write({ table, ...job, rows: reached() }) };
       }
+      if (!T[table]) throw unforeseen(`this test has no table ${table}`);
       const said = await read?.({ table, columns });
       if (said) return { data: null, error: null, ...said };
       const rows = reached().sort((a, b) => keys.reduce((so, [k, way]) => so || way * compare(a[k], b[k]), 0));
@@ -69,7 +79,10 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
     }
     const q = { then: (ok, no) => answer().then(ok, no) };
     const keep = (f) => { filters.push(f); return q; };
-    const where = (k, f) => keep((r) => !(k in r) || f(r[k]));
+    const where = (k, f) => {
+      if (T[table]?.length && !T[table].some((r) => k in r)) throw unforeseen(`no row of ${table} in this test has ${k}`);
+      return keep((r) => !(k in r) || f(r[k]));
+    };
     return Object.assign(q, {
       select: (what) => { columns = what; return q; },
       eq: (k, v) => where(k, (x) => x === v), neq: (k, v) => where(k, (x) => x !== v), in: (k, vs) => where(k, (x) => vs.includes(x)),
@@ -88,6 +101,7 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
       name, status: () => {},
       on: (_event, filter, f) => { heard.push([filter, f]); return c; },
       subscribe: (f) => { if (f) c.status = f; return c; },
+      hears: (table) => heard.some(([filter]) => filter.table === table),
       tell: (table, payload = {}) => { for (const [filter, f] of heard) if (filter.table === table) f(payload); },
     };
     channels.push(c);
@@ -96,7 +110,11 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
   let listening;
   return {
     from, channel, channels, removeChannel: (c) => { if (channels.includes(c)) channels.splice(channels.indexOf(c), 1); },
-    tell: (table, payload) => { for (const c of [...channels]) c.tell(table, payload); },
+    tell: (table, payload) => {
+      const live = channels.filter((c) => c.hears(table));
+      if (!live.length) throw new Error(`no live connection listens to ${table}`);
+      for (const c of live) c.tell(table, payload);
+    },
     rpc: async (name, args) => ({ data: [], error: null, ...await rpc?.(name, args) }),
     auth: { onAuthStateChange: (f) => { listening = f; }, tell: (event, session) => listening(event, session), signOut: async () => ({ error: null }), ...auth },
     realtime: { setAuth: async () => {} },

@@ -20,7 +20,7 @@ const REPORT = msg("進度回報：四個改善都做完了。", "- 草稿會跟
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: ["orca", "muse", "boss", "away"].map((handle, i) => ({ id: `a${i + 1}`, handle, display_name: handle, workspace_id: WS })),
-  connectors: [], workspace_members: [], channel_members: [1, 2, 3, 4].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1" })),
+  connectors: [], workspace_members: [], channel_members: [1, 2, 3, 4].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1", user_id: null, permission: "task" })), workspaces: [], message_reactions: [],
   messages: [
     bot("five", para(5)),
     bot("eight", para(8)),
@@ -56,7 +56,7 @@ const T = {
     human("two", "@orca @muse 查"), human("all-bad", "@orca @muse 再查"), human("mixed", "@orca @muse @boss @away 查"), human("three", "@orca @muse @boss 查"), human("one", "@orca 查"),
   ],
   message_state_log: [], delivery_events: [], task_assignments: [],
-  approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", agent_id: "a1", message_id: "ap", action: "deploy", summary: msg(INTRO, LONG), payload: {}, status: "pending", created_at: iso(10) }],
+  approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", agent_id: "a1", request_message_id: "ap", action: "deploy", summary: msg(INTRO, LONG), payload: {}, status: "pending", created_at: iso(10) }],
 };
 // These end with a line of their own, since the last paragraph always shows.
 for (const id of ["eight", "long", "label", "label2", "loose", "section", "ask", "list", "table-first"]) T.messages.find((m) => m.id === id).body += "\n\n結尾。";
