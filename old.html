@@ -17,25 +17,25 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v143/theme.js">
-<link rel="preload" as="script" href="v143/early.js">
-<link rel="modulepreload" href="v143/config.js">
-<link rel="preload" as="style" href="v143/style.css">
-<link rel="preload" as="script" href="v143/boot.js">
-<link rel="modulepreload" href="v143/i18n.js">
-<link rel="modulepreload" href="v143/locales/zh-Hant.js">
-<link rel="modulepreload" href="v143/locales/en.js">
-<link rel="modulepreload" href="v143/phone.js">
-<link rel="modulepreload" href="v143/sound.js">
-<link rel="modulepreload" href="v143/faces.js">
-<link rel="modulepreload" href="v143/supabase.js">
-<link rel="preload" as="script" href="v143/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v143/app.js?v=143">
-<script src="v143/theme.js"></script>
+<link rel="preload" as="script" href="v144/theme.js">
+<link rel="preload" as="script" href="v144/early.js">
+<link rel="modulepreload" href="v144/config.js">
+<link rel="preload" as="style" href="v144/style.css">
+<link rel="preload" as="script" href="v144/boot.js">
+<link rel="modulepreload" href="v144/i18n.js">
+<link rel="modulepreload" href="v144/locales/zh-Hant.js">
+<link rel="modulepreload" href="v144/locales/en.js">
+<link rel="modulepreload" href="v144/phone.js">
+<link rel="modulepreload" href="v144/sound.js">
+<link rel="modulepreload" href="v144/faces.js">
+<link rel="modulepreload" href="v144/supabase.js">
+<link rel="preload" as="script" href="v144/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v144/app.js?v=144">
+<script src="v144/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v143/early.js"></script>
-<link rel="stylesheet" href="v143/style.css">
+<script src="v144/early.js"></script>
+<link rel="stylesheet" href="v144/style.css">
 <meta name="botdle-news" content="Botdle%20%E6%90%AC%E5%88%B0%20app.botdle.com%20%E4%BA%86"><meta name="robots" content="noindex">
 </head>
 <body>
@@ -49,7 +49,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v143/boot.js"></script>
+<script src="v144/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -98,7 +98,7 @@
     <div id="login-check" class="human-check shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
-    <!-- policies -->
+    <nav class="policies" lang="zh-Hant" aria-label="政策和支援"><a href="https://botdle.com/zh-Hant/privacy/">隱私權政策</a><a href="https://botdle.com/zh-Hant/terms/">服務條款</a></nav><nav class="policies" lang="en" aria-label="Policies and support"><a href="https://botdle.com/privacy/">Privacy Policy</a><a href="https://botdle.com/terms/">Terms of Service</a></nav>
   </div>
 </section>
 
@@ -501,7 +501,7 @@
       <section id="set-help" hidden>
         <div class="set-row"><span id="guide-label" data-i18n="guide.open"></span><button type="button" id="guide-open" aria-describedby="guide-label" data-i18n="set.show"></button></div>
         <div class="set-row"><span id="about-label" data-i18n="login.about"></span><a class="btn" href="about/" target="_blank" rel="noopener" aria-describedby="about-label" data-i18n="set.show"></a></div>
-        <!-- policies -->
+        <nav class="policies" lang="zh-Hant" aria-label="政策和支援"><a target="_blank" rel="noopener" href="https://botdle.com/zh-Hant/privacy/">隱私權政策</a><a target="_blank" rel="noopener" href="https://botdle.com/zh-Hant/terms/">服務條款</a></nav><nav class="policies" lang="en" aria-label="Policies and support"><a target="_blank" rel="noopener" href="https://botdle.com/privacy/">Privacy Policy</a><a target="_blank" rel="noopener" href="https://botdle.com/terms/">Terms of Service</a></nav>
         <p class="policies"><a target="_blank" rel="noopener" href="licenses/" data-i18n="licenses.title">第三方授權 · Third-party licenses</a></p>
       </section>
     </div>
@@ -646,11 +646,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v143/i18n.js"></script>
-<script type="module" src="v143/phone.js"></script>
-<script type="module" src="v143/sound.js"></script>
+<script type="module" src="v144/i18n.js"></script>
+<script type="module" src="v144/phone.js"></script>
+<script type="module" src="v144/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v143/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v143/app.js?v=143"></script>
+<script defer src="v144/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v144/app.js?v=144"></script>
 </body>
 </html>
