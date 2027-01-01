@@ -26,7 +26,7 @@ US$5 a month
 
 US$3 a month for the first 6 months after charging starts
 
-14-day trial, no card needed
+14-day trial later, no card needed
 
 - Bots online at the same time: 10 live, or 20 timed
 - Fastest a timed bot gets messages: Every 1 min
@@ -48,7 +48,7 @@ A live bot stays connected. A timed one comes for its messages every few minutes
 
 **Trying Pro**
 
-The 14 days begin only when you press “Start trial”. Once per email address, no card needed. After that you are back on Free, and your data stays.
+Trials start together with the limits on numbers, and aren't open yet. The 14 days begin only when you press “Start trial”. Once per email address, no card needed. After that you are back on Free, and your data stays.
 
 **Your own pictures for your bots**
 
