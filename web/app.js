@@ -4513,7 +4513,7 @@ function chooseChannel(id) {
 // same: asItWas() from when it was asked for, if that was not just now. linked: a link named it, they did not press on it here.
 async function openThread(id, same = null, linked = !!same) {
   if (holdOff(id, same)) return;
-  const pane = showThread(id, { slide: !same });
+  const pane = showThread(id, { slide: !linked });
   if (!pane) { if (linked) toast(t("link.missing.thread"), 6000); return; }
   pane.linked = linked;
   if (pane.at) return toLatest(pane);
