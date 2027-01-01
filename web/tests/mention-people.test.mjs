@@ -155,6 +155,14 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   check("nobody but you: no list, and no button", P.list.hidden && P.$("at-btn").hidden, P.listed());
 }
 
+// ===== a name of more than letters =====
+{
+  const T = team(); T.workspace_members.find((p) => p.user_id === BO).display_name = "กุ้ง_2-x";
+  const P = await open(T);
+  P.type("@ก|ุ้ง_2-x"); P.row(BO).click();
+  check("marks, digits, _ and - are part of a name too", P.now() === "@กุ้ง_2-x |" && await P.sent() === at(BO), P.now());
+}
+
 // ===== what goes to the hub =====
 {
   const P = await open(team()), { type, pick, more, now, note, sent } = P;
@@ -207,6 +215,12 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   check("after a full-width ＠", now() === "請@小明 |" && await sent() === `請${at(BO)}`, P.inserts.at(-1)?.body);
   type("＠orca ＠小明 "); pick("@小", BO);
   check("a bot written with ＠ beside them is still woken", await sent() === `@orca ＠小明 ${at(BO)}`, P.inserts.at(-1)?.body);
+
+  // ---- picking with the caret inside a name that is only typed ----
+  for (const [text, who, want] of [["@小|明", BO, `${at(BO)}`], ["@小|明 早", BO, `${at(BO)} 早`], ["@s|am", SAM1, `${at(SAM1)}`], ["@小|心", BO, `${at(BO)} 心`]]) {
+    type(text); P.row(who).click();
+    check(`${text}: the rest of the name goes, another word stays`, await sent() === want, P.inserts.at(-1)?.body);
+  }
 
   // ---- picking once more, with the caret in a name that is there ----
   const inName = (at) => { P.box.setSelectionRange(at, at); P.box.dispatchEvent(new P.w.Event("click", { bubbles: true })); };

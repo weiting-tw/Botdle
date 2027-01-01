@@ -8,6 +8,7 @@
   color-scheme: light;
   /* --paper-elevated: what lies over the page (sheets, menus). --edge: around what can be used. --line: only divides. */
   --paper: #FFFFFF; --paper-elevated: #FFFFFF; --mist: #F6F8FA; --bubble: #F0F3F7; --chip: #E8EEF5; --tab: #FFFFFF;
+  --thread: var(--bubble); --thread-bubble: var(--paper); /* the ground beside the channel, and what is said on it */
   --text: #182026; --muted: #52606D; --edge: #7D8996; --line: #D9E2EC;
   --disabled-bg: #E4E9F0; --disabled-text: #566370;
   /* States: they say what is the matter, so no set of colours changes them. --warn is for words, --busy for the dot. */
@@ -23,6 +24,7 @@
 :root[data-mode="dark"] {
   color-scheme: dark;
   --paper: #0F1419; --paper-elevated: #1F2933; --mist: #171E26; --bubble: #1B242D; --chip: #27323E; --tab: #303C48;
+  --thread: var(--mist); --thread-bubble: var(--chip);
   --text: #F0F4F8; --muted: #A6B5C5; --edge: #6B7C8F; --line: #2E3B47;
   --disabled-bg: #222B35; --disabled-text: #8B9AA9;
   --ok: #34D399; --ok-soft: #122923; --warn: #FBBF24; --warn-soft: #2D2112; --bad: #F87171; --bad-soft: #321818;
@@ -373,7 +375,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* ---- frame ---- */
 /* The left side, the conversation, and a file on the right (#viewer.beside).
    app.js, layout, decides what is a column and what lies over the page. */
-#app { flex: 1 1 auto; min-height: 0; display: flex; }
+#app { flex: 1 1 auto; min-height: 0; display: flex; overflow-x: clip; } /* clip: a thread comes in from beyond the edge */
 #sidebar { flex: none; width: 292px; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scroll-padding-bottom: calc(53px + max(8px, env(safe-area-inset-bottom))); scrollbar-color: var(--on-sidebar-muted) transparent; background: var(--bg-sidebar); color: var(--on-sidebar); }
 #side-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px 10px; }
 /* The workspace's name, pressed for the menu of all of them. The arrow says that there is one. */
@@ -522,7 +524,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 :is(#archived-note, [data-part="archived-note"]) { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--mist); color: var(--muted); }
 :is(#paused-note, [data-part="paused-note"]) { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; min-height: 44px; padding: 4px 20px; font-size: 14px; color: var(--warn); background: var(--warn-soft); }
 :is(#paused-note, [data-part="paused-note"]) button { min-height: 44px; }
-:is(#messages, [data-part="messages"]) { flex: 1; min-height: 0; overflow: hidden auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) calc(24px + var(--fit, 0px)); overscroll-behavior: contain; }
+:is(#messages, [data-part="messages"]) { flex: 1; min-height: 0; overflow: hidden auto; list-style: none; margin: 0; padding: 20px max(28px, calc((100% - 800px) / 2)) calc(24px + var(--fit, 0px)); overscroll-behavior: contain; scroll-padding-block: 36px; isolation: isolate; } /* 36px: under the day, and as much below, or the middle would not be it */
 :is(#messages, [data-part="messages"]) > li { margin-top: 22px; }
 :is(#messages, [data-part="messages"]) > li.cont { margin-top: 8px; }
 :is(#messages, [data-part="messages"]) > li:first-child { margin-top: 0; }
@@ -564,10 +566,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #task-log { display: grid; gap: 12px; } #task-log p { margin: 0; overflow-wrap: anywhere; } .task-said { padding-left: 10px; border-left: 3px solid var(--line); white-space: pre-wrap; }
 #work-none { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); }
 #work-none > .i { width: 40px; height: 40px; } #work-none .wait { animation: wait .6s; } #work-none button { max-width: 100%; overflow-wrap: anywhere; }
-.day { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
-.day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.unread { color: var(--accent-text); }
-.unread::before, .unread::after { background: currentColor; }
+.day { color: var(--muted); font-size: 13px; line-height: 20px; }
+/* A day goes no further than 8px under the edge, counted as --stop below. Only its words do: the line to both sides belongs
+   to the row after it, and is drawn as high above that as the middle of the words. */
+.day:not(.unread) { position: sticky; top: var(--day-top, -12px); z-index: 4; width: max-content; margin-inline: auto; padding: 0 12px; border-radius: 99px; background: var(--paper); pointer-events: none; }
+.day:not(.unread) + li { border-image: linear-gradient(var(--line) 1px, transparent 0) fill 0 / 0 / 32px 0 0; }
+.day.under, :not(.dated) > .day.held { opacity: 0; } /* only out of sight: a screen reader still reads which day it is, on purpose */
+.unread { display: flex; align-items: center; gap: 12px; color: var(--accent-text); }
+.unread::before, .unread::after { content: ""; flex: 1; height: 1px; background: currentColor; }
 .notice-line { color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 .when { color: var(--muted); font-size: 13px; font-weight: 400; }
 .notice-line .when { margin-left: 6px; }
@@ -763,6 +769,7 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 #messages .empty .face { --s: 84px; margin-bottom: 8px; }
 :is(#messages, [data-part="messages"]) .empty > b { color: var(--text); font-size: 20px; }
 :is(#messages, [data-part="messages"]) .empty p { max-width: 22em; }
+:is(#messages, [data-part="messages"]) > .msg ~ :is(.wait, .empty) { height: auto; } /* the message of a thread stays in sight above it */
 /* --breath and --in set the clocks: the row is drawn anew every few seconds. */
 #messages .empty .face:not(.asleep) { animation: breathe 4.2s ease-in-out var(--breath) infinite; }
 #messages .empty.fresh .face:not(.asleep) { animation: pop .4s ease-out var(--in) backwards, breathe 4.2s ease-in-out var(--breath) infinite; }
@@ -1224,16 +1231,39 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .thread-row .last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-row .new { padding: 1px 8px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-weight: 600; white-space: nowrap; }
 .thread-faces { flex: none; display: flex; gap: 3px; } .thread-faces > * { --s: 24px; width: 24px; height: 24px; font-size: 11px; } .thread-faces .dot { display: none; }
-#thread { position: relative; flex: 0 0 clamp(360px, 38%, 480px); min-width: 0; min-height: 0; container: channel / inline-size; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--paper); }
+#thread { position: relative; flex: 0 0 clamp(360px, 38%, 480px); min-width: 0; min-height: 0; container: channel / inline-size; display: flex; flex-direction: column; border-left: 1px solid var(--edge); background: var(--thread); --bubble: var(--thread-bubble); }
 #thread[hidden] { display: none; }
 #thread-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 64px; padding: 6px 8px 6px 20px; border-bottom: 1px solid var(--line); }
 #thread-head > div { flex: 1; min-width: 0; line-height: 1.3; } #thread-head h2 { margin: 0; font-size: 18px; font-weight: 700; } #thread-head h2:focus { outline: 0; }
-#thread-where { display: none; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#thread-where { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #thread-close { order: 1; }
 .thread-count { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; } .thread-count::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+/* On its own ground what is said has a thin line around it, and what is --mist elsewhere has another colour: in the dark that is the ground. */
+#thread :is(.msg:not(.me, .root) > .text, .msg:not(.root) > .avatar .person, .typing .dots, .file-chip) { background: var(--bubble); box-shadow: inset 0 0 0 1px var(--line); }
+#thread .me:not(.root) > .text { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--accent-soft)); }
+#thread .msg.talk > .avatar > *::after, #thread .typing .dots::before { filter: drop-shadow(-1px 0 0 var(--line)); }
+#thread .msg.cont.talk:not(.me)::before { background: var(--thread); }
+#thread .msg:is(:not(.me), .root) > .text :is(:not(pre) > code, pre) { background: var(--thread); }
+#thread [data-part="reply-to"] { background: var(--bubble); }
+#thread .day { background: var(--thread); }
+#thread :is(#thread-close, .reply-btn, .react-btn, .more-btn):hover { background: var(--chip); }
+/* The message it is about: one block, with no bubble in it. What it answers takes one line until it is opened. */
+#thread .root { --over: 0px; margin-inline: -12px; padding: 12px 12px 4px; border-radius: var(--r); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+#thread .root > .text { padding: 4px 0; border-radius: 0; background: none; }
+#thread .root > .avatar > *::after { content: none; }
+.root > .quote:not(.open) .quote-fold { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
+.root > .quote:not(.open) .quote-head { display: contents; } .root > .quote:not(.open) .when { display: none; }
+.root > .quote:not(.open) b { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.root > .quote:not(.open) .quote-gist { display: block; min-width: 0; text-overflow: ellipsis; white-space: nowrap; } .root > .quote:not(.open) .i { order: 1; flex: none; }
+/* In the channel, a bar beside the message whose thread is open. */
+.msg.open { position: relative; } .msg.open::after { content: ""; position: absolute; left: -14px; top: 0; bottom: 0; width: 4px; border-radius: 4px; background: var(--accent); }
+@media (min-width: 761px) and (pointer: fine) { /* the place of buttons that are not in sight: none of the bar beside it, and less of it in the block */
+  .msg.open:has(> .acts:last-child > .more-btn):not(:has(> .acts > .reaction))::after { bottom: 44px; }
+  #thread .root > .acts { margin-block: 0; }
+}
 @media (max-width: 959px) {
   #app { position: relative; } #thread { position: absolute; inset: 0; z-index: 4; border: 0; } /* over all of #app, so as high as the page is, whatever that is made to be */
-  #thread-head { min-height: 60px; padding: 4px 6px; } #thread-close { order: 0; } #thread-where { display: block; }
+  #thread-head { min-height: 60px; padding: 4px 6px; } #thread-close { order: 0; }
 }
 
 /* ---- one file: over everything, or beside the conversation ---- */
@@ -1385,7 +1415,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   /* Where the card begins doesn't depend on how much is in it: a button that comes late (passkeys, install) may not move the one being pressed. */
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: none; height: clamp(210px, 100svh - 582px, 44svh); }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
-  :is(#messages, [data-part="messages"]) { padding: 16px 16px calc(20px + var(--fit, 0px)); } .work-acts { padding-top: 6px; } #work { padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
+  :is(#messages, [data-part="messages"]) { --day-top: -8px; padding: 16px 16px calc(20px + var(--fit, 0px)); } .work-acts { padding-top: 6px; } #work { padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
   .msg:not(.me) > .text, .point[tabindex] { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */
