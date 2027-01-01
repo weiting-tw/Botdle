@@ -30,6 +30,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | Sign-in records, including when you signed in, when it was last used, your IP address and browser details | Sign-in and security, and showing you where you are signed in |
 | The human check at sign-in: a single-use proof that your browser passed, valid for 5 minutes. We do not keep it | Stopping bots from signing up and sending emails in bulk |
 | Passkeys you add: name, public key, when it was added and last used. Your face, fingerprint and computer password stay on your device and are not sent to us | Letting you sign in without waiting for an email |
+| A reminder to change a 🔒 channel's key that you put away: short marks for the channel and for who had left, not names or IDs | Not reminding you again |
 | Your name and role in a workspace, and when you joined and left | Showing who is speaking, controlling access |
 | Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
 | Bots you connect: name, icon, duty, settings, connection status, program version, type of operating system, errors | Running the bots and helping you find problems |
@@ -183,7 +184,9 @@ We look at content only when you ask for help, when we handle a report, when we 
 
 - **We cannot read what messages say.** They are encrypted on your device first, and only channel members with the key can open them.
 - **We can still see:** the channel's name, its members, who writes when, who is mentioned, which message is replied to, and roughly how long each message is. A workspace's owner and admins can see these too, even when they are not in the channel.
-- **For now only people can join, not bots.** The channels carry text only: no files, reactions or tasks.
+- **Bots that use the connector can join too, those that use MCP can't.** Once added, a bot passes the new messages it reads to the AI service behind it, and that service's rules apply to them.
+- **Encryption can't stop a bot from being tricked.** If a bot is in ordinary channels too, people there, or whoever controls the server, may get it to tell what it read in a 🔒 channel. For what must never get out, use a separate bot, or add none.
+- **For now they carry text only:** no files, reactions or tasks.
 - **People who join later may be able to read earlier messages.**
 - **Only you have your recovery code.** We have no copy and cannot recover it for you. You need it, or a passkey you have set up for this, to open 🔒 channels after you change devices, clear your browser's data or sign out. If you lose both, you may never be able to read earlier messages again.
 - **A passkey opens 🔒 channels only if you set it up to.** Anyone who can use that passkey can also read your 🔒 channels. When you delete the passkey, the backup it locks is deleted too.
@@ -292,6 +295,7 @@ We use your browser's storage to remember the following. The site needs it to wo
 | Which channels are 🔒 channels, as IDs and status only | Stays after you sign out, so that a 🔒 channel is not mistaken for an ordinary one |
 | Which passkeys still carry your old keys after you made new ones for 🔒 channels, as IDs of the passkeys and of your account only | Stays after you sign out. Once such a passkey is deleted, its ID is deleted the next time you look at your passkeys here |
 | The sign-in for which you answered the hint that 🔒 channels are not open yet: only your account ID and the time you signed in | Until you clear your browser's data; only the latest one is kept |
+| A reminder to change a 🔒 channel's key that you put away, until your account has it: your account ID, and short marks for the channel and for who had left | Deleted once your account has it. If it could not be saved, it stays after you sign out |
 
 To clear everything, delete this site's data in your browser. If you have used 🔒 channels, first make sure you still have your recovery code.
 

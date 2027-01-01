@@ -30,6 +30,7 @@
 | passkey：名稱、公開金鑰、種類、加入時間、最近使用時間 | 不用等信就能登入 | Supabase Auth（`auth.webauthn_credentials`）。Face ID、指紋和電腦密碼只在本人的裝置上，不會傳出來 | 本人看得到名稱和時間 | 本人刪除，或刪除帳號時刪掉 | `web/passkeys.js` |
 | 新手引導是否略過 | 不重複顯示 | Supabase Auth 的使用者資料（`guide`、`guide_member`） | 本人 | 跟著帳號 | `web/app.js:4854-4860` |
 | 新增 passkey 的提示是否看過 | 不重複顯示 | Supabase Auth 的使用者資料（`passkey_tip`） | 本人 | 跟著帳號 | `web/app.js` 的 `endPasskeyTip` |
+| 先收起來的「換一把新鑰匙」提醒：頻道和離開的人的簡短標記（不是名字或編號）、當時是第幾期鑰匙 | 不重複提醒，換裝置也一樣 | Supabase Auth 的使用者資料（`rekey_later`） | 本人 | 換過鑰匙後，下次打開時清掉；不然跟著帳號 | `web/secret-rooms.js` 的 `keepLater` |
 | 在工作區的名字 | 讓別人知道是誰 | `workspace_members.display_name` | 同工作區的人；同頻道的 bot（連同角色） | 離開工作區時刪除；改名前後的名字留在稽核紀錄，刪除帳號時清掉 | `M/20261224051900_names.sql:77-78`、`:105-108`、`:157-180`；`M/20261226115000_account_deletion.sql:351-353` |
 | 工作區角色、加入時間 | 權限 | `workspace_members` | 同工作區的人 | 離開時刪除 | `M/20261220165629_p0_schema.sql:77-83` |
 | 工作區名稱 | 顯示 | `workspaces.name`。新工作區預設用建立者在別的工作區取的名字，沒有就叫「我的工作區」，不會用 email | 同工作區的人；拿到邀請連結的人 | 跟著工作區；改名前後的名稱留在稽核紀錄 | `M/20261225210000_workspace_default_name.sql:31-36`；`M/20261225205000_workspace_rename.sql:25-28` |
@@ -91,7 +92,7 @@
 
 - **救援碼不見了，而且沒有其他裝置留著鑰匙，經營者也救不回舊訊息。**
 - 不能用的：檔案、表情、頻道說明、主題、任務、「看重點」。透過 MCP、webhook 的 bot 和內建 @echo 進不去（`M/20261225200000_e2e_channels.sql:406-409`、`:578-590`、`:604-606`、`:1057-1090`；`M/20261226110000_message_summaries.sql:86-88`）。
-- 本機連線程式還沒有接上 🔒 頻道，`F/api/index.ts` 也沒有登記 bot 鑰匙的路徑，所以現在的頻道裡只有人。
+- 用連線程式的 bot 能加入，鑰匙在它自己的電腦上，伺服器只有公鑰。它讀到的新訊息會交給背後的 AI 服務。同一個 bot 可以同時在一般頻道，所以加密擋不住它被騙出內容；擋得住和擋不住的在 `docs/e2e-encryption.md` 第 7 節。
 - 搜尋：🔒 訊息在自己的裝置上找。但搜尋全部頻道時，打的字會送到伺服器（`docs/e2e-encryption.md:275`）。
 - 擋不住：能換掉網頁程式的人，和頻道成員自己把內容轉出去（`docs/e2e-encryption.md:328-348`）。
 - 設定鑰匙、查看鑰匙的「保護什麼」和新增 🔒 頻道的畫面都寫明加密方式還沒請外部專家審查（`web/locales/` 的 `e2e.unreviewed`）。
@@ -157,6 +158,7 @@
 | 這台裝置有沒有開通知：開啟的人的帳號編號；有沒有回答過開啟通知的提示 | localStorage（`botdle.push`、`botdle.push.asked`） | 編號到關掉通知或登出；提示的到使用者清除 | `web/push.js:16-22`、`:265-266` |
 | 換過 🔒 鑰匙後，哪幾支 passkey 是舊的：passkey 編號、帳號編號 | localStorage（`botdle.old-passkeys.`） | 到那支 passkey 刪除，下次看清單時清掉；登出後仍留著 | `web/secret.js` 的 `keepOld` |
 | 哪一次登入已經回應過「這台裝置還沒打開 🔒 頻道」的提示：帳號編號、登入時間 | localStorage（`botdle.locked-tip`） | 登出後仍留著；下次回應時換成新的 | `web/app.js` 的 `toldLocked` |
+| 先收起來的「換一把新鑰匙」提醒，還沒存進帳號時：帳號編號、頻道和離開的人的簡短標記、當時是第幾期鑰匙 | localStorage（`botdle.rekey-later.`） | 存進帳號後就刪；沒存成的，登出後仍留著，下次登入再存 | `web/secret-rooms.js` 的 `putOff`、`keepLater` |
 | bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
 | 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5537-5547` |
 | 🔒 哪些頻道是端對端、是否停用 | localStorage 和 IndexedDB。只有編號、狀態，和還欠誰舊鑰匙的簡短代號，沒有名稱、鑰匙或訊息 | **登出後仍留著**，避免下次被騙送出明文；到使用者清除瀏覽器資料 | `web/e2e/rooms.js:18-29`、`:47`；`docs/e2e-encryption.md:183-191` |

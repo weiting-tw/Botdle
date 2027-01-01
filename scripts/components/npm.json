@@ -1,6 +1,6 @@
 {
   "about": "Written by node scripts/components.mjs update. Don't change it by hand.",
-  "taken": "2026-12-26",
+  "taken": "2026-12-27",
   "packages": [
     {
       "name": "@supabase/auth-js",

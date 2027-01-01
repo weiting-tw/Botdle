@@ -52,14 +52,14 @@ const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
 check("the English texts have no Chinese in them", !keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).length, keys.filter((k) => forms(en[k]).some((s) => CJK.test(s))).join(" "));
 
 // --- the page uses them
-const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "home.js", "devices.js", "passkeys.js", "human.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies", "licenses"].flatMap((f) => [`${f}.mjs`, `${f}/page.html`, `${f}/page.js`]).map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last ones: the policy pages and the page of licenses
+const pages = ["index.html", "oauth/consent/index.html", "about/index.html"], code = ["app.js", "boot.js", "secret.js", "secret-rooms.js", "secret-share.js", "home.js", "devices.js", "passkeys.js", "human.js", "phone.js", "push.js", "oauth/consent/consent.js", ...pages, ...["policies", "licenses"].flatMap((f) => [`${f}.mjs`, `${f}/page.html`, `${f}/page.js`]).map((f) => `../scripts/${f}`)].map(read).join("\n"); // the last ones: the policy pages and the page of licenses
 const used = new Set([...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g), ...code.matchAll(/"([a-z][\w]*(?:\.[\w]+)*)"/g)].map((m) => m[1]));
 const inHtml = [...code.matchAll(/data-i18n(?:-label|-title|-placeholder)?="([\w.]+)"/g)].map((m) => m[1]);
 const called = [...code.matchAll(/\b(?:t|parts|fail)\("([\w.]+)"/g), ...code.matchAll(/"(home\.\w+\.\w+)"/g)].map((m) => m[1]);
 const unknown = [...inHtml, ...called].filter((k) => !(k in en));
 check("every text the page asks for exists", inHtml.length > 80 && called.length > 100 && !unknown.length, unknown.join(" "));
 // Keys put together in code, by what they start with.
-const built = ["work.most.", "work.log.", "hours", "lang.auto", "step.", "now.", "seen.", "box.", "why.", "card.", "task.", "approval.", "notice.", "kind.", "file.cannot.", "viewer.pdf.", "viewer.office.", "pdf.", "office.", "what.", "pair.", "every.", "guard.", "brief.", "face.", "roster.", "guide.", "link.status.", "friends.state.", "audit.role.", "audit.group.", "audit.kind.", "option.", "upd.why.", "upd.request.", "upd.os.", "e2e.state.", "e2e.go.", "e2e.bar.", "e2e.outdated.", "e2e.mark."];
+const built = ["e2e.rekey.why.", "work.most.", "work.log.", "hours", "lang.auto", "step.", "now.", "seen.", "box.", "why.", "card.", "task.", "approval.", "notice.", "kind.", "file.cannot.", "viewer.pdf.", "viewer.office.", "pdf.", "office.", "what.", "pair.", "every.", "guard.", "brief.", "face.", "roster.", "guide.", "link.status.", "friends.state.", "audit.role.", "audit.group.", "audit.kind.", "option.", "upd.why.", "upd.request.", "upd.os.", "e2e.state.", "e2e.go.", "e2e.bar.", "e2e.outdated.", "e2e.mark."];
 const idle = keys.filter((k) => !used.has(k) && !built.some((b) => k.startsWith(b)));
 check("no text is left over that nothing uses", !idle.length, idle.join(" "));
 const frames = ["pdf", "office"].flatMap((f) => { const s = read(`${f}-view.html`); return [...s.matchAll(/\b(?:t|missing)\("([\w.]+)"|why: "([\w.]+)"/g)].map((m) => `${f}.${m[1] ?? m[2]}`); });
@@ -67,7 +67,7 @@ check("every text the preview frames ask for exists", frames.length > 20 && !fra
 // Text written straight into the page would show in one language only.
 // (Link previews read <meta> without running the page, so there it has to be.)
 const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
-const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("home.js"), read("devices.js"), read("passkeys.js"), read("phone.js"), read("push.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
+const written = [...pages.map(read), read("oauth/consent/consent.js"), read("app.js"), read("secret.js"), read("secret-rooms.js"), read("secret-share.js"), read("home.js"), read("devices.js"), read("passkeys.js"), read("phone.js"), read("push.js"), read("i18n.js")].flatMap((s) => strip(s).split("\n")).filter((l) => CJK.test(l) && !/^<meta (name|property)="[\w:]+" content=/.test(l) && !/^const (MARKS|NOTICE|UNREADABLE) = /.test(l) && !/"＋"\), ` \$\{t\("hops\.unit"\)/.test(l));
 check("no text is written in the code or the HTML instead of in locales/", !written.length, written.join("\n"));
 
 // --- one word for each thing
@@ -147,6 +147,13 @@ for (const [d, code, want] of [["zh-TW", "", "zh-Hant"], ["zh-TW", "en", "en"], 
   for (const [to, then] of [["en", "en"], ["zh-Hant", "zh-Hant"], ["", d === "zh-TW" ? "zh-Hant" : "en"]]) { m.setLang(to); check(`... and ${then} after ${to || "following the device"} is picked`, shows.textContent === LOCALES[then].name, shows.textContent); }
 }
 document.querySelectorAll = () => [];
+
+// From connector 0.19.0 on a bot can be in a 🔒 channel, so no text may say that none can yet.
+const version = /^VERSION = "botdle-py\/(\d+)\.(\d+)\.\d+"$/m.exec(read("../connector/botdle.py")).slice(1).map(Number);
+if (version[0] > 0 || version[1] > 18) for (const n of names) {
+  const old = Object.entries(LOCALES[n].text).filter(([k, v]) => /^(e2e|new\.kind\.locked)\b/.test(k) && forms(v).some((s) => /還沒有 bot 能加入|連線程式還沒推出|no bot can join|supports them isn't out/i.test(s)));
+  check(`${n}: nothing says that no bot can join a 🔒 channel yet`, !old.length, old.map(([k]) => k).join(" "));
+}
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

@@ -101,7 +101,7 @@ $$;
 do $test$
 declare
   u uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid(); out_ uuid := gen_random_uuid();
-  ws uuid; gen uuid; ch uuid := gen_random_uuid(); ch2 uuid := gen_random_uuid(); t text; t_old text; t_plain text; a uuid; a_plain uuid; dev uuid := gen_random_uuid(); dev2 uuid := gen_random_uuid();
+  ws uuid; gen uuid; ch uuid := gen_random_uuid(); ch2 uuid := gen_random_uuid(); ch3 uuid := gen_random_uuid(); t text; t_old text; t_plain text; a uuid; a_plain uuid; dev uuid := gen_random_uuid(); dev2 uuid := gen_random_uuid();
   up jsonb; e jsonb; e2 jsonb; r jsonb; x text; n int; m uuid; b record; before_ int; c record;
   checks int := 0; failures text[] := '{}';
 begin
@@ -180,11 +180,33 @@ begin
       ('one field more', pg_temp.roster(ch, 1, u, array[u], '{}', '{}', '{"extra": 1}')),
       ('a lock too few', pg_temp.roster(ch, 1, u, array[u], '{}', '{}', '{}', '{"wraps": {}}')),
       ('a lock too many', jsonb_set(pg_temp.roster(ch, 1, u, array[u]), array['wraps', u2::text], to_jsonb(pg_temp.rnd(151)))),
-      ('a bot in a normal channel', pg_temp.roster(ch, 1, u, array[u], '{}', array[dev2])),
       ('someone else''s keys', pg_temp.roster(ch, 1, u, array[u], '{}', '{}', jsonb_build_object('roster', jsonb_build_array(jsonb_build_object('id', u, 'kind', 'person', 'device', null, 'enc', pg_temp.pk(), 'sig', pg_temp.pk(), 'manage', true)))))) v (what, up_) loop
     checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, c.up_));
     if x not like '%e2e\_%' or exists (select 1 from public.channels where id = ch) then failures := failures || format('refused, and nothing left behind: %s: %s', c.what, x); end if;
   end loop;
+  -- A bot of the roster is one of this workspace that still has its computer, with the keys it has now. Each in a row
+  -- like the good one below, with what makes it wrong done before and taken back.
+  select * into b from keys where device = dev;
+  for c in select * from (values
+      ('taken away', format('update public.connectors set status = ''revoked'', revoked_at = now() where agent_id = %L', a), format('update public.connectors set status = ''paired'', revoked_at = null where agent_id = %L', a), up),
+      ('a computer that was cut off', format('update public.connector_credentials set revoked_at = now() where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a),
+         format('update public.connector_credentials set revoked_at = null where id in (select credential_id from public.e2e_bot_keys where agent_id = %L)', a), up),
+      ('archived', format('update public.agents set archived_at = now() where id = %L', a), format('update public.agents set archived_at = null where id = %L', a), up),
+      ('keys it no longer has', format('update public.e2e_bot_keys set retired_at = now() where agent_id = %L', a), format('update public.e2e_bot_keys set retired_at = null where agent_id = %L', a), up),
+      ('keys it never had', format('update keys set enc = pg_temp.pk() where device = %L', dev), format('update keys set enc = %L where device = %L', b.enc, dev), null),
+      ('of another workspace', format('update public.e2e_bot_keys set workspace_id = o.workspace_id, agent_id = o.agent_id, connector_id = o.id from public.connectors o where e2e_bot_keys.agent_id = %L and o.agent_id = (select id from public.agents where handle = ''theirs'' and workspace_id in (select id from public.workspaces where owner_id = %L)); update keys set id = (select agent_id from public.e2e_bot_keys where device = %L) where device = %L', a, out_, dev, dev),
+         format('update public.e2e_bot_keys set workspace_id = o.workspace_id, agent_id = o.agent_id, connector_id = o.id from public.connectors o where e2e_bot_keys.device = %L and o.agent_id = %L; update keys set id = %L where device = %L', dev, a, a, dev), null)) v (what, wrong, back, up_) loop
+    execute c.wrong;
+    checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, coalesce(c.up_, pg_temp.roster(ch, 1, u, array[u], '{}', array[dev]))));
+    if x <> '55000 e2e_member' then failures := failures || format('no such bot in the roster: %s: %s', c.what, x); end if;
+    execute c.back;
+  end loop;
+  checks := checks + 1; e := pg_temp.head(up); e := jsonb_set(e, array['roster', (select (o.at - 1)::text from jsonb_array_elements(e->'roster') with ordinality o (j, at) where o.j->>'kind' = 'bot'), 'manage'], 'true');
+  x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up || jsonb_build_object('h', pg_temp.b64(e::text)))); if x <> '22023 e2e_malformed' then failures := failures || format('a bot manages nothing: %s', x); end if;
+  -- A bot of a normal channel comes in as well, and stays there.
+  checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''both'', %L)', ws, ch3, pg_temp.roster(ch3, 1, u, array[u], '{}', array[dev2])));
+    if x <> 'ok 1' or (select count(*) from public.channel_members where agent_id = a_plain and channel_id in (ch3, gen)) <> 2 then failures := failures || format('a bot in a normal channel may be in a 🔒 one: %s', x); end if;
+  perform public.hub_delete_channel(u, ch3, 'both');
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up)); if x <> 'ok 1' then failures := failures || format('created: %s', x); end if;
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_create_channel(%L, %L, ''vault'', %L)', ws, ch, up)); if x <> 'ok 1' or (select count(*) from public.e2e_grants where channel_id = ch) <> 1 then failures := failures || format('sent again after a lost answer: %s', x); end if;
   checks := checks + 1; if (select array_agg((kind, coalesce(user_id, agent_id), permission)::text order by kind) from public.channel_members where channel_id = ch) is distinct from array[('human', u, 'admin')::text, ('agent', a, 'post')::text] then failures := failures || format('members as in the roster: %s', (select array_agg((kind, coalesce(user_id, agent_id), permission)::text) from public.channel_members where channel_id = ch)); end if;
@@ -199,7 +221,7 @@ begin
   checks := checks + 1; x := pg_temp.as_user(u, format('insert into public.channel_members (workspace_id, channel_id, kind, agent_id, added_by) values (%L, %L, ''agent'', %L, %L)', ws, ch, a_plain, u)); if x <> '55000 e2e_members' then failures := failures || format('no bot either: %s', x); end if;
   checks := checks + 1; x := pg_temp.outcome(format('select public.hub_connect_create(%L, %L, ''sneak'', null, array[%L]::uuid[], ''[]'')', u, ws, ch)); 
     if x = 'ok 1' and exists (select 1 from public.channel_members cm join public.agents g on g.id = cm.agent_id where cm.channel_id = ch and g.handle = 'sneak') then failures := failures || 'nor by pairing'::text; end if;
-  checks := checks + 1; x := pg_temp.as_user(u, format('insert into public.channel_members (workspace_id, channel_id, kind, agent_id, added_by) values (%L, %L, ''agent'', %L, %L)', ws, gen, a, u)); if x <> '55000 e2e_dedicated' then failures := failures || format('its bot joins no normal channel: %s', x); end if;
+  checks := checks + 1; x := pg_temp.as_user(u, format('insert into public.channel_members (workspace_id, channel_id, kind, agent_id, added_by) values (%L, %L, ''agent'', %L, %L)', ws, gen, a, u)); if x <> 'ok 1' then failures := failures || format('its bot may be in a normal channel too: %s', x); end if;
   checks := checks + 1; x := pg_temp.outcome(format('select public.hub_set_channel_brief(%L, %L, ''{"goal": "x"}'')', u, ch)) || pg_temp.outcome(format('select public.hub_upsert_session(%L, %L, ''s'', false, null)', t, ch)) || pg_temp.as_user(u, format('select public.attachment_slot_for_me(%L, ''a.png'', ''image/png'', 10)', ch));
     if x <> '55000 e2e_not_yet55000 e2e_not_yet55000 e2e_not_yet' then failures := failures || format('no brief, session or file: %s', x); end if;
 
@@ -327,7 +349,7 @@ begin
   checks := checks + 1; if (select o.reason from public.e2e_outdated(ch) o where o.ref = u2::text) is distinct from 'left' then failures := failures || 'and the manager is told to change the key'::text; end if;
   perform set_config('request.jwt.claims', '', true);
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_grant(%L, %L)', ch, pg_temp.roster(ch, 3, u, array[u, u3], '{}', '{}'))); if x <> 'ok 1' or (select array_agg((coalesce(user_id, agent_id), permission)::text order by user_id = u desc) from public.channel_members where channel_id = ch) is distinct from array[(u, 'admin')::text, (u3, 'admin')::text] then failures := failures || format('two managers, no bot: %s', x); end if;
-  checks := checks + 1; x := pg_temp.as_user(u, format('insert into public.channel_members (workspace_id, channel_id, kind, agent_id, added_by) values (%L, %L, ''agent'', %L, %L)', ws, gen, a, u)); if x <> '55000 e2e_dedicated' then failures := failures || format('a bot that once could read it joins no normal channel later: %s', x); end if;
+  checks := checks + 1; if not exists (select 1 from public.channel_members where channel_id = gen and agent_id = a) or exists (select 1 from public.channel_members where channel_id = ch and agent_id = a) then failures := failures || 'taken out of the 🔒 channel, it stays in the normal one'::text; end if;
   update public.channels set paused_at = now() where id = ch;
   up := pg_temp.roster(ch, 4, u, array[u, u3], '{}', array[dev]);
   checks := checks + 1; x := pg_temp.as_user(u, format('select public.e2e_grant(%L, %L)', ch, up)); if x <> '55000 channel_paused' or exists (select 1 from public.channel_members where channel_id = ch and agent_id = a) then failures := failures || format('no bot comes into a paused one: %s', x); end if;

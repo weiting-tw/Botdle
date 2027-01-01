@@ -149,7 +149,7 @@ python3 scripts/delete-account.py <帳號編號> --delete
 
 **執行刪除前，先抄下 `rekey` 列出的頻道。** 帳號刪掉後就看不到這份清單了。
 
-剩下的管理者打開頻道時會看到提醒，但不一定很快就打開，所以要另外寫信。在 Supabase 的 SQL Editor 找他們的 email，一個頻道查一次：
+剩下的管理者打開頻道時會看到提醒，但不一定很快就打開，也可能已經收起來，所以要另外寫信。在 Supabase 的 SQL Editor 找他們的 email，一個頻道查一次：
 
 ```sql
 select u.email
@@ -162,11 +162,11 @@ where m.channel_id = '<頻道編號>' and m.permission = 'admin';
 
 信裡不要寫是誰刪了帳號：
 
-> 〈工作區〉的 #〈頻道〉有人離開了，需要換一把新的鑰匙。請打開那個頻道，按提醒上的「換一把新的」。
+> 〈工作區〉的 #〈頻道〉有人離開了，需要換一把新的鑰匙。請打開那個頻道，按提醒上的「換一把新的」。沒看到提醒的話，頻道設定的「成員」裡也有同一個按鈕。
 >
 > 換之前，大家照常可以讀和發言。離開的人已經收不到新訊息，但手上還有現在這把鑰匙，所以請盡快換。我們不會跟你要救援碼。
 
-> Someone has left #〈channel〉 in 〈workspace〉, so it needs a new key. Please open the channel and choose “Change the key” in the notice there.
+> Someone has left #〈channel〉 in 〈workspace〉, so it needs a new key. Please open the channel and choose “Change the key” in the notice there. If you don’t see the notice, the same button is in the channel settings, under Members.
 >
 > Until then everyone can still read and write as usual. The person who left no longer receives new messages, but still has the current key, so please do this soon. We will never ask for your recovery code.
 
