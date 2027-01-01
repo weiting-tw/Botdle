@@ -1,22 +1,12 @@
 // What the page does when bots join, connect, go quiet and leave, and when the
 // live connection drops: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node live.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-live-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const realNow = Date.now;
 let shift = 0; // seconds the clock was moved forward
 Date.now = () => realNow() + shift * 1000;
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", U = "u1", OLD = "a1";
 const conn = (id, agent_id, x = {}) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], paired_at: iso(9000),
@@ -26,54 +16,30 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: OLD, handle: "echo", display_name: "Echo", workspace_id: WS }],
   connectors: [conn("c1", OLD)],
-  workspace_members: [], channel_members: [{ id: "m1", kind: "agent", agent_id: OLD, channel_id: "ch1" }],
-  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], channel_briefs: [],
+  workspace_members: [], channel_members: [{ id: "m1", workspace_id: WS, kind: "agent", agent_id: OLD, channel_id: "ch1", user_id: null, permission: "task" }],
+  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], channel_briefs: [], bot_permission_blocks: [],
 };
 const reads = []; let slow = 0, hang = false, broken = false;
-function from(t) {
-  const eq = [];
-  const q = { then: async (ok, no) => {
-    reads.push(t);
-    let rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    if (t === "messages") rows.reverse();
+const db = supabase(T, {
+  read: async ({ table }) => {
+    reads.push(table);
     if (hang) await new Promise(() => {});
-    if (broken) return Promise.resolve({ data: null, error: { message: "offline" } }).then(ok, no);
+    if (broken) return { error: { message: "offline" } };
     if (slow) await wait(slow);
-    return Promise.resolve({ data: rows, error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
+  },
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+}), { channel } = db;
 // Realtime: every subscription the page makes, with its handlers.
 const subs = [];
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: (name) => { const c = { name, on: (_, f, fn) => { c.h.push([f, fn]); return c; }, h: [], subscribe: (cb) => { c.status = cb; return c; } }; subs.push(c); return c; },
-  removeChannel: (c) => { c.removed = true; },
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-let src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-// The words come from the real language files, in Chinese whatever this computer speaks.
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+db.channel = (name) => { const c = channel(name); subs.push(c); return c; };
+db.removeChannel = (c) => { c.removed = true; };
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+const app = await loadPage(db);
 
 const d = w.document;
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 const sub = () => subs.at(-1);
 // Send a database change to the page, as Realtime would.
-const push = (table, eventType, row) => { for (const [f, fn] of sub().h) if (f.table === table) fn({ eventType, new: row, old: {} }); };
+const push = (table, eventType, row) => sub().tell(table, { eventType, new: row, old: {} });
 const lines = () => [...d.querySelectorAll("#messages .notice-line")].map((n) => n.textContent);
 // Its line in the list that opens on typing @.
 const pick = (h) => {
@@ -89,16 +55,16 @@ const note = () => !d.getElementById("live-note").hidden;
 const notice = (id, event, a, channel_id = "ch1") => ({ id, channel_id, sender_kind: "system", type: "status", body: `${a.display_name}（${a.handle}）…`, hop: 0, created_at: iso(), attachments: [],
   meta: { event: `bot_${event}`, agent_id: a.id, handle: a.handle, display_name: a.display_name } });
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait();
 sub().status("SUBSCRIBED");
 await wait();
-check("listens for new bots of this workspace", sub().h.some(([f]) => f.table === "agents" && f.filter === `workspace_id=eq.${WS}`));
+check("listens for new bots of this workspace", sub().heard.some(([f]) => f.table === "agents" && f.filter === `workspace_id=eq.${WS}`));
 check("nothing is announced on opening the page", toast() === "" && !lines().length, toast());
 
 // --- a new bot, from the first row to its first check-in
 const jobs = { id: "a2", handle: "jobs", display_name: "Jobs", workspace_id: WS };
-T.agents.push(jobs); T.channel_members.push({ id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1" });
+T.agents.push(jobs); T.channel_members.push({ ...T.channel_members[0], id: "m2", agent_id: "a2" });
 push("agents", "INSERT", jobs);
 await wait();
 check("a bot made elsewhere shows up without a reload", bot("jobs")?.textContent.includes("還沒連上"), d.getElementById("bots").textContent);
@@ -152,11 +118,11 @@ hang = true; push("messages", "INSERT", {}); await wait(); hang = false;
 const pat = { id: "a6", handle: "pat", display_name: "Pat", workspace_id: WS };
 T.agents.push(pat); push("agents", "INSERT", pat); await wait();
 check("a read that hangs holds the next one", !bot("pat"));
-shift += 21; T.connectors[0].last_poll_at = iso(1); globalThis.__tick(); await wait();
+shift += 21; T.connectors[0].last_poll_at = iso(1); app.tick(); await wait();
 check("but not for ever", !!bot("pat"), d.getElementById("bots").textContent);
 
 // --- going quiet: no event comes, the page has to notice
-const quiet = async (secs) => { shift += secs; T.connectors[0].last_heartbeat_at = T.connectors[0].last_poll_at = iso(1); globalThis.__tick(); await wait(); };
+const quiet = async (secs) => { shift += secs; T.connectors[0].last_heartbeat_at = T.connectors[0].last_poll_at = iso(1); app.tick(); await wait(); };
 await quiet(400);
 check("a bot that stops goes offline by itself", bot("jobs").textContent.includes("離線") && pick("jobs").querySelector(".asleep .dot.off"), bot("jobs").textContent);
 check("the others stay online", bot("echo").textContent.includes("在線"), bot("echo").textContent);
@@ -192,7 +158,7 @@ const waiting = async (x, seenAgo) => {
 };
 T.messages.push({ id: "w1", channel_id: "ch1", sender_kind: "human", sender_user_id: U, body: "@echo ping", created_at: iso(), hop: 0 });
 T.message_state_log.push({ id: 1, message_id: "w1", channel_id: "ch1", connector_id: "c1", state: "dispatched", at: iso(), detail: { agent_id: OLD } });
-T.delivery_events.push({ id: 1, message_id: "w1", connector_id: "c1", state: "dispatched" });
+T.delivery_events.push({ id: 1, workspace_id: WS, message_id: "w1", connector_id: "c1", state: "dispatched" });
 push("messages", "INSERT", {}); await wait();
 await waiting({ version: "botdle-py/0.3.0", observed_poll_interval_seconds: 25 }, 900);
 check("connector on a computer: says to restart it, with the command", hint().includes("sh ~/.botdle/run-echo.sh") && card("echo").includes("離線"), hint());
@@ -239,30 +205,30 @@ push("messages", "INSERT", {}); await wait();
 await quiet(60);
 check("no warning while it is up", !note());
 const first = sub();
-first.status("CHANNEL_ERROR"); globalThis.__tick();
+first.status("CHANNEL_ERROR"); app.tick();
 check("a short drop shows nothing", !note());
-shift += 10; globalThis.__tick();
+shift += 10; app.tick();
 check("a longer one says so", note());
 const max = { id: "a5", handle: "max", display_name: "Max", workspace_id: WS };
 T.agents.push(max); // its event never arrives
 first.status("SUBSCRIBED"); await wait();
 check("coming back reads what was missed and clears the warning", !!bot("max") && !note(), d.getElementById("bots").textContent);
-first.status("CLOSED"); shift += 31; globalThis.__tick(); await wait();
+first.status("CLOSED"); shift += 31; app.tick(); await wait();
 check("staying down starts a new one under a new name and drops the old one", sub() !== first && sub().name !== first.name && first.removed, subs.length);
 check("the warning stays until the new one is up", note());
 const n = subs.length;
-globalThis.__tick();
+app.tick();
 check("not again on the next tick", subs.length === n);
 first.status("SUBSCRIBED");
 check("a late word from the old one is ignored", note());
 sub().status("SUBSCRIBED"); await wait();
 check("up again", !note());
-d.querySelectorAll("#channels li")[1].click(); await wait();
-check("another channel gets its own subscription", sub().h.some(([f]) => f.filter === "channel_id=eq.ch2") && d.getElementById("channel-title").textContent === "# dev" && !lines().length);
+d.querySelectorAll("#channels li")[0].click(); await wait();
+check("another channel gets its own subscription", sub().heard.some(([f]) => f.filter === "channel_id=eq.ch2") && d.getElementById("channel-title").textContent === "# dev" && !lines().length);
 
 // --- how often everything is read again
 const fullReads = () => reads.filter((r) => r === "channels").length;
-const after = async (secs) => { reads.length = 0; shift += secs; globalThis.__tick(); await wait(); };
+const after = async (secs) => { reads.length = 0; shift += secs; app.tick(); await wait(); };
 sub().status("SUBSCRIBED"); await wait();
 await after(16);
 check("live: nothing is read again after 16 seconds", reads.length === 0, reads.join());
@@ -284,14 +250,13 @@ reads.length = 0;
 hidden = false; d.dispatchEvent(new w.Event("visibilitychange"));
 await wait();
 const onReturn = fullReads();
-globalThis.__tick(); await wait(); // the next tick adds nothing
+app.tick(); await wait(); // the next tick adds nothing
 check("back to the tab: everything is read at once, and only once", onReturn === 1 && fullReads() === 1, `${onReturn} then ${fullReads()}`);
 sub().status("SUBSCRIBED"); await wait();
 const ops = { id: "ch3", name: "ops", workspace_id: WS, hop_limit: 10 };
 T.channels.push(ops);
 push("channels", "INSERT", ops); await wait();
-check("a channel made elsewhere shows without waiting", sub().h.some(([f]) => f.table === "channels" && f.filter === `workspace_id=eq.${WS}`)
+check("a channel made elsewhere shows without waiting", sub().heard.some(([f]) => f.table === "channels" && f.filter === `workspace_id=eq.${WS}`)
   && [...d.querySelectorAll("#channels li")].some((li) => li.textContent.includes("ops")), d.getElementById("channels").textContent);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

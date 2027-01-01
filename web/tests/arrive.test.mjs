@@ -2,23 +2,12 @@
 // sound; what was there already does neither. web/app.js with a mocked Supabase
 // client, and web/sound.js with a pretend sound card.
 //   cd web/tests && npm install jsdom@25 && node arrive.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
+import { checks, hub, loadPage, openWindow, part, supabase } from "./page.mjs";
 // Midday here, whatever the hour: a day must not end between two of the messages, a line with the date would come above the new one.
 const h = new Date().getUTCHours() - 12; process.env.TZ = `Etc/GMT${h < 0 ? h : `+${h}`}`; // its signs are the other way round
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-arrive-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+const w = openWindow(), { check, done } = checks();
 const d = w.document, ol = d.getElementById("messages");
 const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
 
 // --- the clock, so that a time away takes no time here
 const realNow = Date.now; let ahead = 0;
@@ -46,7 +35,7 @@ Object.defineProperty(d, "hidden", { get: () => hidden, configurable: true });
 // --- the backend
 const WS = "ws1", ME = "u1", start = realNow() - 3600e3;
 let n = 0;
-const msg = (who, body, x = {}) => ({ id: `m${++n}`, channel_id: "ch1", type: "text", body, hop: 0, attachments: [], mentioned_agent_ids: [], created_at: new Date(start + n * 400000).toISOString(),
+const msg = (who, body, x = {}) => ({ id: `m${++n}`, workspace_id: WS, channel_id: "ch1", type: "text", body, hop: 0, attachments: [], mentioned_agent_ids: [], created_at: new Date(start + n * 400000).toISOString(),
   ...(who === ME || who === "u2" ? { sender_kind: "human", sender_user_id: who } : who ? { sender_kind: "agent", sender_agent_id: who } : { sender_kind: "system", type: "status", meta: { event: "bot_joined", agent_id: "a1", handle: "coder", display_name: "Coder" } }), ...x });
 const T = {
   workspaces: [{ id: WS, name: "W", owner_id: ME }],
@@ -54,42 +43,17 @@ const T = {
   agents: ["coder", "scout"].map((h, i) => ({ id: `a${i + 1}`, handle: h, display_name: h, workspace_id: WS })),
   connectors: [1, 2].map((i) => ({ id: `k${i}`, agent_id: `a${i}`, workspace_id: WS, status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.6.2", paired_at: new Date(start).toISOString(),
     last_poll_at: new Date().toISOString(), last_heartbeat_at: new Date().toISOString(), observed_poll_interval_seconds: 3600 })),
-  channel_members: [1, 2].map((i) => ({ id: `cm${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1" })),
-  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  channel_members: [1, 2].map((i) => ({ id: `cm${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1", user_id: null, permission: "task" })),
+  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspace_members: [], message_reactions: [],
 };
 for (let i = 0; i < 12; i++) T.messages.push(msg(i % 2 ? "a1" : ME, `old ${i}`));
 T.messages.push(msg("a1", "in dev", { channel_id: "ch2" }));
-function from(t) {
-  const eq = [];
-  const q = { then: (ok, no) => {
-    const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "order", "limit", "gte", "is", "gt", "lte", "in"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { h: [], on(_, f, fn) { this.h.push([f, fn]); return this; }, subscribe(cb) { this.say = cb; return this; } }),
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "sound.js", path.join(tmp, "sound.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+const db = supabase(T, { rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME });
+await loadPage(db, { files: ["sound.js"] });
+const sub = { say: (state) => db.channels.at(-1).status(state) };
 
-const push = async (table = "messages") => { for (const [f, fn] of sub.h) if (f.table === table) fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
+const push = async (table = "messages") => { db.channels.at(-1).tell(table, { eventType: "INSERT", new: {}, old: {} }); await wait(); };
 const say = async (...m) => { moves = []; sounds = 0; T.messages.push(...m); await push(); };
 const li = (id) => [...ol.children].find((x) => x.dataset.id === id);
 const inRow = (id) => moves.filter((m) => m.node !== li(id) && li(id)?.contains(m.node));
@@ -98,7 +62,7 @@ const still = (what) => check(what, !moves.length && !sounds, `${moves.length} m
 const settled = () => wait(650);
 
 // --- what was there already
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait();
 check("the channel is open", ol.children.length > 12, ol.children.length);
 still("opening a channel: nothing moves, no sound");
@@ -203,7 +167,7 @@ class Card {
   createBufferSource() { return { connect() {}, start() { started++; } }; }
 }
 globalThis.AudioContext = Card;
-const { notes } = await import(path.join(tmp, "sound.js"));
+const { notes } = await part("sound.js");
 const out = notes(48000), peak = out.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
 check("short, under a third of a second", out.length / 48000 <= 0.33, out.length / 48000);
 check("quiet: its loudest point is 0.11 of full (-19 dB)", Math.abs(peak - 0.11) < 0.001, peak);
@@ -230,6 +194,4 @@ check("switched on: you hear it at once", started === 3 && localStorage.getItem(
 state = "suspended"; later += 5500; ring(); await wait(5);
 check("the phone stopped it meanwhile: it starts again", started === 4, started);
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

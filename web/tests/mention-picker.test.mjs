@@ -1,25 +1,14 @@
 // The list that opens on typing @ in the message box: web/app.js with a mocked
 // Supabase client.
 //   cd web/tests && npm install jsdom@25 && node mention-picker.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-mention-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 // A phone 390 wide: it has the @ button.
 globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("hover: none") || across >= Number(/min-width: (\d+)px/.exec(q)?.[1]), addEventListener() {} });
 let across = 390;
 const wide = (px) => { across = px; w.dispatchEvent(new w.Event("resize")); };
 w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
-w.HTMLElement.prototype.scrollIntoView = () => {};
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", U = "u1";
 const EVIL = `<img src=x onerror="boom()">`;
@@ -30,43 +19,20 @@ const T = {
   agents: [["a1", "muse", "Muse"], ["a2", "orca", "小虎鯨"], ["a3", "boss", "Boss", { human_only: true }], ["a4", "away", "Away"], ["a5", "or-2", EVIL]]
     .map(([id, handle, display_name, x]) => ({ id, handle, display_name, workspace_id: WS, ...x })),
   connectors: ["a2", "a3", "a5"].map(online),
-  channel_members: [["a1", "ch1"], ["a2", "ch1"], ["a3", "ch1"], ["a5", "ch1"], ["a2", "ch2"]].map(([agent_id, channel_id], i) => ({ id: `m${i}`, kind: "agent", agent_id, channel_id })),
-  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  channel_members: [["a1", "ch1"], ["a2", "ch1"], ["a3", "ch1"], ["a5", "ch1"], ["a2", "ch2"]].map(([agent_id, channel_id], i) => ({ id: `m${i}`, kind: "agent", agent_id, channel_id, user_id: null, permission: "task" })),
+  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspace_members: [], workspaces: [],
 };
 const inserts = [];
-function from(t) {
-  const test = [], q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t]).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
-  for (const k of ["select", "neq", "gte", "is", "gt", "lte", "order", "limit"]) q[k] = () => q;
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
-  q.insert = (row) => { inserts.push(row); q.then = (ok, no) => Promise.resolve({ data: null, error: null }).then(ok, no); return q; };
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+const db = supabase(T, {
+  read: ({ table }) => table === "agents" ? { data: structuredClone(T.agents) } : null, // in the order they stand above, not by handle
+  write: ({ row }) => { inserts.push(row); },
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+await loadPage(db);
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
 const $ = (id) => w.document.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const box = $("body"), list = $("mention-list");
 if (!list) { console.log("FAIL there is a list to pick from"); process.exit(1); }
 // "|" is where the caret is.
@@ -255,7 +221,7 @@ check("no bot: no list, and no button", list.hidden && at.hidden);
 
 // ---- any handle there can be ----
 const odd = ["list", "row", "row-list", "all-note"].map((handle, i) => ({ id: `o${i}`, handle, display_name: `Odd ${i}`, workspace_id: WS }));
-T.agents.push(...odd); T.channel_members.push(...odd.map((a) => ({ id: `mo${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch3" })));
+T.agents.push(...odd); T.channel_members.push(...odd.map((a) => ({ id: `mo${a.id}`, kind: "agent", agent_id: a.id, channel_id: "ch3", user_id: null, permission: "task" })));
 type(""); w.dispatchEvent(new w.Event("online")); await wait(600); type("@");
 check("a bot called list, or anything else, is in the list as the others are", shown() === "all,list,row,row-list,all-note" && !list.hidden, shown());
 const ids = [...w.document.querySelectorAll("[id]")].map((n) => n.id), twice = ids.filter((x, i) => ids.indexOf(x) !== i);
@@ -264,5 +230,4 @@ key("ArrowDown");
 check("the box points at its row", w.document.getElementById(box.getAttribute("aria-activedescendant")) === options()[1] && picked() === "list", box.getAttribute("aria-activedescendant"));
 key("Enter"); check("and it is picked", now() === "@list |", now());
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
