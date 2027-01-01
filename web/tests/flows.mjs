@@ -759,7 +759,7 @@ async function threads(b) {
   const bubble = (text) => said(text).locator(":scope > .text"), active = () => page.evaluate(() => document.activeElement?.id ?? "");
   const openedOn = (text, id) => until(async () => await pane.isVisible() && await under(text).count() === 1 && page.url() === `${home}#c=${f.general}&t=${id}`, 15000);
   const shut = async () => { await press($("#thread-close")); await closed(); };
-  const stays = async () => { await page.waitForTimeout(600); return await pane.isHidden() && !page.url().includes("&t="); }; // longer than the page waits before it opens one
+  const stays = async () => { await page.waitForTimeout(600); return await pane.isHidden() && !page.url().includes("&t="); }; // one that opened late would be here by then
   const draft = word("kept ");
   await write(draft, "#");
   if (touch) await $("#body").blur();
@@ -793,13 +793,13 @@ async function threads(b) {
     const picked = () => page.evaluate(() => getSelection().toString().trim());
     let w = await at("wonderful");
     await page.mouse.dblclick(w.x + w.width / 2, w.y);
-    check(`${say}: two presses select the word, and open nothing`, await stays() && await picked() === "wonderful", await picked());
-    await page.mouse.click(w.x + w.width / 2, w.y);
-    check(`${say}: the press that puts the selection away opens nothing`, await stays() && await picked() === "", await picked());
+    check(`${say}: two presses open its thread, and select the word they were on`, await pane.isVisible() && await picked() === "wonderful", await picked());
+    await shut();
     w = await at("wonderful");
     await page.mouse.move(w.x, w.y); await page.mouse.down(); await page.mouse.move(w.x + w.width, w.y, { steps: 5 }); await page.mouse.up();
-    check(`${say}: nor does a drag over its words`, await stays() && await picked() !== "", await picked());
-    await page.evaluate(() => getSelection().removeAllRanges());
+    check(`${say}: a drag over its words opens nothing`, await stays() && await picked() !== "", await picked());
+    await page.mouse.click(w.x + w.width / 2, w.y);
+    check(`${say}: nor does the press that puts the selection away`, await stays() && await picked() === "", await picked());
 
     const looks = (what) => what.evaluate((x) => [getComputedStyle(x).backgroundColor, getComputedStyle(x).cursor]);
     const hovered = async (what) => {
@@ -903,7 +903,8 @@ async function threads(b) {
         if (!like) { off.push(`${x.id}: nothing like it`); continue; }
         if (like.hidden !== x.hidden || [x, like].some((y) => y.matches(":focus-within"))) continue; // the one written in has its ring
         const a = getComputedStyle(like), c = getComputedStyle(x);
-        for (const k of looks) if (a[k] !== c[k]) off.push(`${x.id} ${k}: ${a[k]} / ${c[k]}`);
+        const apart = (k) => k === "backgroundColor" && x.dataset.part === "reply-to"; // on the ground of a thread it needs another one
+        for (const k of looks) if (apart(k) ? c[k] === getComputedStyle(document.getElementById("thread")).backgroundColor : a[k] !== c[k]) off.push(`${x.id} ${k}: ${a[k]} / ${c[k]}`);
       }
       return off;
     });

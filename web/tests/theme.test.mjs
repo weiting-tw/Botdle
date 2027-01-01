@@ -60,13 +60,14 @@ const PAGE = [
   ...pairs(TEXT, [...GROUNDS, "--bubble", "--chip", "--quote", "--quote-hover"], "--muted"),
   ...pairs(TEXT, [...GROUNDS, "--accent-soft", "--bubble"], "--accent-text"),
   ...pairs(TEXT, ["--accent", "--accent-press", "--ok", "--bad"], "--on-accent"),
+  ...pairs(TEXT, ["--thread", "--thread-bubble"], "--text", "--muted", "--accent-text"), // a thread has a ground of its own
   ...pairs(TEXT, [...GROUNDS], "--ok", "--bad", "--warn"),
   ["--ok", "--ok-soft", TEXT], ["--warn", "--warn-soft", TEXT], ["--bad", "--bad-soft", TEXT], ["--e2e", "--e2e-soft", TEXT], ["--e2e", "--paper", TEXT],
   ["--disabled-text", "--disabled-bg", TEXT], ["--text", "--mark", TEXT], ["--text", "--tab", TEXT], ["--accent-text", "--tab", TEXT],
   ["--banner-text", "--banner-bg", TEXT], ["--banner-btn-text", "--banner-btn-bg", TEXT],
   ["--on-ink", "--ink", TEXT], ["--on-ink-2", "--ink", TEXT], ["--on-ink", "--ink-2", TEXT],
   ...["", "-pdf", "-office", "-text", "-audio", "-media"].map((k) => ["--on-file", `--file${k}`, TEXT]),
-  ...pairs(SHAPE, [...GROUNDS, "--accent-soft"], "--edge"),
+  ...pairs(SHAPE, [...GROUNDS, "--accent-soft", "--thread"], "--edge"),
   ...pairs(SHAPE, GROUNDS, "--accent", "--ok", "--idle", "--bad", "--e2e", "--face-asleep"),
   ["--busy", "--paper", SHAPE], // the ring around a dot is always --paper
   ["--on-busy", "--busy", SHAPE],
@@ -94,7 +95,7 @@ for (const mode of MODES) for (const theme of THEMES) {
   }
   // A bot's colour is fixed. Its eyes stand out from its head, and the head or the eyes from the ground.
   const of = page(mode, theme, ""), blind = [];
-  for (const [ground, inside] of [["--paper", ""], ["--mist", ""], ["--paper", ".sheet"], ["--bg-sidebar", "#sidebar"], ["--sidebar-hover", "#sidebar"]]) {
+  for (const [ground, inside] of [["--paper", ""], ["--mist", ""], ["--thread", ""], ["--paper", ".sheet"], ["--bg-sidebar", "#sidebar"], ["--sidebar-hover", "#sidebar"]]) {
     const under = page(mode, theme, inside)(ground);
     for (let i = 0; i < 8; i++) {
       const head = of(`--face-${i}`), eyes = of(i === 4 ? "--face-dark" : "--face-light");

@@ -122,7 +122,7 @@ async function page({ before = () => {}, hash = "", wide = true, touch = false, 
     .replace("setInterval(tick, 5000)", "0")
     // Its own page to the end: a read that ends late would otherwise be drawn into the page of the next test.
     .replace(/^/, "const { document, window, location, history } = globalThis;\n")
-    + "\nexport { S, panes, openChannel, openThread, goTo, goToNews, redraw, tick, readNow, DRAFTS };");
+    + "\nexport { S, panes, openChannel, openThread, goTo, goToNews, redraw, tick, readNow, openAgain, DRAFTS, threadNews, goToChannel };");
   for (const [k, v] of Object.entries({ "botdle.lang": "en", [`botdle.guide.${U}`]: "off", ...local })) w.localStorage.setItem(k, v);
   for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, typeof v === "function" ? v(D) : v);
   const app = await import(path.join(tmp, "app.mjs")), { S, panes } = app;
@@ -209,10 +209,10 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
       if (open) { P.$("thread-close").click(); w.document.activeElement?.blur(); }
       check(`${what}: no thread opens${wide ? "" : " (phone)"}`, !open, open);
     };
-    return Object.assign(P, { text, down, up, press, pick, none, later, not });
+    return Object.assign(P, { at, text, down, up, press, pick, none, later, not });
   };
   for (const wide of [true, false]) {
-    const P = await make(wide), { D, $, w, fire, text, down, up, press, pick, none, later, not } = P, on = wide ? "" : " (phone)", doc = w.document;
+    const P = await make(wide), { D, $, w, fire, at, text, down, up, press, pick, none, later, not } = P, on = wide ? "" : " (phone)", doc = w.document;
     check(`a message is no button itself${on}`, P.li(D.other).matches(".opens") && !P.li(D.other).matches("[role], [tabindex]") && !text(D.other).matches("[role], [tabindex], [title], [aria-label]"), P.li(D.other).outerHTML);
 
     await until(() => P.li(D.rich).querySelector(".attachments img"));
@@ -229,19 +229,14 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
     await not("words selected in code, to copy them", () => { down(code()); pick(code()); up(code()); });
     await not("words selected with a drag", () => { down(text(D.other)); pick(text(D.other)); up(text(D.other), { clientX: 104 }); });
     await not("a press that only puts a selection away", () => { pick(text(D.other)); down(text(D.other)); none(); up(text(D.other)); });
-    await not("selected just after the press, as with a key", () => { press(text(D.other)); pick(text(D.other)); });
     await not("a drag that selects nothing", () => { down(text(D.other)); up(text(D.other), { clientX: 130 }); });
     await not("pressed on one, let go on another", () => { down(text(D.other)); up(text(D.root)); });
     await not("pressed on a link, let go beside it", () => { down(link()); up(text(D.rich)); });
-    await not("two presses, to select a word", async () => { press(text(D.other)); await wait(150); down(text(D.other)); pick(text(D.other)); up(text(D.other), { detail: 2 }); none(); });
+    for (const [what, act] of [["the wheel", () => fire(text(D.other), "wheel")], ["a key", () => fire(doc.body, "keydown", { key: "a" })], ["words selected without a drag", () => pick(text(D.other))]]) await not(`${what} while it is down`, () => { down(text(D.other)); act(); up(text(D.other)); });
     await not("the second of two that says so", () => press(text(D.other), { detail: 2 }));
     for (const key of ["shiftKey", "ctrlKey", "metaKey", "altKey"]) await not(`with ${key}`, () => press(text(D.other), { [key]: true }));
     await not("a second finger", () => { down(text(D.other), { isPrimary: false }); up(text(D.other)); });
-    await not("a message that is gone by then", () => { press(text(D.other)); P.S.messages = P.S.messages.filter((m) => m.id !== D.other.id); P.redraw(); }, async () => { await P.openChannel(TWO); await P.openChannel(ONE); await wait(100); });
-    await not("the wheel right after it", () => { press(text(D.other)); fire(text(D.other), "wheel"); });
-    await not("their words come in without a key right after it", () => { press(text(D.other)); P.type($("body"), "spoken"); }, () => P.type($("body"), ""));
     await not("beside the words, at the name and the time", () => { for (const n of [P.li(D.other), P.li(D.other).querySelector(".msg-head")]) press(n); });
-    await not("they type right after it", () => { press(text(D.other)); fire(doc.body, "keydown", { key: "a" }); });
     await not("a scroll, where the browser takes the finger over", () => { down(text(D.other)); fire(text(D.other), "pointercancel"); up(text(D.other)); });
     await not("the menu of a held finger", () => { down(text(D.other)); fire(text(D.other), "contextmenu"); up(text(D.other)); });
     await not("the menu of a message is open", () => { P.li(D.root).querySelector(".more-btn").click(); if ($("msg-menu").hidden) throw new Error("no menu"); press(text(D.other)); });
@@ -263,11 +258,17 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
       check("a mouse may be held down longer than a finger", P.pane()?.thread === D.other.id);
       $("thread-close").click(); await wait(100);
     }
+    if (!wide) await not("a finger held down, on a phone that is busy", async () => { down(text(D.other)); await wait(600); fire(text(D.other), "pointerup", at); up(text(D.other)); });
+    down(text(D.other)); fire(text(D.other), "pointerup", at); await wait(600); up(text(D.other));
+    check(`a short press opens it, also when a busy phone tells of it late${on}`, P.pane()?.thread === D.other.id, P.pane()?.thread);
+    $("thread-close").click(); await wait(100);
     P.type($("body"), "half a thought"); $("body").blur();
-    press(text(D.other)); await until(() => P.pane());
+    press(text(D.other));
+    check(`a press opens it at once, not after a wait${on}`, P.pane()?.thread === D.other.id && !$("thread").hidden && doc.activeElement === (wide ? P.box("body") : $("thread-title")), P.pane()?.thread);
     check(`a press on its words opens the thread of a message${on}`, P.pane()?.thread === D.other.id && !$("thread").hidden && w.location.hash === `#c=${ONE}&t=${D.other.id}`, w.location.hash);
     check(`the keyboard goes ${wide ? "to its box" : "to its title: no keyboard comes up"}`, doc.activeElement === (wide ? P.box("body") : $("thread-title")), doc.activeElement?.outerHTML.slice(0, 80));
     check(`the text for the channel is still there${on}`, $("body").value === "half a thought" && P.box("body").value === "", [$("body").value, P.box("body").value]);
+    await until(() => !P.pane().$("messages").querySelector(".wait")); await wait(50); // it is read
     const mine = P.pane(), asked = D.asked.length, inside = mine.$("messages").querySelector(".msg");
     check(`its messages are not to be pressed${on}`, inside && !inside.matches(".opens"), inside?.className);
     press(inside.querySelector(".text")); await later();
@@ -313,6 +314,84 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
     await plain("one without answers in an archived channel", li(D.dead));
   }
 }
+{ // The open one is marked in the channel for a screen reader as well, and only that one.
+  const P = await page(), { D, $ } = P, marked = () => [...$("messages").querySelectorAll("[aria-current]")].map((li) => `${li.dataset.id} ${li.getAttribute("aria-current")}`).join();
+  const none = marked(); await P.open(D.root); const one = marked(), inside = P.pane().$("messages").querySelector("[aria-current]");
+  await P.open(D.other); const next = marked(); $("thread-close").click(); await wait(100);
+  check("the message whose thread is open is the current one, until another opens or it closes", none === "" && one === `${D.root.id} true` && !inside && next === `${D.other.id} true` && marked() === "", [none, one, next, marked()]);
+}
+{ // A browser that can't tell words apart, but knows where the press was.
+  const { Segmenter } = Intl; delete Intl.Segmenter;
+  try {
+    const P = await page(), text = P.li(P.D.other).querySelector(".text"), at = { pointerType: "mouse", button: 0, isPrimary: true, clientX: 100, clientY: 100 };
+    globalThis.NodeFilter = P.w.NodeFilter; const words = P.w.document.createTreeWalker(text, 4).nextNode(); P.w.document.caretPositionFromPoint = () => ({ offsetNode: words, offset: 1 });
+    const wrong = []; P.w.addEventListener("error", (e) => { e.preventDefault(); wrong.push(e.message); });
+    P.fire(text, "pointerdown", at); P.fire(text, "click", { ...at, detail: 1 }); await wait(100);
+    check("without Intl.Segmenter a press still opens the thread", P.pane()?.thread === P.D.other.id && !wrong.length, [P.pane()?.thread, wrong]);
+  } finally { delete globalThis.NodeFilter; Object.defineProperty(Intl, "Segmenter", { configurable: true, writable: true, value: Segmenter }); }
+}
+{ // The second press of two finds the thread there: it is for the first, and presses nothing.
+  for (const wide of [true, false]) {
+    const P = await page({ wide, touch: !wide }), { D, $, fire } = P, on = wide ? "" : " (phone)", at = { pointerType: wide ? "mouse" : "touch", button: 0, isPrimary: true, clientX: 100, clientY: 100 };
+    const open = () => { const n = P.li(D.other).querySelector(".text"); fire(n, "pointerdown", at); fire(n, "click", { ...at, detail: 1 }); }, there = () => P.pane()?.thread === D.other.id;
+    const again = (more) => { const how = { ...at, detail: wide ? 2 : 1, ...more }; fire($("thread-close"), "pointerdown", how); fire($("thread-close"), "mousedown", how); fire($("thread-close"), "click", how); };
+    open(); again();
+    check(`the second of two presses does not close it${on}`, there());
+    if (wide) { again({ detail: 1 }); await wait(50); check("a press of its own does", !P.pane()); }
+    else {
+      again({ clientX: 20, clientY: 20 }); await wait(50); check("a press elsewhere right after it does (phone)", !P.pane());
+      open(); await wait(450); again(); await wait(50); check("and so does a later one (phone)", !P.pane());
+      open(); fire($("thread-close"), "pointerdown", at); await wait(450); fire($("thread-close"), "click", { ...at, detail: 1 });
+      check("a second that a busy phone tells of late does not", there()); $("thread-close").click(); await wait(50);
+      { const n = P.li(D.other).querySelector(".text"); fire(n, "pointerdown", at); fire(n, "pointerup", at); await wait(450); fire(n, "click", { ...at, detail: 1 }); }
+      again(); await wait(50); check("one long after the first does, though a busy phone told of that late", !P.pane());
+    }
+    open(); fire($("thread-close"), "click", { detail: 0, ...(!wide && { clientX: 0, clientY: 0 }) }); await wait(50);
+    check(`a key right after it does too${on}`, !P.pane());
+  }
+}
+{ // What the channel has of it is there from the start: its message, and under that what is still to come.
+  const P = await page({ before: (D) => {
+    D.T.message_reactions.push({ message_id: D.root.id, channel_id: ONE, emoji: "👍", user_id: "u2", agent_id: null, created_at: D.root.created_at });
+    const before = D.say(ONE, 5, "what it answers", D.mine); D.T.messages.unshift(before); Object.assign(D.root, { reply_to_id: before.id, mentioned_agent_ids: ["a1"] });
+    D.T.message_state_log.push({ id: 1, message_id: D.root.id, channel_id: ONE, connector_id: "k1", state: "processing", detail: { agent_id: "a1" }, at: D.root.created_at });
+  } }), { D } = P, consoleError = console.error;
+  const rows = () => [...P.pane().$("messages").children].filter((li) => !li.matches(".day")).map((li) => li.dataset.id ?? li.className);
+  await until(() => P.li(D.root).textContent.includes("👍"));
+  D.fail = (a) => (String(a.by.thread_root_id).startsWith("eq") ? { message: "no" } : null); console.error = () => {};
+  const opening = P.openThread(D.root.id), first = rows(), said = P.thread();
+  check("its message is there before the replies are read, and the wait under it", first.length === 2 && first[0] === D.root.id && /^wait\b/.test(first[1]) && said.includes("the first question"), first);
+  check("with what people said to it, what it answers, and what a bot does with it", said.includes("👍") && said.includes("what it answers") && said.includes("@echo working on it"), said);
+  await opening; await wait(50);
+  check("the replies can't be read: it says so under the message", rows().join() === `${D.root.id},empty`, rows());
+  D.fail = () => null; console.error = consoleError; await P.readNow(); await wait(100);
+  check("and then they are there, the message once", P.pane().$("messages").querySelectorAll(`[data-id="${D.root.id}"]`).length === 1 && P.thread().includes("answer two") && !P.pane().$("messages").querySelector(".wait, .empty"), rows());
+  P.$("thread-close").click(); await wait(50); const before = D.T.messages[0], { S } = P;
+  S.messages = S.messages.filter((m) => m !== before && m.id !== before.id); S.quoted = new Map([[before.id, before]]); // from before what the channel has read
+  const again = P.openThread(D.root.id); check("also what it answers from longer ago", P.thread().includes("what it answers"), P.thread()); await again;
+  S.shown = null; S.sig = ""; P.redraw(); check("a channel still to be read has the wait above all of it", /^wait\b/.test(P.$("messages").firstChild.className) && P.$("messages").children.length > 2, P.$("messages").firstChild.outerHTML);
+}
+{ // It comes in from the side when they open it. Not when it only changes, nor when it comes with the page or a link.
+  const moving = async (options, calm = false) => {
+    const P = await page(options), played = P.played = [], usual = globalThis.matchMedia;
+    globalThis.matchMedia = P.w.matchMedia = (q) => (q.includes("reduced-motion") ? { matches: calm, addEventListener() {}, addListener() {} } : usual(q));
+    P.w.HTMLElement.prototype.animate = function (frames, how) { if (this.id === "thread") played.push({ frames, how, focus: P.w.document.activeElement?.id }); return { finished: Promise.resolve(), cancel() {} }; };
+    return P;
+  };
+  let P = await moving({}), { D, $, played } = P;
+  const opening = P.openThread(D.other.id);
+  check("it comes in at once, for a moment, and only moves and fades", played.length === 1 && played[0].how.duration >= 150 && played[0].how.duration <= 200 && !played[0].how.delay && played[0].frames.every((f) => Object.keys(f).sort().join() === "opacity,transform"), played);
+  check("the keyboard does not wait for it", P.w.document.activeElement === P.box("body"), P.w.document.activeElement?.id);
+  await opening; await P.openThread(D.root.id); await wait(50);
+  check("another thread in its place does not", P.pane()?.thread === D.root.id && played.length === 1, played.length);
+  $("thread-close").click(); check("it closes at once", $("thread").hidden && played.length === 1); await wait(50);
+  await P.goTo(structuredClone(D.T.messages.find((m) => m.body === "answer one"))); await wait(50);
+  check("nor one that a link or a search opens", P.pane()?.thread === D.root.id && played.length === 1, played.length);
+  P = await moving({}, true); await P.openThread(P.D.other.id);
+  check("nor any where people want less motion", P.pane()?.thread === P.D.other.id && !P.played.length, P.played);
+  P = await moving({ hash: `c=${TWO}` }); P.w.location.hash = `#c=${ONE}&t=${P.D.root.id}`; await until(() => P.pane()?.thread === P.D.root.id);
+  check("nor one from the address", P.pane()?.thread === P.D.root.id && !P.played.length, P.played);
+}
 
 // ---------------------------------------------------------------------------
 // where there are none
@@ -338,6 +417,89 @@ const leaks = (P) => P.D.T.messages.filter((m) => m.thread_root_id && P.channel(
 }
 
 // ---------------------------------------------------------------------------
+// what is told of an answer that comes in a closed thread
+// ---------------------------------------------------------------------------
+{ // It is read, or looked up whom it calls, and that fails for a moment.
+  const real = [globalThis.setTimeout, globalThis.clearTimeout], down = { code: "57014", message: "canceling statement due to statement timeout" };
+  let held = []; // what waits 15 seconds: here until later()
+  globalThis.setTimeout = (f, ms, ...x) => { if (ms !== 15000) return real[0](f, ms, ...x); const one = { f }; held.push(one); return one; };
+  globalThis.clearTimeout = (one) => { if (held.includes(one)) held = held.filter((x) => x !== one); else real[1](one); };
+  const later = async () => { const now = held; held = []; for (const { f } of now) f(); await wait(400); };
+  const start = async () => {
+    held = [];
+    const P = await page(), { D, w } = P, threads = D.rpc.channel_threads, call = (n, root = D.root, body = `come here ${n}`) => D.say(ONE, 80 + n, body, { thread_root_id: root.id, mentioned_people: [{ id: U }] });
+    let told = 0; w.addEventListener("botdle:message", () => { told++; });
+    return Object.assign(P, { call, told: () => told, said: () => P.$("arrived").textContent, up: () => { D.rpc.channel_threads = threads; D.fail = () => null; },
+      rows: () => { D.rpc.channel_threads = () => ({ data: null, error: down }); }, whom: () => { D.fail = (a) => a.table === "messages" && a.select === "thread_root_id" ? down : null; } });
+  };
+  console.error = () => {};
+  for (const [what, how] of [["its thread can't be read", "rows"], ["whom it calls can't be looked up", "whom"]]) {
+    const P = await start(); P[how](); await P.arrive(P.call(1));
+    const reads = P.D.rpcs.length; await wait(600);
+    check(`${what}: nothing is told, and it is not asked over and over`, !P.told() && !P.said() && P.D.rpcs.length === reads && held.length === 1, [P.told(), P.said(), P.D.rpcs.length - reads, held.length]);
+    await later(); await P.arrive(P.call(2));
+    check(`${what}, again and again: one try waits, not one for each`, !P.told() && held.length === 1, [P.told(), held.length]);
+    P.up(); await later();
+    check(`${what}, until it can: told once`, P.told() === 1 && P.said() === "New reply in a thread" && P.row(P.D.root).textContent.includes("4 replies"), [P.told(), P.said(), P.row(P.D.root)?.textContent]);
+    await later(); await P.readNow(); await wait(300);
+    check(`${what}: and never again`, P.told() === 1 && !held.length, [P.told(), held.length]);
+  }
+  { // The next answer comes before the 15 seconds are over.
+    const P = await start(); P.whom(); await P.arrive(P.call(1)); P.up(); await P.arrive(P.D.say(ONE, 82, "to nobody", { thread_root_id: P.D.other.id, sender_kind: "human", sender_user_id: U, sender_agent_id: null }));
+    const at = P.told(), asked = P.D.rpcs.length; await later();
+    check("what comes next brings the one that waited, and then nothing is left to try", at === 1 && P.told() === 1 && P.D.rpcs.length === asked, [at, P.told(), P.D.rpcs.length - asked]);
+  }
+  const quiet = async (what, meanwhile, ok = () => true) => {
+    const P = await start(); P.whom(); await P.arrive(P.call(1)); P.up(); const waits = held.length;
+    await meanwhile(P); const asked = P.D.rpcs.length; await later();
+    check(`${what}: nothing is told of it later`, waits === 1 && !P.told() && ok(P, asked), [waits, P.told(), P.D.rpcs.slice(asked)]);
+  };
+  await quiet("another channel was opened", (P) => P.openChannel(TWO));
+  await quiet("another channel, and back", async (P) => { await P.openChannel(TWO); await wait(50); await P.openChannel(ONE); await wait(100); });
+  await quiet("its thread is open", async (P) => { await P.open(P.D.root); await wait(100); });
+  await quiet("its thread was read and closed, and the database could not be told", async (P) => { P.D.rpc.thread_seen = () => ({ data: null, error: down }); await P.open(P.D.root); await wait(100); P.$("thread-close").click(); await wait(100); });
+  await quiet("read on another device", (P) => { P.D.reads.set(P.D.root.id, P.D.T.messages.at(-1).created_at); });
+  await quiet("the thread was deleted", (P) => { P.D.T.messages = P.D.T.messages.filter((m) => m.id !== P.D.root.id && m.thread_root_id !== P.D.root.id); });
+  await quiet("signed out", (P) => { P.S.session = null; }, (P, asked) => P.D.rpcs.length === asked);
+  { // The open one can't be read, and with it comes one for a closed thread.
+    const P = await start(), { D } = P; await P.open(D.other); await wait(100);
+    let fails = 1; D.fail = (a) => a.table === "messages" && a.by.thread_root_id === `eq ${D.other.id}` && fails-- > 0 ? down : null;
+    const both = [P.call(1, D.other, "for the open one"), P.call(2)]; D.T.messages.push(both[0]);
+    for (const [t, cb] of [...D.subs]) if (t === "messages") cb({ eventType: "INSERT", new: structuredClone(both[0]) });
+    await P.arrive(both[1]); await wait(300);
+    const first = P.told(), there = P.thread(); P.$("thread-close").click(); await wait(100); await later();
+    check("the open one can't be read: read again at once and told, and the closed one after it, each once", fails < 0 && there.includes("for the open one") && first === 1 && P.told() === 2, [fails, first, P.told(), there]);
+  }
+  { // The open one is read and told of while nobody looks; only the row of the closed one, for an answer of their own, fails.
+    const P = await start(), { D, w } = P; await P.open(D.other); await wait(100);
+    Object.defineProperty(w.document, "hidden", { configurable: true, value: true }); P.rows();
+    const both = [P.call(1, D.other), P.call(2, D.root)].map((m, i) => i ? { ...m, ...D.mine } : m); D.T.messages.push(both[0]);
+    for (const [t, cb] of [...D.subs]) if (t === "messages") cb({ eventType: "INSERT", new: structuredClone(both[0]) });
+    await P.arrive(both[1]); P.up(); const first = P.told(), waits = held.length;
+    P.$("thread-close").click(); await wait(100); await later();
+    check("what the open one told of itself is not told again when it is closed", first === 1 && waits === 1 && P.told() === 1, [first, waits, P.told()]);
+  }
+  { // It fails when they have just signed out.
+    const P = await start(); let fail; P.D.rpc.channel_threads = () => new Promise((go) => { fail = () => go({ data: null, error: down }); });
+    await P.arrive(P.call(1)); P.S.session = null; const from = P.D.rpcs.length; fail?.(); await wait(400);
+    check("signed out while it was read: nothing is tried again", fail && !held.length && P.D.rpcs.length === from, [held.length, P.D.rpcs.length - from]);
+  }
+  console.error = consoleError; [globalThis.setTimeout, globalThis.clearTimeout] = real;
+}
+{ // How far an answer is with a bot comes after it, and may take minutes.
+  const P = await page(), { D, threadNews } = P, tell = async (table, row) => { for (const [t, cb] of [...D.subs]) if (t === table) cb({ eventType: "INSERT", new: { channel_id: ONE, ...row } }); await wait(400); };
+  const reads = () => D.asked.filter((a) => a.table === "channel_members").length, answers = Array.from({ length: 260 }, (_, i) => D.say(ONE, 80 + i / 10, `ask ${i}`, { thread_root_id: D.root.id }));
+  D.T.messages.push(...answers); for (const m of answers) for (const [t, cb] of [...D.subs]) if (t === "messages") cb({ eventType: "INSERT", new: structuredClone(m) });
+  await wait(400);
+  check("which thread an answer is in: known of the last 200, however many come", threadNews.in.size === 200 && threadNews.in.has(answers[60].id) && !threadNews.in.has(answers[59].id), threadNews.in.size);
+  let from = reads();
+  for (const m of [answers[60], answers[259]]) { await tell("delivery_events", { id: `d-${m.id}`, message_id: m.id, connector_id: "c1", state: "dispatched", attempt: 1 }); await tell("message_state_log", { id: 1, message_id: m.id, state: "delivered", at: new Date().toISOString() }); }
+  check("what a bot does with one of these reads nothing again", reads() === from, reads() - from);
+  await tell("delivery_events", { id: "d-old", message_id: answers[59].id, connector_id: "c1", state: "dispatched", attempt: 1 });
+  check("with one from before: everything is read once, and nothing of it stands in the channel", reads() === from + 1 && !leaks(P).length, [reads() - from, leaks(P).slice(0, 3)]);
+}
+
+// ---------------------------------------------------------------------------
 // writing in one
 // ---------------------------------------------------------------------------
 let left;
@@ -345,7 +507,7 @@ let left;
   const P = await page(), { D, S, $ } = P;
   P.type($("body"), "for all");
   await P.open(D.root);
-  check("the box of the channel keeps its words", $("body").value === "for all" && P.box("body").value === "" && P.box("body").placeholder === "Reply in thread", P.box("body").placeholder);
+  check("the box of the channel keeps its words", $("body").value === "for all" && P.box("body").value === "" && P.box("body").placeholder === "@ a bot to ask", P.box("body").placeholder);
   P.type(P.box("body"), "for the thread"); P.fire(P.box("composer"), "submit"); await wait(100);
   check("an answer is sent to the thread, and calls no bot by itself", D.inserts.length === 1 && D.inserts[0].thread_root_id === D.root.id && D.inserts[0].channel_id === ONE && !D.inserts[0].reply_to_id && !(D.inserts[0].mentioned_agent_ids ?? []).length, D.inserts);
   await until(() => P.thread().includes("for the thread") && !P.box("messages").querySelector(".out"));
@@ -389,6 +551,26 @@ let left;
   check("and what it was still sending goes to its channel", D.inserts.length === 1 && D.inserts[0].idempotency_key === key && D.inserts[0].channel_id === ONE && !D.inserts[0].thread_root_id, D.inserts);
   await P.open(D.root); const inside = P.box("body").value; await P.openChannel(TWO); await wait(50);
   check("of the other channel too, and none of it in a thread", inside === "" && $("body").value === "there too", [inside, $("body").value]);
+}
+
+{ // In a thread only an @ wakes a bot: the box says so, where there is a bot that could be woken.
+  const P = await page(), { D, S, $ } = P, [ch] = D.T.channels, joined = D.T.channel_members.filter((m) => m.channel_id === ONE);
+  await P.open(D.root);
+  const says = () => P.box("body").placeholder, label = () => P.box("body").getAttribute("aria-label");
+  const becomes = async (want) => { S.refreshedAt = 0; await P.tick(); return until(() => says() === want); };
+  check("the box of a thread says that a bot wants an @", says() === "@ a bot to ask", says());
+  check("its name for a screen reader stays, and so does the box of the channel", label() === "Reply in thread" && $("body").placeholder === "Message, or @ anyone", [label(), $("body").placeholder]);
+  D.T.channel_members = D.T.channel_members.filter((m) => !joined.includes(m));
+  check("the last bot leaves: nothing about @", await becomes("Reply in thread"), says());
+  D.T.channel_members.push(joined[0]);
+  check("a bot comes in: it says it again", await becomes("@ a bot to ask"), says());
+  ch.paused_at = new Date().toISOString();
+  check("the bots of the channel are paused, so an @ gets no answer: it is not said", await becomes("Reply in thread"), says());
+  ch.paused_at = null;
+  check("and it is when they go on", await becomes("@ a bot to ask"), says());
+  const pick = $("thread").ownerDocument.querySelector("select[data-lang]");
+  pick.value = "zh-Hant"; P.fire(pick, "change");
+  check("in the other language when that is chosen", says() === "@ bot 才會回答" && label() === "回覆討論串", [says(), label()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -521,6 +703,21 @@ for (const [lang, words] of [["en", "The message this thread is about was just d
   await until(() => P.thread().includes("answer two"));
   check("loaded again, the page opens the thread it had", P.pane()?.thread === D.root.id && P.thread().includes("answer two") && w.location.hash === `#c=${ONE}&t=${D.root.id}`, w.location.hash);
   check("beside the channel, which can still be used", !$("channel").inert && !$("thread").hidden);
+}
+{ // The message a thread is about is marked: in the channel while its thread is open, and in the thread.
+  const P = await page(), { D, $ } = P, of = (list, mark) => [...list.querySelectorAll(`.msg.${mark}`)].map((li) => li.dataset.id).join();
+  const now = () => [of($("messages"), "open"), of($("messages"), "root"), P.pane() ? of(P.box("messages"), "root") : "", P.pane() ? of(P.box("messages"), "open") : ""], is = (id) => now().join("|") === `${id}||${id}|`;
+  check("no thread is open: nothing is marked", is(""), now());
+  await P.open(D.root); check("a thread is open: its message is marked, in the channel and in the thread", is(D.root.id), now());
+  await P.arrive(D.say(ONE, 60, "meanwhile")); check("and stays so when the channel is drawn again", is(D.root.id), now());
+  await P.open(D.other); check("another one is opened, that nobody has answered: the mark goes there", !P.row(D.other) && is(D.other.id), now());
+  check("and no number of replies is written under it", !P.box("messages").querySelector(".thread-count"));
+  $("thread-close").click(); await wait(100); check("closed: nothing is marked", is(""), now());
+}
+for (const which of ["root", "other"]) {
+  const P = await page({ hash: (D) => `c=${ONE}&t=${D[which].id}` }), { D, $ } = P;
+  await until(() => P.thread().includes(D[which].body));
+  check(`loaded again with ${which === "root" ? "a thread" : "one nobody has answered"} open: its message is marked`, [...$("messages").querySelectorAll(".open")].map((li) => li.dataset.id).join() === D[which].id && P.li(D[which], P.box("messages")).matches(".root"));
 }
 {
   const P = await page({ wide: false }), { D, S, $, w } = P;
@@ -658,6 +855,180 @@ for (const link of ["told", "t="]) { // The same when the page has only just bee
   P = await page({ before: (D) => { D.rpc.channel_threads = down; }, hash: (D) => `c=${LOCKED}&t=${D.root.id}` }); const at = P.S.refreshedAt;
   check("a link to a thread in a 🔒 channel: nothing is waited for", P.S.channelId === LOCKED && P.S.threadsOn === undefined && !P.pane() && P.w.location.hash === `#c=${LOCKED}` && Date.now() - at < 40000, [P.w.location.hash, Date.now() - at]);
   console.error = consoleError;
+}
+// A file has its own step in the history. Under it the address may name a thread that is not waited for any more.
+for (const wide of [true, false]) {
+  const on = wide ? "" : " (phone)"; let real;
+  const load = async () => {
+    const P = await page({ wide, hash: (D) => `c=${ONE}&t=${D.root.id}`, before: (D) => { real = D.rpc.channel_threads; D.rpc.channel_threads = () => ({ data: null, error: { code: "57014", message: "timeout" } }); D.T.messages.push(D.say(ONE, 13, "a picture", { attachments: [{ path: "x/a.png", name: "a.png", mime: "image/png", size: 3 }] })); } });
+    const picture = () => P.$("messages").querySelector(".attachments img"), viewer = P.$("viewer");
+    await P.readNow(); await until(picture); picture().click(); await wait(50);
+    return Object.assign(P, { viewer, picture, back: async () => { P.w.history.back(); await wait(150); }, up: async () => { P.D.rpc.channel_threads = real; await P.readNow(); await wait(100); } });
+  };
+  const at = (P) => [P.viewer.open, P.pane()?.thread, P.S.channelId, P.w.location.hash];
+  console.error = () => {};
+  let P = await load(); const shown = P.viewer.open, link = P.w.location.hash; await P.up(); const over = at(P); await P.back();
+  check(`they opened a file while a thread was waited for: Back closes the file, and no thread opens${on}`, shown && link.includes("&t=") && over[0] && !over[1] && !P.viewer.open && !P.pane() && P.w.location.hash === `#c=${ONE}`, [over, at(P)]);
+  P = await load(); await P.back(); const kept = P.w.location.hash;
+  check(`Back while it is still waited for: the address keeps the thread${on}`, !P.viewer.open && kept === link, at(P));
+  P = await load(); await P.up(); P.w.location.hash = `#c=${ONE}&t=${P.D.other.id}`; await until(() => P.pane()); await wait(100);
+  check(`a link that is followed with a file open still opens its thread${on}`, !P.viewer.open && P.pane()?.thread === P.D.other.id, at(P));
+  P = await load(); await P.up(); await P.back(); P.w.location.hash = `#c=${TWO}`; await until(() => P.S.channelId === TWO); await wait(100); await P.back();
+  check(`with no file open, Back from a link goes to the channel before it${on}`, P.S.channelId === ONE && P.w.location.hash === `#c=${ONE}`, at(P));
+  if (wide) {
+    P = await load(); P.$("channel-gear").click(); await wait(50); await P.up(); await P.back(); const file = [P.$("channel-sheet").open, ...at(P)]; await P.back();
+    check("the settings over a file beside the channel: Back closes one, then the other, and no thread opens", !file[0] && file[1] && !file[2] && file[4] === `#c=${ONE}` && !P.viewer.open && !P.pane() && P.w.location.hash === `#c=${ONE}`, [file, at(P)]);
+  }
+  P = await load(); await P.up(); await P.back(); await P.open(P.D.root); P.picture().click(); await wait(50); await P.back();
+  check(`a file over an open thread: Back closes only the file${on}`, !P.viewer.open && P.pane()?.thread === P.D.root.id && P.w.location.hash === link, at(P));
+  console.error = consoleError;
+}
+// Another workspace loads the page again. What is open here has steps in the history, and under them is a channel of this one.
+{
+  const load = async (wide = true) => {
+    const loads = []; console.error = (e) => { if (/Not implemented: navigation/.test(e)) loads.push([location.hash, history.state]); };
+    const P = await page({ wide, before: (D) => {
+      D.rpc.my_workspaces = () => ({ data: { workspaces: [{ id: WS, name: "W", mine: true }, { id: "ws2", name: "Other", mine: false }] }, error: null });
+      D.T.messages.push(D.say(ONE, 13, "a picture", { attachments: [{ path: "x/a.png", name: "a.png", mime: "image/png", size: 3 }] }));
+    } });
+    const other = () => P.$("ws-menu").querySelector('[data-key="ws2"]'), picture = () => P.$("messages").querySelector(".attachments img");
+    await until(picture);
+    return Object.assign(P, { loads, view: () => picture().click(), go: async () => { P.$("ws-name").click(); await until(other); other().click(); await until(() => loads.length); await wait(150); }, back: async () => { P.w.history.back(); await wait(150); } });
+  };
+  for (const wide of [true, false]) for (const [what, open, state] of [
+    ["nothing open", () => {}, null],
+    ["a thread open", (P) => P.open(P.D.root), { thread: 1 }],
+    ["a file open", (P) => P.view(), { viewer: 1 }],
+    ["the settings open", (P) => P.$("channel-gear").click(), { under: 1, room: 1 }],
+    ["a file over a thread", async (P) => { await P.open(P.D.root); P.view(); }, { thread: 1, viewer: 1 }],
+    ["the settings over a thread", async (P) => { if (!wide) { P.D.T.channel_members = P.D.T.channel_members.filter((m) => m.agent_id !== "a2"); await P.readNow(); } await P.open(P.D.root); P.$("channel-gear").click(); if (!wide) { await wait(50); P.$("channel-bots").querySelector('button[data-row="add"]').click(); } }, { thread: 1, under: 1, room: 1 }],
+  ]) {
+    const P = await load(wide); await open(P); await wait(50);
+    const was = P.w.history.state && Object.keys(P.w.history.state).sort().join(), first = P.w.history.length === 1;
+    await P.go(); const { loads } = P, at = P.w.location.hash; await P.back();
+    check(`another workspace, with ${what}: loaded once, and Back finds no channel of this one${wide ? "" : " (phone)"}`, was === (state && Object.keys(state).sort().join()) && loads.length === 1 && loads[0][0] === "" && loads[0][1] === null && at === "" && P.w.location.hash === "" && first === !state, [was, loads, at, P.w.location.hash]);
+  }
+  let P = await load(); const link = `#c=${ONE}&t=${P.D.root.id}`; await P.open(P.D.root);
+  P.D.T.channels.push({ ...P.D.T.channels[0], id: id(9), workspace_id: "ws2" }); P.w.location.hash = `#c=${id(9)}`; await until(() => P.loads.length); await wait(150);
+  const there = P.w.location.hash; await P.back();
+  check("a link to another workspace, with a thread open: Back goes to where it was followed", P.loads.length === 1 && P.loads[0][0] === `#c=${id(9)}` && there === `#c=${id(9)}` && P.w.location.hash === link, [P.loads, there, P.w.location.hash]);
+  P = await load(); await P.open(P.D.root); P.D.T.channels.push({ ...P.D.T.channels[0], id: id(9), workspace_id: "ws2" });
+  P.openAgain("ws2", undefined, id(9)); await until(() => P.loads.length); await wait(400);
+  check("a notification from another workspace, with a thread open: loaded once, at its channel, and that is not looked for here", P.loads.length === 1 && P.loads[0][0] === `#c=${id(9)}` && P.w.location.hash === `#c=${id(9)}`, [P.loads, P.w.location.hash]);
+  for (const [what, open, shut] of [["thread", (P) => P.open(P.D.root), "thread-close"], ["file", (P) => P.view(), "viewer-close"], ["window with the settings", (P) => P.$("channel-gear").click(), "channel-sheet"]]) {
+    P = await load(); await open(P); await wait(50);
+    let backs = 0; const { history } = P.w, back = history.back.bind(history), go = history.go.bind(history);
+    history.back = () => { backs++; back(); }; history.go = (n) => { backs++; go(n); };
+    if (shut === "channel-sheet") P.$(shut).close(); else P.$(shut).click();
+    P.openAgain("ws2"); await until(() => P.loads.length); await wait(150);
+    check(`a ${what} that is just closing: its step is not taken out twice`, backs === 1 && P.loads.length === 1, [backs, P.loads]);
+  }
+}
+{ // The channel itself can't be read when a link to a thread in it, or a notification of it, is followed: later, when it can.
+  const lost = { message: "Failed to fetch" }, box = (P) => P.$("body");
+  const noChannel = (D) => { D.fail = (a) => (a.table === "messages" && a.by.channel_id === `eq ${ONE}` ? lost : null); };
+  const up = async (P) => { P.D.fail = () => null; await P.readNow(); await wait(150); };
+  const called = (D) => { D.T.messages.push(D.say(ONE, 80, "come here", { thread_root_id: D.root.id, mentioned_people: [{ id: U }] })); };
+  console.error = () => {};
+  for (const told of [false, true]) {
+    const what = told ? "a notification" : "a link to a thread", named = (D) => `c=${ONE}&${told ? "told" : `t=${D.root.id}`}`;
+    const follow = async (more = {}, meanwhile = () => {}) => {
+      const P = await page({ hash: `c=${TWO}`, before: called, ...more }); noChannel(P.D);
+      const { fail } = P.D; let first = true; P.D.fail = (a) => { const e = fail(a); if (e && first) { first = false; meanwhile(P); } return e; }; // while it is being read
+      P.w.location.hash = named(P.D); await until(() => P.S.stale); await wait(50);
+      return P;
+    };
+    const waits = (P) => !P.pane() && P.S.stale && P.w.location.hash === `#${named(P.D)}`, opened = (P) => P.pane()?.thread === P.D.root.id && P.w.location.hash === `#c=${ONE}&t=${P.D.root.id}`;
+    const none = (P) => !P.pane() && P.w.location.hash === `#c=${ONE}`, at = (P) => [P.pane()?.thread, P.S.stale, P.w.location.hash];
+    let P = await page({ hash: named, before: (D) => { called(D); noChannel(D); } }); await until(() => P.S.stale);
+    check(`${what} loads the page, and the channel can't be read: the address keeps it`, waits(P), at(P));
+    await up(P); check("and the thread opens when it can", opened(P), at(P));
+    P = await follow();
+    check(`${what} of another channel, which can't be read: the address keeps it`, waits(P), at(P));
+    await P.readNow(); check("still so when it fails again", waits(P), at(P));
+    await up(P); check("then the thread opens", opened(P), at(P));
+    P.$("thread-close").click(); await wait(100); await P.readNow(); await wait(100);
+    check("once: closed, it stays closed", none(P), at(P));
+    P = await follow(); P.D.fail = () => null; P.$("messages").querySelector("button.primary").click(); await until(() => P.pane()); await wait(100);
+    check("also when they press Try again", opened(P), at(P));
+    P = await follow(); P.type(box(P), "hello wo"); await up(P);
+    check("they write meanwhile: no thread, and it goes from the address", none(P) && P.w.document.activeElement === box(P), at(P));
+    P = await follow({}, (P) => P.type(box(P), "hello wo"));
+    check("they wrote before the read failed: nothing is waited for", P.S.stale && none(P), at(P));
+    P = await follow(); P.$("channels").querySelector(`[data-id="${ONE}"]`).click(); await wait(50); const chosen = none(P); await up(P);
+    check("they choose the channel in the list: no thread", chosen && none(P), at(P));
+    P = await follow({}, (P) => P.$("channels").querySelector(`[data-id="${ONE}"]`).click()); const early = none(P); await up(P);
+    check("or did before the read failed", early && none(P), at(P));
+    P = await follow(); await P.openChannel(TWO); await wait(50); const away = P.w.location.hash; await up(P); await P.openChannel(ONE); await wait(150);
+    check("they went to another channel: none, there or back here", away === `#c=${TWO}` && none(P), [away, ...at(P)]);
+    P = await follow(); P.D.T.channels = P.D.T.channels.filter((c) => c.id === TWO); P.D.fail = () => null; P.S.refreshedAt = 0; P.tick(); await until(() => P.S.shown === TWO); await wait(100);
+    check("the channel is gone meanwhile: nothing opens in the one that shows instead", P.S.channelId === TWO && !P.pane() && P.w.location.hash === `#c=${TWO}`, at(P));
+    // It was open before: what is known of it shows, and may be old.
+    P = await page({ before: called }); await P.openChannel(TWO); await wait(50); noChannel(P.D); P.w.location.hash = named(P.D); await until(() => P.S.channelId === ONE && P.S.stale); await wait(50);
+    const old = waits(P) && P.channel().includes("in the channel"); await up(P);
+    check(`${what} of a channel that was open before: the same`, old && opened(P), at(P));
+    P = await page({ hash: `c=${TWO}` }); P.D.fail = (a) => (a.table === "messages" && a.by.channel_id === `eq ${LOCKED}` ? lost : null); const from = P.D.rpcs.length;
+    P.w.location.hash = named(P.D).replace(ONE, LOCKED); await until(() => P.S.channelId === LOCKED && P.S.stale); await wait(50); const sealed = P.w.location.hash; await up(P);
+    check(`${what} of a 🔒 channel: nothing is waited for or asked`, sealed === `#c=${LOCKED}` && P.w.location.hash === sealed && !P.pane() && !P.D.rpcs.slice(from).some(([fn]) => fn === "channel_threads"), [sealed, P.w.location.hash]);
+    P = await follow({ before: (D) => { D.rpc.channel_threads = () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }); } });
+    check(`${what}, and the database has no threads: nothing is waited for`, P.S.threadsOn === false && P.S.stale && none(P), at(P));
+  }
+  { // Two links quickly after each other: the later one counts, also when the read of the first fails after that.
+    const P = await page({ hash: `c=${TWO}`, before: (D) => { D.rpc.channel_threads = () => ({ data: null, error: lost }); } }), { D } = P, real = D.fail; noChannel(D);
+    const follow = (m) => { P.w.history.replaceState(null, "", `#c=${ONE}&t=${m.id}`); P.w.dispatchEvent(new P.w.Event("hashchange")); };
+    follow(D.root); const reads = P.S.channelId === ONE && !P.S.stale; follow(D.other); await until(() => P.S.stale); await wait(50); D.fail = real;
+    check("two links: the later one is waited for", reads && P.w.location.hash === `#c=${ONE}&t=${D.other.id}`, P.w.location.hash);
+  }
+  { // The channel is new here and is looked up. They get into it themselves before that fails.
+    const P = await page({ before: (D) => { D.all = D.T.channels; D.T.channels = D.all.filter((c) => c.id !== ONE); } }), { D } = P; let own;
+    D.fail = (a) => { if (a.table !== "channels" || a.by.id !== `eq ${ONE}`) return null; D.T.channels = D.all; P.S.channels.push(D.all.find((c) => c.id === ONE)); own = P.openChannel(ONE); return lost; };
+    P.w.location.hash = `c=${ONE}&t=${D.root.id}`; await until(() => own); await own; await wait(100);
+    check("they opened the channel before it was found: the link that failed opens nothing in it", P.S.channelId === ONE && !P.pane() && P.w.location.hash === `#c=${ONE}`, [P.S.channelId, P.pane()?.thread, P.w.location.hash]);
+  }
+  // A thread they open from its row on what is still shown does not wait.
+  { const P = await page(); await P.openChannel(TWO); await wait(50); noChannel(P.D); await P.openChannel(ONE).catch(() => {}); P.row(P.D.root).click(); await wait(50);
+    check("a thread that is pressed in a channel that can't be read opens at once", P.S.stale && P.pane()?.thread === P.D.root.id, P.pane()?.thread); }
+  console.error = consoleError;
+}
+{ // A notification, and only what is asked for its thread fails.
+  const lost = { message: "Failed to fetch" }, told = `#c=${ONE}&told`, plain = `#c=${ONE}`;
+  const called = (D) => { D.T.messages.push(D.say(ONE, 80, "come here", { thread_root_id: D.root.id, mentioned_people: [{ id: U }] })); };
+  const looks = (P) => P.D.asked.filter((a) => a.by.thread_root_id === "not null").length, noLook = (D) => { D.fail = (a) => (a.by.thread_root_id === "not null" ? lost : null); };
+  const at = (P) => [P.pane()?.thread, P.w.location.hash, looks(P)];
+  const load = async (more = {}) => { let real; const P = await page({ hash: told.slice(1), before: (D) => { called(D); real = D.rpc.channel_threads; D.rpc.channel_threads = () => ({ data: null, error: lost }); }, ...more }); return Object.assign(P, { up: async (f = real) => { P.D.rpc.channel_threads = f; await P.readNow(); await wait(150); } }); };
+  console.error = () => {};
+  let P = await load();
+  check("a notification, and whether there are threads is not known: the address keeps it, nothing is looked for", !P.pane() && P.S.threadsOn === undefined && P.w.location.hash === told && !looks(P), at(P));
+  await P.up(); const once = looks(P); await P.readNow(); await wait(150);
+  check("the next read that works looks once, and opens its thread", P.pane()?.thread === P.D.root.id && once === 1 && looks(P) === 1, at(P));
+  P = await load(); await P.up(() => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }));
+  check("there are none: nothing is looked for, and it goes from the address", !P.pane() && !looks(P) && P.w.location.hash === plain, at(P));
+  P = await load(); P.type(P.$("body"), "hello wo"); await P.up();
+  check("they write meanwhile: the same", !P.pane() && !looks(P) && P.w.location.hash === plain, at(P));
+  P = await load({ before: (D) => { called(D); noLook(D); } });
+  check("the look for its thread fails: the address keeps it", !P.pane() && P.S.threadsOn && looks(P) > 0 && P.w.location.hash === told && Date.now() - P.S.refreshedAt >= 45000, at(P));
+  P.D.fail = () => null; await P.readNow(); await wait(150);
+  check("and it is looked for again with the next read", P.pane()?.thread === P.D.root.id, at(P));
+  P = await load({ before: (D) => { called(D); noLook(D); } }); await P.goTo(structuredClone(P.D.T.messages.find((m) => m.body === "answer one"))); await wait(50); P.w.history.back(); await wait(200);
+  check("they open a thread meanwhile: Back closes it, as ever", !P.pane() && P.w.location.hash === plain, at(P));
+  P = await page({ hash: `c=${TWO}`, before: called }); { let fails; P.D.fail = (a) => (a.by.thread_root_id === "not null" ? (fails = true, lost) : null); const looking = P.goToNews(TWO); await P.openChannel(ONE); await looking; await wait(50);
+    check("the look fails when they are in another channel by now: nothing is waited for there", fails && P.w.location.hash === plain, at(P)); }
+  P = await page({ before: called }); P.D.fail = (a) => { if (a.by.thread_root_id !== "not null") return null; P.S.session = null; return lost; }; await P.goToNews(ONE);
+  check("or they signed out: the address is left alone", P.w.location.hash === plain, at(P));
+  P = await page({ before: called }); await P.open(P.D.other); noLook(P.D); await P.goToNews(ONE); const beside = P.w.location.hash; P.D.fail = () => null; await P.readNow(); await wait(150);
+  check("the look fails beside an open thread: the address has that one, until the other opens", beside === `${plain}&t=${P.D.other.id}` && P.pane()?.thread === P.D.root.id, [beside, ...at(P)]);
+  P = await page({ hash: `c=${TWO}`, before: called }); await P.goToNews(ONE);
+  check("they are in another channel already: nothing is looked for", !looks(P) && P.w.location.hash === `#c=${TWO}`, at(P));
+  // The page is open at that channel, further up in it.
+  P = await page({ before: called }); P.S.at = P.D.root.created_at; P.D.fail = (a) => (a.table === "messages" ? lost : null); const go = P.w.location.hash; P.goToChannel(ONE); await wait(100);
+  const held = P.w.location.hash; P.D.fail = () => null; await P.readNow(); await wait(150);
+  check("a notification of the open channel, and its latest messages can't be read: its thread opens later", go === plain && held === told && P.pane()?.thread === P.D.root.id, [held, ...at(P)]);
+  console.error = consoleError;
+}
+{ // Which day it is of is named in a thread as in the channel, also today.
+  const P = await page(); await P.openThread(P.D.root.id); await wait(100);
+  const list = P.pane().$("messages"), last = P.D.T.messages.filter((m) => m.thread_root_id === P.D.root.id).at(-1), day = (m) => new Date(m.created_at).toDateString(), names = [...list.querySelectorAll(".day")].map((n) => n.textContent);
+  check("a thread begins with its day, once for each day in it", list.firstElementChild.matches(".day") && names.length === new Set([P.D.root, last].map(day)).size && names.at(-1) === (day(last) === new Date().toDateString() ? "Today" : "Yesterday"), names);
 }
 { // Two at once: the last one that was pressed counts.
   const P = await page(), { D, S } = P, at = (body) => structuredClone(D.T.messages.find((m) => m.body === body));
