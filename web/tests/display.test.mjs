@@ -145,6 +145,40 @@ check("a bot not woken by a decision, or that could not answer it: the reason is
 T.message_state_log.push(...[["said-open", "no_code"], ["said-no", "stale_epoch"], ["not-here", "constructor"]].map(([message_id, e2e], i) => ({ id: 20 + i, message_id, channel_id: "ch1", connector_id: null, state: "failed", reason_code: "other", at: iso(-1), detail: { agent_id: "a1", e2e } })));
 await refresh();
 check("a bot that did nothing in a 🔒 channel: why, and what to do", stopped("said-open").includes("執行 botdle join") && stopped("said-no").includes("再發一次") && stopped("not-here").includes("botdle status"), ["said-open", "said-no", "not-here"].map(stopped).join(" | "));
+// What its computer said, and what there is to do about it: the lines to run, and those folded under them.
+let told = 30;
+const says = async (e2e, agent_id = "a1", connector_id = null) => {
+  T.message_state_log = T.message_state_log.filter((l) => l.message_id !== "not-here");
+  T.message_state_log.push({ id: told++, message_id: "not-here", channel_id: "ch1", connector_id, state: "failed", reason_code: "other", at: iso(-1), detail: { agent_id, e2e } });
+  await refresh();
+  const hint = li("not-here").querySelector(".chain .hint"), fold = hint?.querySelector("details");
+  const text = hint?.textContent ?? "", folded = fold?.textContent ?? "";
+  return { line: stopped("not-here"), lead: text.replace(folded, ""), folded, open: !!fold?.open, copy: [...hint?.querySelectorAll(".cmd") ?? []].filter((x) => x.querySelector("button")).map((x) => x.querySelector("code").textContent) };
+};
+T.connectors.push(...[["k1", "a1", ["os:linux"]], ["k2", "a2", ["os:macos"]], ["k3", "a3", ["os:windows"]]].map(([id, agent_id, capabilities]) => ({ id, agent_id, capabilities, status: "online", last_poll_at: iso(0), created_at: iso(900) })));
+T.agents.find((a) => a.id === "a4").handle = "Odd Name";
+let off = await says("owner_off", "a1", "k1");
+check("not allowed by its owner: stop the one that runs, its own line with the name and --sealed, and send it again", ["先停掉", "botdle run --profile scout 〈原本的參數〉 --sealed", "不會補送", "再發一次"].every((x) => off.lead.includes(x)), JSON.stringify(off));
+check("nothing to copy that leaves out its options", !off.copy.some((x) => x.includes("botdle run")), off.copy.join());
+check("folded: the file of a service and how to start that again, listen, and where its name is", !off.open && ["sh ~/.botdle/run-scout.sh", "最後一行的最後面", "botdle listen --profile scout --sealed", "ls ~/.config/botdle"].every((x) => off.folded.includes(x)) && off.copy.join() === "systemctl --user restart botdle-scout", JSON.stringify(off));
+li("not-here").querySelector(".chain .hint details")?.setAttribute("open", ""); await wait(50);
+off = await says("owner_off", "a1", "k1");
+check("it stays open when the page is drawn again", off.open, JSON.stringify(off));
+off = await says("owner_off", "a2", "k2");
+check("on a Mac the service has another name", off.copy.join() === "launchctl kickstart -k gui/$(id -u)/dev.botdle.coder", off.copy.join());
+off = await says("owner_off", "a3", "k3");
+check("on Windows there is no such file", !off.folded.includes("run-") && off.folded.includes("botdle listen") && !off.copy.length, JSON.stringify(off));
+off = await says("owner_off", "a4");
+check("a name that can't go into a command: a word for it, and nothing to copy", off.lead.includes("--profile 名稱 ") && !off.line.includes("Odd Name --") && !off.copy.length, JSON.stringify(off));
+let back = await says("removed", "a1", "k1");
+check("removed and added again: join with the code of now, and send it again", back.line.includes("還沒有重新加入") && ["頻道設定 › 成員 › 頻道代碼", "再發一次"].every((x) => back.lead.includes(x)) && back.copy.join() === "~/.local/bin/botdle join --bot scout", JSON.stringify(back));
+back = await says("removed", "a4");
+check("the same without a name that fits", back.copy.join() === "botdle join", back.copy.join());
+for (const code of ["fork", "prev_mismatch", "other_roster", "grant_mismatch", "anchor_mismatch", "missing_roster", "epoch_gap", "bad_state"]) {
+  const x = await says(code, "a1", "k1");
+  check(`${code}: compare the code first, and a status that names the bot`, x.lead.includes("核對頻道代碼") && x.lead.indexOf("核對") < x.lead.indexOf("botdle join") && x.copy.join() === "~/.local/bin/botdle status --profile scout", JSON.stringify(x));
+}
+T.connectors.length = 0; T.agents.find((a) => a.id === "a4").handle = "muse"; await refresh();
 refuse = "the hub is busy"; why("not-here").value = "再想想"; why("not-here").dispatchEvent(new w.Event("input")); buttons("not-here")[0].click();
 await wait(500);
 check("after an error it can be tried again, the reason kept", [why("not-here"), ...buttons("not-here")].every((x) => !x.disabled) && why("not-here").value === "再想想" && pill("not-here") === "待核准", li("not-here").textContent);
