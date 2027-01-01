@@ -116,6 +116,15 @@ def main():
     st, r = owner_call("plan/choose", {"agent_ids": None}, owner)
     check("and can be taken back", st == 200 and not r["choice"]["made"] and agent(on[2])["plan_pause"] != "choice", (st, r))
     sql("update private.plans set connection_units = 3 where id = 'free'")
+    # --- the trial
+    st, r = owner_call("plan", {}, owner)
+    check("a trial is offered on Free", st == 200 and r["trial"] == {"plan": "pro", "days": 14}, (st, r))
+    st, r = owner_call("plan/trial", {}, owner)
+    check("it starts, and the answer has its end", st == 200 and r["plan"] == "pro" and r["source"] == "trial" and r["expires_at"] and r["trial"] is None, (st, r))
+    st, r = owner_call("plan/trial", {}, owner)
+    check("only once (409)", st == 409 and "plan_trial" in r["message"], (st, r))
+    sql(f"delete from private.account_plans where user_id = '{owner_id}'")
+    sql(f"delete from private.invite_redemptions where user_id = '{owner_id}'")
     st, r = owner_call("plan/leave", {"leave": True}, owner)
     check("on Free there is no plan to leave (409)", st == 409, (st, r))
 

@@ -272,6 +272,7 @@ const ERRORS = [
   [/^human_rate/, "err.humanrate"],
   [/^plan_limit/, "err.plan"],
   [/^plan_choice/, "err.planchoice"],
+  [/^plan_trial/, "err.plantrial"],
   [/^plan_icon/, "err.planicon"],
   [/^icon_/, "err.icon"],
   [/^files_(key|off)/, "err.files"],
@@ -1669,6 +1670,14 @@ function renderPlanSheet() {
         onchange: (e) => { if (e.target.checked) keep.add(b.agent_id); else keep.delete(b.agent_id); count(); } }),
       el("span", {}, `${b.display_name} @${b.handle}`, Number(b.units) !== 1 ? el("small", { class: "muted" }, ` ${t("plan.keep.takes", { n: Number(b.units) })}`) : null)))),
       sum, el("div", { class: "row" }, made ? el("button", { type: "button", onclick: () => changePlan("choose", { agent_ids: null }) }, t("plan.keep.undo")) : null, save)));
+  }
+  if (p.trial) {
+    const name = planName(p.trial.plan);
+    box.push(el("div", {}, el("p", { class: "help" }, t("plan.trial.text", { name, days: p.trial.days, free: freeName(p) })),
+      el("button", { type: "button", class: "primary", id: "plan-trial", onclick: async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true; await changePlan("trial", {}); b.disabled = false;
+      } }, t("plan.trial"))));
   }
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),

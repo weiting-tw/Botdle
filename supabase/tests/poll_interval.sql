@@ -159,8 +159,10 @@ begin
   end loop;
   update private.plans set connection_units = 3 where id = 'free';
 
-  -- Run from cron (--once): it registers, polls and is gone, and once more by the next plan.
-  foreach gap in array array[interval '5 minutes', '2 minutes'] loop
+  -- Run from cron (--once): it registers, polls and is gone, and once more by the next plan. Cut off
+  -- (killed, no network) it doesn't say that it goes, and still has its seat when it registers again.
+  for x in select g.gap, l.leaves from unnest(array[interval '5 minutes', '2 minutes']) g (gap), unnest(array[true, false]) l (leaves) loop
+    gap := x.gap;
     u := pg_temp.person('pro'); b := pg_temp.bot(u, 'b');
     for i in 1..6 loop
       if i = 4 then
@@ -169,8 +171,8 @@ begin
       got := pg_temp.outcome(format('select public.hub_register(%L, ''x'', null, null, null)', b.tok));
       if got = 'ok' then got := pg_temp.poll(b.tok); end if;
       n := case when i > 3 and gap < interval '5 minutes' then 2 else 1 end;
-      perform pg_temp.ok(format('from cron every %s, run %s: %s', gap, i, n / 2.0), got = 'ok' and pg_temp.of_(b) = n / 2.0, concat_ws(' ', got, pg_temp.of_(b)));
-      perform public.hub_disconnect(b.tok);
+      perform pg_temp.ok(format('from cron every %s, %s, run %s: %s', gap, case when x.leaves then 'disconnects' else 'cut off' end, i, n / 2.0), got = 'ok' and pg_temp.of_(b) = n / 2.0, concat_ws(' ', got, pg_temp.of_(b)));
+      if x.leaves then perform public.hub_disconnect(b.tok); end if;
       perform pg_temp.back(b.conn, gap);
     end loop;
   end loop;
