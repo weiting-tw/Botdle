@@ -570,6 +570,73 @@ def once():
           (len(w.seen), w.logs[-3:]))
 
 
+def again(w, eid):
+    """The hub hands out this event once more, and the journal is gone."""
+    (TMP / "state" / f"{w.profile}.state.json").unlink()
+    w.st.events[eid].update(state="dispatched", leased_until=0)
+    w.run()
+    return w.reason(eid)
+
+
+def after_trial():
+    """The bot goes on after a trial run that says nothing about the version."""
+    w = World("aftertrial")
+    c, real = w.connector(), subprocess.Popen
+    botdle.subprocess.Popen = lambda argv, **kw: real([sys.executable, "-c", f"raise SystemExit({botdle.TRIAL_AWAY})"], **kw)
+    try:
+        result = botdle.AutoUpdate(c).trial(Path(BOT), "9.9.9")
+    finally:
+        botdle.subprocess.Popen = real
+    eid = w.post(w.write(SECRET))
+    c.run()
+    check("after a trial run a finished event is not kept as one to open again",
+          result is None and w.state(eid) == "replied" and w.saved()["open"] == {}, (result, w.state(eid), w.saved()["open"]))
+    check("... and the same event again is not handled twice", again(w, eid) == "replay" and len(w.seen) == 1, (w.reason(eid), len(w.seen)))
+
+
+def same_number():
+    """Two events with one number in one answer of the hub: the first counts."""
+    for turned in (False, True):
+        w = World(f"number{int(turned)}")
+        first = w.ch
+        w.ch = second = str(uuid.uuid4())
+        pins = {w.e.ref_of(m): w.e.fingerprint(m) for m in ({k: v for k, v in x.items() if k != "manage"} for x in w.members)}
+        room = w.e.Channel.create(w.ann, second, w.members, pins)
+        w.st.grants[second] = []
+        w.publish(room)
+        s = botdle.Secret(w.profile, botdle.Hub(w.url, "tok"), w.logs.append)
+        s.refresh()
+        s.trust(room.code(), {second: "另一間"})
+        both = [(first, w.write("第一間")), (second, w.write("第二間", room=room))]
+        both = both[::-1] if turned else both
+        ids = [w.post(m, dict(w.channel(), id=cid)) for cid, m in both]
+        take = w.st.take
+
+        def one_number(cur):
+            out, after = take(cur)
+            for e in out:
+                e["event_id"] = ids[0]
+            return out, after
+        w.st.take = one_number
+        ended = None
+        try:
+            w.run()
+        except Exception as e:
+            ended = e
+        w.st.take = take
+        w.st.events.pop(ids[1])
+        rooms = json.loads((TMP / "state" / f"{w.profile}.e2e.json").read_text())["rooms"]
+        what = "the other way round" if turned else "two channels, one number"
+        check(f"{what}: the first is handled, the bot goes on, and nothing is left to open again",
+              ended is None and [ev.text for ev in w.seen] == [("第二間" if turned else "第一間")] and not any(r["open"] for r in rooms.values()),
+              (ended, [ev.text for ev in w.seen], [r["open"] for r in rooms.values()]))
+        check(f"{what}: the same event again is not handled twice", again(w, ids[0]) == "replay" and len(w.seen) == 1, (w.reason(ids[0]), len(w.seen)))
+        s.open(w.st.wire(w.st.events[ids[0]]) | {"event_id": 77, "message": w.write("還沒做完", room=w.room if not turned else room)}, {"77"})
+        s.finished(77, {"channel": {"id": first if turned else second}})
+        rooms = json.loads((TMP / "state" / f"{w.profile}.e2e.json").read_text())["rooms"]
+        check(f"{what}: done is done in every channel", not any(r["open"] for r in rooms.values()), [r["open"] for r in rooms.values()])
+
+
 def terminal():
     """What the hub says can't draw on the terminal."""
     w = World("terminal", trusted=False)
@@ -588,6 +655,30 @@ def terminal():
     check("key: nor can its error text", code == 1 and clean(out) and "\n    " not in out and "11111 22222" in out, repr(out))
     e = botdle.HubError(400, "x" + fake, fake * 50)
     check("nor any other error of the hub", clean(str(e)) and "\n" not in str(e) and len(e.message) <= 300, repr(str(e))[:200])
+
+    w = World("numbers")
+    known = w.st.registered
+    for waiting, shown in ((fake, 0), (True, 0), (None, 0), (5000, 5000)):
+        w.st.registered = lambda: dict(known(), pending_events=waiting)
+        w.logs.clear()
+        w.connector().register()
+        line = next(x for x in w.logs if "已上線" in x)
+        check(f"online: the number that waits is a whole number ({type(waiting).__name__})", clean(line) and "\n" not in line and line.endswith(f"待處理 {shown} 則"), repr(line))
+    w.st.registered = known
+    for message in (w.write(SECRET), None):
+        w.logs.clear()
+        eid = w.post(message) if message else w.st.post_human("嗨")
+        c = w.connector()
+        call = c.hub.call
+
+        def answer(method, path, *args, **kw):
+            r = call(method, path, *args, **kw)
+            return dict(r, message_id=fake) if path == "/v1/messages" else r
+        c.hub.call = answer
+        c.run()
+        lines = [x for x in w.logs if f"已回覆事件 {eid}" in x]
+        check(f"answered{' in a 🔒 channel' if message else ''}: the number of the message stays on its line",
+              len(lines) == 1 and clean(lines[0]) and "\n" not in lines[0] and "11111 22222" in lines[0], repr(w.logs[-3:]))
 
 
 def installs():
@@ -984,7 +1075,7 @@ def main():
     (site / "keyring.py").write_text("import cryptography\n")
     packed()
     commands()
-    for part in (talk, failures, stops, limits, restart, swapped, once, terminal, installs, package_gone, broken, by_hand, gate, names, talking, owner, claude, hermes, hub_away):
+    for part in (talk, failures, stops, limits, restart, swapped, once, after_trial, same_number, terminal, installs, package_gone, broken, by_hand, gate, names, talking, owner, claude, hermes, hub_away):
         part()
     print(f"\n{OK} passed, {FAIL} failed")
     return 1 if FAIL else 0

@@ -1875,13 +1875,12 @@ class Secret:
 
     def finished(self, event_id: int, event: Optional[dict]) -> None:
         """An event that is done is not opened again, whatever the hub or the journal says later."""
-        cid = ((event or {}).get("channel") or {}).get("id")
         if not self.path.exists():
             return
         try:
             with _file_lock(self.path.with_suffix(".lock")):
                 rooms = self.rooms()
-                if cid in rooms and (rooms[cid].get("open") or {}).pop(str(event_id), None):
+                if any([(room.get("open") or {}).pop(str(event_id), None) for room in rooms.values()]):
                     _write_private(self.path, {"rooms": rooms})
         except Unreadable:
             pass                # records that can't be read stop the bot elsewhere
@@ -2310,8 +2309,10 @@ class Connector:
                 why = _hub_why(e) if isinstance(e, HubError) else e
                 self.log(tr(f"🔒 the keys were not registered: {why}", f"🔒 鑰匙沒有登記成功：{why}"))
         chans = ", ".join("#" + _plain_line(c["name"]) for c in info.get("channels", [])) or tr("(in no channel yet)", "（尚未加入頻道）")
-        self.log(tr(f"Online: {_at(info['agent'])}, channels {chans}, {info.get('pending_events', 0)} waiting",
-                    f"已上線：{_at(info['agent'])}，頻道 {chans}，待處理 {info.get('pending_events', 0)} 則"))
+        n = info.get("pending_events")
+        n = n if type(n) is int else 0
+        self.log(tr(f"Online: {_at(info['agent'])}, channels {chans}, {n} waiting",
+                    f"已上線：{_at(info['agent'])}，頻道 {chans}，待處理 {n} 則"))
         return info
 
     def renew_sync(self):
@@ -2612,8 +2613,8 @@ class Connector:
                 r = self.reply(ev.id, text or "", files, "task_result" if ev.type == "task_request" else "text")
                 note = tr(" (sent before, not posted twice)", "（重送，已去重）") if r.get("duplicate") else ""
                 extra = tr(f", attachments: {len(files)}", f"，附件 {len(files)} 個") if files else ""
-                self.log(tr(f"Answered event {ev.id} → message {r['message_id']}{extra}{note}",
-                            f"已回覆事件 {ev.id} → 訊息 {r['message_id']}{extra}{note}"))
+                self.log(tr(f"Answered event {ev.id} → message {_plain_line(r['message_id'])}{extra}{note}",
+                            f"已回覆事件 {ev.id} → 訊息 {_plain_line(r['message_id'])}{extra}{note}"))
             elif not ctx.tasks:
                 self.close_unanswered(ev, ctx.nothing_to_add, ctx.reaction)
             self.send_tasks(ev.id, ctx.tasks)
@@ -2630,7 +2631,8 @@ class Connector:
         if text:
             r = self.reply_sealed(ev, text)
             again = tr(" (sent again, counted once)", "（重送，已去重）") if r.get("duplicate") else ""
-            self.log(tr(f"Answered event {ev.id} → message {r['message_id']}{again}", f"已回覆事件 {ev.id} → 訊息 {r['message_id']}{again}"))
+            self.log(tr(f"Answered event {ev.id} → message {_plain_line(r['message_id'])}{again}",
+                        f"已回覆事件 {ev.id} → 訊息 {_plain_line(r['message_id'])}{again}"))
         else:
             self.report(ev.id, "read")
             self.log(tr(f"Event {ev.id} read, no reply needed", f"事件 {ev.id} 看過了，不用回覆"))
@@ -2797,11 +2799,14 @@ class Connector:
 
     def store(self, res: dict) -> list:
         """Keep what a poll brought and ACK it. Returns the events not seen before."""
-        fresh, dup = [], []
+        fresh, dup, seen = [], [], set()
         for raw in res.get("events", []):
             if type(raw.get("event_id")) is not int:
                 self.log(tr("Skipped an event: its event_id is not a whole number", "略過一則事件：event_id 不是整數"))
                 continue
+            if raw["event_id"] in seen:         # one number is one event: the first
+                continue
+            seen.add(raw["event_id"])
             raw.pop("files_dir", None)          # a local field, written by cmd_listen only
             (dup if self.journal.is_done(raw["event_id"]) else fresh).append(raw)
         for raw in fresh:
@@ -3390,6 +3395,7 @@ class AutoUpdate:
                     self.end(child)
                 # The trial took messages and may have a new RPC key.
                 c.journal = Journal(c.journal.path)
+                c.journal.finished = c.secret.finished
                 c.sync = c._usable(c.journal.sync)
                 c.told_status = c.told_capabilities = None
             works = child.returncode == 0 and Path(proof).read_text() == f"botdle-py/{version}"

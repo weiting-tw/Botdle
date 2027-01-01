@@ -641,7 +641,7 @@ check("sent again: the same message, sealed both times, and there once", sentHer
   // bots: [handle, version, capabilities]. What stands under 「還不能加入」, line by line.
   const listed = async (...bots) => {
     T.agents = [before.agents[0], ...bots.map(([handle], i) => ({ id: uuid(7 + i), handle, display_name: handle, workspace_id: WS }))];
-    T.connectors = [before.connectors[0], ...bots.map(([, version, capabilities = []], i) => ({ ...before.connectors[0], id: `n${i}`, agent_id: uuid(7 + i), version, capabilities }))];
+    T.connectors = [before.connectors[0], ...bots.flatMap(([, version, capabilities = [], status = "connected"], i) => status ? [{ ...before.connectors[0], id: `n${i}`, agent_id: uuid(7 + i), version, capabilities, status }] : [])];
     await read(true); S.secret.openRoom(ROOM, "add");
     const box = $("e2e-body"); await until(() => bots.every(([handle]) => box.textContent.includes(`@${handle}`)) || Object.values(LOCALES).some((l) => box.textContent.includes(l.text["e2e.add.nobots"])));
     const kids = [...box.querySelector(".e2e-pick").children], after = kids.slice(kids.findIndex((x) => x.tagName === "H3") + 1);
@@ -661,6 +661,11 @@ check("sent again: the same message, sealed both times, and there once", sentHer
   is("an old one and one without a version have the same reason, said once", await listed(["one", OLD], ["two", NEW], ["zoe", null]), ["這些 bot 的連線程式要先更新，才能加入。", "@one", "@zoe"]);
   is("a newer connector without keys: it can be picked, and nothing stands under those that can't", await listed(["one", NEW], ["two", "botdle-py/0.19.1"]), ["@one: 要先在它的電腦上做一次設定", "@two: 要先在它的電腦上做一次設定"]);
   is("only MCP bots: said once too", await listed(["one", OLD, ["mcp"]], ["two", OLD, ["mcp"]]), ["這些 bot 會讓 Botdle 讀到內容，所以不能加入。", "@one", "@two"]);
+  const CONNECT = "先把它連上，才能加入";
+  is("one that was never connected, next to one that could: connect it first", await listed(["one", null, [], null], ["two", NEW]), [`@one: ${CONNECT}`]);
+  is("one whose connection was ended: the same, whatever version it had", await listed(["one", NEW, [], "revoked"], ["two", NEW]), [`@one: ${CONNECT}`]);
+  is("neither is told to update", await listed(["one", OLD], ["two", OLD, [], "revoked"]), ["@one: 連線程式要先更新，才能加入", `@two: ${CONNECT}`]);
+  is("several without a connection: said once", await listed(["one", null, [], null], ["two", OLD, [], "revoked"]), ["先把這些 bot 連上，才能加入。", "@one", "@two"]);
   const room = T.channels.find((c) => c.id === ROOM), keys = T.e2e_bot_keys; room.paused_at = new Date().toISOString();
   T.e2e_bot_keys = [...keys, ...[7, 8].map((n) => ({ ...keys[0], agent_id: uuid(n) }))];
   is("a paused channel: said once too", await listed(["one", NEW], ["two", NEW]), ["頻道已暫停，不能加入新的 bot。先恢復頻道再試一次", "@one", "@two"]);
@@ -689,9 +694,11 @@ check("sent again: the same message, sealed both times, and there once", sentHer
   setLang("en");
   is("in English, once", await listed(["one", OLD], ["two", OLD]), ["Your bots need a newer connector before they can join a 🔒 channel."]);
   is("in English, each", await listed(["one", OLD], ["two", NEW], ["zoe", OLD, ["mcp"]]), ["@one: Its connector needs an update first", "@zoe: This kind of bot would let Botdle read the messages, so it can't join"]);
+  is("in English, without a connection", await listed(["one", null, [], null], ["two", NEW]), ["@one: Connect it first, then it can join"]);
   setLang("zh-Hant");
   const says = (k) => Object.values(LOCALES).map((l) => l.text[k]);
   check("a new 🔒 channel and the keys say which bots can't join, in both languages", ["new.lock.bots", "e2e.new.lead"].every((k) => { const [zh, en] = says(k); return /用網址連的.*（MCP）不(能加入|行)/.test(zh) && /connected with an address \(MCP\) can't/.test(en); }));
+  check("... and that a bot needs the newest connector", says("new.lock.bots").join("|").match(/用最新連線程式的 bot 可以加入.*\|.*the latest connector can join/));
   check("alone on a new device: they are told not to start when the code differs or can't be compared", says("e2e.confirm.alone.no").every((x) => /\*\*對不上或沒辦法比對，就先不要開始。\*\*|\*\*If it differs or you can't compare it, don't start yet\.\*\*/.test(x)));
   check("adding is about members, and doesn't promise a bot", ["e2e.add", "e2e.add.lead", "e2e.add.nobody", "e2e.empty.go", "e2e.empty.help", "e2e.empty.help.member"].flatMap(says).every((x) => !/\bbots?\b/i.test(x)));
   check("a member is told of @ only if there are bots", says("guide.member.sealed").every((x) => /有 bot 的話|If there are bots/.test(x)));

@@ -13,7 +13,7 @@ const REFUSED = { e2e_limit: "e2e.passkey.why.moved", e2e_malformed: "e2e.passke
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast,
 // held (the passkey they signed in with, { passkey, prf }, or null), gone (whether they have left since), passkeysOn (whether
-// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), who is who: personName, botName, channelName, faceOf, byConnector, byMcp, around,
+// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), who is who: personName, botName, channelName, faceOf, notInLocked, byMcp, around,
 // and for sharing: writer, when, isLocked, within, goTo (a message), goChannel.
 export const openSecret = (app) => new Secret(app).start();
 
