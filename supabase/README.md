@@ -92,6 +92,7 @@ project's migration history.
 | `20261230020000_connector_min_version` | Connectors before `private.connector_settings.min_version` can be refused with 401, on the connector's routes of `api` and on `connector_sync`. **Off** (null) until somebody sets it. Edits `private.hub_connector` and `connector_sync`; changes no data. `api` passes the version on; either can go first, but set the line only when both are there. See "Connectors that are too old" |
 | `20261230100000_threads` | Threads, for ordinary channels; no page shows them yet. A trigger lets a message hang only from one of its own channel that is in no thread, and it stays there. `hub_poll` and `hub_bot_read` (new `p_thread_root_id`, old calls go on) keep threads and the channel apart, `messages_dispatch` wakes only mentioned bots in a thread. `channel_threads` gives the page the numbers of many threads at once, `thread_seen` keeps in `private.thread_reads` how far a person has read. Nothing changes until something writes `thread_root_id`. It stops when one of the three functions is not as expected, or when there are threads in threads already. Apply it at any time, before or after the functions and the page. How to go back is at its top |
 | `20261230110000_thread_notifications` | A message in a thread also notifies who wrote the message it hangs from and everyone who wrote in the thread. `push_seen` has a new `p_thread_root_id` and counts as seen only what was looked at, the thread or the channel. `search_messages` and `waiting_on_me` have a new last column, `thread_root_id`. Nobody is told of anything else until something writes `thread_root_id`; old calls go on. Needs `20261230100000_threads`. Changes no data. Stops when one of the five functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before or after the functions and the page. How to go back is at its top |
+| `20270101110000_plan_lock_order` | Messages, `plan_sweep` and switching the limits off take bots in the order of their ids, so that none of them waits for another in a circle. While plan limits are on, the messages of an account's bots go one at a time from the start, and each takes the bots it needs before anything else (`messages_a_bot_in_turn`); the built-in @echo does before it fetches, and answers in its next run when they are in use (`private.hosted_echo_run`). What is refused, paused and told is as before. Changes no data, needs no deploy. Needs `20261227075000_task_limit`. Stops after 0.8 seconds without its lock: run it again, the whole file in one transaction |
 
 ## Signing out at once
 
@@ -1017,7 +1018,12 @@ update private.connector_settings set min_version = null;     -- off again
 - The order of locks: the bot's token, workspace, channel, delivery events, the
   owner's place on the list (`private.tasks_full`, only with a plan limit; it counts under its
   lock; a message takes it in its first trigger, `messages_a_a_task_limit`; who comes to it later than here only tries, see "Plans and invite codes"), task, its assignment, bots, connectors, other assignments. Several connectors go in the
-  order of their bots' ids (`private.messages_dispatch`). Keep to it, also in a function that has
+  order of their bots' ids (`private.messages_dispatch`): a bot, its connectors, the next bot. Who
+  takes several bots does so in the order of their ids, whoever owns them. While plan limits are on,
+  a bot's message takes the channel's budget, then the turn of its account, so that the bots of one
+  account send one message at a time, and who waits for either has no bot yet; then its bots, the
+  one that sends it among them (`private.messages_bot_turn`,
+  `usage_limit_race.py`). Keep to it, also in a function that has
   nothing to do with tasks. `task_claim_race.py` has a check for each, with two sessions in a
   fixed order; for the owner's place it is `task_limit_race.py`. One exception: a bot that takes
   the task while its answer is on the way holds bots by then, so `messages_task_reply` locks
@@ -1028,16 +1034,18 @@ update private.connector_settings set min_version = null;     -- off again
   |---|---|
   | a person's call on a task (`task_lock`), `hub_reassign_task` | workspace (share), channel (share), events, task, assignment, bot (share), connectors |
   | `hub_task_add` | workspace (share), channel (share), events of a `task_request`, the owner's place, its new task, then as above when it is given to a bot |
-  | a `task_request`, of a person or a bot | token and the event it answers (a bot), the owner's place, the bot that sends it (share), the channel's budget, its new task, bots (share), connectors |
+  | a `task_request`, of a person or a bot | token and the event it answers (a bot), the owner's place; the rest as a bot's answer or a person's message, its new task before it wakes anyone |
   | a bot's call on a task | token, channel (share), events, task, assignment, bot (share) |
-  | a bot's answer (`hub_send_message`) | token, event, task, its assignment, bots (share), connectors |
+  | a bot's answer (`hub_send_message`) | token, event, task, its assignment, with plan limits: the channel's budget, the account's turn, bots (share), itself among them, connectors. Without: itself, the budget, the other bots, connectors |
+  | ... that reaches its plan's limit (`messages_bot_turn`) | the same, but the bots it pauses for itself; events and assignments that are not in use |
   | `hub_set_member_role`, `hub_set_member_name`, `hub_rename_workspace` | workspace |
   | `hub_remove_member` | workspace, tokens, events, connectors; tasks in use are left |
   | `hub_archive_channel`, `hub_delete_channel` (`channel_to_manage`) | workspace, channel, events, tasks, assignments |
   | `hub_rename_agent`, `hub_set_agent_face`, its icon, `hub_set_bot_duty`, `hub_set_bot_permission`, `hub_resume_agent`, `hub_delete_agent` | workspace, bot, connectors |
   | `hub_set_bot_audience`, `hub_set_human_only` (`bot_and_waiting`) | events that wait for the bot, bot |
   | `hub_delete_account` | workspaces, tokens, channels, events, then all that goes |
-  | `plan_sweep`, a bot that reaches its plan's limit | bots; events and assignments that are not in use |
+  | the built-in bot (`hosted_echo_run`), one bot after another | only with plan limits, and without waiting: the account's turn, the bots its answers may pause; then its connector, events, and the rest as an answer |
+  | `plan_sweep`, switching the limits off (`plan_settings_changed`) | bots, of all accounts together; events and assignments that are not in use |
   | `hub_sweep`, `hub_task_sweep` | what is not in use, the rest the next minute |
   | `messages_seal`, `messages_unseal` | rows of one table for each call |
 - The message that gives a task to a bot answers the message the task came from, but sends
@@ -1339,6 +1347,7 @@ python3 supabase/tests/thread_notifications_migration.py  # rolled back; takes t
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_audience.sql                # rolled back; who wakes whose bot
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/wake_block.sql                  # rolled back; every combination of the rules that keep a message from a bot, for a new message and a reassigned task
 python3 supabase/tests/wake_block_race.py          # a bot or the budget changes while a message is on its way; set PSQL to change the connection
+python3 supabase/tests/usage_limit_race.py         # a bot reaches a limit of its plan while other messages are on their way; switches limits on for the whole database, run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/echo_language.sql               # rolled back; the language of the built-in bot's answers
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_summaries.sql           # rolled back; who gets a main point, limits, encryption, edits
 python3 supabase/tests/invite_friends_race.py       # one invite code in several hands at once; switches invite codes on while it runs, so run it alone; set PSQL to change the connection
