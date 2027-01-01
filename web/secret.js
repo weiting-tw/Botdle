@@ -1,9 +1,10 @@
 // "🔒 頻道" in the account window: making keys, the recovery code, and opening them on another
-// device, also with a passkey; secret-rooms.js adds the channels. app.js loads this only for an account the server lets use it.
+// device, also with a passkey; secret-rooms.js adds the channels, secret-share.js sharing from them. app.js loads this only for an account the server lets use it.
 import { t, parts, say, date } from "./i18n.js";
 import { Vault } from "./e2e/vault.js";
 import { ask as askPasskey } from "./e2e/prf.js";
 import { roomPages, WHY } from "./secret-rooms.js";
+import { sharePages } from "./secret-share.js";
 
 const RECOVERY = { bad_recovery_code: "e2e.code.form", recovery_failed: "e2e.code.wrong" };
 // Why a passkey was not let open the keys. The server's refusals start with a word: "e2e_limit: ...".
@@ -12,7 +13,8 @@ const REFUSED = { e2e_limit: "e2e.passkey.why.moved", e2e_malformed: "e2e.passke
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast,
 // held (the passkey they signed in with, { passkey, prf }, or null), gone (whether they have left since), passkeysOn (whether
-// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
+// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), who is who: personName, botName, channelName, faceOf, notInLocked, byMcp, around,
+// and for sharing: writer, when, isLocked, within, goTo (a message), goChannel.
 export const openSecret = (app) => new Secret(app).start();
 
 // On the login page: keys that are still here, and a way to take them off this device.
@@ -56,6 +58,7 @@ class Secret {
     Object.assign(this, app);
     this.friendly = (e) => this.why(e) ?? app.friendly(e);
     this.vault = new Vault(app.sb, app.user, (id) => this.lookAgain(id));
+    this.sent = new Map(); // by key of a share record: { row, at } of the message it went out as
     this.over = false; // signed out: nothing that was still on its way may draw
     // passkeys that came with what can open the keys: `held` from signing in, `asked` from a button in this
     // window, for as long as it is open. Neither is stored, and both go as soon as they have been of use.
@@ -77,7 +80,7 @@ class Secret {
     this.sheet.addEventListener("pointerdown", () => { this.down = performance.now(); }, true);
     this.sheet.addEventListener("click", () => { this.down = null; });
     this.sheet.addEventListener("close", () => { this.vault.drop(); this.asked = null; this.asking?.abort(); this.clear(); this.body.replaceChildren();
-      const { page } = this; this.page = null;
+      const { page } = this; this.page = this.sharing = null;
       if (page === "renewed") this.goOn(true); else if (!this.busy) this.then = null; // that page was the last thing in the way
     });
     document.getElementById("me-account").after(this.row);
@@ -111,7 +114,7 @@ class Secret {
   // What a refusal of the encryption says to a person, or null for any other error.
   why(e) { return e?.name === "E2EError" ? t(WHY[e.code] ?? "e2e.why.other") : e?.name === "StaleError" ? t("e2e.why.tab") : null; }
   stop() { this.over = true; this.held = this.asked = null; this.asking?.abort(); this.clear(); this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
-  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare", "room_rest"].includes(this.page)) this.showAgain(); } // a code that is shown stays: nothing else has it
+  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare", "room_rest", "room_share", "room_share_preview", "room_share_done"].includes(this.page)) this.showAgain(); } // a code that is shown stays: nothing else has it
   // The same page once more: what was unfolded on it stays so.
   showAgain() {
     const folds = () => [...this.body.querySelectorAll("details")], open = folds().map((d) => d.open);
@@ -449,4 +452,4 @@ class Secret {
   // By what is on the device, not by the state: that can't be told when the server didn't answer.
   leave() { return leaveKeys(this.user, this, this.vault.copies?.length ? "e2e.out.text.passkey" : "e2e.out.text", ["ready", "replaced"].includes(this.vault.state)); }
 }
-Object.defineProperties(Secret.prototype, Object.getOwnPropertyDescriptors(roomPages));
+for (const pages of [roomPages, sharePages]) Object.defineProperties(Secret.prototype, Object.getOwnPropertyDescriptors(pages));

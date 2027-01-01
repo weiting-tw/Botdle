@@ -3278,19 +3278,45 @@ const lockedChannel = async (b) => { // a person with keys, in the settings of t
   await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").check(); await $("#new-channel-submit").click();
   await $("#new-sheet").waitFor({ state: "hidden" }); await $("#channel-gear").click(); await toRoom(b, "people");
 };
-const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick .member").first().waitFor(); return await b.$(".e2e-pick").innerText(); };
+const whoCan = async (b) => { await b.$("#e2e-add").click(); await b.$(".e2e-pick h3").waitFor(); return await b.$(".e2e-pick").innerText(); };
 await part("🔒 adding bots", LOCK, async (b) => {
-  const { page, $, p } = b, old = "現在用的連線程式版本還不支援 🔒 頻道", times = (text, part) => text.split(part).length - 1;
-  lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.0";
+  const { page, $, p } = b, none = "你的 bot 要先更新連線程式", times = (text, part) => text.split(part).length - 1;
+  lockable(p); for (const c of p.tables.connectors) c.version = "botdle-py/0.18.1";
   await lockedChannel(b);
   let text = await whoCan(b);
-  check("🔒 adding bots: two of an old connector, and the reason is said once, above both", times(text, old) === 1 && text.indexOf(old) < Math.min(text.indexOf("@scout"), text.indexOf("@coder")), text);
-  check("🔒 adding bots: nothing sounds as if an update helped now", !/更新/.test(text), text);
-  p.tables.connectors[1].capabilities = ["mcp"];
+  check("🔒 adding bots: all of an old connector: one sentence, and no list that looks like something to fix", times(text, none) === 1 && !/@scout|@coder/.test(text), text);
+  await shot(b, "locked-no-bots");
+  p.tables.connectors[0].version = "botdle-py/0.19.0"; p.tables.connectors[1].capabilities = ["mcp"];
   await page.reload(); await $("#channel-gear").click(); await toRoom(b, "people");
   text = await whoCan(b);
   const rows = await $(".e2e-pick .member").allInnerTexts();
-  check("🔒 adding bots: one of an old connector and one of MCP, each with its own reason", times(text, old) === 1 && rows.find((r) => r.includes("@scout"))?.includes(old) && rows.find((r) => r.includes("@coder"))?.includes("會讓 Botdle 讀到內容"), rows);
+  check("🔒 adding bots: once a connector can, each bot has its own reason", !text.includes(none) && rows.find((r) => r.includes("@scout"))?.includes("要先在它的電腦上做一次設定") && rows.find((r) => r.includes("@coder"))?.includes("會讓 Botdle 讀到內容"), rows);
+  await $(".e2e-pick .member", { hasText: "@scout" }).locator("button").click();
+  check("🔒 adding bots: one without keys: the command that makes them, and nothing to add yet", (await $("#e2e-body .cmd code").innerText()) === "~/.local/bin/botdle join --bot scout" && !await $("#e2e-body .e2e-number").count(), await $("#e2e-body").innerText());
+  await shot(b, "locked-bot-setup");
+});
+for (const [size, options] of [["phone", LOCK], ["small", { ...LOCK, viewport: { width: 320, height: 640 } }], ["desktop", {}]]) await part(`🔒 sharing, ${size}`, options, async (b) => {
+  const { page, $, p, call } = b, what = `🔒 sharing, ${size}`, body = $("#e2e-body"), words = (key, more = {}) => zhHant.text[key].replace(/\{(\w+)\}/g, (_, k) => more[k]);
+  const general = crypto.randomUUID(); // a record takes only real ids
+  p.tables = JSON.parse(JSON.stringify(p.tables).replaceAll(`"${CH}"`, `"${general}"`));
+  lockable(p); await lockedChannel(b); await $("#channel-sheet .sheet-close:visible").click();
+  await $("#body").fill("the train leaves at nine"); await $("#send-btn").click(); await $("#messages .msg", { hasText: "the train leaves at nine" }).waitFor();
+  const row = $("#messages .msg", { hasText: "the train leaves at nine" }); await row.hover(); await row.getByTitle("分享", { exact: true }).click();
+  await until(async () => (await body.locator("select option").count()) > 1);
+  await body.locator("select").selectOption({ label: "@scout，在 #general" }); await body.locator("textarea").fill("整理成一句話");
+  await fits(b, `sharing, picking, ${size}`, "#e2e-sheet", "button", "select"); await shot(b, `share-pick-${size}`);
+  const title = () => page.evaluate(() => { const n = document.activeElement; return n.id === "e2e-title" && (n.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(""); });
+  await page.getByRole("button", { name: words("share.preview") }).press("Enter"); await body.locator("pre").waitFor();
+  check(`${what}: by keyboard to the preview, the focus is on the title, and what can't be taken back is said with it`, String(await title()).includes("收不回來"), await title());
+  const text = await body.locator("pre").textContent();
+  await fits(b, `sharing, the preview, ${size}`, "#e2e-sheet", "button"); await shot(b, `share-preview-${size}`);
+  const sent = () => call("POST", "/rest/v1/messages").map((r) => r.postDataJSON()).flat().filter((m) => m.channel_id === general), go = body.getByRole("button", { name: "分享到 #general" });
+  p.tables.channels.find((c) => c.id === general).human_wake_policy = "all_agents"; await go.click(); await body.locator("#share-note").waitFor();
+  check(`${what}: the channel changed: nothing left, and the preview says so at the top`, !sent().length && (await body.innerText()).includes("所有的 bot") && await body.locator("#share-note").evaluate((n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }) && String(await title()).includes("還沒有送出"), await title());
+  await fits(b, `sharing, the preview again, ${size}`, "#e2e-sheet", "button"); await shot(b, `share-changed-${size}`);
+  await go.click(); await page.getByRole("button", { name: "到 #general 看" }).waitFor();
+  check(`${what}: what was sent is what the preview showed, and the focus is on the title`, sent().length === 1 && sent()[0].body === text && String(await title()).includes("分享好了"), [sent().length, await title()]);
+  await fits(b, `sharing, done, ${size}`, "#e2e-sheet", "button"); await shot(b, `share-done-${size}`);
 });
 // The sign-in page is one column: the form and what is written under it.
 const column = async ({ page }, what, step, field, texts) => {
