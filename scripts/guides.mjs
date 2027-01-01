@@ -53,7 +53,7 @@ export function readGuides(from) {
   return { docs, mark: "<!-- guides -->", links, files: GUIDES.map(fileOf) };
 }
 
-// A page in page.html, in one language, with the header that leads to the other one. short-policies.mjs uses it too.
+// A page in page.html, in one language, with the header that leads to the other one. pricing.mjs and short-policies.mjs use it too.
 // more: what else page.html names. front is the page about Botdle, seen from here; css the style, in `web`.
 export function frame(template, file, lang, { title, ...more }, locales, app) {
   const put = {

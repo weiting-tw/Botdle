@@ -3,8 +3,8 @@
 // A page comes from its template in web/, which has no words, and from web/locales/, which has all of them: nothing is
 // written twice. What i18n.js and the page's own script put in place is put there here too, so that it is also read
 // without scripts. publish-web.mjs uses it while "search" is true for www.
-// Whatever can't be filled in stops publishing. The guides and the short policies, pages of their own, are made in
-// guides.mjs and short-policies.mjs.
+// Whatever can't be filled in stops publishing. The guides, the prices and the short policies, pages of their own, are
+// made in guides.mjs, pricing.mjs and short-policies.mjs.
 //   /           English, and then the language of the reader, as ever (i18n.js)
 //   /zh-Hant/   always Chinese
 import fs from "fs";
@@ -16,7 +16,7 @@ export const MAIN = "en"; // at the address itself: what i18n.js shows to a devi
 export const OG = { "zh-Hant": "zh_TW", en: "en_US" }; // every language, in the order of the picker in i18n.js, as link previews name it
 
 // What can be online from here: publishing takes away what a build doesn't have any more.
-export const FOLDERS = [...Object.keys(OG).filter((lang) => lang !== MAIN), "guides"]; // the second: guides.mjs
+export const FOLDERS = [...Object.keys(OG).filter((lang) => lang !== MAIN), "guides", "pricing"]; // the last two: guides.mjs, pricing.mjs
 export const FILES = ["robots.txt", "sitemap.xml"];
 
 export const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -133,7 +133,7 @@ export async function readLocales(web) {
 }
 
 // The pages in every language, in `web`, the copy of web/ for www that sites.mjs has prepared. more: what readGuides()
-// and readShort() give, for the links to those pages: mark is where the page gets them.
+// readPricing() and readShort() give, for the links to those pages: mark is where the page gets them.
 export async function addPages(web, sites, more = []) {
   const locales = await readLocales(web);
   for (const it of PAGES) {
