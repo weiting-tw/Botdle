@@ -6,7 +6,8 @@
 //   node scripts/publish-web.mjs build <dir> <version> [site]  only the copy, of this checkout
 // The addresses are in sites.json; <site-url> is one of them, and [site] is old, app or www.
 // licenses.mjs adds the page of third-party licenses, licenses/sbom.json and the links to it, and policies.mjs the
-// policy pages and theirs, once docs/policies/ is filled in.
+// policy pages and theirs, once docs/policies/ is filled in. pages.mjs writes the words into the page about Botdle, for
+// search engines.
 // At the top of the copy are the index.html pages, the files that are no
 // code and keep their address (icons, install.sh, llms.txt, pictures), and sw.js.
 import { execFileSync } from "child_process";
@@ -23,6 +24,8 @@ const LICENSES = "licenses"; // the folder of the page of licenses.mjs, which is
 // Shows notifications. A browser that has it asks for a newer one at the address it got it from, and it works only for
 // pages beside it or below. So it is at the top, never in a version folder. Only the app has it (sites.mjs).
 const WORKER = "sw.js";
+
+const ROBOTS = "robots.txt"; // Cloudflare may put lines of its own before ours, as it is set there
 
 // A relative name of a script or style in a string, as the imports have it.
 const IN_CODE = /(["'`])(\.\.?\/[^"'`\s]*?\.(?:m?js|css)(?:[?#][^"'`\s]*)?)\1/g;
@@ -86,10 +89,12 @@ function build(src, out, version) {
 
 // The copy for one of the addresses in sites.json, from `web`, which is changed. sites.mjs has what differs.
 async function buildFor(web, out, version, sites, kind, templates, added) {
-  const { prepare, finish } = await import("./sites.mjs");
+  const { prepare, finish } = await import("./sites.mjs"), forSearch = kind === "www" && sites.www.search ? await import("./pages.mjs") : null;
   prepare(web, sites, kind, added);
+  await forSearch?.addPages(web, sites);
   build(web, out, version);
   finish(out, sites, kind, version, templates, added);
+  forSearch?.addFiles(out, sites, added);
 }
 
 // No line-ending setting of this computer may change what is published.
@@ -121,7 +126,8 @@ async function served(site, dir, files, seconds) {
           const after = Number(r.headers.get("retry-after"));
           limited = Math.max(limited, after > 0 ? Math.min(after, 120) : 30);
         }
-        return r.ok && body.equals(fs.readFileSync(path.join(dir, file)));
+        const ours = fs.readFileSync(path.join(dir, file));
+        return r.ok && (file === ROBOTS ? body.includes(ours) : body.equals(ours));
       } catch {
         return false; // not there yet
       }
@@ -220,7 +226,10 @@ async function publish(siteUrl, remote) {
       if (!left.length) added.push(...NAMES);
       else console.log(`Without the policy pages: ${left.length} things are still to be filled in or done (node scripts/policies.mjs lists them).`);
     }
+    const loose = ["old.html"]; // files that go when a build doesn't have them, such as after a move that was taken back: the folder it needs goes one day
     if (sites) {
+      const { FOLDERS, FILES } = await import("./pages.mjs");
+      names.push(...FOLDERS); loose.push(...FILES);
       take("scripts/moved");
       await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, path.join(tmp, "scripts/moved"), added);
     } else build(path.join(tmp, "web"), built, String(version));
@@ -257,7 +266,7 @@ async function publish(siteUrl, remote) {
     const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
     const gone = names.filter((name) => !files.includes(`${name}/index.html`)); // pages that are not online any more, or on another site now
     push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : []),
-      ...(files.includes("old.html") ? [] : [["rm", "-f", "-q", "--cached", "--ignore-unmatch", "old.html"]]), // of a move that was taken back: the folder it needs goes one day
+      ["rm", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...loose.filter((name) => !files.includes(name))],
       ...(gone.length ? [["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", ...gone]] : [])));
     now = `Everything is pushed to ${remote} ${branch}, but the site has not shown all of it yet.`;
     step = "waiting for the site";

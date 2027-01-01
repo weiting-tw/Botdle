@@ -29,8 +29,10 @@ export function deviceLang(wanted = navigator.languages ?? [navigator.language])
   }
   return FALLBACK;
 }
+// A page that is always in one language, as its address says (scripts/pages.mjs), names where the one is that follows the choice.
+const root = document.documentElement, home = root.dataset?.home, fixed = home ? known(root.lang) : "";
 // "" follows the device. ?lang=en in the address wins, for links and pictures.
-let choice = known(new URL(location.href).searchParams.get("lang")) || known(stored());
+let choice = fixed || known(new URL(location.href).searchParams.get("lang")) || known(stored());
 export let lang = choice || deviceLang();
 
 // ---- text ----
@@ -82,7 +84,8 @@ export function word(root) {
   }
 }
 function draw() {
-  document.documentElement.lang = lang;
+  root.lang = lang;
+  if (root.dataset?.words) root.dataset.words = lang; // the language of the words in the HTML: about.css waits for the right ones
   word(document);
   for (const [n, words] of said) {
     if (n.isConnected) n.replaceChildren(...[words()].flat()); else said.delete(n);
@@ -100,8 +103,17 @@ function draw() {
 }
 export function setLang(code) {
   choice = known(code);
-  try { if (choice) localStorage.setItem(STORE, choice); else localStorage.removeItem(STORE); } catch { /* kept until the page closes */ }
+  let kept = true;
+  try { if (choice) localStorage.setItem(STORE, choice); else localStorage.removeItem(STORE); } catch { kept = false; } // until the page closes
   const url = new URL(location.href);
+  if (fixed && choice !== fixed) {
+    const to = new URL(home, url);
+    to.hash = url.hash;
+    if (choice && !kept) to.searchParams.set("lang", choice);
+    choice = fixed; draw(); // for who comes back to this page
+    location.assign(to.href);
+    return;
+  }
   if (url.searchParams.has("lang")) { url.searchParams.delete("lang"); history.replaceState(null, "", url.toString()); }
   lang = choice || deviceLang();
   draw();

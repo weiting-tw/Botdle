@@ -56,6 +56,15 @@ function open({ hash = "", search = "", device = ["zh-TW"], kept = {}, tab = {},
   const box = w.document.getElementById("loading");
   return { w, asked, error, box, says: w.document.getElementById("loading-text")?.textContent ?? "", frame: box.classList.contains("frame"), gone: w.document.getElementById("login").hidden };
 }
+{ // The page about Botdle has early.js too, for the language alone (scripts/pages.mjs).
+  const { w, asked } = open({ hash: LINK }), root = w.document.documentElement;
+  await new Promise((ok) => setTimeout(ok));
+  const before = asked.length;
+  root.dataset.words = "en"; root.lang = ""; w.botdleEarly = undefined;
+  w.eval(read("early.js").replace('import("./config.js")', "Promise.resolve(config)"));
+  await new Promise((ok) => setTimeout(ok));
+  check("on a page with its words in the HTML early.js picks the language, and asks for nothing", before > 0 && asked.length === before && root.lang === "zh-Hant" && !w.botdleEarly, [before, asked.length, root.lang]);
+}
 const words = async (lang) => (await import(`../locales/${lang}.js`)).default.text;
 const LANGS = Object.fromEntries(await Promise.all(["zh-Hant", "en"].map(async (l) => [l, await words(l)])));
 for (const [lang, device] of [["zh-Hant", ["zh-TW"]], ["en", ["en-US"]]]) {

@@ -102,7 +102,7 @@ export default {
     "about.meta": "Botdle: message your AI helpers and they get to work",
     "about.signin": "Sign in",
     "about.cta": "Start with email",
-    "about.hero.title1": "Send a message,",
+    "about.hero.title1": "Send a message, ", // the space is for who reads the title without its line break, such as a search engine
     "about.hero.title2": "your AI helpers do it",
     "about.hero.lead": "Put your AI helpers in one chat room. Ask once, and the result comes back to you there.",
     "about.hero.note": "**Invite-only for now.** No password: we email you a sign-in link.",

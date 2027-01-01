@@ -42,7 +42,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => p
 // ---- what is published, for the addresses here ----
 function build(name, kind, version, moved) {
   const sites = join(tmp, "sites.json"), out = join(tmp, name);
-  writeFileSync(sites, JSON.stringify({ moved, old: { url: home, branch: "gh-pages" }, app: { url: NEW, branch: "a", worker: "botdle-app" }, www: { url: WWW, branch: "w", worker: "botdle-www" }, mcp: { url: MCP, shown: kind !== "old" } }));
+  writeFileSync(sites, JSON.stringify({ moved, old: { url: home, branch: "gh-pages" }, app: { url: NEW, branch: "a", worker: "botdle-app" }, www: { url: WWW, branch: "w", worker: "botdle-www", search: true }, mcp: { url: MCP, shown: kind !== "old" } }));
   execFileSync(process.execPath, [join(repo, "scripts/publish-web.mjs"), "build", out, String(version), kind], { env: { ...process.env, PUBLISH_SITES: sites } });
   for (const f of readdirSync(out, { recursive: true }).filter((f) => /(^|\/)(index|old)\.html$|(^|\/)config\.js$/.test(f) && !f.includes("vendor/"))) {
     const text = readFileSync(join(out, f), "utf8");
@@ -285,6 +285,11 @@ await step("the old address after the move", async () => {
   check("its pictures are there", await until(() => bob.page.evaluate(() => { const i = document.querySelector("[data-shot=add]"); return i.complete && i.naturalWidth > 0; })));
   const to = (await fetch(`${NEW}about/?lang=en`, { redirect: "manual" })).headers.get("location");
   check("about/ of the new app goes there too", to === `${WWW.replace("http:", "https:")}?lang=en`, to);
+  // What search engines are told, by Cloudflare's own server: only the app and the human check are left out, and each page has its words in it.
+  const told = async (url) => { const r = await fetch(url); return [r.status, r.headers.get("x-robots-tag"), await r.text()]; };
+  const [main, chinese, robots, map, ...out] = await Promise.all([WWW, `${WWW}zh-Hant/`, `${WWW}robots.txt`, `${WWW}sitemap.xml`, NEW, `${NEW}oauth/consent/`, `${WWW}human-check/`].map(told));
+  check("search engines read both pages about Botdle with their words, and where all pages are", [main, chinese, robots, map].every(([status, tag]) => status === 200 && tag === null) && main[2].includes('<html lang="en"') && main[2].includes(">Sign in</a>") && chinese[2].includes('<html lang="zh-Hant"') && chinese[2].includes(">登入</a>") && robots[2].includes(`Sitemap: ${WWW}sitemap.xml`) && map[2].includes(`<loc>${WWW}zh-Hant/</loc>`), [main, chinese, robots, map].map((x) => x.slice(0, 2)));
+  check("and leave out the app and the human check", out.every(([status, tag]) => status === 200 && tag === "noindex") && (await fetch(`${NEW}robots.txt`)).status === 404, out.map((x) => x.slice(0, 2)));
   const page = await fetch(`${WWW}human-check/`), html = await page.text(), code = await (await fetch(new URL(/src="([^"]+\/check\.js)"/.exec(html)?.[1] ?? "", `${WWW}human-check/`))).text(), signIns = [new URL(NEW).origin, origin];
   check("the check for robots is there, for the two addresses with a sign-in page alone", page.status === 200 && page.headers.get("content-security-policy") === `frame-ancestors ${signIns.join(" ")}` && code.includes(`const PARENTS = ${JSON.stringify(signIns)};`), [page.status, page.headers.get("content-security-policy"), /const PARENTS.*/.exec(code)?.[0]]);
   const beside = [(await fetch(`${NEW}human-check/`)).status, (await fetch(`${home}human-check/`)).status];

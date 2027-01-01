@@ -6,6 +6,7 @@
 // Only the app has sw.js: notifications can be switched on at the new address alone, because they don't move along.
 // "mcp" is the address of the MCP server that the pages show once "shown" is true (proxy/ serves it). The one at
 // Supabase goes on working.
+// "search" of www, off when it is not there: www is made for search engines (pages.mjs), and they are told to leave the app out.
 // web/ is written for the old address (LIVE), and is changed only in the copy for a new one. Moving is
 // described step by step in docs/domain-move.md.
 import fs from "fs";
@@ -20,6 +21,7 @@ export function readSites(text) {
     if (kind === "www" && !sites.www) continue;
     if (!/^https?:\/\/.+\/$/.test(sites[kind]?.url ?? "")) throw new Error(`sites.json: ${kind}.url must be an address that ends in /`);
   }
+  if (!["undefined", "boolean"].includes(typeof sites.www?.search)) throw new Error("sites.json: www.search must be true or false");
   if (sites.mcp && (typeof sites.mcp.shown !== "boolean" || !/^https?:\/\/[^/]+\/mcp$/.test(sites.mcp.url ?? ""))) throw new Error("sites.json: mcp needs shown, true or false, and a url that ends in /mcp");
   if (typeof sites.moved !== "boolean") throw new Error("sites.json: moved must be true or false");
   return sites;
@@ -48,6 +50,9 @@ function edit(file, change) {
 
 // The origins with a sign-in page: they alone may show the human check, and ask it for something.
 const signIns = (sites) => [...new Set([sites.app.url, sites.old.url].map((url) => new URL(url).origin))];
+
+// Whether www is there for search engines, and the app is not.
+const searched = (sites) => !!sites.www?.search && sites.www.url !== sites.app.url;
 
 // Changes `dir`, a copy of web/, into the sources of the site `kind`. added: the names of the pages that
 // policies.mjs and licenses.mjs put in it; they are on the same site as the page about Botdle.
@@ -101,12 +106,14 @@ export function finish(out, sites, kind, version, templates, added = []) {
   put("wrangler.jsonc", `${JSON.stringify({ name: here.worker, compatibility_date: "2026-12-01", workers_dev: false, preview_urls: false,
     assets: { directory: "." }, routes: [{ pattern: new URL(here.url).host, custom_domain: true }] }, null, 2)}\n`);
   put(".assetsignore", `${["wrangler.jsonc", ".nojekyll", ".git", ".wrangler"].join("\n")}\n`);
+  // A search engine has to read the noindex, so no robots.txt may keep it away from the app.
+  const noindex = searched(sites) ? "  X-Robots-Tag: noindex\n" : "";
   // Any origin may read the files, as on GitHub Pages: the PDF preview runs without an origin and loads PDF.js.
   // Nobody else may show these pages in a frame, which a <meta> can't say.
   // The human check is for the sign-in pages only. All rules that fit count, /* first, and one header given twice is
   // joined: so it is taken off before it is set again. No address fits both of the last two.
-  const framed = !fs.existsSync(path.join(out, CHECK)) ? "" : [CHECK, `${CHECK}/*`].map((at) => `/${at}\n  ! Content-Security-Policy\n  Content-Security-Policy: frame-ancestors ${signIns(sites).join(" ")}\n`).join("");
-  put("_headers", `/*\n  Access-Control-Allow-Origin: *\n  Content-Security-Policy: frame-ancestors 'self'\n  X-Content-Type-Options: nosniff\n${framed}`);
+  const framed = !fs.existsSync(path.join(out, CHECK)) ? "" : [CHECK, `${CHECK}/*`].map((at) => `/${at}\n  ! Content-Security-Policy\n  Content-Security-Policy: frame-ancestors ${signIns(sites).join(" ")}\n${kind === "www" ? noindex : ""}`).join("");
+  put("_headers", `/*\n  Access-Control-Allow-Origin: *\n  Content-Security-Policy: frame-ancestors 'self'\n  X-Content-Type-Options: nosniff\n${kind === "app" ? noindex : ""}${framed}`);
   // Cloudflare looks at _redirects before the files, so none may be where it sends people away.
   if (www !== app && kind === "app") fs.rmSync(path.join(out, "about"), { recursive: true });
   // Lines with a * come last: Cloudflare takes every line after the first of them for a pattern too, and which pattern
@@ -130,7 +137,10 @@ function sendOn(out, sites, version, templates, added) {
     // What link previews read, and the news for open pages.
     const head = (text.match(/^<meta (name="(description|twitter:card)"|property="og:).*$/gm) ?? []).concat(text.match(/<meta name="botdle-news"[^>]*>/) ?? []);
     if (dir === ".") fs.renameSync(path.join(out, file), path.join(out, "old.html"));
-    const values = { to, up: "../".repeat(dir === "." ? 0 : dir.split("/").length), folder, version, head: head.join("\n"), old: dir === "." ? "old.html" : "" };
+    if (dir === "." && searched(sites)) edit(path.join(out, "old.html"), (html) => html.replace("</head>", '<meta name="robots" content="noindex">\n</head>'));
+    // The app is not for search engines: what they know of the main page here goes to the page about Botdle.
+    const canonical = dir === "." && searched(sites) ? www : to;
+    const values = { to, canonical, up: "../".repeat(dir === "." ? 0 : dir.split("/").length), folder, version, head: head.join("\n"), old: dir === "." ? "old.html" : "" };
     fs.writeFileSync(path.join(out, file), template.replace(/\{\{(\w+)\}\}/g, (all, k) => values[k]));
   }
 }
