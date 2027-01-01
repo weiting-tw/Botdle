@@ -97,6 +97,7 @@ project's migration history.
 | `20270101130000_workspaces_by_plan` | How many workspaces of their own a person can have goes by their plan: `private.plans.workspaces_owned` (free 1, pro 5, null = `max_owned`), only while limits are on, and never more than `private.workspace_settings.max_owned`. Off, as now, it is `max_owned` for everyone. Who has more keeps them all and only gets no further one. `my_workspaces.max_owned` is the person's own number, and the plans in `hub_plan_status` have `workspaces`. Changes no data but that column. Needs `20261227075000_task_limit`. Stops when one of the three functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at before and after, and how to go back, is at its end. See "Plans and invite codes" |
 | `20270101140000_poll_interval_by_plan` | From which gap between two polls a bot takes less of a connection unit goes by its owner's plan: `private.plans.polling_min_seconds` (free 300, pro 60), which takes the place of the one in `private.plan_settings`. Such a bot takes 0.5 (was 0.25). A tenth too early is let through (`private.poll_gap`). Seats keep the interval they were judged by (`connection_seats.poll_seconds`), so another plan counts at once. Limits stay off. Replaces `private.account_term`, `bots_with_units` (both with a new signature), `left_out`, `live_seats`, `connectors_take_seat` and `hub_plan_status`. Changes only settings. Needs `20270101130000_workspaces_by_plan`. Stops when one of them is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at, and how to go back, is at its end |
 | `20270101150000_pro_trial` | A person on Free can start the trial of the invite codes themselves, once, without a code: `hub_plan_trial`, `private.trial_open`, and `trial` in `hub_plan_status`. Uses `invite_settings.trial_plan` and `trial_days`; a trial is a row in `invite_redemptions`, whose `code_id` can now be null. Nothing to start while limits are off. Also makes the gift 30 days instead of 90 (`plan_settings.gift_days`), and stops when `charging_from` is set or the number is not 90. Needs `20270101140000_poll_interval_by_plan`. Apply it, then deploy `api`, then publish the web page. What to look at, and how to go back, is at its end |
+| `20270101160000_reassign_rules` | Whom a bot can't name to approve something (`hub_request_approval`), for a task that is not on the list: who gave it and who handed it to that bot, from when the bot got it until it answers, also when it failed or ran out of time; after it went to another bot, for a day or until it answers. Of the tasks on the list `private.task_work_people` says it. Edits this function only and changes no data. Needs `20261227040000_tasks`; apply it at any time |
 
 ## Signing out at once
 
@@ -994,6 +995,8 @@ update private.connector_settings set min_version = null;     -- off again
   `private.wake_block`. A bot that takes a task itself passes the same rules in
   `private.task_claim_block`: a new rule goes into both.
 - `hub_reassign_task` of a task that has a bot is for the same people as `hub_task_give`.
+  One that is not on the list is handed on by who gave it, while they can post in the channel,
+  and by an owner or admin (`private.can_reassign_task`).
 - A bot that may only read in the channel can't claim or report, with or without a text.
 - An answer that comes when another bot has the task changes nothing; the list shows
   `replied` for the first bot under `also`.
@@ -1009,7 +1012,11 @@ update private.connector_settings set min_version = null;     -- off again
   it. Of everyone behind it: who added it, who wrote its title, each person who gave it to
   this bot. Whose a task is says `private.task_whose`; when nobody is known any more (the
   account is gone), only a bot that listens to all members takes it, and it can name no
-  member as approver. Of a deleted task `private.deleted_task_people` says it, for a day.
+  member as approver. Of a deleted task `private.deleted_task_people` says it, for a day; that
+  can be up to a day more for a bot that had handed it in.
+  For a task that is not on the list `hub_request_approval` counts itself: who gave it
+  and who handed it to this bot, from when the bot got it until it answers, also when it failed;
+  after the task went to another bot, for a day or until this one answers.
 - Adding a `task_request` from before the list, while a bot is still at it, makes it that
   bot's task (`private.task_of_request`); its answer hands it in.
 - No time passes while the channel is paused or archived. Progress gives at least the
