@@ -3,34 +3,10 @@
 // web/sound.js for the loudspeaker's words (arrive.test.mjs has its sound). jsdom has no real dialog: Esc and where the focus
 // goes back to are checked in a browser.
 //   cd web/tests && npm install jsdom@25 && node account.test.mjs
-import { JSDOM, VirtualConsole } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
+import { checks, hub, loadPage, openWindow, part, supabase, wait } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-account-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
-
-// A page: a new window from index.html, and its own copy of the files next to it.
-function page(name) {
-  const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
-  for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-  globalThis.window = w;
-  const at = path.join(tmp, name);
-  fs.mkdirSync(at);
-  fs.writeFileSync(path.join(at, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "sound.js", "faces.js"]) fs.cpSync(dir + f, path.join(at, f));
-  fs.cpSync(dir + "locales", path.join(at, "locales"), { recursive: true });
-  return { w, at };
-}
-const { w, at } = page("one");
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+const w = openWindow({ quiet: true }), { check, done } = checks();
+w.localStorage.clear(); // no language chosen yet: the one of the device
 // jsdom has no dialog: opening and closing, and what had the focus when it was opened as a modal.
 const focused = [];
 w.HTMLDialogElement.prototype.showModal = function () { focused.push([this.id, w.document.activeElement?.id]); this.open = true; };
@@ -42,29 +18,16 @@ const session = { access_token: "jwt", user: { id: ME, email: "me@example.com" }
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "weiting" }],
-  agents: [], connectors: [], channel_members: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
+  agents: [], connectors: [], channel_members: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], workspaces: [], audit_log: [],
 };
-function from(t) {
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const m of ["select", "order", "limit", "gte", "is", "gt", "lte", "in", "eq"]) q[m] = () => q;
-  return q;
-}
-let authCb, signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: [], error: null }), removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); }) },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-}) };
-globalThis.fetch = async (url) => (url.endsWith("/owner/me/name")
-  ? { ok: false, status: 409, json: async () => ({ message: "this name is taken in the workspace" }) }
-  : { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
-fs.writeFileSync(path.join(at, "app.mjs"), src);
-await import(path.join(at, "sound.js"));
-await import(path.join(at, "app.mjs"));
+let signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
+const db = supabase(T, {
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+  auth: signsOut(async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); }),
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at) => at === "/owner/me/name" ? [409, { message: "this name is taken in the workspace" }] : undefined);
+await loadPage(db, { files: ["sound.js"] });
+await part("sound.js"); // index.html starts it by itself
 
 const d = w.document, $ = (id) => d.getElementById(id);
 const stored = (k) => w.localStorage.getItem(k);
@@ -72,13 +35,13 @@ const change = (n, value) => { n.value = value; n.dispatchEvent(new w.Event("cha
 const typeIn = (n, value) => { n.value = value; n.dispatchEvent(new w.Event("input", { bubbles: true })); };
 
 // --- signed out: the login page has its own language picker
-authCb("INITIAL_SESSION", null); await wait();
+db.auth.tell("INITIAL_SESSION", null); await wait();
 const loginPick = () => d.querySelector("#login [data-lang]");
 check("the login page has its own language select", !$("login").hidden && loginPick()?.localName === "select" && loginPick().options.length === 3);
 change(loginPick(), "en");
 check("and it works while signed out", d.documentElement.lang === "en" && d.querySelector("#login h1").textContent && !/[\u3000-\u9fff]/.test($("login-send").textContent) && stored("botdle.lang") === "en", $("login-send").textContent);
 change(loginPick(), "zh-Hant");
-authCb("SIGNED_IN", session); await wait(600);
+db.auth.tell("SIGNED_IN", session); await wait(600);
 
 // --- the foot of the left side
 check("signed in", !$("app").hidden && !$("signout").hidden);
@@ -170,11 +133,9 @@ check("and runs it", d.documentElement.lang === "en" && stored("botdle.lang") ==
 // --- signed out: nothing of the row is left
 // supabase-js does this when the session was already refused: it ends it, and still answers with an error.
 $("set-open").click(); $("toast").hidden = true;
-signOutAnswer = async () => { authCb("SIGNED_OUT", null); return { error: new Error("Invalid Refresh Token") }; };
+signOutAnswer = async () => { db.auth.tell("SIGNED_OUT", null); return { error: new Error("Invalid Refresh Token") }; };
 $("signout").click(); await wait(50);
 check("an error after the session has ended is not called a failure", $("toast").hidden, $("toast").textContent);
 check("signed out: the window closes and the row is emptied", !$("settings-sheet").open && !$("login").hidden && !$("me-face").textContent && !$("me-name").textContent && !$("me-line").textContent && !$("me-mail").textContent, $("me").textContent);
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

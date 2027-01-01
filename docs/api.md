@@ -775,7 +775,9 @@ nothing is counted. How to change the numbers and switch it on is in
   (there with the code `PT409`): no connection unit is left. A bot that polls
   more often than its owner's plan says (`poll_seconds` in `/owner/plan`: every 5 minutes on Free, every
   minute on Pro) is 1 unit, one that keeps to that or polls less often 0.5; a tenth too early is let
-  through. Nothing is refused for being fast. After a change of plan the new interval counts at once; when
+  through. Nothing is refused for being fast. A bot that once
+  polled too soon is 1 for the next 10 minutes. The connector does that after each message it gets: it asks
+  again at once. So with `--interval 300 --max-interval 300` on Free it is 0.5 nearly always, not always. After a change of plan the new interval counts at once; when
   a plan ends, its interval goes on as long as its units. An MCP bot with a webhook subscription is 1 for as long as the
   subscription lasts, however quiet it is. The hub measures the gap itself;
   heartbeats are not polls and don't change it. Units go to the bots that came

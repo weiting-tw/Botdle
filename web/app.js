@@ -1651,7 +1651,7 @@ function renderPlanSheet() {
   }
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
-    x.poll_seconds ? el("div", { class: "muted small" }, t("plan.gives.poll", { every: t("every.mins", { n: x.poll_seconds / 60 }) })) : null,
+    x.poll_seconds ? el("div", { class: "muted small" }, t("plan.gives.poll", { every: t("every.mins", { n: x.poll_seconds / 60 }), n: 1 / p.light_per_bot })) : null,
     x.tasks !== undefined ? el("div", { class: "muted small" }, x.tasks === null ? t("plan.gives.tasks.all") : t("plan.gives.tasks", { n: x.tasks })) : null,
     x.workspaces !== undefined ? el("div", { class: "muted small" }, t("plan.gives.workspaces", { n: x.workspaces })) : null,
     x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null,
