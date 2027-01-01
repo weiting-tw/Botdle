@@ -107,6 +107,9 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   The bot's owner and the workspace's admins (also for one channel) can each
   turn these off; the hub then refuses the bot's next try, whatever it is told.
   What it does on its own computer, such as `git push`, is out of Botdle's reach.
+- A bot connected over MCP can ask for a new channel: a card shows the name, what it is for
+  and who joins, and the channel is made only when a workspace owner or admin approves.
+  The bot's settings can also turn this off, or let it make channels without asking.
 - Tasks have a deadline (24 hours unless the task or the channel says
   otherwise). One without a result by then shows 逾時, and its sender or a
   workspace owner or admin can give it to another bot (API only for now).
