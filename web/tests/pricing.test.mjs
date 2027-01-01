@@ -22,6 +22,7 @@ const PLANS = JSON.parse(text(root, "scripts/pricing/plans.json"));
 // What the migrations leave in private.plans, and in private.plan_settings by default. A statement that is not
 // understood here is an error: it could change a number.
 const value = (s) => { s = s.trim(); if (/^null$/i.test(s)) return null; if (/^(true|false)$/i.test(s)) return /^t/i.test(s); if (/^-?[\d.]+$/.test(s)) return Number(s); if (/^'[^',()]*'$/.test(s)) return s.slice(1, -1); throw new Error(`not understood: ${s}`); };
+const SETTINGS = ["realtime_units", "enforce", "charging_from", "bot_messages_per_hour", "downgrade_grace_days"];
 function plansOf(files) {
   const sql = files.join("\n").replace(/--.*$/gm, ""), plans = {}, first = {};
   const writes = [...sql.matchAll(/\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?"?private"?\."?plans"?(?![\w"])[^;]*;/gi)].map((m) => ({ at: m.index, write: m[0] }));
@@ -36,28 +37,32 @@ function plansOf(files) {
     else if (update && !/\bwhere\b/i.test(update[1])) for (const p of update[2] ? [plans[update[2]]] : Object.values(plans)) for (const set of update[1].split(",")) { const [, c, v] = /^\s*(\w+)\s*=\s*(.+?)\s*$/s.exec(set); p[c] = value(v); }
     else throw new Error(`not understood: ${write}`);
   }
-  const setting = (name) => { const all = [...sql.matchAll(new RegExp(`\\b${name}\\s+(?:numeric\\([^)]*\\)|boolean|timestamptz)([^,]*)`, "gi"))]; return value(/\bdefault\s+([\w.]+)/i.exec(all[0][1])?.[1] ?? "null"); };
-  for (const [, s] of sql.matchAll(/update\s+private\.plan_settings\s+set\s+([^;]*);/gi)) if (/realtime_units|enforce|charging_from/.test(s)) throw new Error(`not understood: ${s}`);
-  return { plans, settings: Object.fromEntries(["realtime_units", "enforce", "charging_from"].map((k) => [k, setting(k)])) };
+  const setting = (name) => { const all = [...sql.matchAll(new RegExp(`\\b${name}\\s+(?:numeric\\([^)]*\\)|boolean|timestamptz|integer)([^,]*)`, "gi"))]; return value(/\bdefault\s+([\w.]+)/i.exec(all[0][1])?.[1] ?? "null"); };
+  for (const [, s] of sql.matchAll(/update\s+private\.plan_settings\s+set\s+([^;]*);/gi)) if (new RegExp(SETTINGS.join("|")).test(s)) throw new Error(`not understood: ${s}`);
+  return { plans, settings: Object.fromEntries(SETTINGS.map((k) => [k, setting(k)])) };
 }
 const folder = path.join(root, "supabase/migrations"), files = fs.readdirSync(folder).filter((f) => f.endsWith(".sql")).sort().map((f) => text(folder, f));
-// Not in the database yet, and so not held against it: the workspaces, how often a timed bot may come, how many of them
-// take the room of a live one, and the trial.
+// Not in the database yet, and so not held against it: how often a timed bot may come, how many of them take the room
+// of a live one, and the trial.
 const differ = (said, { plans, settings }) => ["free", "pro"].flatMap((id) => {
   const p = said[id], d = plans[id];
-  return Object.entries({ name: [p.name, d.name], price: [p.price, d.price_month], introPrice: [p.introPrice ?? null, d.intro_price_month], introMonths: [p.introMonths ?? null, d.intro_months], year: [null, d.price_year ?? null], currency: ["USD", d.currency ?? "USD"],
-    bots: [p.bots, Math.floor(d.connection_units / settings.realtime_units)], messages: [p.messages, d.bot_messages_per_month], tasks: [p.tasks, d.tasks_at_once], icon: [p.icon, d.own_icon], e2e: [p.e2e, d.e2e_channels] })
+  return Object.entries({ name: [p.name, d.name], price: [p.price, d.price_month], introPrice: [p.introPrice ?? null, d.intro_price_month], introMonths: [p.introMonths ?? null, d.intro_months], introUntil: [null, d.intro_until ?? null], year: [null, d.price_year ?? null], currency: ["USD", d.currency ?? "USD"],
+    bots: [p.bots, Math.floor(d.connection_units / settings.realtime_units)], messages: [p.messages, d.bot_messages_per_month], tasks: [p.tasks, d.tasks_at_once], workspaces: [p.workspaces, d.workspaces_owned], icon: [p.icon, d.own_icon], e2e: [p.e2e, d.e2e_channels] })
     .filter(([, [a, b]]) => a !== b).map(([what, [a, b]]) => `${id}.${what}: ${a} on the page, ${b} in the database`);
 });
 const db = plansOf(files);
 check("the page has the prices and limits of the database", !differ(PLANS, db).length, differ(PLANS, db).join("\n"));
 check("there are two plans, as on the page", Object.keys(db.plans).sort().join() === "free,pro", Object.keys(db.plans));
 check("limits and charging are off, as the page says", db.settings.enforce === false && db.settings.charging_from === null, JSON.stringify(db.settings));
-for (const [what, sql] of [["price", "update private.plans set price_month = 6 where id = 'pro';"], ["introPrice", "update private.plans\n  set intro_price_month = 4, intro_months = 6\n  where id = 'pro';"], ["introMonths", "update private.plans set intro_months = 3 where id = 'pro';"], ["bots", "update private.plans set connection_units = 5 where id = 'free';"], ["messages", "update private.plans set bot_messages_per_month = 1;"], ["tasks", "do $$ begin\n  update private.plans set tasks_at_once = 9 where id = 'pro';\nend; $$;"]]) {
+check("so many messages in an hour pause a bot", PLANS.botMessagesPerHour === db.settings.bot_messages_per_hour, db.settings.bot_messages_per_hour);
+check("bots that Free has no room for go on for some days after Pro", db.settings.downgrade_grace_days > 0, db.settings.downgrade_grace_days);
+check("the day of the 🔒 channels stays the one that was announced", PLANS.e2eBefore === "2026-12-27", PLANS.e2eBefore);
+for (const [what, sql] of [["price", "update private.plans set price_month = 6 where id = 'pro';"], ["introPrice", "update private.plans\n  set intro_price_month = 4, intro_months = 6\n  where id = 'pro';"], ["introMonths", "update private.plans set intro_months = 3 where id = 'pro';"], ["introUntil", "update private.plans set intro_until = '2027-06-01' where id = 'pro';"], ["workspaces", "update private.plans set workspaces_owned = 2 where id = 'free';"], ["bots", "update private.plans set connection_units = 5 where id = 'free';"], ["messages", "update private.plans set bot_messages_per_month = 1;"], ["tasks", "do $$ begin\n  update private.plans set tasks_at_once = 9 where id = 'pro';\nend; $$;"]]) {
   const said = differ(PLANS, plansOf([...files, sql]));
   check(`another ${what} in a later migration is found`, said.length && said.every((s) => s.includes(`.${what}:`)), said.join());
 }
 check("so is a statement that is not understood", (() => { try { plansOf([...files, "update private.plans set price_month = price_month * 2;"]); } catch (e) { return /not understood/.test(e.message); } })());
+check("and one that changes a setting the page speaks of", (() => { try { plansOf([...files, "update private.plan_settings set downgrade_grace_days = 0;"]); } catch (e) { return /not understood/.test(e.message); } })());
 check("a line that is only a comment changes nothing", !differ(PLANS, plansOf([...files, "--   update private.plans set price_month = 9;"])).length);
 
 // ---- the pages, as they are sent ----
@@ -98,6 +103,7 @@ for (const lang of Object.keys(LOCALES)) {
   says("the page about Botdle links to it", lang === "en" ? foot.split("|").sort().join("|") === [wanted("en"), wanted("zh-Hant")].join("|") : foot === wanted(lang), foot);
   for (const x of d.querySelectorAll(".gu-lang, script")) x.remove();
   const words = d.body.textContent;
+  says("the day of the 🔒 channels, and how many messages an hour", words.split(lang === "en" ? "before December 27, 2026" : "2026年12月27日之前").length === 3 && /\b60\b/.test(words));
   says("nothing is left to fill in, or in the other language", !/\*\*|[{}]|undefined|null|NaN/.test(words) && (lang === "zh-Hant" || !CJK.test(words)));
   says("it says that ordinary channels are not end-to-end encrypted", words.includes(lang === "en" ? "Ordinary channels are not end-to-end encrypted." : "一般頻道不是端對端加密。"));
 }
