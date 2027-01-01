@@ -1,4 +1,4 @@
--- Deleting an account that has 🔒 keys (20261227080000_e2e_account_deletion): who can go at once, who has to hand
+-- Deleting an account that has 🔒 keys (20270101060000_e2e_account_deletion): who can go at once, who has to hand
 -- a channel over first, that they read nothing from then on while the others go on, that whoever manages the
 -- channel is asked to change its key also after the account is gone, and that keys and backups go with the account.
 -- Run as the database owner on a scratch database that has every migration applied (e.g. `supabase start`);
