@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v112/theme.js">
-<link rel="preload" as="script" href="v112/early.js">
-<link rel="modulepreload" href="v112/config.js">
-<link rel="preload" as="style" href="v112/style.css">
-<link rel="preload" as="script" href="v112/boot.js">
-<link rel="modulepreload" href="v112/i18n.js">
-<link rel="modulepreload" href="v112/locales/zh-Hant.js">
-<link rel="modulepreload" href="v112/locales/en.js">
-<link rel="modulepreload" href="v112/phone.js">
-<link rel="modulepreload" href="v112/sound.js">
-<link rel="modulepreload" href="v112/faces.js">
-<link rel="modulepreload" href="v112/supabase.js">
-<link rel="preload" as="script" href="v112/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v112/app.js?v=112">
-<script src="v112/theme.js"></script>
+<link rel="preload" as="script" href="v113/theme.js">
+<link rel="preload" as="script" href="v113/early.js">
+<link rel="modulepreload" href="v113/config.js">
+<link rel="preload" as="style" href="v113/style.css">
+<link rel="preload" as="script" href="v113/boot.js">
+<link rel="modulepreload" href="v113/i18n.js">
+<link rel="modulepreload" href="v113/locales/zh-Hant.js">
+<link rel="modulepreload" href="v113/locales/en.js">
+<link rel="modulepreload" href="v113/phone.js">
+<link rel="modulepreload" href="v113/sound.js">
+<link rel="modulepreload" href="v113/faces.js">
+<link rel="modulepreload" href="v113/supabase.js">
+<link rel="preload" as="script" href="v113/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v113/app.js?v=113">
+<script src="v113/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v112/early.js"></script>
-<link rel="stylesheet" href="v112/style.css">
-<meta name="botdle-news" content="%E3%80%8C%E5%B7%A5%E4%BD%9C%E3%80%8D%E6%94%B9%E5%8F%AB%E3%80%8C%E4%BB%BB%E5%8B%99%E3%80%8D%EF%BC%8C%E8%A8%AD%E5%AE%9A%E5%88%86%E6%88%90%E4%B8%89%E7%B5%84"></head>
+<script src="v113/early.js"></script>
+<link rel="stylesheet" href="v113/style.css">
+<meta name="botdle-news" content="%F0%9F%94%92%20%E9%A0%BB%E9%81%93%E5%8F%AF%E4%BB%A5%E5%8A%A0%20bot%EF%BC%8C%E9%A0%BB%E9%81%93%E7%9C%8B%E5%BE%97%E5%88%B0%E6%9C%89%E8%AA%B0%E5%9C%A8"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v112/boot.js"></script>
+<script src="v113/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -140,7 +140,7 @@
       <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" aria-describedby="menu-waits" hidden><span class="i i-menu"></span><span id="menu-count" aria-hidden="true" hidden></span></button><span id="menu-waits" hidden></span>
       <div id="channel-name">
         <h1 id="channel-title"></h1>
-        <span id="channel-sub"></span>
+        <button id="channel-sub" type="button" aria-haspopup="dialog" data-i18n-title="channel.settings"><span id="channel-sub-text"></span><span class="i i-next" aria-hidden="true"></span></button>
       </div>
       <button id="search-open" type="button" aria-haspopup="dialog" data-i18n-label="search.title"><span class="i i-search" aria-hidden="true"></span><span data-i18n="search.title"></span><kbd id="search-shortcut"></kbd></button>
       <button id="channel-gear" type="button" aria-haspopup="dialog"><span id="channel-faces" aria-hidden="true"></span><span class="i i-tune" aria-hidden="true"></span><span class="sr" data-i18n="channel.settings"></span></button>
@@ -250,22 +250,20 @@
   <p id="search-note" class="sr" role="status"></p>
 </dialog>
 
-<!-- 建立頻道 -->
+<!-- 新增頻道 -->
 <dialog id="new-sheet" class="sheet" aria-labelledby="new-title">
   <div class="sheet-head"><h2 id="new-title" data-i18n="new.title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <form id="new-channel" class="sheet-body" novalidate>
     <label class="field"><span data-i18n="new.name"></span>
       <span class="prefixed"><span aria-hidden="true">#</span><input id="new-channel-name" data-i18n-placeholder="new.name.placeholder" maxlength="80" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="new-channel-help"></span></label>
     <p id="new-channel-help" class="help" data-i18n="new.name.help"></p>
-    <fieldset id="new-channel-kind" hidden><legend data-i18n="new.kind"></legend>
-      <label class="kind"><input type="radio" name="kind" value="open" id="new-kind-open" checked><span><b data-i18n="new.kind.open"></b><span class="help" data-i18n="new.kind.open.help"></span></span></label>
-      <label class="kind"><input type="radio" name="kind" value="locked" id="new-kind-locked"><span><span><b data-i18n="new.kind.locked"></b> <span class="pill" id="new-kind-plan" hidden></span></span><span class="help" data-i18n="new.kind.locked.help"></span></span></label>
-      <div id="new-kind-note" role="status"></div>
-      <button type="button" class="link-btn" id="new-kind-keys"></button></fieldset>
+    <div id="new-channel-kind" class="rows" hidden>
+      <label class="member"><span class="i i-lock" aria-hidden="true"></span><span class="row-text"><b><span data-i18n="new.lock"></span> <span class="pill" id="new-kind-plan" hidden></span></b></span><input type="checkbox" role="switch" class="toggle" id="new-kind-locked" aria-describedby="new-kind-note"></label>
+      <div id="new-kind-note" role="status"></div></div>
     <fieldset id="new-channel-pick"><legend data-i18n="new.pick"></legend><div id="new-channel-bots" class="picks"></div>
       <p class="help" data-i18n="new.pick.help"></p></fieldset>
     <p id="new-channel-msg" class="error" role="alert"></p>
-    <button class="primary wide" id="new-channel-submit" aria-describedby="new-kind-note" data-i18n="new.submit"></button>
+    <button class="primary wide" id="new-channel-submit" data-i18n="new.title"></button>
   </form>
 </dialog>
 
@@ -295,38 +293,42 @@
         <button class="primary wide" id="connect-submit" data-i18n="add.next"></button>
       </form>
       <div id="connect-result" hidden>
+        <div id="connect-howto">
+          <div id="way-prompt">
+            <ol class="do-steps">
+              <li><button id="connect-copy-prompt" type="button" class="primary copy" data-i18n="add.copy.prompt"></button>
+                <details class="full-text"><summary data-i18n="copy.full"></summary><pre id="connect-prompt" class="copyable" data-i18n-title="copy.tap"></pre></details></li>
+              <li data-i18n="add.do.paste"></li>
+              <li data-i18n="add.do.agree"></li>
+            </ol>
+          </div>
+          <div id="way-cmd" hidden>
+            <ol class="do-steps">
+              <li><label class="field"><span data-i18n="add.run"></span>
+                <select id="connect-run" aria-describedby="connect-run-help">
+                  <option value="" data-i18n="add.run.none"></option>
+                  <option value="--hermes --autostart" data-i18n="add.run.hermes"></option>
+                  <option value="--claude --interval 10 --autostart" data-i18n="add.run.claude"></option>
+                  <option value="--echo" data-i18n="add.run.echo"></option>
+                </select>
+              </label>
+              <p id="connect-run-help" class="help"></p></li>
+              <li><button id="connect-copy" type="button" class="primary copy" data-i18n="add.copy.cmd"></button>
+                <details class="full-text"><summary data-i18n="copy.full"></summary><pre id="connect-cmd" class="copyable" data-i18n-title="copy.tap"></pre></details></li>
+              <li data-i18n="add.do.run"></li>
+            </ol>
+          </div>
+          <p id="connect-note" class="help"></p>
+          <button id="way-other" type="button" class="link-btn"></button>
+        </div>
         <div id="connect-status" class="status-box" role="status"></div>
         <section id="connect-schedule" class="schedule" aria-labelledby="connect-schedule-title" hidden>
           <h3 id="connect-schedule-title" data-i18n="schedule.title"></h3>
-          <pre id="connect-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
           <button id="connect-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
           <p class="help" data-i18n="schedule.often"></p>
-          <p class="help" data-i18n="schedule.try"></p>
+          <details class="full-text"><summary data-i18n="copy.full"></summary><pre id="connect-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+            <p class="help" data-i18n="schedule.try"></p></details>
         </section>
-        <div id="connect-howto">
-          <div class="tabs" role="tablist" data-i18n-label="add.way">
-            <button id="way-prompt-tab" type="button" role="tab" aria-selected="true" aria-controls="way-prompt" data-i18n="add.way.prompt"></button>
-            <button id="way-cmd-tab" type="button" role="tab" aria-selected="false" aria-controls="way-cmd" data-i18n="add.way.cmd"></button>
-          </div>
-          <div id="way-prompt" role="tabpanel" aria-labelledby="way-prompt-tab">
-            <pre id="connect-prompt" class="copyable" data-i18n-title="copy.tap"></pre>
-            <button id="connect-copy-prompt" type="button" class="primary copy" data-i18n="add.copy.prompt"></button>
-          </div>
-          <div id="way-cmd" role="tabpanel" aria-labelledby="way-cmd-tab" hidden>
-            <label class="field"><span data-i18n="add.run"></span>
-              <select id="connect-run" aria-describedby="connect-run-help">
-                <option value="" data-i18n="add.run.none"></option>
-                <option value="--hermes --autostart" data-i18n="add.run.hermes"></option>
-                <option value="--claude --interval 10 --autostart" data-i18n="add.run.claude"></option>
-                <option value="--echo" data-i18n="add.run.echo"></option>
-              </select>
-            </label>
-            <p id="connect-run-help" class="help"></p>
-            <pre id="connect-cmd" class="copyable" data-i18n-title="copy.tap"></pre>
-            <button id="connect-copy" type="button" class="primary copy" data-i18n="add.copy.cmd"></button>
-          </div>
-          <p id="connect-note" class="help"></p>
-        </div>
         <div class="row end">
           <button id="connect-again" type="button" data-i18n="add.again"></button>
           <button id="connect-done" type="button"></button>
@@ -337,20 +339,17 @@
     </div>
 
     <div id="add-mcp" hidden>
-      <p data-i18n="mcp.lead"></p>
-      <pre id="mcp-url" class="copyable" data-i18n-title="copy.tap"></pre>
-      <button id="mcp-copy" type="button" class="primary copy" data-i18n="mcp.copy"></button>
-      <ul class="notes">
+      <ol class="do-steps">
+        <li><pre id="mcp-url" class="copyable" data-i18n-title="copy.tap"></pre>
+          <button id="mcp-copy" type="button" class="primary copy" data-i18n="mcp.copy"></button></li>
+        <li data-i18n="mcp.lead"></li>
         <li data-i18n="mcp.login"></li>
-        <li data-i18n="mcp.wake"></li>
-      </ul>
-      <section class="schedule" aria-labelledby="mcp-schedule-title">
-        <h3 id="mcp-schedule-title" data-i18n="schedule.title"></h3>
-        <pre id="mcp-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
-        <button id="mcp-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
-        <p class="help" data-i18n="schedule.often"></p>
-        <p class="help" data-i18n="schedule.try"></p>
-      </section>
+        <li><p data-i18n="mcp.wake"></p>
+          <button id="mcp-schedule-copy" type="button" class="copy" data-i18n="add.copy.prompt"></button>
+          <p class="help" data-i18n="schedule.often"></p>
+          <details class="full-text"><summary data-i18n="copy.full"></summary><pre id="mcp-schedule-text" class="copyable" data-i18n-title="copy.tap"></pre>
+            <p class="help" data-i18n="schedule.try"></p></details></li>
+      </ol>
       <details class="learn-more"><summary data-i18n="more.about"></summary><div class="notes"><p data-i18n="mcp.header"></p></div></details>
     </div>
 
@@ -506,24 +505,24 @@
   </div>
 </dialog>
 
-<!-- 頻道設定：和「設定」同一種排法，左邊（手機是第一頁）是幾列摘要，按一列看那一頁（app.js, showRoom） -->
+<!-- 頻道設定：和「設定」同一種排法，左邊是幾列摘要，按一列看那一頁；手機上各頁接成一頁往下捲（app.js, drawRoomPage） -->
 <dialog id="channel-sheet" class="sheet" aria-labelledby="channel-sheet-title">
   <div id="channel-side">
-    <div class="sheet-head"><h2 id="channel-sheet-title" tabindex="-1"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div class="sheet-head"><h2 id="channel-sheet-title" tabindex="-1"></h2></div>
     <div id="channel-side-body">
-      <div id="channel-state"></div>
       <nav id="channel-nav" data-i18n-label="channel.settings"></nav>
     </div>
   </div>
   <div id="channel-main">
     <div class="sheet-head"><button id="channel-back" type="button" class="icon-btn" data-i18n-label="e2e.back" data-i18n-title="e2e.back"><span class="i i-back"></span></button><div class="head-words"><p id="channel-crumb"></p><h2 id="channel-heading" tabindex="-1"></h2></div><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+    <div id="channel-state"></div>
     <div id="channel-panel" class="sheet-body">
       <div id="channel-bots" data-page="bots"></div>
       <div id="channel-add" data-page="add"></div>
-      <div id="channel-bot" data-page="bot"></div>
       <div id="channel-people" data-page="people"></div>
       <div id="channel-brief" data-page="brief"></div>
       <div id="channel-settings" data-page="limits"></div>
+      <div id="channel-push-page" data-page="push"></div>
       <div id="channel-options" data-page="manage"></div>
       <div id="channel-end" data-page="manage"></div>
     </div>
@@ -644,11 +643,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v112/i18n.js"></script>
-<script type="module" src="v112/phone.js"></script>
-<script type="module" src="v112/sound.js"></script>
+<script type="module" src="v113/i18n.js"></script>
+<script type="module" src="v113/phone.js"></script>
+<script type="module" src="v113/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v112/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v112/app.js?v=112"></script>
+<script defer src="v113/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v113/app.js?v=113"></script>
 </body>
 </html>
