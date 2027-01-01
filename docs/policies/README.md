@@ -21,6 +21,17 @@
 2. **信件還有幾項要核對。** 登入信已改由 SMTP2GO 寄出，支援信箱收得到信（經營者提供，2026-12-27）。支援回信是不是也由它寄出、追蹤和保存的設定還沒確認（T4）。
 3. **刪除帳號要由經營者人工處理。** 工具和[操作步驟](../account-deletion.md)都有了，但要有人看信箱、守住 30 天的期限。用過 🔒 頻道的帳號還不能刪（T1）。
 
+## 邀請制測試期間的短版
+
+`short/` 有隱私權政策和服務條款的短版，中英文各一份，從完整草稿濃縮，照 2027-01-01 的 `main`（`e20a9256`）核對過。完整草稿保留，發佈條件不變。
+
+- 網址：`botdle.com/privacy/`、`/terms/`（英文），`/zh-Hant/privacy/`、`/zh-Hant/terms/`（中文）。由 `scripts/short-policies.mjs` 用使用指南的版型產生。
+- 發佈條件只有 [values.json](values.json) 裡 `short` 的三個值：`operatorName`、`contactEmail`、`effectiveDate`。**少一個就沒有頁面，也沒有連結。** 還缺什麼用 `node scripts/short-policies.mjs` 看。
+- 完整版準備好時會取代短版，兩個版本不會同時出現。到時 `/zh-Hant/privacy/` 和 `/zh-Hant/terms/` 會消失，要先決定要不要轉址。
+- 連結在登入頁、「設定」的「教學與條款」、介紹頁的頁尾。App 的連結指到 `botdle.com`，所以要先發佈 `botdle.com`，再發佈 `app.botdle.com`。
+- 兩份都寫「重大變更人工寄 email 通知」「人工處理刪除」，發佈前要確定有人做得到。
+- 改到政策寫的功能時，短版也要一起改，例如有 🔒 頻道鑰匙的帳號可以刪除之後。
+
 ## 怎麼做成網頁
 
 - 文字只寫在這個資料夾的 md，值只寫在 [values.json](values.json)。發佈時由 `scripts/policies.mjs` 產生網頁，不要另外維護一份 HTML。

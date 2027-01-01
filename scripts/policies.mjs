@@ -3,7 +3,8 @@
 // to be filled in (or a check there is not done) it adds nothing at all, and web/ goes out as it is.
 //   node scripts/policies.mjs           what is still to be filled in; exits with 0 when the pages can go online
 //   node scripts/policies.mjs sample    values.json with made-up values for what is missing
-// guides.mjs reads the texts of docs/guides/ with the same Markdown.
+// guides.mjs reads the texts of docs/guides/ with the same Markdown, and short-policies.mjs the short privacy policy and terms,
+// which are online until these are. What those wait for is in values.json too, under "short", and holds nothing back here.
 // To look at the pages before that:
 //   node scripts/policies.mjs sample > /tmp/v.json && PUBLISH_POLICY_VALUES=/tmp/v.json node scripts/publish-web.mjs build /tmp/site 1 && python3 -m http.server -d /tmp/site
 // The documents use little Markdown: headings, paragraphs, lists (one inside another), tables, **bold**, `code`, links
@@ -46,6 +47,7 @@ export function pending(text) {
 // The same with something made up for all that is missing, for the tests and for a look at the pages.
 export function sample(text) {
   const all = parse(text);
+  delete all.short; // what short-policies.mjs fills in: with these pages online, the short ones are not
   const made = { operatorName: { "zh-Hant": "範例工作室", en: "Example Studio" }, contactEmail: "support@example.com", effectiveDate: "2027-01-31" };
   for (const [k, v] of Object.entries(all.values)) {
     delete v.pending;
@@ -56,7 +58,7 @@ export function sample(text) {
 }
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 // -> value(key, language), as it is shown
-function reader(text) {
+export function reader(text) {
   const { values } = parse(text), { effectiveDate: on, contactEmail: mail } = values;
   if (on) {
     const day = new Date(`${on.value}T00:00:00Z`);

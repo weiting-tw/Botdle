@@ -16,5 +16,12 @@
   "checks": {
     "lawyer": { "done": false, "what": "律師看過所有標【需律師確認】的條文" },
     "production": { "done": false, "what": "照 README「要在正式環境查的」逐項看過，和政策寫的一致，例如信件的收發已照政策設定好、額度沒有啟用、註冊是關閉的" }
+  },
+  "short": {
+    "values": {
+      "operatorName": { "value": null, "note": "短版的經營者寫法。中英文不同時寫成 { \"zh-Hant\": \"…\", \"en\": \"…\" }。填了就會公開，也會留在 git 紀錄" },
+      "contactEmail": { "value": null, "note": "短版的聯絡信箱。要收得到信，查閱、更正、刪除和檢舉都寄到這裡" },
+      "effectiveDate": { "value": null, "note": "短版的生效日期，寫成 2027-01-31 這種格式" }
+    }
   }
 }

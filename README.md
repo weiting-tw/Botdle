@@ -741,6 +741,8 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   same step, and get links at the sign-in, in the settings and at the foot of the about page. As long as anything in
   `docs/policies/values.json` is still to be filled in, publishing leaves all of it out, and says so.
   `node scripts/policies.mjs` lists what is missing; the top of that file says how to look at the pages before.
+  Until then the short privacy policy and terms in `docs/policies/short/` can be online at botdle.com, one page for each
+  language, once the values under `short` there are filled in: `node scripts/short-policies.mjs`.
 
   The page of third-party licenses (`/licenses/`) and the software list to download from it (`/licenses/sbom.json`) are
   made in the same step from what `main` has in `web/vendor/`, `supabase/functions/`, `connector/`, `proxy/` and
@@ -812,6 +814,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `scripts/pages.mjs` | Writes the words of `web/locales/` into the page about Botdle, one page for each language, and makes `sitemap.xml` and `robots.txt`, for botdle.com |
 | `docs/guides/`, `scripts/guides.mjs`, `scripts/guides/` | The guides at botdle.com, one text for each language, and what makes pages of them. The top of `scripts/guides.mjs` says how to write one and look at it |
 | `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |
+| `scripts/short-policies.mjs`, `docs/policies/short/` | The short privacy policy and terms for the invite-only test, one page for each language, and the links to them, once their own values are filled in and while the long ones are not ready |
 | `scripts/components.mjs`, `scripts/components/` | Lists every third-party package in the web page, the edge functions and the connector, and makes the software list (CycloneDX) from it. One that is not in the data is an error |
 | `scripts/licenses.mjs`, `scripts/licenses/` | Makes the page of third-party licenses (繁體中文 and English), and puts it and the software list from `scripts/components.mjs` into the copy that is published |
 | `scripts/sites.json`, `scripts/sites.mjs`, `scripts/moved/` | The addresses Botdle is online at, what differs between their copies, and the page the old address shows since the move to botdle.com: [docs/domain-move.md](docs/domain-move.md) |
@@ -881,6 +884,7 @@ node move.test.mjs                                              # 55 checks: the
 node pages.test.mjs                                             # 70 checks: what search engines read at botdle.com: the page in each language, sitemap, robots, noindex, and switching it off (needs git)
 node guides.test.mjs                                            # 105 checks: the guides made from docs/guides/, that the buttons and numbers in them are the app's, and that a mistake in one stops publishing (needs git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
+node short-policies.test.mjs                                    # 79 checks: the short policy pages for the invite-only test, and that none of them goes online while a value is missing (needs git)
 node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
 node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
