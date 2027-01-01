@@ -1,88 +1,47 @@
 // The page of one bot (renderBotSheet): the title row, the buttons, what is said
 // about it, and deleting it. web/app.js with a mocked Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node bot-sheet.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-sheet-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, part, supabase, wait, WEB } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const conn = (id, agent_id, x) => ({ id, agent_id, workspace_id: "ws1", status: "online", mode: "polling", version: "botdle-py/0.10.0", capabilities: [], ...x });
 const WS = "ws1", ME = "u1", BOSS = "u9", ANN = "u5", LEFT = "u7";
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: BOSS, duty: null, ...x });
-const said = (id, x, ago) => ({ id, channel_id: "ch1", type: "text", body: `hello ${id}`, created_at: iso(ago), hop: 0, ...x });
+const said = (id, x, ago) => ({ id, workspace_id: WS, channel_id: "ch1", type: "text", body: `hello ${id}`, created_at: iso(ago), hop: 0, ...x });
 const human = (id, u, ago) => said(id, { sender_kind: "human", sender_user_id: u }, ago);
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "scout", { human_only: true }), agent("a2", "coder", { created_by: ME }), agent("a3", "gone", { created_by: ME }), agent("a4", "auth", { created_by: ME }), agent("a5", "quiet", { created_by: ME })],
   connectors: [conn("k2", "a2", { last_poll_at: iso(5) }), conn("k3", "a3", { status: "revoked", last_poll_at: iso(900) }),
-    conn("k4", "a4", { last_poll_at: iso(5), self_status: "model_auth_failed" }), conn("k5", "a5", { last_poll_at: iso(9000) })], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1" }],
+    conn("k4", "a4", { last_poll_at: iso(5), self_status: "model_auth_failed" }), conn("k5", "a5", { last_poll_at: iso(9000) })], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], workspaces: [], message_reactions: [], bot_permission_blocks: [],
+  channel_members: ["a1", "a2"].map((agent_id, i) => ({ id: `m${i + 1}`, workspace_id: WS, kind: "agent", agent_id, channel_id: "ch1", user_id: null, permission: "task" })),
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "admin", display_name: null }, { workspace_id: WS, user_id: BOSS, role: "owner", display_name: "<i>Boss</i>" },
     { workspace_id: WS, user_id: ANN, role: "member", display_name: null }],
   messages: [human("h1", ME, 900), human("h2", BOSS, 800), human("h3", ANN, 700), human("h4", LEFT, 600), said("b1", { sender_kind: "agent", sender_agent_id: "a2" }, 500)],
 };
-const hubCalls = []; let hubError = null, broken = false;
-function from(t) {
-  const eq = [];
-  const q = { then: (ok, no) => {
-    if (broken && t === "workspace_members") return Promise.resolve({ data: null, error: { message: "column display_name does not exist" } }).then(ok, no);
-    const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async (url, opts) => {
-  const p = url.split("/functions/v1/api")[1];
-  if (!p) return { ok: false };
-  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
-  const body = JSON.parse(opts.body);
+const hubCalls = []; let hubError = null;
+const db = supabase(T, { rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (p, body) => {
+  if (!body || p === "/owner/bootstrap") return;
   if (p !== "/owner/plan") hubCalls.push([p, body]); // the page asks for the plan by itself
-  if (hubError) return { ok: false, status: 409, json: async () => ({ message: hubError }) };
+  if (hubError) return [409, { message: hubError }];
   const a = T.agents.find((x) => p === `/owner/agents/${x.id}/face`);
   if (a) a.face = body.face || null;
-  return { ok: true, json: async () => ({ face: a?.face ?? null }) };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+  return { face: a?.face ?? null };
+});
+const app = await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const sheet = $("bot-body"), head = d.querySelector("#bot-sheet > .sheet-head");
-const settle = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400); };
+const settle = async () => { app.tick(); db.channels.at(-1).status("SUBSCRIBED"); await wait(400); };
 const open = async (handle) => { $("bot-sheet").open = false; [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`)).click(); await wait(50); };
 const q = (s) => sheet.querySelector(s), page = (x) => $(`bot-page-${x}`), tab = (x) => $(`bot-tab-${x}`), group = () => q(".set-rows"), del = () => [...sheet.querySelectorAll("button.danger")].filter((b) => /刪除這個 bot|Delete this bot/.test(b.textContent));
-const css = fs.readFileSync(dir + "style.css", "utf8");
+const css = fs.readFileSync(WEB + "style.css", "utf8");
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
-await wait(); sub.status("SUBSCRIBED"); await wait();
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait();
 
 await open("coder");
 check("the face, the name and the close button share the title row", head.querySelector("#bot-face .face") && head.querySelector("#bot-title")?.textContent === "CODER" && head.querySelector(".sheet-close") && !q(".face"), head.innerHTML);
@@ -197,7 +156,7 @@ check("it asks first", $("ask").open && $("ask-title").textContent.includes("@go
 $("ask-no").click(); await wait(100);
 check("cancel: nothing is sent", !hubCalls.length && $("bot-sheet").open);
 
-const { setLang } = await import(path.join(tmp, "i18n.js"));
+const { setLang } = await part("i18n.js");
 setLang("en"); await wait(100);
 await open("gone");
 check("in English", zone().querySelector("h3").textContent === "Danger zone" && del()[0].textContent === "Delete this bot" && q(".fix.quiet").textContent === "To use it again: if it runs on a computer, get a new connect code in “Add a bot” with the same @name. If it was connected with an address, sign in again from that AI assistant.", sheet.textContent);
@@ -213,10 +172,10 @@ setLang("zh-Hant");
 T.agents.push(agent("a7", "moved", { created_by: ME }), agent("a8", "theirs"));
 const moved = (id, agent_id) => conn(id, agent_id, { capabilities: ["mcp"], version: null, status: "offline", last_poll_at: iso(900), away_since: iso(600) });
 T.connectors.push(moved("k7", "a7"), moved("k8", "a8"));
-T.channel_members.push({ id: "m7", kind: "agent", agent_id: "a7", channel_id: "ch1" }, { id: "m8", kind: "agent", agent_id: "a8", channel_id: "ch1" });
+T.channel_members.push(...["7", "8"].map((n) => ({ ...T.channel_members[0], id: `m${n}`, agent_id: `a${n}` })));
 T.messages.push({ ...human("h9", ME, 100), body: "@moved @theirs 早" });
 for (const [id, k] of [[1, "7"], [2, "8"]]) T.message_state_log.push({ id, message_id: "h9", channel_id: "ch1", connector_id: `k${k}`, state: "dispatched", detail: { agent_id: `a${k}` }, at: iso(100) });
-T.delivery_events = [{ id: "d7", connector_id: "k7", state: "dispatched" }];
+T.delivery_events = [{ id: "d7", workspace_id: WS, connector_id: "k7", state: "dispatched" }];
 await settle(); $("bot-sheet").open = false; await settle();
 const side = (handle) => [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`));
 check("away: a short label in the side bar, with no sign that something is wrong", side("moved").querySelector(".bot-sub").textContent.startsWith("在別處使用") && !side("moved").querySelector(".more.wrong, .bot-sub.bad, .bot-sub.warn, .dot.bad, .dot.warn, .dot.off"), side("moved").outerHTML);
@@ -230,5 +189,4 @@ const lines = [...d.querySelectorAll("#messages .chain .target.away")];
 check("under the message: it gets it once switched back, not stuck and not 'now and then'", lines.length === 2 && lines.every((x) => x.querySelector("summary").textContent.includes("已改到別的工作區使用，換回來才會收到") && !x.matches(".stuck, .fail"))
   && lines.filter((x) => x.textContent.includes("重新登入")).length === 1 && !/不定時|重新啟動|自己來/.test($("messages").textContent), $("messages").innerHTML);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

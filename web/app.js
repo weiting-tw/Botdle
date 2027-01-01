@@ -516,7 +516,22 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 // Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
-const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", owner_off: "e2e_owner", agent_too_old: "e2e_agent" };
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", owner_off: "e2e_owner", removed: "e2e_rejoin", agent_too_old: "e2e_agent" };
+// The lines to run for it, under the sentence that says what to do. null: the sentence is enough.
+function sealedRows(code, c, handle) {
+  const named = HANDLE.test(handle ?? ""), name = named ? handle : t("sealed.name"), u = c && updateCaps(c);
+  const botdle = `${c && byInstaller(c) ? "~/.local/bin/" : ""}botdle`, say = (key) => el("p", {}, parts(key, { name }));
+  const toFill = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd)); // no button: it can't be run as it is
+  const row = (cmd) => named ? cmdRow(cmd) : toFill(cmd);
+  const more = (key, ...inside) => leftOpen(`sealed|${code}|${handle}`, el("details", { class: "learn-more" }, el("summary", {}, t(key)), ...inside));
+  if (code === "e2e_rejoin") return [cmdRow(`${botdle} join${named ? ` --bot ${name}` : ""}`)];
+  if (code === "e2e_check") return [row(`${botdle} status --profile ${name}`), more("sealed.which", say("sealed.profile"))];
+  if (code !== "e2e_owner") return null;
+  // What install.sh made. Which options the bot was started with is not known here, so none are guessed.
+  const services = { macos: ["macOS", `launchctl kickstart -k gui/$(id -u)/dev.botdle.${name}`], linux: ["Linux", `systemctl --user restart botdle-${name}`] };
+  const service = c && !byInstaller(c) ? [] : [say("sealed.service"), ...(services[u?.os] ? [services[u.os]] : Object.values(services)).flatMap(([os, cmd]) => [el("p", {}, os), row(cmd)])];
+  return [toFill(`${runCmd(name)} ${t("sealed.options")} --sealed`), more("sealed.more", ...service, say("sealed.listen"), say("sealed.profile"), say("sealed.means"))];
+}
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
@@ -555,13 +570,18 @@ function leftOff(conn, agent, owes, pane = S) {
   return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
 }
 const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), ...fix.start?.() ?? []);
+// Into a 🔒 channel only who manages its keys here can let it, and never one that is connected by MCP.
+const mayAddIt = (agent, pane = S, id = pane.channelId) => !isArchived(id) && (!isLocked(id) ? managesChannel(pane)
+  : !neverIn(agent, id) && S.secret?.status(id).state === "ready" && S.secret.rooms.manages(id));
+const neverIn = (agent, id) => isLocked(id) && notInLocked(agent) === "e2e.add.mcp";
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
-const addItHint = (agent, pane = S) => isArchived(pane.channelId) ? undefined : !managesChannel(pane) ? t("chain.addit.ask")
+const addItHint = (agent, pane = S) => isArchived(pane.channelId) ? undefined : neverIn(agent, pane.channelId) ? t("e2e.add.mcp") : !mayAddIt(agent, pane) ? t(isLocked(pane.channelId) ? "chain.addit.ask.locked" : "chain.addit.ask")
   : el("span", {}, t("chain.addit"), addItButton(agent, undefined, pane));
 let joining = false, joinedAt = 0;
 const added = new Set(); // "channel bot": it is in, and no read has shown it there yet, so its button is still up
 const cantAdd = (agentId, pane = S) => joining || added.has(`${pane.channelId} ${agentId}`);
 const addItButton = (agent, more, pane = S) => el("button", { type: "button", class: "small-btn add-now", "data-add": agent.id, "aria-disabled": String(cantAdd(agent.id, pane)), ...more, onclick: async (e) => {
+  if (isLocked(pane.channelId)) return S.secret?.openRoom(pane.channelId, "add"); // its keys are compared first
   // Once a bot is in, the button of the next one moves to where its own was: a second press there so soon was not meant
   // for that one. The keyboard (detail 0) stays on the button it is on.
   if (cantAdd(agent.id, pane) || (e.detail && Date.now() - joinedAt < 1000)) return;
@@ -595,6 +615,11 @@ function deniedFix(msg, { at }) {
   return t(`why.bot_permission.${by}.${mine ? "mine" : "fix"}`, { who: sender ? personName(botOwner(sender)) : t("member") });
 }
 
+// Whom a person's message in a 🔒 channel names that wasn't in it: the server was not told, so its log has no line for it.
+// What the message calls is as it was then, whoever is in the channel now.
+const leftOut = (m, pane) => !isLocked(pane.channelId) || pane.filling || m.sender_kind !== "human" || m.out || m.share || !m.body ? []
+  : S.agents.filter((a) => !m.mentioned_agent_ids?.includes(a.id) && !(new Date(a.created_at) > new Date(m.created_at)) && names(m.body, literal(a.handle)))
+    .map((a) => ({ message_id: m.id, state: "failed", reason_code: "not_in_channel", detail: { agent_id: a.id }, at: m.created_at }));
 // A person deleted the task: what said it was over says that instead. By the latest note, as the message can be a task again.
 const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.detail?.task_deleted)?.detail.task_deleted;
 // Where the message is with each @mentioned bot. With one, `eyes` is for the 👀 when it has the message (see eyesOf),
@@ -602,7 +627,7 @@ const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.de
 // for what the hub wrote down of it. With several, `chain` is one line that counts them (see boxOf). Tapping a line
 // shows what to do about that bot, and every step with its time. `agents`: the several.
 function chainFor(msg, pane = S) {
-  const entries = pane.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
+  const entries = pane.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id).concat(leftOut(msg, pane));
   if (!entries.length) return null;
   const connAgent = Object.fromEntries(S.connectors.map((c) => [c.id, c.agent_id]));
   const groups = new Map();
@@ -645,6 +670,8 @@ function chainFor(msg, pane = S) {
       cls = "fail"; icon = "✗"; summary = says; short = why;
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (by) hint = t("chain.fix", { fix: deniedFix(msg, terminal) });
+      const rows = sealedRows(code, conn, agent?.handle);
+      if (rows) hint = el("span", {}, hint, ...rows);
       if (terminal.reason_code === "not_in_channel" && agent && pane.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) { hint = addItHint(agent, pane) ?? hint; out = true; }
@@ -688,7 +715,7 @@ function chainFor(msg, pane = S) {
     else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
     const group = asks ? "asks" : cls === "now away" ? "away" : left || cls === "now stuck" ? "stuck" : ["fail", "expired"].includes(cls) ? "fail" : ["work", "later"].includes(seen) ? "work" : cls === "now" ? "wait" : "done";
     found.push({ key: `${msg.id}|${g.agentId && !found.some((b) => b.agentId === g.agentId) ? g.agentId : g.connectorId ?? `hub:${g.agentId}`}`, agentId: g.agentId, conn: g.connectorId, agent, who, group, cls, ask: after?.ask, answered: after?.answer?.created_at, last: g.entries.at(-1), overdue: !g.connectorId && terminal?.reason_code === "task_overdue", icon, seen: SEEN.includes(seen) && !left ? seen : null, summary: summary ?? t(`seen.${seen}`), short,
-      body: [hint ? el("div", { class: "hint" }, hint) : null, steps], steps, add: out && managesChannel(pane) && !isArchived(pane.channelId) });
+      body: [hint ? el("div", { class: "hint" }, hint) : null, steps], steps, add: out && mayAddIt(agent, pane) });
   }
   const ofBot = new Map();
   for (const b of found) { const id = b.agentId ?? b.key; ofBot.set(id, [...ofBot.get(id) ?? [], b]); }
@@ -1787,6 +1814,9 @@ const openFirst = (list) => [...list].sort((x, y) => (y.id === S.channelId) - (x
 const byConnector = (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !isMcp(c); };
 const canLock = (a) => { const c = liveConnector(a.id); return !!versionOf(c?.version) && !older(c, [0, 19, 0]); }; // before 0.19.0 none can; none said is no yes
 const notInLocked = (a) => !liveConnector(a.id) ? "e2e.add.noconnection" : !byConnector(a) ? "e2e.add.mcp" : canLock(a) ? null : "e2e.add.oldconnector";
+// Hermes, and programs of their own, answer in a 🔒 channel only when started with --sealed. The connector doesn't say
+// whether it was, and install.sh tells no kind: see KINDS.
+const askSealed = (a) => { const c = a && liveConnector(a.id); return !c ? null : hasCap(c, "hermes") ? "e2e.sealed.hermes" : knowsKind(c) ? null : "e2e.sealed.maybe"; };
 const channelTitle = (c) => [hashName(c), pausedPill(c), c.archived_at && [" ", el("span", { class: "pill paused" }, t("archived.pill"))], c.id === S.channelId && [" ", el("span", { class: "pill you" }, t("seats.here"))]].flat().filter(Boolean);
 const managesThe = (c) => !onlyMember() || S.manages.has(c.id); // as private.is_channel_manager
 // What it usually does, then the channels it is in and what it does in each. Only who may change a thing has something to press.
@@ -8797,7 +8827,7 @@ async function loadSecret(session) {
       changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (S.secret?.vault.state === "ready") toldLocked(); if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       shortList, needsLook: (id, m) => { const a = S.agents.find((x) => x.id === m.id), ch = channelById(id); return !!a && !!ch && needsLook(ch, a); }, stateOf: (m) => { const a = S.agents.find((x) => x.id === m.id); return a && stateText(botHealth(a)); },
-      notInLocked,
+      notInLocked, askSealed,
       byMcp: (a) => { const c = liveConnector(a.id); return !!c && isMcp(c); },
       writer: (m, handle = false) => m.sender_kind === "agent" ? (handle ? `@${S.agents.find((a) => a.id === m.sender_agent_id)?.handle ?? "bot"}` : senderName(m)) : handle ? person(m.sender_user_id)?.display_name ?? t("member") : senderName(m),
       when: (m) => fmtTime(m.created_at), isLocked, within, goTo, goChannel: (id) => openChannel(id).catch((e) => toast(t("load.failed", { why: friendly(e) }))),

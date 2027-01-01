@@ -274,15 +274,20 @@ export const roomPages = {
       if (this.page !== "room_add" || this.room !== id) return;
       const row = (m, more, may = false) => el("div", { class: "member" }, this.faceOf(m), el("div", { class: "bot-text" }, el("b", {}, this.nameOf(m)), more && el("span", {}, more)),
         may ? el("button", { type: "button", class: "small-btn", "aria-label": t("e2e.add.label", { who: this.nameOf(m) }), onclick: () => { this.show("room_compare", m); this.heading.focus(); } }, t("members.add")) : null);
-      const bots = cannot.filter(([m]) => m.kind === "bot");
+      // One that never can stands under a heading of its own: "not yet" would have people wait for it.
+      const all = cannot.filter(([m]) => m.kind === "bot"), never = all.filter(([, k]) => k === "e2e.add.mcp"), bots = all.filter((b) => !never.includes(b));
       // While no bot has a connector that could take part, one sentence says so. A list of all of them would look like something to fix.
       // Not with one among them that an update wouldn't help.
-      const none = bots.length && bots.every(([, k]) => k !== "e2e.add.mcp" && k !== "e2e.add.noconnection") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => !this.notInLocked(a));
+      const none = bots.length && !never.length && bots.every(([, k]) => k !== "e2e.add.noconnection") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => !this.notInLocked(a));
       // Bots that all wait for the same thing: it is said once, above them.
-      const why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
+      const rows = (some) => {
+        const why = some.length > 1 && some.every((b) => b[1] === some[0][1]) ? some[0][1] : null;
+        return [why && el("p", { class: "muted small" }, t(ALL[why] ?? why)), ...some.map(([m, k]) => row(m, why ? null : t(k)))].filter(Boolean);
+      };
       list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind !== "bot" ? "e2e.member.person" : m.enc ? "e2e.member.bot" : "e2e.add.first"), true)) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
-        ...(cannot.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.filter(([m]) => m.kind !== "bot").map(([m, k]) => row(m, t(k, { name: this.around().plan }))),
-          ...(none ? [el("p", { class: "muted" }, t("e2e.add.nobots"))] : [why && el("p", { class: "muted small" }, t(ALL[why] ?? why)), ...bots.map(([m, k]) => row(m, why ? null : t(k)))])].filter(Boolean) : []));
+        ...(cannot.length > never.length ? [el("h3", {}, t("e2e.add.cannot")), ...cannot.filter(([m]) => m.kind !== "bot").map(([m, k]) => row(m, t(k, { name: this.around().plan }))),
+          ...(none ? [el("p", { class: "muted" }, t("e2e.add.nobots"))] : rows(bots))] : []),
+        ...(never.length ? [el("h3", {}, t("e2e.add.never")), ...rows(never)] : []));
     }, (e) => list.replaceChildren(el("p", { class: "error", role: "alert" }, t("e2e.add.failed", { why: this.friendly(e) }))));
     return [job && this.anewBox(job), line(el, "e2e.add.lead"), list];
   },
@@ -353,7 +358,7 @@ export const roomPages = {
       try { await goOn(job, current(), go); } catch (e) { msg.textContent = t(up ? "e2e.manage.failed" : "members.add.failed", { why: this.friendly(e) }); go.disabled = false; }
     });
     return [!job?.again && !up && this.back("room_add"), job?.anew && this.anewBox(job), job?.again ? el("p", { class: "warn-box" }, parts(bot ? "e2e.compare.again.bot" : "e2e.compare.again", { who })) : null, line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
-      bot ? this.cmdRow(this.joinCmd(m)) : null, number, bot ? null : this.fold(t("e2e.compare.where.ask"), null, line(el, "e2e.compare.where")), line(el, up ? "e2e.manage.why" : "e2e.compare.why"),
+      bot ? this.cmdRow(this.joinCmd(m)) : null, number, bot ? null : this.fold(t("e2e.compare.where.ask"), null, line(el, "e2e.compare.where")), line(el, up ? "e2e.manage.why" : job?.again ? "e2e.compare.why.again" : bot ? "e2e.compare.why.bot" : "e2e.compare.why", { who }),
       manage && el("label", { class: "check" }, manage, ` ${t("e2e.compare.manage")}`),
       bot ? el("p", { class: "warn-box" }, parts("e2e.compare.both")) : null, el("p", { class: "help" }, t(bot ? "e2e.compare.model" : up ? "e2e.manage.help" : "e2e.compare.history")),
       more, msg, go, skip || null];
@@ -404,8 +409,10 @@ export const roomPages = {
   page_room_code_show(added = null) {
     const { el } = this, id = this.room;
     const bot = !!added && added.every((m) => m.kind === "bot"), lead = !added ? "e2e.chcode.lead" : bot ? "e2e.chcode.bot" : "e2e.chcode.person";
+    const bots = (added ?? []).filter((m) => m.kind === "bot"), sealed = (m) => this.askSealed(this.around().agents.find((a) => a.id === m.id));
     return [line(el, lead, { who: added ? this.whoAll(added) : "" }), this.codeBox(id),
-      ...(added ?? []).filter((m) => m.kind === "bot").map((m) => el("p", { class: "help" }, parts("e2e.chcode.trust", { cmd: this.joinCmd(m) }))), el("p", { class: "help" }, t("e2e.chcode.help"))];
+      ...bots.map((m) => el("p", { class: "help" }, parts("e2e.chcode.trust", { cmd: this.joinCmd(m) }))),
+      ...bots.filter(sealed).map((m) => el("p", { class: "warn-box" }, parts(sealed(m), { who: this.nameOf(m) }))), el("p", { class: "help" }, t("e2e.chcode.help"))];
   },
   // Typing in the code that someone in the channel gave this person.
   codeEntry(id, lead) {

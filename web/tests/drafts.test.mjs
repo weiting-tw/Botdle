@@ -1,62 +1,34 @@
 // What is typed in one channel stays in that channel: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node drafts.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-drafts-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
+const wait = (ms = 60) => waitFor(ms);
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
-const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 // A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
 const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < end; await wait(20)) if (ok()) return true; return false; };
 
 const WS = "ws1", U = "u1", at = new Date().toISOString();
-const bot = (id, ch, agent, body) => ({ id, workspace_id: WS, channel_id: ch, sender_kind: "agent", sender_user_id: null, sender_agent_id: agent, type: "text", body, created_at: at, hop: 1, reply_to_id: null, attachments: [], meta: {} });
+const bot = (id, ch, agent, body) => ({ id, workspace_id: WS, channel_id: ch, sender_kind: "agent", sender_user_id: null, sender_agent_id: agent, type: "text", body, created_at: at, hop: 1, reply_to_id: null, idempotency_key: null, attachments: [], meta: {} });
 const T = {
   channels: ["general", "dev", "ops"].map((name, i) => ({ id: `ch${i + 1}`, name, workspace_id: WS, hop_limit: 10 })),
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }],
-  connectors: [], workspace_members: [],
-  channel_members: ["ch1", "ch2"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c })),
+  connectors: [], workspace_members: [], workspaces: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
+  channel_members: ["ch1", "ch2"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c, user_id: null, permission: "task" })),
   messages: [bot("g1", "ch1", "a1", "general says hi"), bot("d1", "ch2", "a1", "dev says hi")],
 };
 const inserts = [];
 let sent = async () => null, read = null; // read: holds the messages of a channel back
-function from(t) {
-  const test = [];
-  const q = { then: async (ok, no) => { if (t === "messages" && read) await read; return Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no); } };
-  for (const m of ["select", "gte", "is", "gt", "lte", "in", "order", "limit"]) q[m] = () => q;
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.insert = (row) => { q.then = async (ok, no) => { inserts.push(row); const error = await sent(); return Promise.resolve({ data: null, error }).then(ok, no); }; return q; };
-  return q;
-}
-let authCb; const heard = {};
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})("));
-localStorage.setItem("botdle.lang", "zh-Hant");
-await import(path.join(tmp, "app.mjs"));
+const db = supabase(T, {
+  read: async ({ table }) => { if (table === "messages" && read) await read; },
+  write: async ({ row }) => { inserts.push(row); return { error: await sent() }; },
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+await loadPage(db);
 const ME = { access_token: "jwt", user: { id: U, email: "me@example.com" } };
-authCb("INITIAL_SESSION", ME);
+db.auth.tell("INITIAL_SESSION", ME);
 await wait(400);
 
-const $ = (id) => w.document.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
+const $ = (id) => w.document.getElementById(id);
 const click = (name) => [...w.document.querySelectorAll("#channels button")].find((n) => n.textContent.includes(name)).click();
 const go = async (name) => { click(name); await wait(); };
 const type = (text) => { $("body").value = text; $("body").dispatchEvent(new Event("input", { bubbles: true })); };
@@ -114,23 +86,22 @@ check("the draft here is still here", $("body").value === "dev 的草稿", box()
 sent = async () => null;
 
 // ---- the name above the box ----
-let done; read = new Promise((r) => { done = r; });
+let give; read = new Promise((r) => { give = r; });
 click("general"); await wait();
 check("while a channel is still being read, the name above is the one the box sends to", $("channel-title").textContent === "# general", $("channel-title").textContent);
-done(); read = null; await wait();
+give(); read = null; await wait();
 
 // ---- the open channel is deleted by someone else ----
 await go("ops"); type("ops 的事");
-T.channels = T.channels.filter((c) => c.name !== "ops"); heard.channels({}); await wait(500);
+T.channels = T.channels.filter((c) => c.name !== "ops"); db.tell("channels"); await wait(500);
 check("the open channel is gone: its text does not land in the next one", $("channel-title").textContent === "# general" && $("body").value === "第一則\n接著打的", box());
 
 // ---- signing out ----
 await go("dev"); // general and dev both have a draft now
-authCb("SIGNED_OUT", null); await wait();
+db.auth.tell("SIGNED_OUT", null); await wait();
 check("signing out empties the box", $("body").value === "", box());
-authCb("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "next@example.com" } }); await wait(400);
+db.auth.tell("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "next@example.com" } }); await wait(400);
 const left = [box()]; for (const name of ["dev", "general"]) { await go(name); left.push(box()); }
 check("the next person finds no draft in any channel", !$("app").hidden && left.every((x) => x === '["","",""]'), left.join(" "));
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
