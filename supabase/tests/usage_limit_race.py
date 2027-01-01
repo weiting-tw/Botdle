@@ -329,15 +329,22 @@ def main():
 
         def paused_in(owners, *order):
             """A workspace whose bots are the only ones paused, their rows one after the other as in `order`: a job
-            that reads the table meets them so, and nothing that a check before this one left behind. A row stays
-            on its page, so with bots on two pages another workspace is made."""
-            for _ in range(100):
-                admin.run("update public.agents set plan_pause = null, plan_paused_at = null where plan_pause is not null")
-                w = World(*owners)
-                admin.run("begin; " + " ".join(f"update public.agents set plan_pause = 'connections' where id = '{w.bots[i][0]}';" for i in order) + " commit")
-                if admin.run(f"select string_agg(id::text, ' ' order by ctid) from public.agents where workspace_id = '{w.ws}'").split() == [w.bots[i][0] for i in order]:
-                    return w
-            raise RuntimeError("no workspace with its bots in that order")
+            that reads the table meets them so, and nothing that a check before this one left behind. The table is
+            written anew with these rows first, so that it doesn't matter where there was room in it."""
+            admin.run("update public.agents set plan_pause = null, plan_paused_at = null where plan_pause is not null")
+            w = World(*owners)
+            ids = [w.bots[i][0] for i in order]
+            listed = ", ".join(f"'{x}'" for x in ids)
+            for sql in (f"update public.agents set plan_pause = 'connections' where id in ({listed})",
+                        f"create index agents_in_turn on public.agents (array_position(array[{listed}]::uuid[], id))",
+                        "cluster public.agents using agents_in_turn",
+                        "drop index public.agents_in_turn"):
+                done = admin.run(sql)
+                if done.startswith("ERROR"):
+                    raise RuntimeError(done)
+            if admin.run("select string_agg(id::text, ' ' order by ctid) from public.agents where plan_pause is not null").split() != ids:
+                raise RuntimeError("the rows of the bots are not in that order")
+            return w
         sweep, off = "select private.plan_sweep()", "update private.plan_settings set enforce = false"
 
         def meets(hold, one, job):
@@ -595,6 +602,7 @@ def main():
     finally:
         cron.run("rollback")
         holder.run("rollback")
+        admin.run("drop index if exists public.agents_in_turn")
         admin.run(f"update private.plan_settings set enforce = {settings[0]}, human_messages_per_minute = {settings[1]}, bot_messages_per_hour = {settings[2]}")
         admin.run(f"update private.plans set bot_messages_per_month = {plan[0]}, connection_units = {plan[1]} where id = 'free'")
         admin.run(f"delete from public.workspaces where owner_id in (select id from auth.users where email like '{MAIL}-%')")
