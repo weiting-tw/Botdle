@@ -36,7 +36,7 @@ site.answer = (path, req, res) => {
     res.writeHead(body ? 200 : 404).end(body);
     return true;
   }
-  if (site.root === built || site.root === site.policies) asked.push(req.url);
+  if ([built, site.policies, site.www].includes(site.root)) asked.push(req.url);
   return false;
 };
 const tried = []; // the hosts a browser asked the proxy for
@@ -7213,6 +7213,76 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
   });
   site.root = built;
   rmSync(filled, { recursive: true, force: true });
+}
+
+// ---- the page about Botdle as botdle.com has it ----
+// Its words are in the HTML (scripts/pages.mjs): / is English and then follows the reader, /zh-Hant/ is always Chinese.
+{
+  const made = mkdtempSync(join(tmpdir(), "botdle-www-")), root = join(made, "site"), sites = join(made, "sites.json"), APP = "https://app.botdle.com/";
+  const all = JSON.parse(readFileSync(new URL("../../scripts/sites.json", import.meta.url), "utf8"));
+  writeFileSync(sites, JSON.stringify({ ...all, www: { ...all.www, url: home, search: true } }));
+  execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", root, "81", "www"], { stdio: "inherit", env: { ...process.env, PUBLISH_SITES: sites } });
+  site.root = site.www = root;
+  const TEXT = { "zh-Hant": zhHant.text, en: en.text }, ZH = `${home}zh-Hant/`;
+  const ready = ({ page }) => page.waitForFunction(() => document.querySelector(".ab-demo .face svg, .ab-demo .face[style], .ab-demo .face *")); // the script of the page has run
+  const go = async (b, url) => { await b.page.goto("about:blank"); await b.page.goto(url); await ready(b); };
+  const state = ({ page }) => page.evaluate(() => ({ lang: document.documentElement.lang, h1: document.querySelector("h1").innerText, title: document.title, picked: document.querySelector("[data-lang]").value, kept: localStorage.getItem("botdle.lang"), sees: document.body.checkVisibility({ visibilityProperty: true }), signIn: [...new Set([...document.querySelectorAll(".ab-signin, .ab-cta")].map((a) => a.href))].join(" ") }));
+  const says = async (b, what, lang, picked, kept, signIn) => {
+    const now = await state(b), text = TEXT[lang], words = await b.page.evaluate(wordsOf);
+    check(`botdle.com: ${what}`, now.lang === lang && now.h1.replace(/\s/g, "") === `${text["about.hero.title1"]}${text["about.hero.title2"]}`.replace(/\s/g, "") && now.title === text["about.meta"] && now.sees && now.picked === picked && now.kept === kept && now.signIn === signIn && !mixed(lang, words).length, { ...now, mixed: mixed(lang, words) });
+  };
+  // What was sent is what the scripts make of it, so nothing moves when they run.
+  const asSent = (page) => page.evaluate(async () => {
+    const sent = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html"), of = (d) => [...d.querySelectorAll("title, [data-i18n], [data-i18n-label], #stuck, [data-shot], [data-lang]")].map((n) => { const c = n.cloneNode(true); for (const o of c.querySelectorAll("option")) o.removeAttribute("selected"); return c.outerHTML; }), now = of(document);
+    return of(sent).flatMap((x, i) => (x === now[i] ? [] : [`${x}\n${now[i]}`])).concat(now.length > 80 ? [] : ["too few"]);
+  });
+  for (const [device, locale, lang] of [["Chinese", "zh-TW", "zh-Hant"], ["English", "en-US", "en"]]) await part(`botdle.com, a device in ${device}`, { signedIn: false, locale, reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b, other = lang === "en" ? "zh-Hant" : "en";
+    await go(b, home); await says(b, `${device} device: / is in that language`, lang, "", null, APP);
+    if (lang === "en") check("botdle.com: / is sent as the scripts make it in English", !(await asSent(page)).length, await asSent(page));
+    await go(b, `${home}?lang=${other}`); await says(b, `${device} device: ?lang=${other} comes first, and is not kept`, other, other, null, `${APP}?lang=${other}`);
+    await go(b, ZH); await says(b, `${device} device: /zh-Hant/ is Chinese, and a visit keeps nothing`, "zh-Hant", "zh-Hant", null, `${APP}?lang=zh-Hant`);
+    check(`botdle.com, ${device} device: /zh-Hant/ is sent as the scripts make it`, !(await asSent(page)).length, await asSent(page));
+    await go(b, home); await $("[data-lang]").selectOption(other); await says(b, `${device} device: another picked on / changes it in place`, other, other, other, APP);
+    check("botdle.com: ... at the same address", page.url() === home, page.url());
+    await go(b, home); await says(b, `${device} device: and it stays picked`, other, other, other, APP);
+    await page.evaluate(() => localStorage.setItem("botdle.lang", "en"));
+    await go(b, `${ZH}?lang=en#faq`); await says(b, `${device} device: English picked before, or asked for, doesn't change /zh-Hant/`, "zh-Hant", "zh-Hant", "en", `${APP}?lang=zh-Hant`);
+    await $("[data-lang]").selectOption("en"); await page.waitForURL(`${home}#faq`); await ready(b); await says(b, `${device} device: English picked on /zh-Hant/ leads to /, at the same place`, "en", "en", "en", APP);
+    await page.goBack(); await ready(b); check(`botdle.com, ${device} device: back again, the picker says Chinese`, await until(async () => { const s = await state(b); return s.lang === "zh-Hant" && s.picked === "zh-Hant"; }), await state(b));
+    await $("[data-lang]").selectOption(""); await page.waitForURL(`${home}#faq`); await ready(b); await says(b, `${device} device: following the device, picked there, leads to / too`, lang, "", null, APP);
+  });
+  await part("botdle.com without i18n.js", { signedIn: false, locale: "zh-TW", reducedMotion: "reduce", fine: /Failed to load resource|ERR_FAILED|i18n\.js/ }, async (b) => {
+    await b.page.route("**/i18n.js", (route) => route.abort());
+    await b.page.goto(home, { waitUntil: "commit" }); await b.$("h1").waitFor({ state: "attached" });
+    const first = await state(b);
+    check("botdle.com: a Chinese device is not shown the English words while the Chinese ones are on their way", first.lang === "zh-Hant" && !first.sees, first);
+    check("botdle.com: and is when they don't come", await until(async () => (await state(b)).sees));
+  });
+  await part("botdle.com without scripts", { signedIn: false, javaScriptEnabled: false }, async (b) => {
+    for (const [lang, url] of [["en", home], ["zh-Hant", ZH]]) {
+      await b.page.goto(url);
+      const empty = await b.$("[data-i18n]").evaluateAll((all) => all.filter((n) => !n.textContent.trim()).length);
+      check(`botdle.com: without scripts ${url.slice(origin.length)} has all its words, and no picker`, !empty && await b.$("h1").innerText().then((s) => s.replace(/\s/g, "")) === `${TEXT[lang]["about.hero.title1"]}${TEXT[lang]["about.hero.title2"]}`.replace(/\s/g, "") && await b.$(".ab-lead").isVisible() && await b.$(".lang").isHidden());
+    }
+  });
+  await part("botdle.com, every width", { signedIn: false, locale: "en-US", reducedMotion: "reduce" }, async (b) => {
+    for (const [lang, url] of [["en", home], ["zh-Hant", ZH]]) {
+      const wide = [];
+      for (const width of [360, 390, 701, 861, 1440]) {
+        await b.page.setViewportSize({ width, height: 800 }); await go(b, url);
+        if (width === 390 || width === 1440) await shot(b, `www-${lang}-${width}`);
+        await b.page.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
+        wide.push(...await b.page.evaluate(() => [...document.querySelectorAll("body *")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().right > innerWidth + .5).map((n) => `${innerWidth}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > innerWidth ? [`${innerWidth}: the page`] : [])));
+      }
+      check(`botdle.com: ${lang}: from 360 to 1440 wide nothing is wider than the page`, !wide.length, wide.slice(0, 5));
+      await b.$(".ab-phone").scrollIntoViewIfNeeded(); check(`botdle.com: ${lang}: its picture is there`, await until(() => b.$(".ab-phone").evaluate((n) => n.complete && n.naturalWidth > 0)));
+    }
+    await b.$('footer a[href="../licenses/"]').click(); await b.page.waitForURL(`${home}licenses/`);
+    check("botdle.com: the links at the foot of /zh-Hant/ lead somewhere", await until(() => b.$("main details").count()));
+  });
+  site.root = built;
+  rmSync(made, { recursive: true, force: true });
 }
 
 // ---- pages that are already out, while a new version is published ----
