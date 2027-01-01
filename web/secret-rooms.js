@@ -321,7 +321,7 @@ export const roomPages = {
     const bots = (added ?? []).filter((m) => m.kind === "bot"), sealed = (m) => this.askSealed(this.around().agents.find((a) => a.id === m.id));
     return [line(el, lead, { who: added ? this.whoAll(added) : "" }), this.codeBox(id),
       ...bots.map((m) => el("p", { class: "help" }, parts("e2e.chcode.trust", { cmd: this.joinCmd(m) }))),
-      ...bots.filter(sealed).map((m) => el("p", { class: "warn-box" }, parts(sealed(m), { who: this.nameOf(m) }))), el("p", { class: "help" }, t("e2e.chcode.help"))];
+      ...bots.filter(sealed).map((m) => el("p", { class: "warn-box to-do" }, parts(sealed(m), { who: this.nameOf(m) }))), el("p", { class: "help" }, t("e2e.chcode.help"))];
   },
   // Typing in the code that someone in the channel gave this person.
   codeEntry(id, lead) {

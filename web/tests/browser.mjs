@@ -4962,6 +4962,23 @@ const inSecret = async (b) => { // the page loaded anew, with their 🔒 channel
 };
 const tooWide = ({ page }, within) => page.evaluate((s) => [document.documentElement, ...document.querySelectorAll(`${s}, ${s} *`)].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline" && !n.closest(".face")).map((n) => n.id || n.className || n.tagName), within);
 const saying = (words) => (k, v = {}) => { const x = words.text[k], one = typeof x === "string" ? x : v.n === 1 ? x.one : x.other; return Object.entries(v).reduce((s, [a, c]) => s.replaceAll(`{${a}}`, c), one).replaceAll("**", ""); };
+// What to run when a bot takes no message of a 🔒 channel, on the narrowest phone. A break after a hyphen reads as a space there.
+for (const [where, options] of [["a small phone", { ...LOCK, viewport: { width: 320, height: 640 } }], ["a phone, in English", { ...LOCK, locale: "en-US" }]]) await part(`what a bot needs for 🔒, ${where}`, options, async (b) => {
+  const { $, p } = b, at = iso(5), name = `what a bot needs for 🔒, ${where}`, C = (id) => p.tables.connectors.find((c) => c.id === id);
+  p.tables.messages.push({ id: "m9", workspace_id: WS, channel_id: CH, type: "text", hop: 0, sender_kind: "human", sender_user_id: U, sender_agent_id: null, body: "@scout 排行程", mentioned_agent_ids: ["a1"], created_at: at, attachments: [] });
+  p.tables.agents[0].handle = "trip-scout"; C("k1").capabilities = ["update_command"];
+  p.tables.message_state_log = [{ id: 1, message_id: "m9", channel_id: CH, connector_id: "k1", state: "failed", reason_code: "other", detail: { agent_id: "a1", e2e: "owner_off" }, at }];
+  await enter(b); const line = $("#messages .msg").last().locator(".chain");
+  if (!await line.locator(".hint").first().isVisible()) await line.locator("summary, button").first().click();
+  await line.locator(".learn-more > summary").click(); await line.locator(".learn-more .cmd").last().waitFor();
+  const cut = await line.evaluate((n) => [n.querySelector(".hint")].flatMap((c) => { const words = []; const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); for (let t; (t = walk.nextNode());) for (const m of t.data.matchAll(/[!-~]*-[!-~]+/g)) { const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) words.push(m[0]); } return words; }));
+  check(`${name}: no command or option is cut in two`, !cut.length, cut.join(" | "));
+  // At any width, as where a line ends changes with the words: the sentence on top, whose options are no line of their own.
+  const split = await line.evaluate((n) => { const hint = n.querySelector(".hint"), codes = [...hint.querySelectorAll(".to-do code")], at = []; hint.style.display = "block"; for (let w = 160; w <= 320; w += 4) { hint.style.width = `${w}px`; if (codes.some((c) => c.getClientRects().length > 1)) at.push(w); } hint.removeAttribute("style"); return { codes: codes.length, at }; });
+  check(`${name}: an option in the sentence stays whole at any width`, split.codes > 0 && !split.at.length, JSON.stringify(split));
+  check(`${name}: nothing is wider than the page`, !(await tooWide(b, "#messages .chain")).length, await tooWide(b, "#messages .chain"));
+  check(`${name}: the line for listen can be copied, the one without its options can't`, await line.locator(".cmd", { hasText: "listen" }).locator("button").count() === 1 && await line.locator(".cmd", { hasText: "run --profile" }).locator("button").count() === 0);
+});
 for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 several out of date, ${size}`, options, async (b) => {
   const { page, $, p } = b, what = `🔒 several out of date, ${size}`, t = saying(words), sweep = sweeper(b, size, ["light", "dark"]), [MEI, BO, KAI, LIN] = [1, 2, 3, 4].map((n) => `${String(n + 1).repeat(8)}-2222-4222-8222-222222222222`);
   const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `${name}-${size.replaceAll(/[ ,]+/g, "-")}-${colorScheme}`); } };
