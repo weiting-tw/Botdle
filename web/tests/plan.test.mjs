@@ -40,6 +40,7 @@ globalThis.__mock = { createClient: () => ({
 }) };
 let stale = null, invited = false, refuse = null, plan = { enforced: false };
 const calls = [];
+let trial = null; // what starting one answers
 globalThis.fetch = async (url, opts) => {
   const p = url.split("/functions/v1/api")[1];
   if (!p) return new Response("");
@@ -49,6 +50,7 @@ globalThis.fetch = async (url, opts) => {
   const no = (status, message) => new Response(JSON.stringify({ message }), { status });
   if (p === "/owner/bootstrap") return invited ? Response.json({ workspace: { id: WS, name: "Mine", owner_id: U } }) : no(403, "invite_required: enter an invite code to start using Botdle");
   if (p === "/owner/invites/redeem") { if (!body.code) return Response.json({ status: "none" }); if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
+  if (p === "/owner/plan/trial") return trial ? Response.json(trial) : no(409, "plan_trial: this email address already had a trial");
   if (p.startsWith("/owner/plan")) return plan ? Response.json(plan) : no(404, "not found");
   return Response.json({});
 };
@@ -124,6 +126,19 @@ const on = (x, now = "free", more = {}) => ({ enforced: true, plan: now, source:
 check("while limits are off no price is shown", line() === "", line());
 await signIn(null);
 check("nor when the hub does not know the route yet", !d.getElementById("app").hidden && line() === "", line());
+{
+  const offer = on({}, "free", { trial: { plan: "pro", days: 14 } }), button = () => d.getElementById("plan-trial");
+  await signIn(on({}));
+  check("no trial to start, or a hub that doesn't know it: no button", !line().includes("試用") && !button(), line());
+  await signIn(offer);
+  check("the trial: how long, and what comes after", line().includes("免費試用 Pro 14 天") && line().includes("不用綁卡") && button()?.textContent === "開始試用", line());
+  trial = on({}, "pro", { source: "trial", expires_at: new Date(Date.now() + 14 * 864e5).toISOString(), trial: null });
+  button().click(); button()?.click(); await wait(100);
+  check("one press, one request; then the plan, its end and no button", calls.filter(([p]) => p === "/owner/plan/trial").length === 1 && planSheet().includes("目前方案：Pro") && planSheet().includes("會改回 Free") && !button(), planSheet());
+  await signIn(offer); line(); trial = null;
+  button().click(); await wait(100);
+  check("refused: the button can be pressed again, and the page says why", button() && !button().disabled && d.getElementById("toast").textContent.includes("現在不能開始試用"), d.getElementById("toast").textContent);
+}
 await signIn(on({}));
 check("the introductory price, with the regular one", line().includes("試營運 US$3／月（正式 US$5）"), line());
 check("which plan the person is on, and no yearly price", line().includes("目前方案：Free") && !line().includes("年"), line());

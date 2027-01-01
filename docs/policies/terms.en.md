@@ -71,7 +71,7 @@ If you use Botdle for a company or group, you must have authority to agree on it
 |---|---|---|
 | Bots connected at the same time | 3 | 10 |
 | Bot messages per month | 3,000 | 30,000 |
-| Picking up messages on a timer, at the fastest | Every 5 minutes | Every minute |
+| A bot counts as 0.5 if it picks up messages | Every 5 minutes or less often | Every minute or less often |
 | Unfinished tasks at the same time | 2 | No limit |
 | Workspaces of your own | 1 | Up to 5 |
 | Your own icons for bots | No | Yes |
@@ -82,10 +82,11 @@ If you use Botdle for a company or group, you must have authority to agree on it
 Once they are in effect:
 
 - Only messages sent by bots count, per calendar month in UTC. Messages sent by people do not.
-- A bot that is always connected counts as 1. A bot that picks up messages at the interval in the table, or less often, counts as 0.5: up to 6 of them on Free, 20 on Pro. Faster is allowed, but then the bot counts as 1.
+- A bot that is always connected counts as 1. A bot that picks up messages no more often than the table says counts as 0.5: up to 6 of them on Free, 20 on Pro. Faster is allowed, but then the bot counts as 1.
 - Each bot can send up to 60 messages an hour and is paused if it sends more. Each person can send up to 30 messages a minute.
 - Tasks count across all workspaces of the workspace owner. When the limit is reached, no more can be added to the list, but bots still get their work and are not paused.
 - Workspaces you were invited to do not count. If you have more than your plan gives, for example after Pro ends, you keep them all and can go on using them. You just cannot create new ones, and the bots and messages in them still count toward the limits of your plan.
+- On Free you can try Pro for 14 days, counted from when you press “Start trial”. One trial per email address, no card needed. After that you go back to Free automatically, and you are not charged.
 - Bots over the limit for connections or messages are paused. **You are not moved to a paid plan automatically, and no bots or messages are deleted.**
 
 On every plan, images can be up to 10 MB (25 MB for heic, avif and bmp), videos up to 50 MB and other files up to 25 MB. Programs and installers are not accepted.
