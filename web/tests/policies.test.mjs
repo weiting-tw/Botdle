@@ -43,7 +43,7 @@ const { effectiveDate } = JSON.parse(FULL).values;
 const OPEN = without("effectiveDate", (v) => { v.value = null; });
 // A repo without docs/policies/, as it was before there were any.
 const bare0 = path.join(tmp, "before");
-for (const dir of ["scripts", "web", "docs/guides", "supabase/functions", "connector", "proxy"]) fs.cpSync(path.join(root, dir), path.join(bare0, dir), { recursive: true, filter: (f) => f !== path.join(root, "web/tests") }); // the page of licenses is made from all of these
+for (const dir of ["scripts", "web", "docs/guides", "supabase/functions", "connector", "proxy"].filter((d) => d !== "docs/guides" || fs.existsSync(path.join(root, d)))) fs.cpSync(path.join(root, dir), path.join(bare0, dir), { recursive: true, filter: (f) => f !== path.join(root, "web/tests") }); // the page of licenses is made from all of these
 const moved = { ...SITES, moved: true }, { www: _, ...single } = { ...SITES, app: { ...SITES.app, url: WWW } };
 for (const [name, kind, sites] of [["plain"], ["old", "old", { ...SITES, moved: false }], ["app", "app"], ["www", "www"], ["moved", "old", moved], ["one address", "app", single]]) {
   const off = build(OPEN, kind, sites), never = build(OPEN, kind, sites, bare0);

@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7275,10 +7275,11 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
     await b.$('footer a[href="../licenses/"]').click(); await b.page.waitForURL(`${home}licenses/`);
     check("botdle.com: the links at the foot of /zh-Hant/ lead somewhere", await until(() => b.$("main details").count()));
   });
-  // ---- the guides, made from docs/guides/ (scripts/guides.mjs) ----
+  // ---- the guides, made from docs/guides/ (scripts/guides.mjs), while there are any ----
+  const anyGuides = existsSync(new URL("../../docs/guides", import.meta.url));
   const { GUIDES } = await import("../../scripts/guides.mjs"), guide = (name, lang) => `${lang === "en" ? home : ZH}guides/${name}/`;
   const seen = ({ page }) => page.evaluate(() => [...document.querySelectorAll(".ab-guides")].filter((n) => n.checkVisibility()).map((n) => n.lang).join());
-  await part("guides", { signedIn: false, locale: "en-US", reducedMotion: "reduce" }, async (b) => {
+  if (anyGuides) await part("guides", { signedIn: false, locale: "en-US", reducedMotion: "reduce" }, async (b) => {
     const { page, $ } = b;
     for (const lang of ["en", "zh-Hant"]) {
       const wide = [];
@@ -7304,11 +7305,11 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
     await $(".ab-guides a").last().click(); await page.waitForURL(ZH); await ready(b);
     check("guides: from a Chinese one back to the Chinese page, which has the Chinese links alone", await seen(b) === "zh-Hant" && await $(".ab-guides").count() === 1);
   });
-  await part("touch, guides", { ...PHONE, signedIn: false }, async (b) => {
+  if (anyGuides) await part("touch, guides", { ...PHONE, signedIn: false }, async (b) => {
     for (const lang of ["en", "zh-Hant"]) { await b.page.goto(guide(GUIDES[1], lang)); await fits(b, `a guide, ${lang}`, "body", ".ab-brand", ".gu-lang", ".ab-signin", ".ab-guides a"); }
     await go(b, ZH); await fits(b, "the foot of the page about Botdle, with the guides", "footer", ".ab-guides a");
   });
-  await part("contrast, guides", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+  if (anyGuides) await part("contrast, guides", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
     for (const width of [1440, 390]) {
       await b.page.setViewportSize({ width, height: 900 }); await b.page.goto(guide(GUIDES[1], "en"));
       await sweeper(b, `${width} wide`, ["light", "dark"])("a guide", "body", ["h1", "h2", "article p", "article li", "article a", ".gu-lang", ".ab-guides a"], undefined, "a");

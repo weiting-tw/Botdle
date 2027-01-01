@@ -26,6 +26,8 @@ const LICENSES = "licenses"; // the folder of the page of licenses.mjs, which is
 const WORKER = "sw.js";
 
 const ROBOTS = "robots.txt"; // Cloudflare may put lines of its own before ours, as it is set there
+// The names search engines go by there. Those that only collect texts for AI, which Cloudflare can keep away, are none of them.
+const ENGINES = /^(\*|googlebot(-\w+)?|storebot-google|bingbot|msnbot|slurp|duckduckbot|baiduspider|yandex(bot)?|applebot|naverbot|yeti|seznambot|petalbot|sogou.*|coccocbot.*|qwantbot|qwantify|oai-searchbot|claude-searchbot|perplexitybot)$/;
 
 // A relative name of a script or style in a string, as the imports have it.
 const IN_CODE = /(["'`])(\.\.?\/[^"'`\s]*?\.(?:m?js|css)(?:[?#][^"'`\s]*)?)\1/g;
@@ -116,13 +118,32 @@ function published(pages) {
   return { folders: top.flatMap((n) => /^v(\d+)$/.exec(n)?.[1] ?? []).map(Number), live: Number(/app\.js\?v=(\d+)/.exec(page ?? "")?.[1] ?? 0), page };
 }
 
+// What stands before ours in the robots.txt of the site, or null where ours is not there as whole lines down to the end.
+function beforeOurs(body, ours) {
+  const at = body.length - ours.length;
+  return at >= 0 && body.subarray(at).equals(ours) && (!at || body[at - 1] === 10) ? body.subarray(0, at).toString() : null;
+}
+// Whether those lines keep a search engine away from the whole site.
+function keepsAway(lines) {
+  let names = [], ruled = false; // who the rules are for, and whether one has come: after it a name begins anew
+  for (const line of lines.replace(/^\ufeff/, "").split(/\r\n?|\n/)) {
+    const [, key, value] = /^\s*([\w-]+)\s*:\s*(.*?)\s*$/.exec(line.replace(/#.*/, "")) ?? [], what = key?.toLowerCase();
+    if (what === "user-agent") { if (ruled) { names = []; ruled = false; } names.push(value.toLowerCase().replace(/\/.*/, "")); }
+    else if (what === "allow" || what === "disallow") {
+      ruled = true;
+      if (what === "disallow" && /^(\/?\*+|\/)\$?$/.test(value) && value !== "/$" && names.some((name) => ENGINES.test(name))) return true;
+    }
+  }
+  return false;
+}
+
 // Until the site has every one of these files exactly as in `dir`. It asks for one
 // file until that is there, and only then for the others: GitHub Pages takes minutes,
 // and answers 429 to everything for a while when it is asked for all of them again and again.
 async function served(site, dir, files, seconds) {
   const deadline = Date.now() + seconds * 1000;
   for (let left = files; ;) {
-    let limited = 0; // seconds to leave the site alone
+    let limited = 0, kept = null; // seconds to leave the site alone; lines in robots.txt that keep search engines away
     const there = async (file) => {
       const url = new URL(file.split("/").map(encodeURIComponent).join("/"), site);
       url.search = `chk=${Math.random().toString(36).slice(2)}`; // past any cache
@@ -134,7 +155,10 @@ async function served(site, dir, files, seconds) {
           limited = Math.max(limited, after > 0 ? Math.min(after, 120) : 30);
         }
         const ours = fs.readFileSync(path.join(dir, file));
-        return r.ok && (file === ROBOTS ? body.includes(ours) : body.equals(ours));
+        if (file !== ROBOTS) return r.ok && body.equals(ours);
+        const more = r.ok ? beforeOurs(body, ours) : null;
+        if (more && keepsAway(more)) kept = more;
+        return more !== null;
       } catch {
         return false; // not there yet
       }
@@ -146,6 +170,7 @@ async function served(site, dir, files, seconds) {
       }));
     } else missing.push(first);
     missing.push(...queue);
+    if (kept) throw new Error(`robots.txt of ${site} keeps search engines away. These lines before ours are not from here; on Cloudflare, look at its settings for robots.txt and AI crawlers:\n${kept}`);
     if (!(left = missing).length) return;
     if (!(Date.now() < deadline)) throw new Error(`after ${seconds} s the site does not show ${left.length} files, such as ${left.slice(0, 3).join(", ")}`);
     await new Promise((done) => setTimeout(done, Math.max(limited, 2) * 1000));
@@ -180,6 +205,25 @@ async function asPublished(site, dir, earlier) {
   if (r.redirected) throw new Error(`a browser is sent on from ${site} to ${r.url}, which is not the page published`);
   const ours = new Set(`${page}${earlier ?? ""}`.match(/<script\b[^>]*>/gi)), added = (body.toString().match(/<script\b[^>]*>/gi) ?? []).filter((tag) => !ours.has(tag));
   throw new Error(`a browser gets another page than the one published at ${site}${added.length ? `, with this added: ${added.join(" ").slice(0, 500)}` : ""}\nSomething on the way changes it. On Cloudflare, see step 1 of docs/domain-move.md.`);
+}
+
+// Whether search engines are told to leave the front page out, as `_headers` in `dir` says: the app, and nobody else.
+// Without that file, as on GitHub Pages, there is nothing to look at.
+async function forSearch(site, dir, seconds) {
+  const file = path.join(dir, "_headers");
+  if (!fs.existsSync(file)) return;
+  const wanted = /^\/\*\n(?: .*\n)*? +X-Robots-Tag: noindex$/m.test(fs.readFileSync(file, "utf8"));
+  for (const deadline = Date.now() + seconds * 1000; ;) {
+    let said;
+    try {
+      const url = new URL(`?chk=${Math.random().toString(36).slice(2)}`, site), r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+      await r.arrayBuffer(); // to free the connection
+      said = r.ok ? r.headers.get("x-robots-tag") ?? "" : `it answers ${r.status}`;
+      if (r.ok && /\b(noindex|none)\b/i.test(said) === wanted) return;
+    } catch (e) { said = e.message; }
+    if (!(Date.now() < deadline)) throw new Error(`${site} ${wanted ? "must tell search engines to leave it out (X-Robots-Tag: noindex), and doesn't" : "must not tell search engines to leave it out, and does"}: "${said}"`);
+    await new Promise((done) => setTimeout(done, 2000));
+  }
 }
 
 // Two pushes: the new folder first, which no page asks for yet, and the pages
@@ -284,6 +328,8 @@ async function publish(siteUrl, remote) {
     now = `Version ${version} is online.`;
     step = "looking at the front page as a browser does";
     await untouched(site, built, earlier, wait);
+    step = "looking at what search engines are told";
+    await forSearch(site, built, wait);
     console.log(`Published version ${version}.`);
   } catch (e) {
     throw new Error(`Stopped while ${step}. ${now}\n${e.message}`);

@@ -25,7 +25,7 @@ For a big task, ask for an outline first. Before the result leaves the team, one
 1. Open a channel for each project. In “Channel settings”, an owner or admin fills in “Brief for the bots” with the goal and when it is done. Bots get it each time they are woken.
 2. @ a bot in the channel and attach your files. Everyone there can follow.
 3. To track a task, post it without an @. Then open the message's ⋯, choose “Add as task”, pick a bot under “Give to” and press “Add”.
-4. When the bot hands it in, whoever added the task looks at it under “Tasks” and presses “Mark done” or “Send back”. A bot can't mark its own task as done.
+4. When the bot hands it in, whoever added the task looks at it under “Tasks” and presses “Mark done” or “Send back”. Workspace owners and admins can do that too. A bot can't mark its own task as done.
 
 If several bots take turns, see [who does what](several-ai-bots.en.md).
 
@@ -39,4 +39,4 @@ From then on it does what teammates ask with the access it has on your computer.
 
 - Botdle is invite-only, with no open sign-up. Members see only the channels they are in.
 - A bot installed on a computer needs that computer on. After a quiet time, the first message can wait up to about 60 seconds.
-- End-to-end encrypted 🔒 channels hold what even Botdle can't read. They are part of the paid Pro plan, and for now carry only text and no tasks. No outside expert has reviewed the encryption yet.
+- End-to-end encrypted 🔒 channels keep messages that even Botdle can't read. They are part of the paid Pro plan, and for now carry only text and no tasks. No outside expert has reviewed the encryption yet.

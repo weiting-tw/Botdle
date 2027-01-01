@@ -60,7 +60,9 @@ function render(name, lang, { docs }, template, locales, { www, app }) {
     const [, to, l, hash] = /^(?:([\w-]+)\.(zh-Hant|en)\.md)?(?:#(.+))?$/.exec(href) ?? [], there = to ? docs[to]?.[l] : hash && doc;
     if (!there) throw new Error(`a link to ${href}, which is no guide`);
     if (to && l !== lang) throw new Error(`a link to ${href}, which is in the other language`);
-    const h = hash && headings(there).find((x) => [x.name, onGitHub(x.text)].includes(decodeURIComponent(hash)));
+    let named;
+    try { named = hash && decodeURIComponent(hash); } catch { throw new Error(`a link to ${href}, whose % is not right`); }
+    const h = hash && headings(there).find((x) => [x.name, onGitHub(x.text)].includes(named));
     if (hash && !h) throw new Error(`a link to ${href}, which has no such heading`);
     return { href: `${to ? `../${to}/` : ""}${h ? `#${h.at}` : ""}` };
   };

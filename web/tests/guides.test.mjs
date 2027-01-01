@@ -120,6 +120,7 @@ for (const [what, file, change, says] of [
   ["a description that is too long", ONE, (s) => s.replace("description: ", `description: ${"word ".repeat(30)}`), /the description takes the room/],
   ["a link to a guide that is not there", ONE, (s) => s.replace("(claude-code-chat-room.en.md)", "(nowhere.en.md)"), /nowhere\.en\.md, which is no guide/],
   ["a link to a heading that is not there", ONE, (s) => s.replace("(claude-code-chat-room.en.md)", "(claude-code-chat-room.en.md#nowhere)"), /no such heading/],
+  ["a link whose % is not right", ONE, (s) => s.replace("(claude-code-chat-room.en.md)", "(#%zz)"), /several-ai-bots\.en\.md: a link to #%zz, /],
   ["a link to the other language", ONE, (s) => s.replace("(claude-code-chat-room.en.md)", "(claude-code-chat-room.zh-Hant.md)"), /in the other language/],
   ["a link that is not encrypted", ONE, (s) => s.replace("(https://code", "(http://code"), /which is no guide/],
   ["Markdown that is not known here", ONE, (s) => `${s}\n> quoted\n`, /this Markdown is not known here/],

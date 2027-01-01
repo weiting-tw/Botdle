@@ -38,10 +38,10 @@ function find(text, what) {
   return got[0];
 }
 
-// t: as in i18n.js, but a text or value that is not there is an error. html: what parts() makes. plain: without the marks.
+// t: as in i18n.js, but a text or value that is not there, or an empty text, is an error. html: what parts() makes. plain: without the marks.
 export function wording(lang, { text }) {
   const t = (key, params = {}) => {
-    if (!Object.hasOwn(text, key) || typeof text[key] !== "string") throw new Error(`there is no text "${key}" for it in locales/${lang}.js`);
+    if (!Object.hasOwn(text, key) || typeof text[key] !== "string" || !text[key].trim()) throw new Error(`there is no text "${key}" for it in locales/${lang}.js`);
     return text[key].replace(/\{(\w+)\}/g, (all, k) => { if (!Object.hasOwn(params, k)) throw new Error(`the text "${key}" has no value for ${all}`); return params[k]; });
   };
   return { t, html: (key) => escape(t(key)).replace(MARKS, (all, b, code) => (b === undefined ? `<code>${code}</code>` : `<b>${b}</b>`)), plain: (key) => t(key).replace(MARKS, "$1$2") };

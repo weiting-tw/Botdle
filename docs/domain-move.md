@@ -396,7 +396,7 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 - `app.botdle.com` 每個回應都帶 `X-Robots-Tag: noindex`，不出現在搜尋結果。**不要用 `robots.txt` 擋 `app.botdle.com`**，也不要在 Cloudflare 開會擋它的設定：擋了，搜尋引擎就讀不到 noindex。
 - 舊網址的主頁告訴搜尋引擎，正式的頁面是 `botdle.com`。人還是一樣轉到 `app.botdle.com`。
 
-合併後依序發佈。舊網址的頁面也變了，所以**這次要多發佈一次舊網址**，之後照平常的做法：
+合併後，先在跑指令的那份 repo 更新到最新的 `main`（`git switch main && git pull`），因為發佈用的是那份的程式。再依序發佈。舊網址的頁面也變了，所以**這次要多發佈一次舊網址**，之後照平常的做法：
 
 ```bash
 node scripts/publish-web.mjs publish https://app.botdle.com/
@@ -406,9 +406,10 @@ node scripts/publish-web.mjs publish https://weiting-tw.github.io/Botdle/
 
 - 確認：
   - `curl -s https://botdle.com/zh-Hant/ | grep '<h1>'` 看得到中文標題。
-  - `curl -sI https://app.botdle.com/ | grep -i x-robots-tag` 是 `noindex`，`curl -sI https://botdle.com/` 沒有這一行。
-  - `https://botdle.com/robots.txt` 和 `https://botdle.com/sitemap.xml` 打得開。Cloudflare 可能在 `robots.txt` 前面加自己的幾行，發佈時會略過那幾行。
-- 退回：開 PR 把 `"search"` 改成 `false`（`pages.test.mjs` 的第一項一起改），合併，再跑上面三個指令。`/zh-Hant/`、`/guides/`、`robots.txt`、`sitemap.xml` 會拿掉，app 的 noindex 也會拿掉。搜尋結果要等搜尋引擎下次來才會變。
+  - `curl -sI https://app.botdle.com/ | grep -i x-robots-tag` 是 `noindex`，`curl -sI https://botdle.com/` 沒有這一行。發佈程式也會檢查，不對就停下來說明。
+  - `curl -s https://botdle.com/robots.txt | grep '^Sitemap: https://botdle.com/sitemap.xml'` 找得到那一行（退回後應該找不到），`https://botdle.com/sitemap.xml` 打得開。只看 `robots.txt` 打不打得開不準：沒有我們的檔案時，Cloudflare 會給它自己的。Cloudflare 在前面加的幾行，發佈時會略過；如果那幾行擋了搜尋引擎，發佈會停下來並印出來。
+  - `curl -s https://app.botdle.com/robots.txt` 沒有對 `*` 或搜尋引擎寫 `Disallow: /`。
+- 退回：開 PR 把 `"search"` 改成 `false`（`pages.test.mjs` 的第一項一起改），合併，再跑上面三個指令。`/zh-Hant/`、`/guides/`、`robots.txt`、`sitemap.xml` 會拿掉，app 的 noindex 也會拿掉。搜尋結果要等搜尋引擎下次來才會變。**不要直接 revert 那些 PR**：舊的發佈程式不認得新的頁面和檔案，已經上線的會留著。
 
 ## 測過什麼
 
