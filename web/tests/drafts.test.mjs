@@ -1,6 +1,6 @@
 // What is typed in one channel stays in that channel: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node drafts.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait as waitFor } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const wait = (ms = 60) => waitFor(ms);
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
@@ -19,6 +19,7 @@ const T = {
 const inserts = [];
 let sent = async () => null, read = null; // read: holds the messages of a channel back
 const db = supabase(T, {
+  rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK }[fn]),
   read: async ({ table }) => { if (table === "messages" && read) await read; },
   write: async ({ row }) => { inserts.push(row); return { error: await sent() }; },
 });

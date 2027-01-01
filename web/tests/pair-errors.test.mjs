@@ -2,7 +2,7 @@
 // code tried too often, a reject that did not go through, and the sign-in email
 // limit, which has its own words. web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node pair-errors.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, supabase, wait as waitFor } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const wait = (ms = 50) => waitFor(ms);
 
@@ -13,7 +13,7 @@ const T = {
   workspace_members: [{ workspace_id: WS, user_id: U, role: "member" }],
 };
 let otpError = "";
-const db = supabase(T, { auth: { signInWithOtp: async () => ({ error: new Error(otpError) }) } });
+const db = supabase(T, { rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn], auth: { signInWithOtp: async () => ({ error: new Error(otpError) }) } });
 
 // What the hub answers to the next pairing calls: [status, body], or "offline".
 const OK = {

@@ -1,7 +1,7 @@
 // Another channel is there at once, at the first message that was not read yet, else at its newest one, and the last one
 // picked counts: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node switch.test.mjs
-import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -21,6 +21,7 @@ const T = {
 // slow(table, channel): how long this read takes.
 let slow = () => 0, failing = false, asked = 0; // asked: how many reads there were
 const db = supabase(T, {
+  rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK }[fn]),
   read: async ({ table, by }) => {
     asked++;
     const fail = typeof failing === "function" ? failing(table) : failing, ms = slow(table, by.channel_id);

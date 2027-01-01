@@ -2,7 +2,7 @@
 // jsdom has no layout and no popovers: how it looks, its size and its contrast are in browser.mjs.
 // What this can't prove: that a screen reader really says it.
 //   cd web/tests && npm install jsdom@25 && node attach-undo.test.mjs
-import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase } from "./page.mjs";
 const w = openWindow({ quiet: true }), { check, done } = checks();
 const urls = new Map(); // address -> file, for as long as it works
 URL.createObjectURL = (f) => { const u = `blob:${crypto.randomUUID()}`; urls.set(u, f); return u; };
@@ -28,6 +28,7 @@ const T = {
 const inserts = [], slots = [];
 let sent = async () => null;
 const db = supabase(T, {
+  rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: "someone" }, U), ...NO_WORK }[fn]),
   write: async ({ row }) => { inserts.push(row); return { error: await sent() }; },
   storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
 });

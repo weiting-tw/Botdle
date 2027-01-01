@@ -1,7 +1,7 @@
 // A channel's pause and daily bot messages on the page: who sees what, what is
 // saved, and what a refusal says. web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node channel-limits.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 
 const WS = "ws1", ME = "u1", BOSS = "u9", RESET = "2026-12-25T00:00:00Z";
@@ -20,7 +20,7 @@ const db = supabase(T, {
     for (const r of rows) Object.assign(r, row);
     return { data: structuredClone(rows) };
   },
-  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : fn === "channel_usage" ? (usage ? { data: usage } : { data: null, error: new Error("no such function") }) : null,
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : fn === "channel_usage" ? (usage ? { data: usage } : { data: null, error: new Error("no such function") }) : { ...opening({ id: WS, name: "W", owner_id: BOSS, role: T.workspace_members[0].role }, ME), ...NO_WORK, channel_roster: { data: [] } }[fn],
 });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS });
 await loadPage(db);

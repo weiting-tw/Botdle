@@ -56,7 +56,9 @@ export function openWindow({ url = "http://localhost:3000/", quiet = false } = {
 //   write({ table, op, row, rows }): what comes of an insert, update or delete; rows: the ones it reaches. Without an
 //     answer from it there was no error. It changes T itself if the change is to be seen.
 //     A test without write() fails when the page writes.
-//   rpc(name, args): { data, error }; without an answer, no rows.
+//   rpc(name, args): { data, error }; without an answer the test fails. What the page asks by itself is in opening(),
+//     NO_WORK and aboutChannel() below: a test names the ones it needs, with its own answers after them, such as
+//     rpc: (name) => ({ ...opening(workspace), ...NO_WORK, thread_seen: { data: null } })[name]
 //   auth, more: put over what is here.
 // auth.tell(event, session) is what supabase-js says about signing in. tell(table, payload) is a change that every live
 // connection hears of; channels has the connections, each with its name, status(state) for what happens to it, and heard:
@@ -116,12 +118,52 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
       if (!live.length) throw new Error(`no live connection listens to ${table}`);
       for (const c of live) c.tell(table, payload);
     },
-    rpc: async (name, args) => ({ data: [], error: null, ...await rpc?.(name, args) }),
+    rpc: async (name, args) => {
+      const said = await rpc?.(name, args);
+      if (!said) throw unforeseen(`this test has no answer for the rpc ${name}`);
+      return { data: null, error: null, ...said };
+    },
     auth: { onAuthStateChange: (f) => { listening = f; }, tell: (event, session) => listening(event, session), signOut: async () => ({ error: null }), ...auth },
     realtime: { setAuth: async () => {} },
     ...more,
   };
 }
+
+// What the database answers to what the page asks when it opens, for someone with nothing special: no 🔒 (which Pro has),
+// no notifications, this one workspace, and nobody answered in a thread. me: who that is, if not the owner; workspace may
+// say their role.
+export const opening = (workspace, me = workspace.owner_id) => {
+  const mine = workspace.owner_id === me;
+  return {
+    e2e_access: { data: { open: false, keys: false, plan: "Pro" } },
+    push_state: { data: { offered: false } },
+    my_workspaces: { data: { max_owned: 5, owned: +mine, workspaces: [{ role: mine ? "owner" : "member", created_at: "2026-12-01T00:00:00+00:00", ...workspace, mine, news: false }] } },
+    workspace_seen: { data: null },
+    channel_threads: { data: [] },
+  };
+};
+// The list of work, which is read after the next look at everything: no task, and nothing that waits for this person.
+export const NO_WORK = { task_list: { data: [] }, waiting_on_me: { data: [] } };
+// What is asked about a channel once its settings or the window of a bot are open: its bots, none of which has a task or
+// gets its mentions by webhook, and how much bots wrote today. From T as it is now; owner: whose workspace it is.
+export const aboutChannel = (T, owner, { p_channel_id: id } = {}) => {
+  const day = new Date().setUTCHours(0, 0, 0, 0), role = (who) => who === owner ? "owner" : T.workspace_members.find((m) => m.user_id === who).role;
+  const bot = ({ agent_id, duty }) => {
+    const a = T.agents.find((x) => x.id === agent_id), all = T.connectors.filter((c) => c.agent_id === agent_id), by = T.workspace_members.some((m) => m.user_id === a.created_by) ? a.created_by : owner;
+    const c = all.filter((x) => x.status !== "revoked").sort((x, y) => ((x.paired_at ?? "") < (y.paired_at ?? "") ? 1 : -1))[0], can = (x) => !!c.capabilities?.includes(x);
+    const seen = [c?.last_heartbeat_at, c?.last_poll_at].filter(Boolean).sort().at(-1) ?? null, every = c?.observed_poll_interval_seconds ?? null;
+    const kind = !c ? "none" : can("hosted") ? "hosted" : can("mcp") ? "mcp" : !c.version || /^(botdle-py\/|web-connect$)/.test(c.version) ? "connector" : "schedule";
+    const replies = !seen || c.away_since ? "not_connected" : kind === "mcp" ? "when_it_runs" : kind === "schedule" || (kind === "connector" && every > 60) ? "when_it_checks" : "at_once";
+    return { agent_id, handle: a.handle, display_name: a.display_name, you: false, online: all.some((x) => ["connected", "degraded"].includes(x.status)),
+      owner: { user_id: by, role: role(by), display_name: role(by) }, connection: { kind, replies, checks_every_seconds: every }, last_seen_at: seen,
+      human_only: !!a.human_only, audience: a.audience ?? "owner", open_task_count: 0, open_tasks: [],
+      duty: duty ?? a.duty ? { text: duty ?? a.duty, is_verified: false, set_by: duty ? "workspace" : "bot_owner" } : null };
+  };
+  return {
+    channel_roster: { data: T.channel_members.filter((m) => m.channel_id === id && m.kind === "agent" && T.agents.some((a) => a.id === m.agent_id)).map(bot).sort((a, b) => (a.handle < b.handle ? -1 : 1)) },
+    channel_usage: { data: { bot_messages_today: T.messages.filter((m) => m.channel_id === id && m.sender_kind === "agent" && Date.parse(m.created_at) >= day).length, starts_over_at: new Date(day + 864e5).toISOString() } },
+  };
+};
 
 // In place of fetch: the hub knows the workspace, and answer(path, body) says the rest: what it sends back, or
 // [status, what]. Nothing from it, and any address that is not the hub's: 404.

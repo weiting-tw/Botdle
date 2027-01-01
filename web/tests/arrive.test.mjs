@@ -2,7 +2,7 @@
 // sound; what was there already does neither. web/app.js with a mocked Supabase
 // client, and web/sound.js with a pretend sound card.
 //   cd web/tests && npm install jsdom@25 && node arrive.test.mjs
-import { checks, hub, loadPage, openWindow, part, supabase } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase } from "./page.mjs";
 // Midday here, whatever the hour: a day must not end between two of the messages, a line with the date would come above the new one.
 const h = new Date().getUTCHours() - 12; process.env.TZ = `Etc/GMT${h < 0 ? h : `+${h}`}`; // its signs are the other way round
 const w = openWindow(), { check, done } = checks();
@@ -48,7 +48,7 @@ const T = {
 };
 for (let i = 0; i < 12; i++) T.messages.push(msg(i % 2 ? "a1" : ME, `old ${i}`));
 T.messages.push(msg("a1", "in dev", { channel_id: "ch2" }));
-const db = supabase(T, { rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null });
+const db = supabase(T, { rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: ME }), ...NO_WORK }[fn] });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME });
 await loadPage(db, { files: ["sound.js"] });
 const sub = { say: (state) => db.channels.at(-1).status(state) };

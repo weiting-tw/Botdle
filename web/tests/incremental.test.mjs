@@ -1,6 +1,6 @@
 // One change is put in place without reading the channel again, and whatever doesn't fit still reads it: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node incremental.test.mjs
-import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -26,7 +26,7 @@ const db = supabase(T, {
     if (t === "messages" && delays.length) await wait(delays.shift());
     return fail ? { error: new Error("Failed to fetch") } : null;
   },
-  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK }[fn],
 });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
 const { S, tick } = await loadPage(db, { exports: ["S"] });

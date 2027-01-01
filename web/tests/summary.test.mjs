@@ -1,7 +1,7 @@
 // The main point of a long message, asked for with a button: web/app.js with a
 // mocked Supabase client and hub.
 //   cd web/tests && npm install jsdom@25 && node summary.test.mjs
-import { checks, hub, loadPage, openWindow, part, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, part, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 
@@ -28,7 +28,7 @@ const T = {
     bot("hidden", LONG, { channel_id: "ch2" }), bot("short", "短的", { channel_id: "ch3" }),
   ],
 };
-const db = supabase(T);
+const db = supabase(T, { rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn] });
 // The hub. on: what it says to "is there such a thing here"; reply: what a press gets.
 const asked = [], reply = {};
 let probes = 0, on = () => [200, { enabled: true }];

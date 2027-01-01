@@ -1,7 +1,7 @@
 // The list that opens on typing @ in the message box: web/app.js with a mocked
 // Supabase client.
 //   cd web/tests && npm install jsdom@25 && node mention-picker.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 // A phone 390 wide: it has the @ button.
 globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("hover: none") || across >= Number(/min-width: (\d+)px/.exec(q)?.[1]), addEventListener() {} });
@@ -24,6 +24,7 @@ const T = {
 };
 const inserts = [];
 const db = supabase(T, {
+  rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK }[fn]),
   read: ({ table }) => table === "agents" ? { data: structuredClone(T.agents) } : null, // in the order they stand above, not by handle
   write: ({ row }) => { inserts.push(row); },
 });

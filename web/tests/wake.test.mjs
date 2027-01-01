@@ -1,7 +1,7 @@
 // A bot that connects for the first time wakes up, once: in the add sheet, or in
 // the note at the top when that isn't open. web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node wake.test.mjs
-import { checks, hub, loadPage, openWindow, part, supabase, wait as waitFor } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase, wait as waitFor } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const wait = (ms = 230) => waitFor(ms);
 const d = w.document, $ = (id) => d.getElementById(id);
@@ -24,7 +24,7 @@ const T = {
   connectors: [conn("k0", "a0", { capabilities: ["echo", "hosted"], version: "hosted-echo/1" })],
   channel_members: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspace_members: [], workspaces: [],
 };
-const db = supabase(T);
+const db = supabase(T, { rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: ME }), ...NO_WORK }[fn]) });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at, b) => {
   if (at !== "/owner/connect") return;
   let a = T.agents.find((x) => x.handle === b.handle);

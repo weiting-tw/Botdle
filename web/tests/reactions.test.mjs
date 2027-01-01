@@ -1,7 +1,7 @@
 // Emoji on messages: web/app.js with a mocked Supabase client that keeps the
 // rules of the message_reactions migration.
 //   cd web/tests && npm install jsdom@25 && node reactions.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 
@@ -28,7 +28,11 @@ const T = {
 const writes = [];
 let refuse = null, missing = false, slow = 0;
 const no = () => missing ? Object.assign(new Error("Could not find the table 'public.message_reactions' in the schema cache"), { code: "PGRST205" }) : refuse && Object.assign(new Error(refuse.message), { code: refuse.code });
+// The requests that the owner has not decided yet.
+const waiting = () => T.approvals.filter((a) => a.status === "pending").map((a) => T.messages.find((m) => m.id === a.request_message_id)).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+  .map((m) => ({ kind: "approval", message_id: m.id, channel_id: m.channel_id, created_at: m.created_at, at: m.created_at, body: m.body, files: [], bots: [{ agent_id: m.sender_agent_id }], thread_root_id: null }));
 const db = supabase(T, {
+  rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: owner }), ...NO_WORK, waiting_on_me: { data: waiting() } }[fn]),
   read: ({ table }) => table === "message_reactions" && no() ? { error: no() } : null,
   write: async ({ table, row, rows }) => {
     if (table !== "message_reactions") return;

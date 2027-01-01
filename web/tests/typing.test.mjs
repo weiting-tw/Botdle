@@ -2,7 +2,7 @@
 // web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node typing.test.mjs
 import fs from "fs";
-import { checks, hub, loadPage, openWindow, supabase, WEB, wait as waitFor } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait as waitFor, WEB } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 230) => waitFor(ms);
@@ -19,7 +19,7 @@ const T = {
 };
 let queries = 0;
 const asks = () => { queries++; };
-const db = supabase(T, { read: asks, write: asks, rpc: asks });
+const db = supabase(T, { read: asks, write: asks, rpc: (fn) => { asks(); return { ...opening({ id: WS, name: "W", owner_id: ME }), ...NO_WORK }[fn]; } });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME });
 const app = await loadPage(db);
 
