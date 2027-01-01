@@ -1,0 +1,7 @@
+{
+  "free": { "name": "Free", "price": 0, "bots": 3, "everyMinutes": 5, "messages": 3000, "tasks": 2, "workspaces": 1, "icon": false, "e2e": false },
+  "pro": { "name": "Pro", "price": 5, "introPrice": 3, "introMonths": 6, "trialDays": 14, "bots": 10, "everyMinutes": 1, "messages": 30000, "tasks": null, "workspaces": 5, "icon": true, "e2e": true },
+  "botMessagesPerHour": 60,
+  "timedForOneLive": 2,
+  "e2eBefore": "2026-12-27"
+}

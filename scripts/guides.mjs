@@ -22,7 +22,7 @@ const room = (s) => [...s].reduce((n, c) => n + (CJK.test(c) ? 2 : 1), 0);
 
 const fileOf = (name) => `guides/${name}/index.html`;
 const titled = (doc) => `${doc.title} · Botdle`;
-const nav = (lang, label, links) => `<nav class="ab-guides" lang="${lang}" aria-label="${escape(label)}">${links.map(([href, text]) => `<a href="${href}">${escape(text)}</a>`).join("")}</nav>`;
+export const nav = (lang, label, links) => `<nav class="ab-guides" lang="${lang}" aria-label="${escape(label)}">${links.map(([href, text]) => `<a href="${href}">${escape(text)}</a>`).join("")}</nav>`;
 
 function readOne(text) {
   const draft = LEFT.exec(text);
@@ -50,11 +50,22 @@ export function readGuides(from) {
   }
   const links = (lang, locales) => (lang === MAIN ? [MAIN, ...LANGS.filter((l) => l !== MAIN)] : [lang])
     .map((l) => nav(l, wording(l, locales[l]).t("guides.label"), GUIDES.map((name) => [`${l === lang ? "" : `${l}/`}guides/${name}/`, docs[name][l].title]))).join("\n");
-  return { docs, links, files: GUIDES.map(fileOf) };
+  return { docs, mark: "<!-- guides -->", links, files: GUIDES.map(fileOf) };
+}
+
+// A page in page.html, in one language, with the header that leads to the other one. pricing.mjs uses it too.
+// more: what else page.html names. front is the page about Botdle, seen from here; css the style, in `web`.
+export function frame(template, file, lang, { title, ...more }, locales, app) {
+  const put = {
+    lang, up: "../".repeat(inLang(file, lang).split("/").length - 1), signin: `${app}?lang=${lang}`, title: escape(title), "about.signin": escape(wording(lang, locales[lang]).t("about.signin")),
+    other: LANGS.filter((l) => l !== lang).map((l) => `<a class="gu-lang" lang="${l}" hreflang="${l}" href="${path.posix.relative(path.dirname(inLang(file, lang)), path.dirname(inLang(file, l)))}/">${escape(locales[l].name)}</a>`).join("\n    "),
+    ...more,
+  };
+  return template.replace(/\{\{([\w.]+)\}\}/g, (all, k) => { if (!Object.hasOwn(put, k)) throw new Error(`page.html has ${all}, which is not known`); return put[k]; });
 }
 
 function render(name, lang, { docs }, template, locales, { www, app }) {
-  const doc = docs[name][lang], file = fileOf(name), at = urls(www, file), up = "../".repeat(inLang(file, lang).split("/").length - 1), { t } = wording(lang, locales[lang]);
+  const doc = docs[name][lang], file = fileOf(name), at = urls(www, file), { t } = wording(lang, locales[lang]);
   const link = (href) => {
     if (/^https:\/\/\S+$/.test(href)) return { href };
     const [, to, l, hash] = /^(?:([\w-]+)\.(zh-Hant|en)\.md)?(?:#(.+))?$/.exec(href) ?? [], there = to ? docs[to]?.[l] : hash && doc;
@@ -67,15 +78,14 @@ function render(name, lang, { docs }, template, locales, { www, app }) {
     return { href: `${to ? `../${to}/` : ""}${h ? `#${h.at}` : ""}` };
   };
   const to = { link, value: (key) => { throw new Error(`{{${key}}} has no value here`); } };
-  const image = `${www}about/shots/link.png`, put = {
-    lang, up, front: "../../", signin: `${app}?lang=${lang}`, title: escape(titled(doc)), "about.signin": escape(t("about.signin")),
+  const image = `${www}about/shots/link.png`;
+  return frame(template, file, lang, {
+    title: titled(doc), front: "../../", css: "guides.css",
     head: [...previews({ title: titled(doc), description: doc.description, type: "article", image }, lang, at),
       forPrograms({ "@type": "Article", headline: doc.title, description: doc.description, inLanguage: lang, url: at[lang], image, publisher: { "@type": "Organization", name: "Botdle", url: www } })].join("\n"),
-    other: LANGS.filter((l) => l !== lang).map((l) => `<a class="gu-lang" lang="${l}" hreflang="${l}" href="${path.posix.relative(path.dirname(inLang(file, lang)), path.dirname(inLang(file, l)))}/">${escape(locales[l].name)}</a>`).join("\n    "),
     article: `<article>\n<h1>${words(doc.title, to)}</h1>\n${html(doc.blocks, to)}\n</article>`,
     more: nav(lang, t("guides.label"), [...GUIDES.filter((n) => n !== name).map((n) => [`../${n}/`, docs[n][lang].title]), ["../../", t("guides.about")]]),
-  };
-  return template.replace(/\{\{([\w.]+)\}\}/g, (all, k) => { if (!Object.hasOwn(put, k)) throw new Error(`page.html has ${all}, which is not known`); return put[k]; });
+  }, locales, app);
 }
 
 // Adds the pages to `web`, the copy of web/ for www. from: the folder with scripts/guides/ and scripts/policies/.

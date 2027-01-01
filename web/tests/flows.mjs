@@ -116,6 +116,14 @@ const URLS = "/functions/v1/api/owner/attachments/urls";
 // Cloudflare's check for robots at the sign-in, played here: everybody passes, and the stack doesn't ask for it.
 const playCheck = (context) => standIn(context, [origin, process.env.PASSKEY_ORIGIN].filter(Boolean));
 
+// What went wrong in a page. The stack begins with the name and the message, but it is empty when no line of code is
+// known for the error; then these two, and the file if that is known. Addresses without the query, as in note().
+function errorIn(e) {
+  const error = e.error(), { url, line } = e.location();
+  const said = error.stack || `${[error.name, error.message].filter(Boolean).join(": ")} (no stack)${url ? `\n    at ${url}:${line + 1}` : ""}`;
+  return said.split("\n").slice(0, 4).join("\n").replace(/((?:https?:\/)?\/[^\s?#]*)[?#]\S*?((?::\d+){0,2}[)"',\]>]*)(?=\s|$)/g, "$1$2");
+}
+
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
 async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW", userAgent }) {
   const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
@@ -129,7 +137,7 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   // The record of a task that is gone: the database says so with P0002, which comes here as a 500, and the page tells it.
   context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`, m.location().url); });
   context.on("response", (r) => { if (r.status() >= 500) broke.push(`${new Date().toISOString()} ${r.request().method()} ${r.url().split(/[?#]/)[0]}: ${r.status()}`); });
-  context.on("weberror", (e) => note(`pageerror: ${String(e.error()?.stack ?? e.error()).split("\n").slice(0, 4).join("\n")}`));
+  context.on("weberror", (e) => note(`pageerror: ${errorIn(e)}`, e.page()?.url()));
   await context.addInitScript(([name, off]) => {
     addEventListener(name, (e) => console.error(`${name}: ${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber}`), true);
     if (!off) return;
@@ -2308,6 +2316,14 @@ async function locked(b) {
   await new Promise((ok) => { door.close(ok); door.closeAllConnections(); });
 }
 
+{ // an error that has no stack is still told, and where; what signs somebody in is not
+  const b = await open({ width: 390, height: 844 }), at = `${origin}/no-stack`, thrown = `new DOMException("cut off at ${origin}/verify(1)?a=f(1)&q=it's&token=abc123", "AbortError")`;
+  await b.context.route(`${at}*`, (route) => route.fulfill({ contentType: "text/html", body: `<script>Promise.reject(${thrown})</script>` }));
+  await b.page.goto(`${at}?code=123456#token_hash=abc123`);
+  await until(() => b.log.length);
+  check("an error in a page: its name, its message and where, without a code or a token", b.log.length === 1 && ["AbortError", `cut off at ${origin}/verify(1)`, `(${at})`].every((x) => b.log[0].includes(x)) && !/abc123|123456/.test(b.log[0]), b.log);
+  await b.context.close();
+}
 for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, noTick: true, locale }, mail(locale));
 if (!only || only === "channel") await part("channel", { width: 1440, height: 900, noTick: true }, channel);
 if (!only || only === "drafts") await part("drafts", { width: 1440, height: 900 }, drafts);

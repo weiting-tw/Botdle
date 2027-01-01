@@ -104,10 +104,10 @@ const map = (dir) => {
   return [...d.getElementsByTagName("url")].map((u) => ({ at: u.getElementsByTagName("loc")[0].textContent, links: [...u.getElementsByTagName("xhtml:link")].map((l) => `${l.getAttribute("hreflang")} ${l.getAttribute("href")}`).sort().join() }));
 };
 const online = (dir) => map(dir).every(({ at }) => text(dir, fileOf(at)) !== null && new JSDOM(text(dir, fileOf(at))).window.document.querySelector("link[rel=canonical]").href === at);
-const places = (dir) => map(dir).map((u) => u.at).filter((u) => !/\/guides\//.test(u)).sort().join();
+const places = (dir) => map(dir).map((u) => u.at).filter((u) => !/\/(guides|pricing)\//.test(u)).sort().join();
 check("sitemap.xml has the pages that are online, by their main address, and no policy page while something is open", places(www) === [WWW, `${WWW}licenses/`, AT["zh-Hant"]].join() && online(www), places(www));
 const pairs = map(www).filter((u) => u.links), asSaid = (u) => [...new JSDOM(text(www, fileOf(u.at))).window.document.querySelectorAll("link[rel=alternate][hreflang]")].map((l) => `${l.hreflang} ${l.href}`).sort().join();
-check("and which two are one page in two languages, as the pages say it", pairs.length === 2 + (readGuides(root) ? 2 * GUIDES.length : 0) && pairs.every((u) => u.links === asSaid(u)) && pairs.filter((u) => u.links === [`en ${WWW}`, `x-default ${WWW}`, `zh-Hant ${AT["zh-Hant"]}`].join()).length === 2);
+check("and which two are one page in two languages, as the pages say it", pairs.length === 2 + 2 + (readGuides(root) ? 2 * GUIDES.length : 0) && pairs.every((u) => u.links === asSaid(u)) && pairs.filter((u) => u.links === [`en ${WWW}`, `x-default ${WWW}`, `zh-Hant ${AT["zh-Hant"]}`].join()).length === 2);
 const filled = build("www", { values: FULL });
 check("once the policy pages are online they are in it", places(filled) === [WWW, `${WWW}licenses/`, AT["zh-Hant"], ...NAMES.map((p) => `${WWW}${p}/`)].sort().join() && online(filled), places(filled));
 const nav = page(filled, "zh-Hant").querySelector("footer nav.policies");
@@ -215,7 +215,7 @@ const publish = (seconds = 20, to = site) => new Promise((done) => {
 here(true); commit();
 await publish(); // makes the branch
 let r = await publish();
-check("publishing goes through with lines of Cloudflare before ours in robots.txt", r.status === 0 && /Published version 82/.test(r.said) && show("robots.txt")?.includes(`Sitemap: ${site}sitemap.xml`) && show("zh-Hant/index.html")?.includes("../v82/i18n.js") && show("sitemap.xml"), r.said);
+check("publishing goes through with lines of Cloudflare before ours in robots.txt", r.status === 0 && /Published version 82/.test(r.said) && show("robots.txt")?.includes(`Sitemap: ${site}sitemap.xml`) && show("zh-Hant/index.html")?.includes("../v82/i18n.js") && show("pricing/index.html")?.includes("../v82/pricing.css") && show("zh-Hant/pricing/index.html") && show("sitemap.xml"), r.said);
 const AI = "User-agent: GPTBot\nUser-agent: Google-Extended\nDisallow: /\n\nUser-agent: *\nDisallow: /private/\nAllow: /\n\n";
 robots = (ours) => Buffer.concat([Buffer.from(AI), ours]);
 r = await publish();
@@ -243,7 +243,7 @@ r = await publish();
 check("a text that is missing stops it, and nothing changes", r.status > 0 && /in en: there is no text "about\.meta"/.test(r.said) && /Nothing changed/.test(r.said) && git(bare, "rev-parse", "site-www") === before, r.said);
 put(clone, { "web/locales/en.js": locale }); here(false); commit();
 r = await publish();
-check("switched off, the next one takes the pages and files away again", r.status === 0 && !["robots.txt", "sitemap.xml", "zh-Hant/index.html"].some(show) && show("index.html")?.includes("<html>") && show("v82/i18n.js"), r.said);
+check("switched off, the next one takes the pages and files away again", r.status === 0 && !["robots.txt", "sitemap.xml", "zh-Hant/index.html", "pricing/index.html", "zh-Hant/pricing/index.html"].some(show) && show("index.html")?.includes("<html>") && show("v82/i18n.js"), r.said);
 server.close();
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

@@ -7472,6 +7472,44 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
     }
     await go(b, ZH); await sweeper(b, "phone", ["light", "dark"])("the links to the guides", ".ab-guides", ["a"], undefined, "a");
   });
+  // ---- the prices (scripts/pricing.mjs) ----
+  const prices = (lang) => `${lang === "en" ? home : ZH}pricing/`;
+  await part("pricing", { signedIn: false, locale: "en-US", reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b;
+    for (const lang of ["en", "zh-Hant"]) {
+      const wide = [], lies = {};
+      for (const width of [320, 390, 701, 1440]) {
+        await page.setViewportSize({ width, height: 800 }); await page.goto(prices(lang));
+        await page.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
+        wide.push(...await page.evaluate(() => [...document.querySelectorAll("body *")].filter((n) => n.getBoundingClientRect().right > innerWidth + .5).map((n) => `${innerWidth}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > innerWidth ? [`${innerWidth}: the page`] : [])));
+        lies[width] = await page.evaluate(() => { const [a, b] = [...document.querySelectorAll(".pr-plan")].map((n) => ({ box: n.getBoundingClientRect(), rows: [...n.querySelectorAll("dt")].map((x) => x.getBoundingClientRect().top) })); return { beside: a.box.top === b.box.top && a.box.right < b.box.left && a.rows.every((y, i) => Math.abs(y - b.rows[i]) < 1), below: b.box.top > a.box.bottom && a.box.left === b.box.left, inside: [...document.querySelectorAll(".pr-plan dt")].every((n) => n.getBoundingClientRect().left - n.closest(".pr-plan").getBoundingClientRect().left >= 16) }; });
+        if (width === 390 || width === 1440) await shot(b, `pricing-${lang}-${width}`);
+      }
+      check(`pricing: ${lang}: from 320 to 1440 wide nothing is wider than the page`, !wide.length, wide.slice(0, 5));
+      check(`pricing: ${lang}: the plans lie side by side, row by row, and one below the other on a phone`, lies[1440].beside && lies[701].beside && lies[390].below && lies[320].below && Object.values(lies).every((x) => x.inside), JSON.stringify(lies));
+    }
+    await page.goto(prices("en"));
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Tab"); // the brand, the language, the sign-in, the first question
+    await page.keyboard.press("Enter");
+    check("pricing: a question opens with the keyboard, and it is seen where that is", await $("details").first().evaluate((d) => d.open && d.firstChild === document.activeElement && getComputedStyle(d.firstChild).outlineStyle === "solid"));
+    await $(".gu-lang").click(); await page.waitForURL(prices("zh-Hant"));
+    await $(".ab-guides a").click(); await page.waitForURL(ZH); await ready(b);
+    await $(".ab-foot a:visible", { hasText: zhHant.text["pricing.title"] }).click(); await page.waitForURL(prices("zh-Hant"));
+    await page.goto(home); await ready(b); // in English
+    const links = () => page.evaluate(() => [...document.querySelectorAll(".ab-foot a[lang]")].filter((n) => n.checkVisibility()).map((n) => n.href).join());
+    check("pricing: the page about Botdle links to it in its language", await links() === prices("en"), await links());
+    await $("[data-lang]").selectOption("zh-Hant");
+    check("pricing: and in another one that is picked there", await links() === prices("zh-Hant"), await links());
+  });
+  await part("touch, pricing", { ...PHONE, signedIn: false }, async (b) => {
+    for (const lang of ["en", "zh-Hant"]) { await b.page.goto(prices(lang)); await fits(b, `the prices, ${lang}`, "body", ".ab-brand", ".gu-lang", ".ab-signin", "summary", ".ab-guides a"); }
+  });
+  await part("contrast, pricing", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+    for (const width of [1440, 390]) {
+      await b.page.setViewportSize({ width, height: 900 }); await b.page.goto(prices("en"));
+      await sweeper(b, `${width} wide`, ["light", "dark"])("the prices", "body", ["h1", "h2", ".pr-now", ".pr-price", ".pr-intro", "dt", "dd", ".ab-privacy p", "summary"], undefined, "a, summary");
+    }
+  });
   site.root = built;
   rmSync(made, { recursive: true, force: true });
 }

@@ -811,6 +811,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to the branch of each address: `site-app`, `site-www`, `gh-pages` |
 | `scripts/pages.mjs` | Writes the words of `web/locales/` into the page about Botdle, one page for each language, and makes `sitemap.xml` and `robots.txt`, for botdle.com |
 | `docs/guides/`, `scripts/guides.mjs`, `scripts/guides/` | The guides at botdle.com, one text for each language, and what makes pages of them. The top of `scripts/guides.mjs` says how to write one and look at it |
+| `scripts/pricing.mjs`, `scripts/pricing/` | Makes the page of prices at botdle.com, in each language. Its numbers are in `plans.json` there, and a test holds them against the migrations |
 | `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |
 | `scripts/components.mjs`, `scripts/components/` | Lists every third-party package in the web page, the edge functions and the connector, and makes the software list (CycloneDX) from it. One that is not in the data is an error |
 | `scripts/licenses.mjs`, `scripts/licenses/` | Makes the page of third-party licenses (繁體中文 and English), and puts it and the software list from `scripts/components.mjs` into the copy that is published |
@@ -880,6 +881,7 @@ node publish.test.mjs                                           # 71 checks: the
 node move.test.mjs                                              # 55 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node pages.test.mjs                                             # 70 checks: what search engines read at botdle.com: the page in each language, sitemap, robots, noindex, and switching it off (needs git)
 node guides.test.mjs                                            # 105 checks: the guides made from docs/guides/, that the buttons and numbers in them are the app's, and that a mistake in one stops publishing (needs git)
+node pricing.test.mjs                                           # the page of prices, and that its numbers are those of the migrations (needs git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
 node licenses.test.mjs                                          # 42 checks: the page of third-party licenses, its links, and that publishing takes the list from main (needs git)
 node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
