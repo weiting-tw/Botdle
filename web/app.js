@@ -101,6 +101,7 @@ function newPane() {
   return {
     $, root: null, // $: finds the parts of it, by the ids of index.html
     ids: "", // what its own ids begin with, so that a message can be in both
+    dayOf: null, steered: -Infinity, onBar: false, dayTimer: 0, dayFade: null, // the day held at the top, see showDay
     channelId: null, members: [], messages: [], log: [], deliveries: [], approvals: [], assignments: [],
     threads: new Map(), // of the shown messages: id -> how many answers are under it, see readThreads
     thread: null, // the message whose thread this is, by its id; null: the channel itself
@@ -4268,9 +4269,45 @@ function rowsInView(ol) {
 }
 // Each day stays at the top once it gets there (.day in style.css), all at the same place. Only the last of them shows, and
 // none where it would lie on another one that comes, or on the line above what is unread.
+// One is held once the line beside it, 32px above the row after it, is out of sight: that one shows only while someone
+// scrolls. Until then it is between two days as ever, and stays.
 function oneDay(pane) {
-  const days = [...pane.$("messages").querySelectorAll(".day")].map((li) => ({ li, box: li.getBoundingClientRect() }));
+  const ol = pane.$("messages"), days = [...ol.querySelectorAll(".day")].map((li) => ({ li, box: li.getBoundingClientRect() }));
+  if (pane.dayOf !== placeOf(pane)) { hideDay(pane); pane.dayOf = placeOf(pane); pane.steered = -Infinity; }
+  for (const { li } of days) li.classList.toggle("held", !li.matches(".unread") && !!li.nextElementSibling && li.nextElementSibling.offsetTop - ol.offsetTop - ol.scrollTop < 32);
   days.forEach(({ li, box }, i) => li.classList.toggle("under", !li.matches(".unread") && days.slice(i + 1).some((x) => x.box.top < box.bottom && x.box.bottom > box.top)));
+}
+// As with acted(), what someone does counts, not "scroll" alone: the page scrolls by itself too. After a finger or a wheel
+// the list goes on for a while, so a scroll soon after one of theirs is theirs as well.
+const DAY_STAYS = 1000, GOES_ON = 300, FADE = 200; // ms
+const SCROLL_KEYS = ["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "];
+function steers(e) {
+  const key = e.type === "keydown";
+  if (key && (!SCROLL_KEYS.includes(e.key) || e.target.closest?.(`input, textarea, select${e.key === " " ? ", button, summary" : ""}`))) return;
+  for (const pane of panes) {
+    const ol = pane.$("messages"), bar = e.type === "pointerdown" && e.target === ol && e.clientX >= ol.getBoundingClientRect().right - 16; // also one that lies over the list, as on a Mac
+    pane.onBar = bar; // until it is let go
+    if (!bar && (e.type === "pointerdown" || !(ol.contains(e.target) || (key && e.target === document.body)))) continue;
+    pane.steered = performance.now();
+  }
+}
+function letGo(e) { if (!e.buttons) for (const pane of panes) pane.onBar = false; }
+function showDay(pane) {
+  const now = performance.now();
+  if (!pane.onBar && !(now - pane.steered < GOES_ON)) return;
+  pane.steered = now;
+  hideDay(pane);
+  const ol = pane.$("messages"); ol.classList.add("dated");
+  pane.dayTimer = setTimeout(() => {
+    hideDay(pane);
+    if (!calm() && ol.animate) pane.dayFade = [...ol.querySelectorAll(".day.held:not(.under)")].map((li) => li.animate([{ opacity: 1 }, { opacity: 0 }], FADE));
+  }, DAY_STAYS);
+}
+function hideDay(pane) {
+  clearTimeout(pane.dayTimer);
+  for (const a of pane.dayFade ?? []) a.cancel();
+  pane.dayFade = null;
+  pane.$("messages").classList.remove("dated");
 }
 const lastRow = (ol) => [...ol.children].findLast((li) => li.dataset.id)?.dataset.id;
 const renderLists = () => { for (const pane of panes) renderMessages(pane); };
@@ -9299,7 +9336,7 @@ function wire(pane) {
   on("messages", "click", (e) => { if (Date.now() - pane.swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
   on("messages", "click", pressMessage);
   for (const id of ["to-latest", "old-latest"]) on(id, "click", () => toLatest(pane));
-  on("messages", "scroll", () => { oneDay(pane); scrolled(pane); });
+  on("messages", "scroll", () => { oneDay(pane); showDay(pane); scrolled(pane); });
   // What someone opens grows below the fold: they read it, so it is no late picture to go down with.
   on("messages", "click", (e) => {
     const line = e.target.closest("summary, .eyes-open"); if (!line) return;
@@ -9332,7 +9369,7 @@ function addPane(root) {
 // next: another thread comes in its place.
 function closePane(pane, next = false) {
   stirred++;
-  keepDraft(pane);
+  keepDraft(pane); hideDay(pane);
   // Nothing keeps hold of it either: what was typed may be secret.
   if (emojiIn === pane) { closeEmoji(); emojiIn = S; }
   if (msgMenuIn === pane) { closeMsgMenu(); msgMenuIn = S; }
@@ -9350,7 +9387,8 @@ function closePane(pane, next = false) {
   S.push?.looks();
 }
 function closePanes() { for (const pane of panes) if (pane !== S) closePane(pane); }
-for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) document.addEventListener(type, acted, { passive: true, capture: true });
+for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) { document.addEventListener(type, acted, { passive: true, capture: true }); document.addEventListener(type, steers, { passive: true, capture: true }); }
+for (const type of ["pointerup", "pointermove"]) document.addEventListener(type, letGo, { passive: true, capture: true });
 document.addEventListener("visibilitychange", () => { for (const p of panes) noteSeen(p); });
 document.addEventListener("visibilitychange", () => { for (const p of panes) if (p.foundAt) p.foundAt = Date.now(); }); // not seen while the page was hidden
 // Another window or a turned phone: once it stays as it is, not at every step on the way.

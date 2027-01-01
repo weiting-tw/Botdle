@@ -2660,12 +2660,14 @@ for (const [size, options] of [["wide", {}], ["390 wide", { ...PHONE, viewport: 
     const is = (what, ok, detail) => check(`the day at the top, ${size}, ${where}: ${what}`, ok, detail), box = $(list), li = (id) => $(`${list} [data-id="${id}"]`);
     if (where === "a thread") { await $('#messages [data-id="d1-19"] .thread-row').click(); await li("d1-19-r0-14").waitFor(); await page.waitForLoadState("networkidle"); await page.waitForTimeout(300); }
     const to = async (id, down) => { await li(id).evaluate((n, down) => { const l = n.parentNode; l.scrollTop += n.getBoundingClientRect().top - l.getBoundingClientRect().top - down; }, down); await drawn(); };
-    // The days that show, from the top edge on, and what would be pressed in the middle of the first of them.
+    // The days that show while someone scrolls, from the top edge on, and what would be pressed in the middle of the first of them.
     const days = () => box.evaluate((l) => {
+      const was = l.className; l.classList.add("dated"); try {
       const { top, bottom, left, width } = l.getBoundingClientRect(), all = [...l.querySelectorAll(".day:not(.unread)")].filter((n) => getComputedStyle(n).opacity === "1").map((n) => [n, n.getBoundingClientRect()]).filter(([, r]) => r.bottom > top && r.top < bottom);
       const [day, r] = all[0] ?? []; if (!day) return { all: [] };
       const at = () => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), pressed = at(); day.style.pointerEvents = "auto"; const over = at() === day; day.style.pointerEvents = "";
       return { all: all.map(([n, r]) => ({ text: n.textContent, y: r.top - top, end: r.bottom - top })), pressed: pressed?.closest("li")?.dataset.id ?? null, in: l.contains(pressed) && pressed !== day, over, wide: r.width / width, aside: r.left + r.width / 2 - left - l.clientWidth / 2 };
+      } finally { l.className = was; }
     });
     for (const [id, text] of Object.entries(middle)) {
       await to(id, -10); const d = await days();
@@ -2698,6 +2700,51 @@ for (const [size, options] of [["wide", {}], ["390 wide", { ...PHONE, viewport: 
     await box.evaluate((l) => { const all = globalThis.__days = [], until = performance.now() + 900, look = () => { all.push([...l.querySelectorAll(".day:not(.under)")].map((n) => Math.round(n.getBoundingClientRect().top - l.getBoundingClientRect().top)).find((y) => y > -40)); if (performance.now() < until) requestAnimationFrame(look); }; look(); });
     arrive(p, say(`${where}-new`, iso(), where === "a thread" && { thread_root_id: "d1-19" })); await li(`${where}-new`).waitFor({ state: "attached" }); await page.waitForTimeout(1000);
     const held = await page.evaluate(() => globalThis.__days); is("a new message comes in at the end: the day does not move", held.length > 5 && held.every((y) => y === 8), [...new Set(held)]);
+    // It shows while someone scrolls and goes a second after they stop, and not when the page scrolls by itself.
+    // seen: how much of it shows, at each step since `act` began, and how long after the last scroll.
+    const seen = async (act, ms) => {
+      await box.evaluate((l, ms) => { const all = [], until = performance.now() + ms; let last = -1; const on = () => { last = performance.now(); }; l.addEventListener("scroll", on);
+        globalThis.__seen = new Promise((done) => { const look = () => { const now = performance.now(), top = l.getBoundingClientRect().top; const here = [...l.querySelectorAll(".day:not(.unread)")].filter((n) => Math.abs(n.getBoundingClientRect().top - top - 8) <= 1).map((n) => Number(getComputedStyle(n).opacity)); if (here.length) all.push([last < 0 ? -1 : Math.round(now - last), Math.max(...here)]); if (now < until) requestAnimationFrame(look); else { l.removeEventListener("scroll", on); done(all); } }; look(); }); }, ms);
+      await act(); return page.evaluate(() => globalThis.__seen);
+    };
+    const most = (all) => Math.max(...all.map(([, o]) => o)), move = (by) => box.evaluate((l, by) => { l.scrollTop += by; }, by);
+    const hand = async (by) => {
+      if (size !== "wide") return box.evaluate((l, by) => { l.dispatchEvent(new Event("touchmove", { bubbles: true })); l.scrollTop += by; }, by);
+      const r = await box.boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.wheel(0, by);
+    };
+    const gone = () => until(() => box.evaluate((l) => !l.matches(".dated") && ![...l.querySelectorAll(".day")].some((n) => n.getAnimations().length)));
+    for (const motion of ["reduce", "no-preference"]) {
+      await page.emulateMedia({ reducedMotion: motion }); await to(older, 20); await gone();
+      const all = await seen(() => hand(30), 2000), after = all.filter(([ms]) => ms >= 0), part = after.filter(([, o]) => o > 0 && o < 1), first = after.findIndex(([, o]) => o < 1);
+      is(`someone scrolls: it shows, stays for a second and ${motion === "reduce" ? "is gone at once" : "fades"}`, after[0]?.[1] === 1 && first > 0 && after[first][0] >= 900 && after.at(-1)[1] === 0 && !after.slice(first).some(([, o]) => o === 1) && (motion === "reduce" ? !part.length : part.length > 1), [after[0], after[first], after.at(-1), part.length]);
+    }
+    const rest = await box.evaluate((l, id) => { const r = l.getBoundingClientRect(), n = document.elementFromPoint(r.left + l.clientWidth / 2, r.top + 18); return n.closest("li")?.dataset.id ?? n.closest("li")?.className; }, older);
+    is("gone, it is in no one's way", rest === older, rest);
+    is("they go on: it stays all the time", (await seen(async () => { for (let i = 0; i < 4; i++) { await hand(i % 2 ? 20 : -20); await page.waitForTimeout(500); } }, 1900)).filter(([ms]) => ms >= 0).every(([, o]) => o === 1)); await gone();
+    const on = await seen(() => box.evaluate(async (l) => { l.dispatchEvent(new Event("touchmove", { bubbles: true })); for (const end = performance.now() + 1700; performance.now() < end;) { l.scrollTop += 1; await new Promise(requestAnimationFrame); } }), 1600);
+    is("the list goes on by itself after a finger: so does the day", on.filter(([ms]) => ms >= 0).length > 9 && on.filter(([ms]) => ms >= 0).every(([, o]) => o === 1), on.filter(([, o]) => o < 1).slice(0, 5)); await gone();
+    is("the page scrolls by itself: it does not show", most(await seen(() => move(-40), 400)) === 0);
+    await box.evaluate((l) => { l.tabIndex = -1; l.focus(); }); is("with a key it shows", most(await seen(() => page.keyboard.press("ArrowUp"), 500)) === 1); await gone();
+    await $(where === "a thread" ? '#thread [data-part="body"]' : "#body").focus(); is("but not for a key in the box", most(await seen(async () => { await page.keyboard.press("ArrowUp"); await move(-10); }, 400)) === 0);
+    await li(older).evaluate((n) => { const t = n.appendChild(document.createElement("textarea")); t.style.cssText = "position: absolute; top: 0"; t.focus({ preventScroll: true }); });
+    is("nor in a box in the list", most(await seen(async () => { await page.keyboard.press("ArrowUp"); await move(-10); }, 400)) === 0); await li(older).locator("textarea").evaluate((n) => n.remove());
+    const press = (type, x, buttons) => box.evaluate((l, [type, x, buttons]) => { const r = l.getBoundingClientRect(); l.dispatchEvent(new PointerEvent(type, { bubbles: true, buttons, clientX: x ? r.right - 4 : r.left + 4, clientY: r.top + 50 })); }, [type, x, buttons]);
+    await press("pointerdown", 1, 1); await page.waitForTimeout(400); const pulled = most(await seen(() => move(-10), 300)); await press("pointerup", 1, 0); await gone();
+    const let_go = most(await seen(() => move(-10), 300)); await press("pointerdown", 0, 1); const beside = most(await seen(() => move(-10), 300)); await press("pointerup", 0, 0);
+    is("the scroll bar counts for as long as it is held, and no other press does", pulled === 1 && let_go === 0 && beside === 0, [pulled, let_go, beside]);
+    // Between two days it stands as ever, for as long as the line beside it is in sight.
+    const between = () => box.evaluate((l, id) => Number(getComputedStyle(l.querySelector(`[data-id="${id}"]`).previousElementSibling).opacity), last), stands = [];
+    for (const down of [140, 60, 34, 30, 10]) { await to(last, down); stands.push(await between()); }
+    is("between two days it stays where it is, until its line is out of sight", stands.join() === "1,1,1,0,0", stands);
+    await box.evaluate((n) => { n.scrollTop = n.scrollHeight; }); await atRest(page); await gone();
+    arrive(p, say(`${where}-quiet`, iso(), where === "a thread" && { thread_root_id: "d1-19" })); const came2 = await seen(() => li(`${where}-quiet`).waitFor({ state: "attached" }), 900);
+    is("a new message comes in at the end: it does not show", came2.length > 5 && most(came2) === 0, most(came2));
+    if (where === "the channel") {
+      await hand(-60); await until(() => box.evaluate((l) => l.matches(".dated")));
+      const away = await seen(() => goInto(b, "general"), 900); await goInto(b, "trip"); await li("d0-19").waitFor(); await gone();
+      await goInto(b, "general"); await atRest(page); const back = await seen(async () => { await goInto(b, "trip"); await li("d0-19").waitFor(); }, 1200);
+      is("another channel opens at its end: it does not show there, nor what was there before", away.at(-1)?.[1] !== 1 && !await box.evaluate((l) => l.matches(".dated")) && back.length > 5 && most(back) === 0, [away.at(-1), most(back)]);
+    }
     await page.emulateMedia({ reducedMotion: "reduce" });
   }
   const is = (what, ok, detail) => check(`the day at the top, ${size}: ${what}`, ok, detail), list = $("#messages");
