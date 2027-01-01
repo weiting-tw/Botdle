@@ -4563,7 +4563,8 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
   for (const id of [MEI, BO, KAI, LIN]) await hasKeys(p, id);
   await $("#channel-gear").click(); await toRoom(b, "people"); for (const name of ["Mei", "Bo", "Kai", "Lin"]) await letsIn(b, name);
-  await $("#channel-sheet .sheet-close:visible").click(); leavesWorkspace(p, MEI); const anew = await hasKeys(p, BO);
+  await $("#channel-sheet .sheet-close:visible").click(); await until(() => page.evaluate(() => !history.state?.room)); // its step back is done: one on its way stops a page that loads
+  leavesWorkspace(p, MEI); const anew = await hasKeys(p, BO);
   await inSecret(b); await $("#channel-gear").click(); await toRoom(b, "people");
   const kai = $("#channel-people details", { hasText: "Kai" }); await kai.locator("summary").click(); await kai.locator(".remove-bot").click(); await $("#ask").waitFor();
   const asked = (await $("#ask").innerText()).replace(/\s+/g, " ");
