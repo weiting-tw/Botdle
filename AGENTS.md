@@ -48,6 +48,7 @@
 | `scripts/pricing/plans.json`（價格頁的數字）、`scripts/pricing.mjs`、`scripts/pricing/`、`pricing.` 開頭的文字 | `node web/tests/pricing.test.mjs`、`node web/tests/pages.test.mjs`、`ONLY=pricing node web/tests/browser.mjs`。數字要和 migration 裡的 `private.plans` 一樣，改一邊就要改另一邊 |
 | `docs/policies/` 的四份政策和 `values.json`、`scripts/policies.mjs`、`scripts/policies/` | `node web/tests/policies.test.mjs`、`node web/tests/guides.test.mjs`、`ONLY=polic node web/tests/browser.mjs`。還缺什麼用 `node scripts/policies.mjs` 看 |
 | 新增、升級或拿掉第三方套件（`web/vendor/`、`npm:` 的 import、`connector/requirements-e2e.txt`），或改 `scripts/components.mjs`、`scripts/components/` | `node scripts/components.mjs update`（要網路），再跑 `node web/tests/sbom.test.mjs`、`node web/tests/licenses.test.mjs`。`web/vendor/` 的表格要自己先改，見它的 README |
+| `docs/policies/short/`（邀請制測試期間的短版政策）、`values.json` 的 `short`、`scripts/short-policies.mjs` | `node web/tests/short-policies.test.mjs`、`node web/tests/guides.test.mjs`、`node web/tests/pages.test.mjs`、`ONLY=polic node web/tests/browser.mjs`。還缺什麼用 `node scripts/short-policies.mjs` 看 |
 | `scripts/licenses.mjs`、`scripts/licenses/`（第三方授權頁） | `node web/tests/licenses.test.mjs`、`node web/tests/policies.test.mjs`、`ONLY=licens node web/tests/browser.mjs` |
 | `web/vendor/` | 先看 `web/vendor/README.md`，再跑 `node web/tests/vendor.test.mjs` 和瀏覽器 |
 

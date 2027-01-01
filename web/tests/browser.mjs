@@ -7473,6 +7473,51 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
       await sweeper(b, `${width} wide`, ["light", "dark"])("the prices", "body", ["h1", "h2", ".pr-now", ".pr-price", ".pr-intro", "dt", "dd", ".ab-privacy p", "summary"], undefined, "a, summary");
     }
   });
+  // ---- the short policies, made from docs/policies/short/ (scripts/short-policies.mjs) with everything filled in, and the long ones open ----
+  const { SHORT, sampleShort } = await import("../../scripts/short-policies.mjs"), inShort = (name, lang) => `${lang === "en" ? home : ZH}${name}/`, filled = join(made, "values.json"), held = JSON.parse(readFileSync(new URL("../../docs/policies/values.json", import.meta.url), "utf8"));
+  held.checks.open = { done: false, what: "still open" };
+  writeFileSync(filled, sampleShort(JSON.stringify(held)));
+  const copy = (kind) => { const to = join(made, `short-${kind}`); execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/publish-web.mjs", import.meta.url)), "build", to, "81", kind], { stdio: "inherit", env: { ...process.env, PUBLISH_SITES: sites, PUBLISH_POLICY_VALUES: filled } }); return to; };
+  site.root = site.www = copy("www");
+  const links = (b, at) => b.$(`${at} .policies`).evaluateAll((all) => all.filter((n) => n.checkVisibility()).flatMap((n) => [...n.children].filter((a) => !/licenses/.test(a.href)).map((a) => a.href)).join());
+  const both = (lang) => SHORT.map((name) => inShort(name, lang)).join();
+  await part("short policies", { signedIn: false, locale: "en-US", reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b;
+    for (const lang of ["en", "zh-Hant"]) for (const name of SHORT) {
+      const wide = [];
+      for (const width of [320, 390, 701, 1440]) {
+        await page.setViewportSize({ width, height: 800 }); await page.goto(inShort(name, lang));
+        wide.push(...await page.evaluate(() => [...document.querySelectorAll("body *")].filter((n) => n.getBoundingClientRect().right > innerWidth + .5).map((n) => `${innerWidth}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > innerWidth ? [`${innerWidth}: the page`] : [])));
+        if (width === 390 || width === 1440) await shot(b, `short-${name}-${lang}-${width}`);
+      }
+      check(`short policies: ${name}, ${lang}: from 320 to 1440 wide nothing is wider than the page`, !wide.length, wide.slice(0, 5));
+      const order = await $("a[href]").evaluateAll((all) => all.map((a) => a.href)), reached = [];
+      for (const _ of order) { await page.keyboard.press("Tab"); reached.push(await page.evaluate(() => (document.activeElement.matches(":focus-visible") && getComputedStyle(document.activeElement).outlineStyle !== "none" ? document.activeElement.href : "not seen"))); }
+      check(`short policies: ${name}, ${lang}: the keyboard reaches every link in order, and it shows`, order.length > 5 && reached.join() === order.join(), reached);
+    }
+    await $(".gu-lang").click(); await page.waitForURL(inShort(SHORT.at(-1), "en"));
+    await $(".ab-brand").click(); await page.waitForURL(home); await ready(b);
+    check("short policies: the page about Botdle shows the links in its language", await links(b, "footer") === both("en"), await links(b, "footer"));
+    await $("[data-lang]").selectOption("zh-Hant");
+    check("short policies: and in another one picked there", await links(b, "footer") === both("zh-Hant"), await links(b, "footer"));
+  });
+  await part("touch, short policies", { ...PHONE, signedIn: false }, async (b) => {
+    for (const lang of ["en", "zh-Hant"]) for (const name of SHORT) { await b.page.goto(inShort(name, lang)); await fits(b, `the short ${name}, ${lang}`, "body", ".ab-brand", ".gu-lang", ".ab-signin", ".ab-guides a"); }
+  });
+  await part("contrast, short policies", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+    for (const width of [1440, 390]) for (const name of SHORT) {
+      await b.page.setViewportSize({ width, height: 900 }); await b.page.goto(inShort(name, "zh-Hant"));
+      await sweeper(b, `${width} wide`, ["light", "dark"])(`the short ${name}`, "body", ["h1", "h2", "article p", "article li", "article a", ".gu-lang", ".ab-guides a"], undefined, "a");
+      await shot(b, `short-${name}-dark-${width}`);
+    }
+  });
+  site.root = site.www = copy("app");
+  for (const [lang, locale] of [["zh-Hant", "zh-TW"], ["en", "en-US"]]) await part(`short policies at the sign-in, ${lang}`, { signedIn: false, locale }, async (b) => {
+    await b.page.goto(home); await b.$("#login-card .policies:visible a").first().waitFor();
+    check(`short policies: the sign-in page links to those in ${lang} alone`, await links(b, "#login-card") === both(lang), await links(b, "#login-card"));
+    await fits(b, `signing in, with the short policies, ${lang}`, "#login", `.policies[lang="${lang}"] a`);
+    await shot(b, `short-signin-${lang}`);
+  });
   site.root = built;
   rmSync(made, { recursive: true, force: true });
 }
