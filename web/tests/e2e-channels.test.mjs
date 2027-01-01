@@ -160,7 +160,7 @@ let authCb;
 // What goes with the account, as Auth keeps it: each key by itself, and null takes one away.
 const account = {}, mine = () => ({ ...session.user, user_metadata: structuredClone(account) });
 const auth = { getUser: async () => { wire.push(["getUser"]); return server.noAuth ? { data: { user: null }, error: { message: "Failed to fetch" } } : { data: { user: mine() }, error: null }; },
-  updateUser: async ({ data }) => { wire.push(["updateUser", structuredClone(data)]); if (server.noAuth) return { data: {}, error: { message: "Failed to fetch" } };
+  updateUser: async ({ data }) => { wire.push(["updateUser", structuredClone(data)]); if (server.noAuth || server.noSave) return { data: {}, error: { message: "Failed to fetch" } };
     for (const [k, v] of Object.entries(data)) if (v === null) delete account[k]; else account[k] = structuredClone(v);
     authCb("USER_UPDATED", { ...session, user: mine() }); return { data: {}, error: null }; } };
 globalThis.indexedDB = { databases: async () => [] };
@@ -1061,17 +1061,19 @@ $("e2e-sheet").close();
     authCb("USER_UPDATED", { ...session, user: mine() }); check("... and put away in another tab: gone here too", note.hidden);
     // Someone else leaves.
     await leaves(ED); await until(() => !note.hidden); check("somebody else leaves: it says so again", !note.hidden && note.textContent.includes("比較安全"));
-    server.noAuth = true; $("toast").replaceChildren(); await press("先不用", note); await wait(200);
+    server.noSave = true; $("toast").replaceChildren(); await press("先不用", note); await wait(200);
     check("it can't be saved: gone all the same, without a word, and this device keeps it", note.hidden && !$("toast").textContent && !!here() && JSON.parse(here())[0].length === 4, `${$("toast").textContent} ${here()}`);
-    await again({}); check("... also when the page is loaded again", note.hidden && !!here(), here());
+    server.noSave = false; server.noAuth = true; await again({}); check("... also when the page is loaded again", note.hidden && !!here(), here());
     server.noAuth = false; await again({}); await until(() => here() === null);
     check("... and then the account gets it: one entry for the channel, for both of them", note.hidden && here() === null && account.rekey_later.length === 1 && account.rekey_later[0].length === 4, JSON.stringify(account));
     await look(); check("... the settings count both", both(2), settings());
     // The key is changed, from the settings.
+    const old = structuredClone(account.rekey_later);
     wire.length = 0; await press("換一把新的", $("channel-people")); await until(() => $("ask").open); await yes(() => changes()); await until(() => !S.secret.left(HOUSE).length); await until(() => !account.rekey_later);
     check("the key is changed: nothing says it any more, and the account forgets it", changes() === 1 && note.hidden && !settings().includes("舊鑰匙") && !/要處理|舊鑰匙/.test($("channel-sheet").textContent) && !("rekey_later" in account), `${settings()} ${JSON.stringify(account)}`); shut();
     // The same one comes back and leaves again: another key, so another reminder. And storage that is blocked, with no answer from Auth.
-    await letIn(await comes(CY)); await read(true); await leaves(CY); check("the same one leaves again after that: it is a new one", await until(() => !note.hidden));
+    // What the account has can still be of the key before: another manager changed it, and this page wasn't open then.
+    await letIn(await comes(CY)); await read(true); account.rekey_later = old; S.secret.keptNow(mine()); await leaves(CY); check("the same one leaves again after that: it is a new one", await until(() => !note.hidden));
     const { setItem } = w.Storage.prototype; w.Storage.prototype.setItem = function (k, v) { if (k === KEY) throw new Error("blocked"); return setItem.call(this, k, v); }; server.noAuth = true;
     await press("先不用", note); await wait(200); await read(true); check("storage is blocked and it can't be saved: away until the page closes", note.hidden && here() === null); w.Storage.prototype.setItem = setItem; server.noAuth = false;
     // Kept short.

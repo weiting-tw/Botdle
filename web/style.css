@@ -1113,7 +1113,7 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .rows > button { display: flex; align-items: center; gap: 12px; width: 100%; border-width: 0; border-radius: 0; background: none; font-weight: 400; text-align: left; } .rows > button > .i-next { flex: none; width: 18px; height: 18px; color: var(--muted); }
 @media (hover: hover) { .rows > details > summary:hover, .rows > button:not([aria-current]):hover { background: var(--mist); } }
 .row-text { flex: 1; min-width: 0; display: grid; gap: 2px; line-height: 1.4; overflow-wrap: anywhere; } .row-text b { font-weight: 600; } .row-text > span { font-size: 13px; color: var(--muted); } .row-text > span > b { font-size: 15px; color: var(--text); }
-.rows .member > .pill { flex: none; } #channel-panel :is(.rows, .help) + h3, #channel-panel p.small + #e2e-sole { margin-top: 14px; } .row-plus > .i { width: 20px; height: 20px; } .list-all > .i-next { transform: rotate(90deg); } .list-all[aria-expanded="true"] > .i-next { transform: rotate(-90deg); }
+.rows .member > .pill { flex: none; } #channel-panel :is(.rows, .help, .e2e-more) + h3, #channel-panel p.small + #e2e-sole { margin-top: 14px; } .row-plus > .i { width: 20px; height: 20px; } .list-all > .i-next { transform: rotate(90deg); } .list-all[aria-expanded="true"] > .i-next { transform: rotate(-90deg); }
 .rows .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .row-sub .bad { color: var(--bad); }
 .flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; } .flags .pill { padding-block: 2px; font-size: 12px; line-height: 1.45; border-radius: 10px; }
 .row-plus { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; background: var(--chip); }
