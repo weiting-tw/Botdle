@@ -38,18 +38,20 @@ function plansOf(files) {
     else throw new Error(`not understood: ${write}`);
   }
   const setting = (name) => { const all = [...sql.matchAll(new RegExp(`\\b${name}\\s+(?:numeric\\([^)]*\\)|boolean|timestamptz|integer)([^,]*)`, "gi"))]; return value(/\bdefault\s+([\w.]+)/i.exec(all[0][1])?.[1] ?? "null"); };
-  for (const [, s] of sql.matchAll(/\b((?:update|alter\s+table|insert\s+into|merge\s+into)\s+(?:if\s+exists\s+)?(?:only\s+)?"?private"?\."?(?:plan|workspace)_settings\b[^;]*);/gi)) if (new RegExp(`\\b(?:${SETTINGS.join("|")})\\b`, "i").test(s)) throw new Error(`not understood: ${s}`);
-  // The room of a timed bot has been changed since, for the row and for the default: the last one written counts.
-  let timed = setting("polling_units");
-  for (const [s] of sql.matchAll(/\b(?:update|alter\s+table)\s+private\.plan_settings\b[^;]*;/gi)) if (/\bpolling_units\b/i.test(s)) {
-    const to = /\bpolling_units\s*(?:=|set\s+default)\s*([\d.]+)\s*[,;]/i.exec(s);
-    if (!to) throw new Error(`not understood: ${s}`);
-    timed = Number(to[1]);
-  }
-  return { plans, settings: { ...Object.fromEntries(SETTINGS.map((k) => [k, setting(k)])), polling_units: timed } };
+  for (const [, s] of sql.matchAll(/\b((?:update|alter\s+table|insert\s+into|merge\s+into)\s+(?:if\s+exists\s+)?(?:only\s+)?"?private"?\."?(?:plan|workspace)_settings\b[^;]*);/gi)) if (new RegExp(`\\b(?:${SETTINGS.join("|")})\\b`, "i").test(s.replace(/\bwhere\b.*$/is, ""))) throw new Error(`not understood: ${s}`);
+  // These have been changed since, or may be, for the row and for the default: the last one written counts.
+  const latest = (table, name) => {
+    let now = setting(name);
+    for (const [s] of sql.matchAll(new RegExp(`\\b(?:update|alter\\s+table)\\s+private\\.${table}\\b[^;]*;`, "gi"))) if (new RegExp(`\\b${name}\\b`, "i").test(s)) {
+      const to = new RegExp(`\\b${name}\\s*(?:=|set\\s+default)\\s*([\\d.]+)\\s*(?:[,;]|where\\b)`, "i").exec(s);
+      if (!to) throw new Error(`not understood: ${s}`);
+      now = Number(to[1]);
+    }
+    return now;
+  };
+  return { plans, settings: { ...Object.fromEntries(SETTINGS.map((k) => [k, setting(k)])), polling_units: latest("plan_settings", "polling_units"), trial_days: latest("invite_settings", "trial_days") } };
 }
 const folder = path.join(root, "supabase/migrations"), files = fs.readdirSync(folder).filter((f) => f.endsWith(".sql")).sort().map((f) => text(folder, f));
-// Not in the database yet, and so not held against it: the trial.
 const differ = (said, { plans, settings }) => ["free", "pro"].flatMap((id) => {
   const p = said[id], d = plans[id];
   return Object.entries({ name: [p.name, d.name], price: [p.price, d.price_month], introPrice: [p.introPrice ?? null, d.intro_price_month], introMonths: [p.introMonths ?? null, d.intro_months], introUntil: [null, d.intro_until ?? null], year: [null, d.price_year ?? null], currency: ["USD", d.currency ?? "USD"],
@@ -64,6 +66,9 @@ const ratio = ({ settings }) => settings.realtime_units / settings.polling_units
 check("so many timed bots take the room of a live one", PLANS.timedForOneLive === ratio(db), ratio(db));
 for (const sql of ["update private.plan_settings set polling_units = 0.25;", "alter table private.plan_settings alter column polling_units set default 0.25;"])
   check(`another number of them is found: ${sql}`, ratio(plansOf([...files, sql])) === 4);
+check("the trial has so many days", PLANS.pro.trialDays === db.settings.trial_days && PLANS.free.trialDays === undefined, db.settings.trial_days);
+for (const sql of ["update private.invite_settings set trial_days = 7;", "alter table private.invite_settings alter column trial_days set default 7;"])
+  check(`another number of days is found: ${sql}`, plansOf([...files, sql]).settings.trial_days === 7);
 check("so many messages in an hour pause a bot", PLANS.botMessagesPerHour === db.settings.bot_messages_per_hour, db.settings.bot_messages_per_hour);
 check("bots that Free has no room for go on for some days after Pro", db.settings.downgrade_grace_days > 0, db.settings.downgrade_grace_days);
 check("nobody is held to fewer workspaces than the plans give", db.settings.max_owned >= Math.max(PLANS.free.workspaces, PLANS.pro.workspaces), db.settings.max_owned);
@@ -116,6 +121,8 @@ for (const lang of Object.keys(LOCALES)) {
   for (const x of d.querySelectorAll(".gu-lang, script")) x.remove();
   const words = d.body.textContent;
   says("that nobody can try Pro yet", words.includes(lang === "en" ? "Trials start together with the limits on numbers, and aren't open yet." : "和數量限制同時開始，現在還不能試用。") && cards[1].textContent.includes(lang === "en" ? "14-day trial later" : "之後可以試用 14 天"));
+  says("that Pro can't be bought yet, first of all", d.querySelector(".pr-now b")?.textContent.includes(lang === "en" ? "Pro can't be bought yet" : "還買不到 Pro"));
+  says("the button for the trial as the app calls it, and that nothing is charged after it", words.includes(T["plan.trial"]) && words.includes(lang === "en" ? "you are not charged" : "不會扣款"));
   says("the day of the 🔒 channels, and how many messages an hour", words.split(lang === "en" ? "before December 27, 2026" : "2026年12月27日之前").length === 3 && /\b60\b/.test(words));
   says("nothing is left to fill in, or in the other language", !/\*\*|[{}]|undefined|null|NaN/.test(words) && (lang === "zh-Hant" || !CJK.test(words)));
   says("it says that ordinary channels are not end-to-end encrypted", words.includes(lang === "en" ? "Ordinary channels are not end-to-end encrypted." : "一般頻道不是端對端加密。"));
