@@ -42,8 +42,8 @@ as $$
 declare
   mail text := private.normalize_email(private.user_email(p_user_id));
 begin
-  -- For now no trial while plan limits are off: Pro gives almost nothing more then, and the days
-  -- would be gone. Only this line refuses it; the page has no list of plans then either, so no button.
+  -- No trial while plan limits are off: Pro gives almost nothing more then, and the days would be
+  -- gone. Only this line refuses it; the page has no list of plans then either, so no button.
   if not private.plan_enforced() then return false; end if;
   if mail is null or private.needs_invite(p_user_id)
      or (select t.source from private.account_term(p_user_id) t) <> 'default'
