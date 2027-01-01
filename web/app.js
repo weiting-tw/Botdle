@@ -555,13 +555,18 @@ function leftOff(conn, agent, owes, pane = S) {
   return fix ? { says: health(c).authFailed ? t(fix.wait) : t("chain.left"), hint: stuckHint(fix) } : null;
 }
 const stuckHint = (fix) => el("span", {}, t("chain.stuck", { why: fix.text }), ...fix.start?.() ?? []);
+// Into a 🔒 channel only who manages its keys here can let it, and never one that is connected by MCP.
+const mayAddIt = (agent, pane = S, id = pane.channelId) => !isArchived(id) && (!isLocked(id) ? managesChannel(pane)
+  : !neverIn(agent, id) && S.secret?.status(id).state === "ready" && S.secret.rooms.manages(id));
+const neverIn = (agent, id) => isLocked(id) && notInLocked(agent) === "e2e.add.mcp";
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
-const addItHint = (agent, pane = S) => isArchived(pane.channelId) ? undefined : !managesChannel(pane) ? t("chain.addit.ask")
+const addItHint = (agent, pane = S) => isArchived(pane.channelId) ? undefined : neverIn(agent, pane.channelId) ? t("e2e.add.mcp") : !mayAddIt(agent, pane) ? t("chain.addit.ask")
   : el("span", {}, t("chain.addit"), addItButton(agent, undefined, pane));
 let joining = false, joinedAt = 0;
 const added = new Set(); // "channel bot": it is in, and no read has shown it there yet, so its button is still up
 const cantAdd = (agentId, pane = S) => joining || added.has(`${pane.channelId} ${agentId}`);
 const addItButton = (agent, more, pane = S) => el("button", { type: "button", class: "small-btn add-now", "data-add": agent.id, "aria-disabled": String(cantAdd(agent.id, pane)), ...more, onclick: async (e) => {
+  if (isLocked(pane.channelId)) return S.secret?.openRoom(pane.channelId, "add"); // its keys are compared first
   // Once a bot is in, the button of the next one moves to where its own was: a second press there so soon was not meant
   // for that one. The keyboard (detail 0) stays on the button it is on.
   if (cantAdd(agent.id, pane) || (e.detail && Date.now() - joinedAt < 1000)) return;
@@ -595,6 +600,11 @@ function deniedFix(msg, { at }) {
   return t(`why.bot_permission.${by}.${mine ? "mine" : "fix"}`, { who: sender ? personName(botOwner(sender)) : t("member") });
 }
 
+// Whom a person's message in a 🔒 channel names that wasn't in it: the server was not told, so its log has no line for it.
+// What the message calls is as it was then, whoever is in the channel now.
+const leftOut = (m, pane) => !isLocked(pane.channelId) || pane.filling || m.sender_kind !== "human" || m.out || m.share || !m.body ? []
+  : S.agents.filter((a) => !m.mentioned_agent_ids?.includes(a.id) && !(new Date(a.created_at) > new Date(m.created_at)) && names(m.body, literal(a.handle)))
+    .map((a) => ({ message_id: m.id, state: "failed", reason_code: "not_in_channel", detail: { agent_id: a.id }, at: m.created_at }));
 // A person deleted the task: what said it was over says that instead. By the latest note, as the message can be a task again.
 const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.detail?.task_deleted)?.detail.task_deleted;
 // Where the message is with each @mentioned bot. With one, `eyes` is for the 👀 when it has the message (see eyesOf),
@@ -602,7 +612,7 @@ const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.de
 // for what the hub wrote down of it. With several, `chain` is one line that counts them (see boxOf). Tapping a line
 // shows what to do about that bot, and every step with its time. `agents`: the several.
 function chainFor(msg, pane = S) {
-  const entries = pane.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id);
+  const entries = pane.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id).concat(leftOut(msg, pane));
   if (!entries.length) return null;
   const connAgent = Object.fromEntries(S.connectors.map((c) => [c.id, c.agent_id]));
   const groups = new Map();
@@ -688,7 +698,7 @@ function chainFor(msg, pane = S) {
     else if (terminal) steps.append(el("span", { class: "step fail" }, `${stepLabel(terminal.state)} ${fmtTime(terminal.at)}`));
     const group = asks ? "asks" : cls === "now away" ? "away" : left || cls === "now stuck" ? "stuck" : ["fail", "expired"].includes(cls) ? "fail" : ["work", "later"].includes(seen) ? "work" : cls === "now" ? "wait" : "done";
     found.push({ key: `${msg.id}|${g.agentId && !found.some((b) => b.agentId === g.agentId) ? g.agentId : g.connectorId ?? `hub:${g.agentId}`}`, agentId: g.agentId, conn: g.connectorId, agent, who, group, cls, ask: after?.ask, answered: after?.answer?.created_at, last: g.entries.at(-1), overdue: !g.connectorId && terminal?.reason_code === "task_overdue", icon, seen: SEEN.includes(seen) && !left ? seen : null, summary: summary ?? t(`seen.${seen}`), short,
-      body: [hint ? el("div", { class: "hint" }, hint) : null, steps], steps, add: out && managesChannel(pane) && !isArchived(pane.channelId) });
+      body: [hint ? el("div", { class: "hint" }, hint) : null, steps], steps, add: out && mayAddIt(agent, pane) });
   }
   const ofBot = new Map();
   for (const b of found) { const id = b.agentId ?? b.key; ofBot.set(id, [...ofBot.get(id) ?? [], b]); }

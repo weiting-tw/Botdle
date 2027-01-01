@@ -641,6 +641,69 @@ check("one that isn't there says so", li("把 2 則訊息分享到").textContent
   $("e2e-sheet").close(); S.secret.busy = false; await read();
 }
 
+// --- an @ of a bot that isn't in the channel: the page says so itself, as the server is never told
+{
+  const SCOUT = uuid(8), scout = await make(SCOUT, "bot", uuid(9)), { rooms } = S.secret, was = { agents: T.agents, connectors: T.connectors, keys: T.e2e_bot_keys };
+  T.agents = [...T.agents, { id: SCOUT, handle: "scout", display_name: "Scout", workspace_id: WS, created_at: "2026-12-01T00:00:00Z" }];
+  T.connectors = [...T.connectors, { ...T.connectors[0], id: "kscout", agent_id: SCOUT, version: "0.19.0" }];
+  T.e2e_bot_keys = [...T.e2e_bot_keys, { agent_id: SCOUT, device: uuid(9), enc: scout.contact.enc, sig: scout.contact.sig, workspace_id: WS, retired_at: null }];
+  const HINTS = await rooms.create(WS, "hints"); await read(true); await openChannel(HINTS); await read(true);
+  const letIn = async ({ contact }) => { await rooms.add(HINTS, contact, false, e2e.safetyNumber(await e2e.fingerprint(contact))); await read(); }, takeOut = async ({ ref }) => { await rooms.remove(HINTS, [ref]); await read(); };
+  const row = (text) => [...$("messages").querySelectorAll("li.msg")].find((x) => x.querySelector(".text, .share-text")?.textContent.includes(text)), under = (text) => row(text)?.querySelector(".chain")?.textContent ?? "", add = (text) => row(text)?.querySelector(".chain .add-now");
+  const again = async () => { S.sig = ""; await read(); }, OUT = "這個 bot 沒有加入此頻道", ADD = "可以直接把它加進來，再 @ 一次。", ASK = "請擁有者或管理員把它加進來，再 @ 一次。";
+  await letIn(helper); wire.length = 0;
+  await say("@scout never in"); await read();
+  const [sent] = sentHere(), out = wire.filter(([t]) => t !== "messages");
+  check("a bot that was never in: the line an ordinary channel has, and how to get it in", under("never in").includes(`✗@scout 失敗：${OUT}`) && under("never in").includes(ADD) && !!add("never in"), under("never in"));
+  check("... its name is blue, as in an ordinary channel", row("never in").querySelector(".at-bot")?.textContent === "@scout");
+  check("... and the server is told nothing of it", sentHere().length === 1 && !parse(sent.e2e).mentions.length && Object.keys(sent).sort().join() === "body,channel_id,e2e,id,idempotency_key,sender_kind,sender_user_id,workspace_id" && !/scout/i.test(JSON.stringify(wire)) && !JSON.stringify(out).includes(SCOUT), JSON.stringify([parse(sent.e2e), Object.keys(sent)]));
+  await say("@helper is in"); await say("@all of you"); await say("no one@scout here"); await read();
+  check("a bot that is in, @all and what only looks like an @: no line", ["is in", "of you", "no one"].every((x) => row(x) && !under(x)), ["is in", "of you", "no one"].map(under).join("|"));
+
+  await say("@helper @scout both"); await read(); const both = T.messages.at(-1);
+  check("one in and one out: a line for the one that is out", both.mentioned_agent_ids.join() === HELPER && under("both").includes("@scout") && !under("both").includes("@helper"), under("both"));
+  T.message_state_log = ["dispatched", "delivered"].map((state, i) => ({ id: i + 1, message_id: both.id, channel_id: HINTS, connector_id: `k${HELPER}`, state, reason_code: null, detail: { agent_id: HELPER }, at: new Date().toISOString() })); await again();
+  check("... and once the other has it, both are counted in one box, with the button under it", under("both").includes("2 個 bot") && under("both").includes("1 個失敗") && !!row("both").querySelector(".adds .add-now"), under("both")); T.message_state_log = [];
+
+  wire.length = 0; add("never in")?.click(); await until(() => $("e2e-body").textContent.includes("@scout"));
+  check("its button opens the page where the numbers are compared, and adds nothing itself", $("e2e-sheet").open && S.secret.room === HINTS && S.secret.page === "room_add" && !wire.some(([t]) => ["channel_members", "e2e_grant"].includes(t)), JSON.stringify(wire.map(([t]) => t))); $("e2e-sheet").close();
+  const { manages } = rooms; rooms.manages = () => false; await again();
+  check("who doesn't manage the channel is told whom to ask, also the owner of the workspace", under("never in").includes(ASK) && !add("never in") && !add("both"), under("never in")); rooms.manages = manages;
+  const { status } = S.secret; S.secret.status = () => ({ state: "confirm", hold: null }); await again();
+  check("... and so is one who has yet to check the channel", under("never in").includes(ASK) && !add("never in"), under("never in")); S.secret.status = status; await again();
+  await say("@google by MCP"); await read();
+  check("one that can never be in: why, and no button that leads nowhere", under("by MCP").includes(OUT) && under("by MCP").includes("這種 bot 會讓 Botdle 讀到內容，所以不能加入") && !add("by MCP"), under("by MCP"));
+
+  await letIn(scout);
+  check("added afterwards: it is in now, and has to be called again", under("never in").includes(OUT) && under("never in").includes("它現在已經在這個頻道了，再 @ 它一次就好。") && !add("never in"), under("never in"));
+  await say("@scout welcome"); await read(); const welcome = T.messages.at(-1); check("... and then there is no line", welcome.mentioned_agent_ids.join() === SCOUT && !under("welcome"), under("welcome"));
+  await takeOut(scout); await say("@scout just gone"); await read();
+  check("just taken out: the line is there", under("just gone").includes(OUT) && !!add("just gone"), under("just gone"));
+  check("... and not under what it was called in before", row("welcome") && !under("welcome"), under("welcome"));
+  T.message_state_log = [{ id: 9, message_id: welcome.id, channel_id: HINTS, connector_id: "kscout", state: "delivered", reason_code: null, detail: { agent_id: SCOUT }, at: new Date().toISOString() }]; await again();
+  add("welcome")?.click(); wire.length = 0; await until(() => $("e2e-sheet").open);
+  check("taken out while it owed an answer: that button opens the same page", under("welcome").includes(`收到了，但${OUT}`) && $("e2e-sheet").open && S.secret.page === "room_add" && !wire.some(([t]) => t === "channel_members"), under("welcome")); $("e2e-sheet").close(); T.message_state_log = [];
+
+  // Not what a person called a bot with.
+  const sealedRow = async (by, text, share = null) => { const id = crypto.randomUUID(); return { id, channel_id: HINTS, body: "", e2e: await by.seal({ id, type: "text", mentions: [], reply_to: null }, share ? { text, share } : { text }) }; };
+  const g = T.e2e_grants.findLast((x) => x.channel_id === HINTS), helpers = await e2e.Channel.join(helper, { code: await rooms.code(HINTS) });
+  await helpers.accept({ h: g.h, s: g.s, w: T.e2e_roster.find((r) => r.channel_id === HINTS && r.epoch === g.epoch && r.ref === helper.ref).w });
+  store(await sealedRow(helpers, "@scout says a bot"), { sender_agent_id: HELPER });
+  store({ id: crypto.randomUUID(), channel_id: HINTS, body: "@scout in plain text" }, { sender_user_id: ME });
+  await read(); const closed = [...$("messages").querySelectorAll("li.msg")].find((x) => x.querySelector(".closed"));
+  check("no line under what a bot wrote, nor under what can't be read", !!row("says a bot") && !under("says a bot") && !!closed && !closed.querySelector(".chain"), under("says a bot"));
+  const { id: shareId } = await (async () => { const id = crypto.randomUUID(), key = crypto.randomUUID(); const sealed = await rooms.seal(HINTS, { key: id, text: "@scout what was shared", mentions: [], replyTo: null, share: { channel: IDEAS, name: "ideas", key, messages: [both.id] } }); return store({ id, channel_id: HINTS, body: "", e2e: sealed, idempotency_key: id }, { sender_user_id: ME }); })();
+  await read(); const record = [...$("messages").children].find((x) => x.dataset.id === shareId);
+  check("nor under the record of what was shared elsewhere", !!record?.querySelector(".share-record") && !record.querySelector(".chain"), record?.textContent);
+  T.agents = T.agents.map((a) => a.id === SCOUT ? { ...a, created_at: new Date().toISOString() } : a); await read(true); await again();
+  check("nor for a bot that was made later", row("never in") && !under("never in"), under("never in")); T.agents = T.agents.map((a) => a.id === SCOUT ? { ...a, created_at: "2026-12-01T00:00:00Z" } : a);
+
+  const ch = T.channels.find((c) => c.id === HINTS); ch.archived_at = new Date().toISOString(); await read(true); await again();
+  check("archived: what happened is still said, without a button", under("just gone").includes(OUT) && !row("just gone").querySelector(".add-now"), under("just gone"));
+  T.channels = T.channels.filter((c) => c !== ch); Object.assign(T, { agents: was.agents, connectors: was.connectors, e2e_bot_keys: was.keys }); delete T.message_state_log;
+  await openChannel(ROOM); await read(true);
+}
+
 // --- a connection that breaks, and another account on the same device
 await openChannel(ROOM); await read(); wire.length = 0; server.cut = "after";
 await say("walnut one"); await read();
@@ -1006,7 +1069,7 @@ $("body").value = "walnut on its way"; submit($("composer")); await until(() => 
 // --- signing out
 $("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);
 const book = JSON.parse(w.localStorage.getItem("botdle.e2e") ?? "{}");
-check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 4, kept.left.get(ME).channels.length); // with the one people left, and the one that was refused: signed once, kept for another try
+check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 5, kept.left.get(ME).channels.length); // with the one people left, the one of the hints, and the one that was refused: signed once, kept for another try
 const kin = () => [w.localStorage, w.sessionStorage].map((x) => JSON.stringify(Object.fromEntries(Array.from({ length: x.length }, (_, i) => [x.key(i), x.getItem(x.key(i))])))).join() + JSON.stringify([...S.drafts, S.outbox, S.messages, S.quoted ? [...S.quoted] : []]) + d.body.innerHTML + $("body").value;
 check("and nothing of what was unsent or on its way", !kin().includes("walnut"), kin().match(/.{60}walnut.{20}/)?.[0]);
 wire.length = 0; server.hold = null;
