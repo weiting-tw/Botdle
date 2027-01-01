@@ -15,11 +15,14 @@ const T = {
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }],
   connectors: [], workspace_members: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
   channel_members: [1, 2, 3].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: "a1", channel_id: `ch${i}`, user_id: null, permission: "task" })), workspaces: [],
-  approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", request_message_id: "ap", action_summary: null, payload: {}, status: "pending", created_at: iso(10) }],
+  approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", request_message_id: "ap", action_summary: null, payload: {}, status: "pending", created_at: iso(10) },
+    { id: "ap2", workspace_id: WS, channel_id: "ch1", request_message_id: "same", action_summary: LONG, payload: {}, status: "pending", created_at: iso(10) }, // the same words, shown once
+    { id: "ap3", workspace_id: WS, channel_id: "ch1", request_message_id: "asks", action: "create_channel", action_args: { name: "trip", agent_ids: ["a1"] }, action_summary: null, payload: {}, status: "pending", created_at: iso(10) }],
   messages: [
     ...["long", "fails", "person", "workspace", "all", "edited", "late", "double"].map((id) => bot(id, LONG)),
     human("mine", LONG), human("theirs", LONG, { sender_user_id: "u2" }),
-    bot("card", LONG, { type: "task_result", meta: { status: "ok" } }), bot("ap", LONG, { type: "approval_request" }),
+    bot("card", LONG, { type: "task_result", meta: { status: "ok" } }), bot("ap", LONG, { type: "approval_request" }), bot("same", LONG, { type: "approval_request" }), bot("asks", LONG, { type: "approval_request" }),
+    bot("full", LONG, { attachments: [{ path: "ws1/c/a.pdf", name: "a.pdf", mime: "application/pdf", size: 99 }] }), human("quoting", LONG, { reply_to_id: "zh299" }),
     bot("zh299", "字".repeat(299)), bot("zh300", "字".repeat(300)), bot("en1499", "word\n".repeat(374) + "abc"), bot("en1500", "word\n".repeat(375)),
     { ...human("sys", LONG), sender_kind: "system", sender_user_id: null, type: "system", meta: {} },
     bot("hidden", LONG, { channel_id: "ch2" }), bot("short", "短的", { channel_id: "ch3" }),
@@ -36,7 +39,7 @@ globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at, body) => {
 });
 const app = await loadPage(db, { exports: ["S", "isLong", "signedOut"] });
 const $ = (id) => w.document.getElementById(id);
-const li = (id) => $("messages").querySelector(`[data-id="${id}"]`), point = (id) => li(id).querySelector(".point"), btn = (id) => li(id).querySelector(".point button");
+const li = (id) => $("messages").querySelector(`[data-id="${id}"]`), point = (id) => li(id).querySelector(".point"), btn = (id) => li(id).querySelector(".point-btn, .point button");
 const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await wait(20); return f(); };
 const press = async (id) => { btn(id).focus(); btn(id).click(); await wait(30); };
 const held = () => { let give; const later = new Promise((r) => { give = r; }); return [() => later, give]; }; // an answer that waits for give()
@@ -45,8 +48,9 @@ const signOut = () => app.signedOut(); // without loading the page again, which 
 const goto = async (name, id) => { [...$("channels").querySelectorAll("li")].find((x) => x.textContent.includes(name)).click(); await until(() => li(id)); await wait(50); };
 const changed = async (id) => { db.tell("messages", { eventType: "UPDATE", new: { id } }); await wait(400); };
 const speak = (code) => { const s = w.document.querySelector("[data-lang]"); s.value = code; s.dispatchEvent(new w.Event("change")); };
-const any = () => $("messages").querySelectorAll(".point").length, heard = () => $("arrived").textContent;
-const original = (id) => li(id).querySelector(".text").textContent; // folded or not: the same in every state
+const any = () => $("messages").querySelectorAll(".point, .point-btn").length, heard = () => $("arrived").textContent;
+const acts = (id) => [...li(id).querySelectorAll(".text > .text-acts > button")].map((n) => n.textContent).join();
+const original = (id) => { const text = li(id).querySelector(".text").cloneNode(true); text.querySelector(".text-acts")?.remove(); return text.textContent; }; // folded or not: the same in every state
 
 // ---- where there is no such thing ----
 for (const [name, answer] of [["not set up", () => [200, { enabled: false }]], ["an older hub", () => [404, { message: "not found" }]]]) {
@@ -73,12 +77,15 @@ probes = 0;
 await signIn();
 const text = original("long");
 check("asked once more after signing in again", probes === 1, probes);
-check("a long message has the button, whoever wrote it, cards too", ["long", "mine", "theirs", "card", "ap"].every((id) => btn(id)?.textContent === "看重點"));
-check("it comes before the text", ["long", "mine"].every((id) => point(id).nextElementSibling === li(id).querySelector(".text")) && point("card").nextElementSibling === li("card").querySelector(".card"));
-check("300 Chinese characters are long, 299 are not", !point("zh299") && btn("zh300"));
-check("1,500 letters are, 1,499 are not, blanks and line breaks aside", !point("en1499") && btn("en1500"));
+check("a long message has the button, whoever wrote it, cards too", ["long", "mine", "theirs", "card", "ap", "same"].every((id) => btn(id)?.textContent === "看重點"));
+check("it ends the text, in one row with the button that shows all, which comes first", acts("long") === "展開全文,看重點" && ["long", "mine", "theirs", "card", "ap", "same"].every((id) => btn(id).parentNode === btn(id).closest(".text").lastElementChild), acts("long"));
+check("where nothing is folded it is alone there", ["mine", "theirs", "card", "ap", "same", "zh300"].every((id) => acts(id) === "看重點"), acts("mine"));
+check("a request for a new channel has it after what the channel is for", li("asks").querySelectorAll(".point-btn").length === 1 && li("asks").querySelector(".card-facts").nextElementSibling === btn("asks").parentNode);
+check("no result yet, and a short text has no such row", !$("messages").querySelector(".point") && li("zh299") && !li("zh299").querySelector(".text-acts"));
+check("300 Chinese characters are long, 299 are not", !btn("zh299") && btn("zh300"));
+check("1,500 letters are, 1,499 are not, blanks and line breaks aside", !btn("en1499") && btn("en1500"));
 check("a letter of two code units counts once", !app.isLong("😀".repeat(1499)) && app.isLong("😀".repeat(1500)) && app.isLong("\u3400\u9fff\uf900\ufaff".repeat(75)) && !app.isLong("\u3000".repeat(300)));
-check("a notice has none", $("messages").querySelector(".notice-line") && !$("messages").querySelector(".notice-line .point"));
+check("a notice has none", $("messages").querySelector(".notice-line") && !$("messages").querySelector(".notice-line .point-btn"));
 check("nothing is asked for before a press", asked.length === 0);
 
 // ---- a press ----
@@ -89,6 +96,7 @@ first.focus(); first.click(); first.click(); await wait(30);
 check("a press asks for that message, in the language of the page", asked.length === 1 && asked[0].id === "long" && asked[0].lang === "zh-Hant", JSON.stringify(asked));
 check("while it waits: one line, and nothing to press", point("long").textContent === "正在整理重點…" && !btn("long"), point("long").textContent);
 check("the original is there as before", original("long") === text);
+check("the line is right under the text, and the button that shows all stays where it was", li("long").querySelector(".text").nextElementSibling === point("long") && acts("long") === "展開全文", acts("long"));
 check("the keyboard stays there", w.document.activeElement === point("long"), w.document.activeElement.className);
 first.click(); await wait(30);
 check("pressing twice asks once", asked.length === 1, asked.length);
@@ -102,6 +110,21 @@ check("as text only: no HTML, bold or link", point("long").querySelectorAll("*")
 check("the original is still there as before", original("long") === text);
 check("the keyboard is at it", w.document.activeElement === point("long"));
 check("a screen reader hears it", heard() === `AI 整理的重點：${EVIL}`, heard());
+
+const fold = () => li("long").querySelector(".fold-btn");
+fold().focus(); fold().click(); await wait(30);
+check("shown whole, the main point is still there, and the keyboard stays", acts("long") === "收合" && point("long").textContent.includes(EVIL) && w.document.activeElement === fold());
+T.message_reactions.push({ message_id: "long", channel_id: "ch1", emoji: "🎉", user_id: null, agent_id: "a1", created_at: iso() });
+await changed("long");
+check("also when the row is drawn again", w.document.activeElement === fold() && li("long").querySelectorAll(".reaction").length === 2, w.document.activeElement.className);
+fold().click(); await wait(30);
+check("and folded again", acts("long") === "展開全文" && point("long").textContent.includes(EVIL));
+for (const id of ["full", "quoting", "mine", "theirs", "card", "same", "asks"]) {
+  reply[id] = async () => [200, { summary: "重點" }];
+  await press(id);
+  const row = li(id), at = (s) => [...row.children].indexOf(row.querySelector(`:scope > ${s}`)), now = at(".point");
+  check(`${id}: under the text or the card, before files and emoji, with the button gone and the keyboard there`, now === Math.max(at(".text"), at(".card")) + 1 && [".attachments", "div.acts"].every((s) => at(s) < 0 || at(s) > now) && !btn(id) && !row.querySelector(".text-acts:empty, .text-acts .point-btn") && w.document.activeElement === point(id), [[...row.children].map((n) => n.className), w.document.activeElement.outerHTML]);
+}
 
 // ---- going wrong ----
 reply.fails = async () => [502, { message: "summary_refused: the AI service refused" }];
@@ -131,7 +154,7 @@ check("then the button is back", btn("person")?.textContent === "看重點" && b
 
 // ---- another language ----
 speak("en");
-check("another language has a button of its own", btn("long")?.textContent === "Main point", point("long").textContent);
+check("another language has a button of its own", btn("long")?.textContent === "Main point", li("long").textContent);
 reply.long = async () => [200, { summary: "The deployment is done." }];
 await press("long");
 check("and a main point of its own", asked.at(-1).lang === "en" && point("long").textContent === "Main point, by AIThe deployment is done.", point("long").textContent);
@@ -144,14 +167,14 @@ reply.edited = async () => [200, { summary: "舊的重點" }];
 await press("edited");
 check("before a change", point("edited").textContent.includes("舊的重點"));
 await rewrite("edited", LONG + "改過了");
-check("a changed text drops it, and the button is back", btn("edited")?.textContent === "看重點" && !point("edited").textContent.includes("舊的"));
+check("a changed text drops it, and the button is back", btn("edited")?.textContent === "看重點" && !point("edited"));
 await rewrite("edited", LONG);
 check("for good", btn("edited")?.textContent === "看重點");
 [answer, give] = held(); reply.late = answer;
 await press("late");
 await rewrite("late", LONG + "改過了");
 give([200, { summary: "晚到的重點" }]); await wait(50);
-check("an answer for the text as it was is dropped", btn("late")?.textContent === "看重點" && !heard().includes("晚到"), point("late").textContent);
+check("an answer for the text as it was is dropped", btn("late")?.textContent === "看重點" && !heard().includes("晚到"), li("late").textContent);
 reply.late = async () => [200, { summary: "新的重點" }];
 await press("late");
 check("the button asks for the new one", point("late").textContent.includes("新的重點"));
@@ -168,7 +191,7 @@ const before = [asked.length, probes];
 $("body").value = LONG; $("body").dispatchEvent(new w.Event("input", { bubbles: true }));
 app.S.outbox.push({ key: "k1", channel_id: "ch1", me: U, body: LONG, at: iso(), state: "sending", files: [] });
 speak("en"); speak("zh-Hant");
-check("a message on its way out has none", li("out-k1") && !point("out-k1"));
+check("a message on its way out has none", li("out-k1") && !btn("out-k1"));
 app.S.outbox = [];
 await goto("secret", "hidden");
 check("nor one in a 🔒 channel", li("hidden") && !any());
@@ -182,14 +205,14 @@ await goto("general", "long");
 check("back in the channel, what was made is still there", point("long").querySelector("p").textContent === EVIL);
 
 // ---- signing out ----
-[answer, give] = held(); reply.mine = answer;
-await press("mine");
+[answer, give] = held(); reply.zh300 = answer;
+await press("zh300");
 const mark = heard();
 signOut();
 check("signing out leaves nothing of it", mark && !any() && !heard() && app.S.points.of.size === 0 && app.S.points.on === null);
 give([200, { summary: "給前一個人的" }]); await wait(50);
 check("an answer after that is dropped", !heard() && app.S.points.of.size === 0);
 await signIn();
-check("and the next one signed in starts with the button", btn("long")?.textContent === "看重點" && btn("mine")?.textContent === "看重點");
+check("and the next one signed in starts with the button", btn("long")?.textContent === "看重點" && btn("zh300")?.textContent === "看重點" && btn("mine"));
 
 done();
