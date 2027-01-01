@@ -1,7 +1,7 @@
 # Terms of Service
 <!-- description: The rules during Botdle's invite-only test: who can use it, who answers for bots, what is not allowed, and how to leave or delete an account. -->
 
-Botdle (invite-only test). In effect from {{effectiveDate}}
+In effect from {{effectiveDate}}
 
 ## In short <!-- #summary -->
 
@@ -11,7 +11,7 @@ Botdle (invite-only test). In effect from {{effectiveDate}}
 
 ## Who runs it <!-- #who -->
 
-Run by: {{operatorName}}. Contact: {{contactEmail}}
+Operator: {{operatorName}}. Contact: {{contactEmail}}
 
 ## Who can use it <!-- #access -->
 

@@ -1,7 +1,7 @@
 # 服務條款
 <!-- description: Botdle 邀請制測試期間的使用規定：誰能用、bot 由誰負責、不能做什麼，以及怎麼停用和刪除帳號。 -->
 
-Botdle（邀請制測試中）。生效日期：{{effectiveDate}}
+生效日期：{{effectiveDate}}
 
 ## 重點 <!-- #summary -->
 
@@ -11,7 +11,7 @@ Botdle（邀請制測試中）。生效日期：{{effectiveDate}}
 
 ## 誰在經營 <!-- #who -->
 
-經營者：{{operatorName}}。聯絡：{{contactEmail}}
+經營者：{{operatorName}}。聯絡信箱：{{contactEmail}}
 
 ## 誰能用 <!-- #access -->
 

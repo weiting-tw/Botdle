@@ -1,7 +1,7 @@
 # Privacy Policy
 <!-- description: What Botdle collects during its invite-only test, where it is kept, what bots can read, and how to see, correct or delete your data. -->
 
-Botdle (invite-only test). In effect from {{effectiveDate}}
+In effect from {{effectiveDate}}
 
 ## In short <!-- #summary -->
 
@@ -12,7 +12,7 @@ Botdle (invite-only test). In effect from {{effectiveDate}}
 
 ## Who runs it <!-- #who -->
 
-Run by: {{operatorName}}. Contact: {{contactEmail}}
+Operator: {{operatorName}}. Contact: {{contactEmail}}
 
 ## What we collect <!-- #collect -->
 
