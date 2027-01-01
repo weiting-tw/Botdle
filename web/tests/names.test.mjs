@@ -1,19 +1,9 @@
 // Change your own name and a bot's name, and see them on the page:
 // web/app.js with a mocked Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node names.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-names-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9", ANN = "u5", LEFT = "u7";
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: BOSS, duty: null, ...x });
@@ -22,68 +12,40 @@ const human = (id, u, ago) => said(id, { sender_kind: "human", sender_user_id: u
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "scout"), agent("a2", "coder", { created_by: ME })],
-  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1" }],
+  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], workspaces: [], message_reactions: [], bot_permission_blocks: [],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1" }, { id: "m2", kind: "agent", agent_id: "a2" }].map((m) => ({ ...m, workspace_id: WS, channel_id: "ch1", user_id: null, permission: "task" })),
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member", display_name: null }, { workspace_id: WS, user_id: BOSS, role: "owner", display_name: "<i>Boss</i>" },
     { workspace_id: WS, user_id: ANN, role: "member", display_name: null }],
   messages: [human("h1", ME, 900), human("h2", BOSS, 800), human("h3", ANN, 700), human("h4", LEFT, 600), said("b1", { sender_kind: "agent", sender_agent_id: "a2" }, 500)],
 };
 const hubCalls = []; let hubError = null, broken = false;
-function from(t) {
-  const eq = [];
-  const q = { then: (ok, no) => {
-    if (broken && t === "workspace_members") return Promise.resolve({ data: null, error: { message: "column display_name does not exist" } }).then(ok, no);
-    const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async (url, opts) => {
-  const p = url.split("/functions/v1/api")[1];
-  if (!p) return { ok: false };
-  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
-  const body = JSON.parse(opts.body), name = body.name?.trim() || null;
+const db = supabase(T, {
+  read: ({ table }) => broken && table === "workspace_members" ? { error: { message: "column display_name does not exist" } } : null,
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (p, body) => {
+  if (!body || p === "/owner/bootstrap") return;
+  const name = body.name?.trim() || null;
   hubCalls.push([p, body]);
-  if (hubError) return { ok: false, status: 409, json: async () => ({ message: hubError }) };
+  if (hubError) return [409, { message: hubError }];
   if (p === "/owner/me/name") T.workspace_members[0].display_name = name;
   const a = T.agents.find((x) => p === `/owner/agents/${x.id}/name`);
   if (a) a.display_name = name;
-  return { ok: true, json: async () => ({ display_name: name }) };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+  return { display_name: name };
+});
+const app = await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const li = (id) => [...d.querySelectorAll("#messages li")].find((x) => x.dataset.id === id);
 const who = (id) => li(id)?.querySelector(".msg-head .who")?.textContent, letter = (id) => li(id)?.querySelector(".avatar .person")?.textContent;
-const settle = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400); };
+const settle = async () => { app.tick(); db.channels.at(-1).status("SUBSCRIBED"); await wait(400); };
 const submit = async (f) => { f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait(400); };
 const sheet = $("bot-body"), form = () => sheet.querySelector("form.rename-form"), pen = () => sheet.querySelector("button.rename");
 const openBot = (handle) => { $("bot-sheet").open = false; [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`)).click(); };
 
 broken = true;
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
-await wait(); sub.status("SUBSCRIBED"); await wait();
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait();
 check("a hub without names yet: the page still opens, people are 成員", who("h2") === "成員" && letter("h2") === "人" && $("me-name").textContent === "設定你的名字", who("h2"));
 broken = false; await settle();
 
@@ -148,5 +110,4 @@ check("an admin can rename any bot", !!pen());
   check("side: a label is on the line below, not beside the name", !row("n3").querySelector(".bot-head .pill") && row("n3").querySelector(".bot-sub .pill.only")?.textContent === "只聽真人", row("n3").innerHTML);
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
