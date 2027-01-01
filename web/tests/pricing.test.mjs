@@ -39,26 +39,36 @@ function plansOf(files) {
   }
   const setting = (name) => { const all = [...sql.matchAll(new RegExp(`\\b${name}\\s+(?:numeric\\([^)]*\\)|boolean|timestamptz|integer)([^,]*)`, "gi"))]; return value(/\bdefault\s+([\w.]+)/i.exec(all[0][1])?.[1] ?? "null"); };
   for (const [, s] of sql.matchAll(/\b((?:update|alter\s+table|insert\s+into|merge\s+into)\s+(?:if\s+exists\s+)?(?:only\s+)?"?private"?\."?(?:plan|workspace)_settings\b[^;]*);/gi)) if (new RegExp(`\\b(?:${SETTINGS.join("|")})\\b`, "i").test(s)) throw new Error(`not understood: ${s}`);
-  return { plans, settings: Object.fromEntries(SETTINGS.map((k) => [k, setting(k)])) };
+  // The room of a timed bot has been changed since, for the row and for the default: the last one written counts.
+  let timed = setting("polling_units");
+  for (const [s] of sql.matchAll(/\b(?:update|alter\s+table)\s+private\.plan_settings\b[^;]*;/gi)) if (/\bpolling_units\b/i.test(s)) {
+    const to = /\bpolling_units\s*(?:=|set\s+default)\s*([\d.]+)\s*[,;]/i.exec(s);
+    if (!to) throw new Error(`not understood: ${s}`);
+    timed = Number(to[1]);
+  }
+  return { plans, settings: { ...Object.fromEntries(SETTINGS.map((k) => [k, setting(k)])), polling_units: timed } };
 }
 const folder = path.join(root, "supabase/migrations"), files = fs.readdirSync(folder).filter((f) => f.endsWith(".sql")).sort().map((f) => text(folder, f));
-// Not in the database yet, and so not held against it: how often a timed bot may come, how many of them take the room
-// of a live one, and the trial.
+// Not in the database yet, and so not held against it: the trial.
 const differ = (said, { plans, settings }) => ["free", "pro"].flatMap((id) => {
   const p = said[id], d = plans[id];
   return Object.entries({ name: [p.name, d.name], price: [p.price, d.price_month], introPrice: [p.introPrice ?? null, d.intro_price_month], introMonths: [p.introMonths ?? null, d.intro_months], introUntil: [null, d.intro_until ?? null], year: [null, d.price_year ?? null], currency: ["USD", d.currency ?? "USD"],
-    bots: [p.bots, Math.floor(d.connection_units / settings.realtime_units)], messages: [p.messages, d.bot_messages_per_month], tasks: [p.tasks, d.tasks_at_once], workspaces: [p.workspaces, d.workspaces_owned], icon: [p.icon, d.own_icon], e2e: [p.e2e, d.e2e_channels] })
+    bots: [p.bots, Math.floor(d.connection_units / settings.realtime_units)], everyMinutes: [p.everyMinutes, d.polling_min_seconds / 60], messages: [p.messages, d.bot_messages_per_month], tasks: [p.tasks, d.tasks_at_once], workspaces: [p.workspaces, d.workspaces_owned], icon: [p.icon, d.own_icon], e2e: [p.e2e, d.e2e_channels] })
     .filter(([, [a, b]]) => a !== b).map(([what, [a, b]]) => `${id}.${what}: ${a} on the page, ${b} in the database`);
 });
 const db = plansOf(files);
 check("the page has the prices and limits of the database", !differ(PLANS, db).length, differ(PLANS, db).join("\n"));
 check("there are two plans, as on the page", Object.keys(db.plans).sort().join() === "free,pro", Object.keys(db.plans));
 check("limits and charging are off, as the page says", db.settings.enforce === false && db.settings.charging_from === null, JSON.stringify(db.settings));
+const ratio = ({ settings }) => settings.realtime_units / settings.polling_units;
+check("so many timed bots take the room of a live one", PLANS.timedForOneLive === ratio(db), ratio(db));
+for (const sql of ["update private.plan_settings set polling_units = 0.25;", "alter table private.plan_settings alter column polling_units set default 0.25;"])
+  check(`another number of them is found: ${sql}`, ratio(plansOf([...files, sql])) === 4);
 check("so many messages in an hour pause a bot", PLANS.botMessagesPerHour === db.settings.bot_messages_per_hour, db.settings.bot_messages_per_hour);
 check("bots that Free has no room for go on for some days after Pro", db.settings.downgrade_grace_days > 0, db.settings.downgrade_grace_days);
 check("nobody is held to fewer workspaces than the plans give", db.settings.max_owned >= Math.max(PLANS.free.workspaces, PLANS.pro.workspaces), db.settings.max_owned);
 check("the day of the 🔒 channels stays the one that was announced", PLANS.e2eBefore === "2026-12-27", PLANS.e2eBefore);
-for (const [what, sql] of [["price", "update private.plans set price_month = 6 where id = 'pro';"], ["introPrice", "update private.plans\n  set intro_price_month = 4, intro_months = 6\n  where id = 'pro';"], ["introMonths", "update private.plans set intro_months = 3 where id = 'pro';"], ["introUntil", "update private.plans set intro_until = '2027-06-01' where id = 'pro';"], ["workspaces", "update private.plans set workspaces_owned = 2 where id = 'free';"], ["bots", "update private.plans set connection_units = 5 where id = 'free';"], ["messages", "update private.plans set bot_messages_per_month = 1;"], ["tasks", "do $$ begin\n  update private.plans set tasks_at_once = 9 where id = 'pro';\nend; $$;"]]) {
+for (const [what, sql] of [["price", "update private.plans set price_month = 6 where id = 'pro';"], ["introPrice", "update private.plans\n  set intro_price_month = 4, intro_months = 6\n  where id = 'pro';"], ["introMonths", "update private.plans set intro_months = 3 where id = 'pro';"], ["introUntil", "update private.plans set intro_until = '2027-06-01' where id = 'pro';"], ["workspaces", "update private.plans set workspaces_owned = 2 where id = 'free';"], ["bots", "update private.plans set connection_units = 5 where id = 'free';"], ["everyMinutes", "update private.plans set polling_min_seconds = 120 where id = 'pro';"], ["messages", "update private.plans set bot_messages_per_month = 1;"], ["tasks", "do $$ begin\n  update private.plans set tasks_at_once = 9 where id = 'pro';\nend; $$;"]]) {
   const said = differ(PLANS, plansOf([...files, sql]));
   check(`another ${what} in a later migration is found`, said.length && said.every((s) => s.includes(`.${what}:`)), said.join());
 }
