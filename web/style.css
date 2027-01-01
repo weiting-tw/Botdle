@@ -839,7 +839,7 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .chain .fail .body { background: var(--bad-soft); }
 .chain :is(.stuck, .asks) summary { color: var(--warn); } .chain .stuck .icon { background: var(--warn); } .chain .fail summary { color: var(--bad); }
 .chain .stuck .hint, .chain .fail .hint { color: var(--text); }
-.chain .hint .cmd { margin: 8px 0; }
+.chain .hint .cmd { margin: 8px 0; } .chain .hint > span > span > code { white-space: nowrap; }
 @media (max-width: 360px) { .chain .hint .cmd { flex-wrap: wrap; } .chain .hint .cmd code { flex-basis: 100%; } } /* the button below, so that a long word fits */
 .chain .fail .small-btn { margin-top: 8px; display: block; }
 /* Several bots: one line in a frame, which opens a group for each way they are doing. Those that need someone come first, on a tint. */
@@ -1042,7 +1042,7 @@ details.self { display: block; } details.self > .self { margin-top: 10px; }
 .cmd .flag { white-space: nowrap; } .cmd .word { display: inline-block; max-width: 100%; } .start-kinds > summary { min-height: 44px; padding: 12px 0; font-size: 13px; cursor: pointer; } .kind-pick, .kind-line { display: grid; gap: 8px; } .kind-pick { margin-top: 6px; } .fix .kind-pick { margin-top: 0; } .kind-pick .seg { justify-self: start; max-width: 100%; flex-wrap: wrap; }
 .learn-more > summary { min-height: 44px; padding: 10px 0; color: var(--muted); font-size: 13px; cursor: pointer; } .learn-more > :not(summary) { margin: 0 0 8px; }
 #bot-body .learn-more > p + p { margin-top: 8px; }
-.learn-more code, .chain .hint :not(.cmd) > code { display: inline-block; max-width: 100%; } /* a command goes to the next line whole */
+.learn-more code { display: inline-block; max-width: 100%; } /* a command goes to the next line whole */
 .bot-hero { display: flex; align-items: center; gap: 18px; }
 .bot-hero .face { --s: 64px; }
 .bot-hero .pill { margin: 0 6px 4px 0; }
