@@ -6312,8 +6312,12 @@ await Promise.all([
       const to = await letterAt(b, "mix", "第一行"); await page.mouse.move(to.x, to.y, { steps: 6 }); const out = await selects(b);
       const backwards = await page.evaluate(() => { const s = getSelection(), r = s.getRangeAt(0); return s.focusNode === r.startContainer && s.focusOffset === r.startOffset; });
       const other = await $(`#messages [data-id="${AT.zh}"] > .text`).evaluate((n) => { const r = n.getBoundingClientRect(); return { x: r.left + 20, y: r.bottom - 8 }; }); await page.mouse.move(other.x, other.y); const over = await selects(b);
-      await page.mouse.move(at.x, at.y); const back = await selects(b); await page.mouse.up({ clickCount: 2 });
-      say("moved out and back it takes less again, and over another message it stays", / 第一行 first$/.test(out) && over === out && / first/.test(back) && !back.includes("第一行") && backwards, [out, over, back, backwards]); await shutThread(b);
+      await page.mouse.move(at.x, at.y); const back = await selects(b);
+      const there = await page.evaluate(([id, { x, y }]) => { // what is at that place now, to be read when this fails
+        const { top, bottom, left, right } = document.querySelector(`#messages [data-id="${id}"] > .text`).getBoundingClientRect(), list = document.querySelector("#messages"), on = document.elementFromPoint(x, y), caret = document.caretPositionFromPoint?.(x, y);
+        return { x, y, text: [top, bottom, left, right], scroll: [list.scrollTop, list.scrollHeight, list.clientHeight], on: on && `${on.tagName}.${on.className} in ${on.closest("[data-id]")?.dataset.id}`, caret: [caret?.offsetNode.data, caret?.offset] };
+      }, [AT.mix, at]); await page.mouse.up({ clickCount: 2 });
+      say("moved out and back it takes less again, and over another message it stays", / 第一行 first$/.test(out) && over === out && / first/.test(back) && !back.includes("第一行") && backwards, [out, over, back, backwards, to, other, there]); await shutThread(b);
     }
     { // no word there
       const at = await $(`#messages [data-id="${AT.mix}"] td:empty`).evaluate((n) => { n.scrollIntoView({ block: "center", behavior: "instant" }); const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
