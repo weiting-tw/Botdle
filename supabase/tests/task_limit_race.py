@@ -54,14 +54,14 @@ def main():
             time.sleep(0.05)
         return got
 
-    def minute_job(on):
+    def minute_job(on, by=admin):
         """private.plan_sweep for everyone, every minute. Off: also not one that is still at it. Its log
-        says "canceled" at once, while its session goes on to the end and has its locks until then."""
+        soon says failed, "job canceled", while its session goes on to the end and has its locks until then."""
         job = "from cron.job j where j.jobname = 'botdle-task-sweep'"
-        assert admin.run(f"select count(cron.alter_job(j.jobid, active := {on})) {job}") == "1"
+        assert by.run(f"select count(cron.alter_job(j.jobid, active := {on})) {job}") == "1"
         for _ in range(0 if on else 200):
-            if admin.run(f"select exists (select 1 from cron.job_run_details d where d.jobid = j.jobid and d.status not in ('succeeded', 'failed')) "
-                         f"or exists (select 1 from pg_stat_activity a where a.application_name = 'pg_cron' and a.query = j.command) {job}") == "f":
+            if by.run(f"select exists (select 1 from cron.job_run_details d where d.jobid = j.jobid and d.status not in ('succeeded', 'failed')) "
+                      f"or exists (select 1 from pg_stat_activity a where a.application_name = 'pg_cron' and a.query = j.command) {job}") == "f":
                 return
             time.sleep(0.05)
         assert on, "the minute job does not end"
@@ -445,16 +445,27 @@ def main():
                     admin.run(f"delete from public.workspaces where id = '{w}'")
             check(f"{what} goes as someone adds a task: both go through", not wrong, (len(wrong), wrong[:2]))
     finally:
-        second.run("rollback")
-        first.run("rollback")
-        third.run("rollback")
-        sweep.run("rollback")
-        admin.run("rollback")
-        minute_job(True)
-        admin.run(f"update private.plans set bot_messages_per_month = {month} where id = 'free'")
-        admin.run(f"update private.plan_settings set enforce = {settings[0]}, human_messages_per_minute = {settings[1]}, bot_messages_per_hour = {settings[2]}")
-        admin.run(f"delete from public.workspaces where owner_id in (select id from auth.users where email like '{MAIL}%')")
-        admin.run(f"delete from auth.users where email like '{MAIL}%'")
+        # Whatever of this fails, the rest is done all the same, each in a session of its own: those of the
+        # test may have ended, or still wait for a lock that another one has. So none of them is waited for.
+        failed = []
+
+        def also(step, *args):
+            try:
+                got = step(*args)
+                if str(got).startswith("ERROR"):
+                    failed.append(got)
+            except Exception as e:
+                failed.append(repr(e))
+        for s in (second, first, third, sweep, admin):
+            also(s.send, "rollback")
+        also(lambda: minute_job(True, Session()))
+        for sql in (f"update private.plans set bot_messages_per_month = {month} where id = 'free'",
+                    f"update private.plan_settings set enforce = {settings[0]}, human_messages_per_minute = {settings[1]}, bot_messages_per_hour = {settings[2]}",
+                    f"delete from public.workspaces where owner_id in (select id from auth.users where email like '{MAIL}%')",
+                    f"delete from auth.users where email like '{MAIL}%'"):
+            also(lambda: Session().run(sql))
+        if failed:
+            raise RuntimeError(f"not all was cleaned up: {failed}")
     print(f"\n{sum(results)}/{len(results)} passed")
     return 0 if all(results) else 1
 
