@@ -1394,6 +1394,7 @@ function renderReadOnly(ch, pane = S) {
   // A thread whose message is gone takes no answers. What is in the box can still be copied out of it.
   pane.$("composer").hidden = off || !S.channelId || (!!pane.rootGone && !pane.$("body").value.trim() && !pane.files.length);
   box.hidden = !off;
+  if (pane.thread) $("thread-copy").hidden = pane.rootGone; // its link would open nothing
   const says = off ? JSON.stringify([lang, ch.id, mayArchive(ch)]) : "";
   if (says === pane.saysOff) return;
   pane.saysOff = says;
@@ -2893,7 +2894,7 @@ function renderChannelPanel(ch) {
   panelFor(ch);
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
-  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, noKeysSay())] : []);
+  fill($("channel-people"), ch && isLocked(ch.id) ? S.secret?.panel(ch.id) ?? [el("p", { class: "help" }, secretBusy ? t("loading") : noKeysSay())] : []);
   renderRoom(ch);
   if (!ch || ch.archived_at) return fill($("channel-settings"), []);
   const manages = managesChannel(), hops = ch.hop_limit ?? 10;
@@ -4509,11 +4510,12 @@ function chooseChannel(id) {
   if (awaited) { awaited = null; setAddress(S.channelId); }
   return openChannel(id);
 }
-// same: asItWas() from when it was asked for, if that was not just now.
-async function openThread(id, same = null) {
+// same: asItWas() from when it was asked for, if that was not just now. linked: a link named it, they did not press on it here.
+async function openThread(id, same = null, linked = !!same) {
   if (holdOff(id, same)) return;
-  const pane = showThread(id, { slide: !same });
-  if (!pane) return;
+  const pane = showThread(id, { slide: !linked });
+  if (!pane) { if (linked) toast(t("link.missing.thread"), 6000); return; }
+  pane.linked = linked;
   if (pane.at) return toLatest(pane);
   try { await readThread(pane); } catch (e) { console.error(e); S.refreshedAt = Date.now() - 45000; } // it says so, and tick() reads it again
   redraw(); ensureUrls();
@@ -4524,7 +4526,11 @@ function closeThread() {
   if (!pane) return;
   closePane(pane); redraw();
   const li = [...$("messages").children].find((x) => x.dataset.id === id);
-  (li?.querySelector(".thread-row") ?? li?.querySelector(".more-btn") ?? $("body")).focus({ preventScroll: true });
+  (li?.querySelector(".thread-row") ?? li?.querySelector(".more-btn") ?? $(touch || $("composer").hidden ? "channel-gear" : "body")).focus({ preventScroll: true });
+}
+// Closed by something else: the keyboard goes back only if it was in there.
+function leaveThread(pane) {
+  if ($("thread").contains(document.activeElement)) closeThread(); else { closePane(pane); redraw(); }
 }
 // Under a message of the channel: who answered, how many, and what is new to this person.
 function threadRow(m, pane) {
@@ -4569,7 +4575,7 @@ function threadPopped() {
     if (pane) stepIntoThread(pane.thread, true); // another one was opened meanwhile
   } else if (pane && free && here !== pane.thread) {
     if (stepLeaving || roomLeaving) stepIntoThread(pane.thread, true); // that one was on top, or in the way
-    else if (!here && ["", `#c=${S.channelId}`].includes(location.hash)) { const inside = $("thread").contains(document.activeElement); if (inside) closeThread(); else { closePane(pane); redraw(); } } // Back; another address is a link, for hashchange
+    else if (!here && ["", `#c=${S.channelId}`].includes(location.hash)) leaveThread(pane); // Back; another address is a link, for hashchange
   }
 }
 // Of these messages, the ones the server notifies this person of.
@@ -5428,6 +5434,8 @@ async function readThread(pane) {
     const first = pane.shown !== ch;
     if (first) await waitSeen(pane);
     if (gone()) return;
+    // A link to what isn't there, or not for them: back to the channel. Unless words wait in its box, to be copied out.
+    if (first && !start && pane.linked && !pane.$("body").value.trim()) { leaveThread(pane); toast(t("link.missing.thread"), 6000); return; }
     if (first) {
       const seen = [seenTo.get(placeOf(pane)), told?.seen_at && { created_at: told.seen_at, id: "\uffff" }].filter(Boolean).reduce((a, b) => (a && later(a, b) ? a : b), null);
       lookUnread(seen, pane);
@@ -6682,7 +6690,8 @@ function openMsgMenu(m, pane = S) {
   msgMenuFor = m.id; msgMenuIn = pane;
   // In a 🔒 channel it can be reached and says why, and does nothing.
   const thread = mayThread(pane) && el("button", { type: "button", role: "menuitem", tabindex: "-1", onclick: () => { closeMsgMenu(true); openThread(m.id); } }, el("b", {}, t("thread.open")));
-  box.replaceChildren(...[thread, !work.off && el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
+  const link = mayThread(pane) && el("button", { type: "button", role: "menuitem", tabindex: "-1", onclick: () => { closeMsgMenu(true); copyThreadLink(m.channel_id, m.id); } }, el("b", {}, t("thread.copy")));
+  box.replaceChildren(...[thread, link, !work.off && el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
     onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(no === "had" ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null)].filter(Boolean));
   box.setAttribute("aria-label", t("msg.more", { who: senderName(m) }));
   box.hidden = false;
@@ -7207,7 +7216,9 @@ function openNewChannel() {
   newKind();
   $("new-channel-bots").replaceChildren(...S.agents.map((a) => el("label", {}, el("input", { type: "checkbox", value: a.id }), face(a.handle, botHealth(a)), el("span", {}, a.display_name))));
   openSheet("new-sheet");
-  askLock().then(() => { if ($("new-sheet").open) newKind(); });
+  const look = () => { if ($("new-sheet").open) newKind(); };
+  S.secretReady?.then(look); // what is known by then: askLock() may ask once more
+  askLock().then(look);
 }
 // Everyone sees the switch where some plan has 🔒 channels. Pressed by who may not make one, it stays off and says why;
 // by who may but has no keys here yet, it leads to them, and is on once they are made. Only the person turns it off:
@@ -7604,6 +7615,16 @@ async function copyText(text, what, btn) {
   }
   toast(ok ? t("copied.what", { what: t(`what.${what}`) }) : t("copy.failed"));
   return ok;
+}
+
+// The link to a thread. Where nothing can be copied it is shown, marked, to be copied by hand.
+async function copyThreadLink(channel, thread) {
+  const url = `${location.origin}${location.pathname}#c=${channel}&t=${thread}`;
+  if (await copyText(url, "thread")) return;
+  const box = el("input", { type: "text", readonly: true, value: url, "aria-label": t("what.thread"), onfocus: () => box.select() });
+  const again = ask(t("thread.copy"), [box], t("retry"), false, t("close"));
+  box.focus();
+  if (await again) copyThreadLink(channel, thread);
 }
 
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
@@ -8431,7 +8452,8 @@ async function answerInvite() {
 // not read, the database doesn't give: they stay where they are. Signed out, the link waits on this
 // device for an hour, because the button in the sign-in mail opens another tab, and works once.
 const LINK = "botdle.link";
-let linked = null, linking = 0; // the one to open, as { id, thread, told: from a notification, until, user: whose page it was, if known }; the latest that was looked for
+let linked = null, linking = 0; // the one to open, as { id, thread, told: from a notification, cut: its thread is not a whole id, until, user: whose page it was, if known }; the latest that was looked for
+let cut = false; // a link came that names a channel or a thread, but not a whole one: said once the page is there
 const threadIn = (hash) => linkIn(hash, "t");
 function linkIn(hash, name = "c") {
   const id = new URLSearchParams(hash.slice(1)).get(name);
@@ -8443,12 +8465,15 @@ function setAddress(id, thread = id && id === S.channelId ? threadPane()?.thread
   if (hash ? location.hash !== hash : linkIn(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + hash);
 }
 function takeLink() {
-  const id = linkIn(location.hash);
-  if (id) linked = { id, thread: threadIn(location.hash), told: new URLSearchParams(location.hash.slice(1)).has("told"), until: Date.now() + 3600000 };
+  const id = linkIn(location.hash), has = new URLSearchParams(location.hash.slice(1));
+  cut = has.has("t") ? !(id && threadIn(location.hash)) : has.has("c") && !id; // of the latest one
+  if (id) linked = { id, thread: threadIn(location.hash), told: has.has("told"), cut, until: Date.now() + 3600000 };
   return !!id;
 }
+const sayMissing = (link) => toast(t(link.cut ? "link.cut" : "link.missing"), 6000);
+function sayCut() { if (cut) toast(t("link.cut"), 6000); cut = false; }
 function keptLink() {
-  try { const was = JSON.parse(localStorage.getItem(LINK)); return was?.until > Date.now() && linkIn(`#c=${was.id}`) ? was : null; } catch { return null; } // storage may be blocked
+  try { const was = JSON.parse(localStorage.getItem(LINK)); return was?.until > Date.now() && linkIn(`#c=${was.id}`) && (!was.thread || linkIn(`#t=${was.thread}`, "t")) ? was : null; } catch { return null; } // storage may be blocked
 }
 function dropKeptLink() { try { localStorage.removeItem(LINK); } catch { /* storage may be blocked */ } }
 // Nobody is signed in: out of the address, unless it can't be kept anywhere else.
@@ -8466,8 +8491,8 @@ function useLink() {
 const findChannel = async (id) => must(await sb.from("channels").select("id,workspace_id").eq("id", id))[0];
 // With the page open. Whatever they open themselves meanwhile counts more.
 async function openLink() {
-  const { id, thread, told } = linked, run = ++linking, turn = openChannel.turn;
-  const inside = (same) => { if (S.channelId !== id) return; if (thread) openThread(thread, same); else if (told) goToNews(id, same); };
+  const link = linked, { id, thread, told } = link, run = ++linking, turn = openChannel.turn;
+  const inside = (same) => { if (S.channelId !== id) return; if (thread) openThread(thread, same, true); else if (told) goToNews(id, same); };
   let same;
   linked = awaited = null;
   if (id === S.channelId && !thread) return;
@@ -8484,7 +8509,7 @@ async function openLink() {
       await loadWorkspace(); // made, or opened to them, a moment ago
       if (run !== linking || turn !== openChannel.turn || !S.session) return;
     }
-    if (!channelById(id)) { toast(t("link.missing"), 6000); return; }
+    if (!channelById(id)) { sayMissing(link); return; }
     for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id);
     closeMenu();
     const opening = openChannel(id); same = asItWas(); // the box can be used while the messages are read
@@ -8493,8 +8518,11 @@ async function openLink() {
   } catch (e) {
     if (!S.session) return;
     console.error(e);
+    const why = t("load.failed", { why: friendly(e) });
     if (run === linking) { setAddress(S.channelId); if (same) inside(same); } // it waits there
-    toast(t("load.failed", { why: friendly(e) }));
+    if (run !== linking || same) { toast(why); return; }
+    const again = () => { $("toast").hidden = true; linked = { ...link, until: Date.now() + 3600000 }; openLink(); };
+    toast(el("span", {}, why, " ", el("button", { type: "button", class: "link-btn", onclick: again }, t("retry"))), 8000); // longer, for the button
   }
 }
 
@@ -8638,7 +8666,8 @@ async function signedIn(session) {
     loadPlan(); loadFriends();
     if (keptFriend() && !onlyMember()) { dropFriend(); toast(t("friend.had"), 8000); } // a member of other people's workspaces may need it for one of their own
     S.secretReady = loadSecret(session);
-    if (link && S.channelId !== link.id) toast(t("link.missing"), 6000);
+    if (link && !linked && S.channelId !== link.id) sayMissing(link); // linked: another one came meanwhile
+    sayCut();
     const opening = openChannel(S.channelId), same = asItWas();
     try { await opening; } catch (e) {
       if (S.session?.user.id !== session.user.id || !S.stale) throw e;
@@ -8665,11 +8694,12 @@ async function signedIn(session) {
 }
 // The keys for 🔒 channels, for an account the server lets have some. Everyone else loads none of it.
 // Having them doesn't depend on a plan that is over: whoever made keys can always read, write and repair what they are in.
-let secretRun = 0;
+let secretRun = 0, secretBusy = false;
 async function loadSecret(session) {
   // By person, not by the session object: supabase-js hands out another one right after signing in and at every refresh.
   const run = ++secretRun, gone = () => run !== secretRun || S.session?.user.id !== session.user.id;
   S.secret?.stop(); S.secret = null; // loading was tried again
+  secretBusy = true;
   try {
     const { data: lock } = await sb.rpc("e2e_access");
     if (gone()) return;
@@ -8689,6 +8719,8 @@ async function loadSecret(session) {
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); tellLocked(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
   finally {
+    if (run === secretRun) secretBusy = false;
+    if (!gone() && !S.secret && $("channel-sheet").open) renderChannelPanel(channelById()); // it says that it is loading
     if (!gone() && (S.secret || S.lock?.keys === false)) withPasskey = null; // another run that has begun still needs it
   }
 }
@@ -8767,7 +8799,7 @@ function signedOut() {
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
   showLogin();
-  keepLink();
+  keepLink(); sayCut();
   $("login").hidden = false; $("login-invited").hidden = !keptInvite(); renderFriend(); lookFriend(); $("app").hidden = true; $("signout").hidden = true; for (const id of [...SAYS_MAIL, "me-face", "me-name", "account-name"]) $(id).textContent = "";
   syncLayout(); showHome(true); checkHere(); offering = offerPasskey();
   if ($("login-msg").className === "error" && $("login-msg").textContent) seeWhy();
@@ -8866,9 +8898,9 @@ window.addEventListener("hashchange", () => {
     return;
   }
   if (!takeInvite()) {
-    if (!takeLink()) return;
-    if (!S.session) keepLink();
-    else if (!$("app").hidden) openLink(); // still loading, signedIn() does
+    const whole = takeLink(), there = !$("app").hidden;
+    if (!S.session) { if (whole) keepLink(); sayCut(); }
+    else if (there) { if (cut) setAddress(S.channelId); if (whole) openLink(); sayCut(); } // still loading, signedIn() does
     return;
   }
   if (!S.session) $("login-invited").hidden = false;
@@ -9145,6 +9177,7 @@ $("emoji-pick").addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => { if (msgMenuFor && !e.target.closest?.("#msg-menu, .more-btn")) closeMsgMenu(); });
 $("msg-menu").addEventListener("keydown", (e) => menuKey(e, closeMsgMenu));
 $("thread-close").addEventListener("click", closeThread);
+$("thread-copy").addEventListener("click", () => { const pane = threadPane(); if (pane) copyThreadLink(pane.channelId, pane.thread); });
 $("work-open").addEventListener("click", openWork);
 $("work-groups").addEventListener("click", workPressed);
 $("task-add-form").addEventListener("submit", addTask);
@@ -9289,7 +9322,7 @@ $("bot-sheet").addEventListener("close", () => {
 });
 for (const x of BOT_TABS) $(`bot-tab-${x}`).addEventListener("click", () => showBotTab(x));
 $("bot-tabs").addEventListener("keydown", botTabKey);
-$("ask").addEventListener("close", () => ask.answer?.(false));
+$("ask").addEventListener("close", () => { if (!$("ask").open) ask.answer?.(false); }); // it comes a moment later: a next question may be open by then
 $("ask-yes").addEventListener("click", () => ask.answer?.(true));
 $("ask-no").addEventListener("click", () => ask.answer?.(false));
 $("search-open").addEventListener("click", openSearch);

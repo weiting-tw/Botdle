@@ -19,9 +19,12 @@ const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default
 const i18n = read("i18n.js").replace(/^import zhHant.*$/m, () => `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, () => `const en = ${words("en")};`).replace(/^export /gm, "");
 const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1];
 const faces = read("faces.js").replace(/^export /gm, ""), faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
+// passkeys.js as it is; what the device and the passkey give is stood in for.
+const passkeys = `const passkeyFile = ((createClient, askDevice) => { const {${names}} = (() => { ${i18n}; return {${names}}; })(); ${read("passkeys.js").replace(/^import .*$/gm, "").replace(/^export /gm, "")}; return { offered, openLogin, takeHeld }; })(null, async () => ({ held: null, challengeId: "ch", payload: {} }));`;
 const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
   .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, () => `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
   .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)")
+  .replace('import("./passkeys.js")', "Promise.resolve(passkeyFile)")
   .replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
 const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
@@ -33,7 +36,7 @@ const GENERAL = id(1), PLANS = id(2), OLD = id(3), CLUB = id(4), TALK = id(5), H
 // Ann has a workspace and is in the club as well; Ben has only his own.
 function world() {
   const now = new Date().toISOString();
-  const said = (ws, ch, body, attachments = []) => ({ id: `x-${ch}`, workspace_id: ws, channel_id: ch, sender_kind: "human", sender_user_id: "u-ann", type: "text", body, created_at: now, hop: 0, attachments });
+  const said = (ws, ch, body, attachments = []) => ({ id: `x-${ch}`, workspace_id: ws, channel_id: ch, thread_root_id: null, sender_kind: "human", sender_user_id: "u-ann", type: "text", body, created_at: now, hop: 0, attachments });
   const channel = (i, ws, name, more = {}) => ({ id: i, workspace_id: ws, name, hop_limit: 10, ...more });
   return {
     workspaces: [{ id: "wa", name: "Ann's lab", owner_id: "u-ann" }, { id: "wc", name: "The club", owner_id: "u-cat" }, { id: "wb", name: "Ben's place", owner_id: "u-ben" }],
@@ -50,7 +53,7 @@ function seen(B, me, t) {
 }
 
 function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
-  const T = { pages: 0, session, hub: {}, asked: [], rpc: {} };
+  const T = { pages: 0, session, hub: {}, asked: [], rpc: {}, values: [], left: [] };
   T.open = (address, kept, tabOnly) => {
     T.pages++;
     const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
@@ -60,13 +63,14 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
     w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); } };
     w.Element.prototype.scrollIntoView = () => {};
     const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
+      set href(v) { T.left.push(v); }, set hash(v) { w.location.hash = v; }, assign: (v) => T.left.push(v), replace: (v) => T.left.push(v),
       reload() { setTimeout(() => { if (T.w === w) T.open(w.location.href, Object.entries(w.localStorage), Object.entries(w.sessionStorage)); }, 20); } };
     const from = (t) => {
-      const tests = []; let columns = "";
+      const tests = [], by = {}; let columns = "";
       const q = { then: (ok, no) => Promise.resolve().then(async () => {
         const looks = t === "channels" && columns === "id,workspace_id";
         if (looks) { T.asked.push(tests.length); await T.slow; }
-        if (looks && T.down) return { data: null, error: { message: "down" } };
+        if (looks && T.down || T.fail?.(t, by)) return { data: null, error: { message: "down" } };
         const me = T.session?.user.id, rows = structuredClone(seen(B, me, t).filter((r) => tests.every((f) => f(r))));
         if (columns.includes("channels(*)")) for (const r of rows) { // what is in a workspace comes along with it
           const w = t === "workspaces" ? r : r.workspace = structuredClone(B.workspaces.find((x) => x.id === r.workspace_id));
@@ -78,14 +82,14 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
       for (const m of ["order", "limit", "gte", "lte", "gt", "insert"]) q[m] = () => q;
       q.is = (k, v) => { tests.push((r) => (r[k] ?? null) === v); return q; }; q.not = (k) => { tests.push((r) => (r[k] ?? null) !== null); return q; };
       q.neq = (k, v) => { tests.push((r) => r[k] !== v); return q; };
-      q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
-      q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
+      q.eq = (k, v) => { by[k] = v; T.values.push(v); tests.push((r) => !(k in r) || r[k] === v); return q; };
+      q.in = (k, v) => { T.values.push(...v); tests.push((r) => v.includes(r[k])); return q; };
       return q;
     };
     let tell;
-    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) }, rpc: async (fn) => ({ data: T.rpc[fn]?.() ?? [], error: null }),
+    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) }, rpc: async (fn, args) => { T.values.push(...Object.values(args ?? {}).flat()); return { data: T.rpc[fn]?.() ?? [], error: null }; },
       channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-      auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.auth("SIGNED_IN", ANN), { error: null }), ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
+      auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, verifyOtp: async () => (T.auth("SIGNED_IN", ANN), { error: null }), passkey: { verifyAuthentication: async () => (T.auth("SIGNED_IN", ANN), { error: null }) }, ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
     const fetch = async (address) => {
       const p = String(address).replace(/^\/api/, ""), me = T.session?.user.id;
       const usual = { "/owner/bootstrap": () => ({ workspace: seen(B, me, "workspaces")[0] }), "/owner/attachments/urls": () => ({ expires_in: 3600, urls: { "wa/note.txt": "https://x.supabase.co/storage/v1/object/sign/attachments/wa/note.txt?token=t" } }) };
@@ -95,7 +99,8 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
     const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, AbortController: w.AbortController, navigator: { languages: ["en"], platform: "" },
       fetch, createClient, setInterval: () => 0, console: { ...console, error() {}, warn() {} } };
     Object.assign(T, { w, d, $: (n) => d.getElementById(n), auth: (event, s) => { T.session = s; tell(event, s); } });
-    new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+    T.navigator = g.navigator; w.open = (v) => T.left.push(v);
+    new Function(...Object.keys(g), `"use strict"; ${passkeys} ${app}`)(...Object.values(g));
   };
   T.at = (text) => until(() => !T.$("app").hidden && T.$("messages").textContent.includes(text));
   T.hash = () => T.w.location.hash;
@@ -109,7 +114,7 @@ function tab(B, { session = null, at = "", local = {}, stored = {} } = {}) {
   return T;
 }
 const to = (c) => `#c=${c}`;
-const MISSING = /doesn't exist, or you can't open it/;
+const MISSING = /doesn't exist, or you can't open it/, CUT = /link is incomplete/;
 
 // ---- the address follows the open channel ----
 {
@@ -137,8 +142,12 @@ const MISSING = /doesn't exist, or you can't open it/;
   check("one that isn't there: it says so, they stay, and so does the address", await until(() => MISSING.test(T.says())) && T.$("messages").textContent.includes("in old") && T.hash() === to(OLD), T.info());
   T.$("toast").hidden = true;
   const asked = T.asked.length;
-  for (const no of ["#c=", "#c=plans", `#c=${PLANS}x`, "#c=%27%20or%201=1", "#something"]) { T.w.location.hash = no; await wait(20); }
-  check("anything that is no channel's id is ignored", T.$("messages").textContent.includes("in old") && !T.says() && T.asked.length === asked, T.info());
+  T.w.location.hash = "#something"; await wait(20);
+  check("anything that names no channel is ignored", T.$("messages").textContent.includes("in old") && !T.says() && T.asked.length === asked, T.info());
+  for (const no of ["#c=", "#c=plans", `#c=${PLANS}x`, `#c=${PLANS.slice(0, 20)}`, "#c=%27%20or%201=1"]) {
+    T.$("toast").hidden = true; T.w.location.hash = no; await until(() => T.says());
+    check(`no whole id of a channel (${no}): it says so, asks nothing, they stay, and so does the address`, CUT.test(T.says()) && T.$("messages").textContent.includes("in old") && T.asked.length === asked && T.hash() === to(OLD), T.info());
+  }
   T.w.location.hash = to(PLANS.toUpperCase());
   check("capitals don't matter", await T.at("in plans"), T.info());
 }
@@ -171,7 +180,7 @@ const MISSING = /doesn't exist, or you can't open it/;
 }
 {
   const T = tab(world(), { session: ANN, at: "#c=nonsense" });
-  check("no channel's id: the usual one opens, without a word", await T.at("in general") && !T.says() && T.hash() === to(GENERAL), T.info());
+  check("no channel's id: the usual one opens, and it says that the link is not whole", await T.at("in general") && await until(() => CUT.test(T.says())) && T.hash() === to(GENERAL), T.info());
 }
 {
   const T = tab(world(), { session: ANN, at: to(PLANS), stored: { "botdle.resume": JSON.stringify({ user: "u-ann", channel: GENERAL, body: "kept words" }) } });
@@ -297,6 +306,233 @@ for (const yes of [true, false]) {
   T.pick(GENERAL); await T.at("in general"); await until(card); card().click(); await wait();
   T.w.history.back(); await wait(200);
   check("Back closes the file and stays in the channel", !T.$("viewer").open && T.$("messages").textContent.includes("in general") && T.hash() === to(GENERAL), T.info());
+}
+
+// ---- the link to a thread ----
+const ROOT = id("b"), ANSWER = id("c"), PLAN = id("d"), ASKED = id("e"), SEALED = id(7);
+function threaded() {
+  const B = world(), one = (ch, i, body, root = null) => ({ ...B.messages.find((m) => m.channel_id === ch), id: i, body, thread_root_id: root });
+  B.messages.push(one(GENERAL, ROOT, "a question"), one(GENERAL, ANSWER, "its answer", ROOT), one(PLANS, PLAN, "a plan question"), one(TALK, ASKED, "asked in talk"));
+  B.channels.push({ id: SEALED, workspace_id: "wa", name: "sealed", hop_limit: 10, e2e: true });
+  B.messages.push({ ...B.messages[0], id: id(8), channel_id: SEALED, body: "a secret" });
+  return B;
+}
+const at = (c, t) => `${to(c)}&t=${t}`;
+const inThread = (T) => T.$("thread").hidden ? "" : T.$("thread").textContent;
+const opened = (T, text) => until(() => inThread(T).includes(text));
+const NO_CHANNEL = "This channel doesn't exist, or you can't open it.", NO_THREAD = "This thread doesn't exist, or you can't open it.";
+const menuOf = (T, m) => { T.d.querySelector(`#messages [data-id="${m}"] .more-btn`).click(); return [...T.$("msg-menu").querySelectorAll("button")]; };
+const clipboard = (T, writeText) => { Object.defineProperty(T.w, "isSecureContext", { configurable: true, value: true }); T.navigator.clipboard = writeText && { writeText }; T.d.execCommand = () => false; };
+
+{
+  const T = tab(threaded(), { session: ANN, at: "app/?lang=en" + to(GENERAL) }); await T.at("a question");
+  const wrote = []; clipboard(T, async (x) => { wrote.push(x); });
+  const link = `http://localhost:3000/app/${at(GENERAL, ROOT)}`;
+  T.w.history.replaceState(null, "", `?lang=en${to(GENERAL)}&told`);
+  menuOf(T, ROOT).find((b) => b.textContent === "Copy link").click(); await wait();
+  check("a message without replies: its menu copies the link to its thread, with no query and no &told", wrote.length === 1 && wrote[0] === link && /copied/i.test(T.says()) && !T.$("ask").open, `${wrote} ${T.says()}`);
+  menuOf(T, ROOT).find((b) => b.textContent === "Open a thread").click(); await opened(T, "a question");
+  T.$("toast").hidden = true; T.$("thread-copy").click(); await wait();
+  check("and so does the button above the thread", wrote.length === 2 && wrote[1] === link && /copied/i.test(T.says()), `${wrote} ${T.says()}`);
+
+  for (const [how, write] of [["there is no clipboard", null], ["the clipboard refuses", async () => { throw new Error("denied"); }]]) {
+    clipboard(T, write); T.$("thread-copy").click(); await wait();
+    const box = T.$("ask").querySelector("input");
+    check(`${how}: the link is shown, read-only and marked`, T.$("ask").open && box?.value === link && box.readOnly && box.selectionStart === 0 && box.selectionEnd === link.length, `${T.$("ask").open} ${box?.value} ${box?.selectionStart}-${box?.selectionEnd}`);
+    const got = []; clipboard(T, async (x) => { got.push(x); });
+    T.$("ask-yes").click(); await wait();
+    check(`${how}: Try again that works copies it and closes`, got[0] === link && !T.$("ask").open && /copied/i.test(T.says()), `${got} ${T.$("ask").open} ${T.says()}`);
+    clipboard(T, write); T.$("thread-copy").click(); await wait(); T.$("ask-no").click(); await wait();
+    check(`${how}: Close closes it, for good`, !T.$("ask").open, T.$("ask").open);
+  }
+  clipboard(T, null); T.$("thread-copy").click(); await wait(); T.$("ask-yes").click(); await wait(200);
+  check("Try again that fails as well: the link is still shown", T.$("ask").open && T.$("ask").querySelector("input")?.value === link, `${T.$("ask").open} ${T.says()}`);
+  T.$("ask-no").click(); await wait();
+  clipboard(T, null); T.d.execCommand = () => true; T.$("thread-copy").click(); await wait();
+  check("the old way of copying works: nothing is shown", !T.$("ask").open && /copied/i.test(T.says()), T.says());
+}
+{
+  const T = tab(threaded(), { session: ANN, at: to(SEALED) }); await until(() => !T.$("app").hidden && T.d.querySelector(`#messages [data-id="${id(8)}"] .more-btn`));
+  const items = menuOf(T, id(8)).map((b) => b.textContent);
+  check("a 🔒 channel: no link in the menu, and no thread with a button above it", items.length && !items.includes("Copy link") && T.$("thread").hidden, items);
+}
+
+// Signing in, with the link to a thread.
+{
+  const T = tab(threaded(), { at: at(PLANS, PLAN) }); await wait();
+  check("signed out: the thread is kept with the channel", T.hash() === "" && JSON.parse(T.kept()).thread === PLAN, T.kept());
+  const mail = tab(threaded(), { at: "?mail=en#token_hash=abc", local: { "botdle.link": T.kept() } }); await wait();
+  mail.$("login-link").dispatchEvent(new mail.w.Event("submit", { cancelable: true }));
+  check("the button in the mail, in another tab: the thread opens", await opened(mail, "a plan question") && mail.hash() === at(PLANS, PLAN), mail.info());
+  T.w.localStorage.removeItem("botdle.link"); T.auth("SIGNED_IN", ANN);
+  check("the code: the thread opens", await opened(T, "a plan question") && T.hash() === at(PLANS, PLAN), T.info());
+}
+{
+  const T = tab(threaded()); await wait();
+  T.w.location.hash = at(TALK, ASKED); await wait();
+  check("a link to a thread, followed on the sign-in page, is kept", T.hash() === "" && JSON.parse(T.kept() ?? "{}").thread === ASKED, T.kept());
+  T.auth("SIGNED_IN", ANN);
+  check("and after signing in its workspace and thread open", await opened(T, "asked in talk") && T.$("ws-name").textContent === "The club" && T.hash() === at(TALK, ASKED), T.info());
+}
+{
+  globalThis.PublicKeyCredential = class {};
+  const T = tab(threaded()); T.hub["https://x.supabase.co/auth/v1/settings"] = () => ({ passkeys_enabled: true });
+  T.w.location.hash = at(PLANS, PLAN);
+  await until(() => !T.$("login-passkey").hidden);
+  T.$("login-passkey").click();
+  check("a passkey: the thread opens", await opened(T, "a plan question") && T.hash() === at(PLANS, PLAN), T.info());
+  delete globalThis.PublicKeyCredential;
+}
+{
+  const T = tab(threaded(), { session: ANN, at: at(TALK, ASKED), local: { "botdle.workspace.u-ann": "wa" } });
+  check("the page opened with a thread of another workspace: there it is", await opened(T, "asked in talk") && T.$("ws-name").textContent === "The club" && T.hash() === at(TALK, ASKED), T.info());
+}
+
+// Nothing but a channel and a thread of this site.
+const stayed = (T) => T.w.location.origin + T.w.location.pathname === "http://localhost:3000/" && !T.left.length && T.pages === 1 && !T.values.some((v) => /evil|javascript/i.test(String(v)));
+for (const bad of ["#c=https://evil.example/", "#c=javascript:alert(1)", "#c=//evil.example", `${to(PLANS)}&t=https://evil.example/`, `${to(PLANS)}&t=javascript:alert(1)`]) {
+  const T = tab(threaded(), { session: ANN, at: bad }); await until(() => !T.$("app").hidden && CUT.test(T.says())); await wait();
+  const out = tab(threaded(), { at: bad }); await wait(); out.auth("SIGNED_IN", ANN); await until(() => !out.$("app").hidden); await wait();
+  check(`${bad}: it stays here and asks about no such id, signed in or not yet`, stayed(T) && stayed(out), `${T.info()} ${T.left} ${out.info()}`);
+}
+for (const kept of [{ id: "https://evil.example/" }, { id: "javascript:alert(1)", thread: ROOT }, { id: PLANS, url: "https://evil.example/" }, { id: PLANS, thread: "javascript:alert(1)" }]) {
+  const T = tab(threaded(), { session: ANN, local: { "botdle.link": JSON.stringify({ ...kept, until: Date.now() + 60000 }) } });
+  await until(() => !T.$("app").hidden && T.$("messages").textContent.includes("in ")); await wait();
+  check(`a kept link someone changed (${JSON.stringify(kept)}): it stays here`, stayed(T), `${T.info()} ${T.left}`);
+}
+
+// What can't be seen.
+for (const [what, t] of [["a thread that isn't there", id(9)], ["a thread of another channel", PLAN], ["a reply", ANSWER]]) {
+  const T = tab(threaded(), { session: ANN, at: at(GENERAL, t) }); await T.at("in general");
+  const closed = () => T.says() === NO_THREAD && T.$("thread").hidden && T.hash() === to(GENERAL) && T.$("messages").textContent.includes("a question");
+  check(`${what}, the page opened with it: one sentence, the thread is closed, the channel stays and &t= goes`, await until(closed), T.info());
+  T.$("toast").hidden = true; T.w.location.hash = at(GENERAL, t);
+  check(`${what}, followed in the open channel: the same`, await until(closed), `${T.$("thread").hidden} ${T.info()}`);
+}
+for (const c of [NOWHERE, HOME]) {
+  const T = tab(threaded(), { session: ANN, at: at(c, ROOT) }); await T.at("in general");
+  const first = T.says(); T.$("toast").hidden = true; T.w.location.hash = at(c, ROOT); await until(() => T.says());
+  check(`${c === HOME ? "a channel they may not read" : "a channel that isn't there"}, with a thread: the same words for both`, first === NO_CHANNEL && T.says() === NO_CHANNEL && T.$("thread").hidden && !T.hash().includes("&t="), `${first} ${T.info()}`);
+}
+{
+  const B = threaded(), T = tab(B, { session: ANN, at: to(GENERAL) }); await T.at("a question");
+  B.messages = B.messages.filter((m) => m.id !== ROOT && m.id !== ANSWER);
+  T.w.location.hash = at(GENERAL, ROOT);
+  check("deleted while it still shows in the channel: closed, with the same sentence", await until(() => T.says() === NO_THREAD && T.$("thread").hidden && T.hash() === to(GENERAL)), T.info()); // the address follows a moment later, with a step back
+}
+{
+  const B = threaded(), T = tab(B, { session: ANN, at: at(GENERAL, ROOT) }); await opened(T, "its answer");
+  const box = () => T.$("thread").querySelector('[data-part="body"]');
+  box().value = "words to keep"; box().dispatchEvent(new T.w.Event("input", { bubbles: true }));
+  T.$("thread-close").click(); await wait();
+  B.messages = B.messages.filter((m) => m.id !== ROOT && m.id !== ANSWER);
+  T.w.location.hash = at(GENERAL, ROOT); await wait(200);
+  check("words wait in the box of a thread that is gone: it stays open, to copy them out", !T.$("thread").hidden && box().value === "words to keep" && T.says() !== NO_THREAD, T.info());
+}
+{
+  const B = threaded(), T = tab(B, { session: ANN, at: to(GENERAL) }); await T.at("a question");
+  B.messages = B.messages.filter((m) => m.id !== ROOT && m.id !== ANSWER);
+  menuOf(T, ROOT).find((b) => b.textContent === "Open a thread").click(); await wait(200);
+  check("a thread they open themselves, whose message is gone: it stays open and says so", !T.$("thread").hidden && /deleted/.test(inThread(T)) && T.says() !== NO_THREAD, T.info());
+  check("with no button for a link that would open nothing", T.$("thread-copy").hidden);
+  menuOf(T, `x-${GENERAL}`).find((b) => b.textContent === "Open a thread").click(); await wait(200);
+  check("another thread has the button", inThread(T).includes("in general") && !T.$("thread").hidden && !T.$("thread-copy").hidden, inThread(T));
+}
+{
+  const T = tab(threaded(), { session: ANN, at: at(SEALED, id(8)) });
+  check("a 🔒 channel with a thread: the channel opens, and it says why there is no thread", await until(() => !T.$("app").hidden && T.says() === NO_THREAD) && T.$("channel-title").textContent.includes("sealed") && T.$("thread").hidden && T.hash() === to(SEALED), T.info());
+  T.$("toast").hidden = true; T.w.location.hash = at(SEALED, id(8));
+  check("and the same for one followed while that channel is open", await until(() => T.says() === NO_THREAD && T.hash() === to(SEALED)) && T.$("thread").hidden, T.info());
+}
+// Where the keyboard goes then: it was in the thread, which is no longer there.
+for (const [what, c, phone, place] of [["", GENERAL, false, "body"], [" on a phone, where the box would bring up its keyboard", GENERAL, true, "channel-gear"], [" in an archived channel, which has no box", OLD, false, "channel-gear"]]) {
+  if (phone) globalThis.matchMedia = (q) => ({ matches: q === "(hover: none)", addEventListener() {} });
+  const T = tab(threaded(), { session: ANN, at: to(c) }), on = () => T.d.activeElement?.id; await T.at(c === OLD ? "in old" : "a question");
+  let had = 0; T.$("thread").addEventListener("focusin", () => { had++; });
+  T.w.location.hash = at(c, id(9));
+  check(`a thread that isn't there closes: the keyboard is back in the channel${what}`, await until(() => T.says() === NO_THREAD) && had === 1 && on() === place, `${had} ${on()} ${T.info()}`);
+  delete globalThis.matchMedia;
+}
+{
+  const T = tab(threaded(), { session: ANN, at: to(GENERAL) }); await T.at("a question");
+  let open = false; T.$("thread").addEventListener("focusin", () => queueMicrotask(() => { open = !T.$("thread").hidden; T.$("menu").focus(); }), { once: true });
+  T.w.location.hash = at(GENERAL, id(9));
+  check("a thread that isn't there closes: the keyboard stays where they put it meanwhile", await until(() => T.says() === NO_THREAD) && open && T.d.activeElement?.id === "menu", `${open} ${T.d.activeElement?.id} ${T.info()}`);
+}
+
+// Not a whole link: said once.
+const once = async (T) => { T.$("toast").hidden = true; T.w.location.hash = "#something"; T.pick(GENERAL); await wait(); return !CUT.test(T.says()); };
+{
+  const T = tab(threaded(), { session: ANN, at: `${to(PLANS)}&t=abc` });
+  check("the thread's id is cut, on loading: the channel opens and it says so", await T.at("in plans") && await until(() => CUT.test(T.says())) && T.$("thread").hidden && T.hash() === to(PLANS), T.info());
+  check("once", await once(T), T.says());
+  T.w.location.hash = `${to(PLANS)}&t=${PLAN.slice(0, 30)}`;
+  check("the same in the open page", await T.at("in plans") && CUT.test(T.says()) && T.$("thread").hidden && T.hash() === to(PLANS), T.info());
+  check("once there, too", await once(T), T.says());
+}
+for (const [what, hash, followed] of [["no channel's id", "#c=abc", false], ["a cut thread id", `${to(PLANS)}&t=abc`, false], ["no channel's id, followed there", "#c=abc", true], ["a cut thread id, followed there", `${to(PLANS)}&t=abc`, true]]) {
+  const T = tab(threaded(), followed ? {} : { at: hash }); await wait();
+  if (followed) { T.w.location.hash = hash; await wait(); }
+  const said = CUT.test(T.says()); T.$("toast").hidden = true;
+  T.auth("SIGNED_IN", ANN); await T.at(hash.includes(PLANS) ? "in plans" : "in general"); await wait();
+  check(`on the sign-in page, ${what}: said there, and not again after signing in`, said && !CUT.test(T.says()) && !T.$("messages").hidden && (!hash.includes(PLANS) || T.hash() === to(PLANS)), `${said} ${T.info()}`);
+}
+for (const c of [NOWHERE, HOME]) {
+  const what = c === HOME ? "a channel they may not read" : "a channel that isn't there", hash = `${to(c)}&t=abc`;
+  const heard = (T) => { const all = []; new T.w.MutationObserver(() => { if (T.says() && all.at(-1) !== T.says()) all.push(T.says()); }).observe(T.$("toast"), { childList: true, subtree: true, characterData: true, attributes: true }); return all; };
+  const only = (T, all) => all.length > 0 && all.every((x) => CUT.test(x)) && CUT.test(T.says()) && T.hash() === to(GENERAL) && T.$("thread").hidden;
+  const T = tab(threaded(), { session: ANN, at: hash }), first = heard(T); await T.at("in general"); await wait(200);
+  check(`${what}, and a cut thread id, on loading: only that the link is not whole`, only(T, first), `${first} ${T.info()}`);
+  T.$("toast").hidden = true; await wait(); const then = heard(T), asked = T.asked.length;
+  T.w.location.hash = hash; await until(() => T.asked.length > asked); await wait(200);
+  check(`${what}, and a cut thread id, in the open page: the same`, only(T, then), `${then} ${T.info()}`);
+  const out = tab(threaded(), { at: hash }); await wait(); out.$("toast").hidden = true; await wait(); const later = heard(out);
+  out.auth("SIGNED_IN", ANN); await out.at("in general"); await wait(200);
+  check(`${what}, and a cut thread id, kept while signing in: the same`, only(out, later), `${later} ${out.info()}`);
+}
+{
+  const T = tab(threaded(), { session: ANN, at: `#t=${ROOT}` });
+  check("a thread without its channel, on loading: the usual one opens, and it says that the link is not whole", await T.at("in general") && await until(() => CUT.test(T.says())) && T.$("thread").hidden && T.hash() === to(GENERAL), T.info());
+  check("once", await once(T), T.says());
+  T.w.location.hash = `#t=${ROOT}`; await wait(200);
+  check("the same in the open page: they stay, and so does the address", CUT.test(T.says()) && T.$("thread").hidden && T.hash() === to(GENERAL), T.info());
+  const out = tab(threaded(), { at: `#t=${ROOT}` }); await wait();
+  check("and on the sign-in page", CUT.test(out.says()) && !out.kept(), out.info());
+}
+{
+  const T = tab(threaded(), { session: ANN, at: `${to(NOWHERE)}&t=abc` });
+  let go; T.slow = new Promise((r) => { go = r; });
+  const loading = await until(() => T.asked.length) && T.$("app").hidden;
+  T.w.location.hash = at(GENERAL, ROOT); await wait(); T.slow = null; go();
+  check("a whole link comes while one that is not is still loading: that one opens, without a word about the first", await opened(T, "its answer") && loading && !CUT.test(T.says()) && T.hash() === at(GENERAL, ROOT), `${loading} ${T.info()}`);
+}
+
+// A read that fails is not "can't be seen".
+{
+  const T = tab(threaded(), { session: ANN, at: to(GENERAL), local: { "botdle.workspace.u-ann": "wa" } }); await T.at("in general");
+  T.down = true; T.w.location.hash = at(TALK, ASKED);
+  const again = () => [...T.$("toast").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+  check("the channel of a thread can't be looked up: it says that, with Try again", await until(again) && /Couldn't load/.test(T.says()) && !T.says().includes(NO_CHANNEL), T.says());
+  T.down = false; again().click();
+  check("which opens the thread the link was to", await opened(T, "asked in talk") && T.hash() === at(TALK, ASKED), T.info());
+}
+{
+  const T = tab(threaded(), { session: ANN, at: to(GENERAL) }); await T.at("in general");
+  T.down = true; T.w.location.hash = `${to(NOWHERE)}&t=abc`;
+  const again = () => [...T.$("toast").querySelectorAll("button")].find((b) => b.textContent === "Try again");
+  const asks = await until(again); T.down = false; again()?.click();
+  check("the same for a link that is not whole: after Try again it says that", await until(() => T.says() && !again()) && asks && CUT.test(T.says()), `${asks} ${T.says()}`);
+}
+for (const gone of [false, true]) {
+  const B = threaded(), T = tab(B, { session: ANN });
+  T.fail = (t, by) => t === "messages" && by.id === ROOT;
+  await T.at("in general"); T.w.location.hash = at(GENERAL, ROOT);
+  const again = () => T.$("thread").querySelector('[data-part="messages"] button.primary');
+  const waits = await until(again) && !T.$("thread").hidden && T.says() !== NO_THREAD && T.hash() === at(GENERAL, ROOT);
+  if (gone) B.messages = B.messages.filter((m) => m.id !== ROOT && m.id !== ANSWER);
+  T.fail = null; again().click(); await wait(200);
+  if (gone) check("the thread can't be read, and is gone by Try again: closed, and it says so", waits && T.$("thread").hidden && T.says() === NO_THREAD && T.hash() === to(GENERAL), `${waits} ${T.info()}`);
+  else check("the thread can't be read: the panel offers Try again, and then it shows", waits && inThread(T).includes("its answer") && !again(), `${waits} ${T.info()}`);
 }
 
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);

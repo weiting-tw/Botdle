@@ -63,6 +63,8 @@ export const BREAKS = {
   "locked-keys-stay": ["locked", "secret.js", 'try { await Vault.leave(user); } catch (e) { app.toast(', "try { await 0; } catch (e) { app.toast("],
   "login-lost": ["update", "app.js", "const hadLogin = hasLogin();", 'for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token$/.test(k)) localStorage.removeItem(k); const hadLogin = hasLogin();'],
   "out-not-told": ["update", "app.js", 'await sb.auth.admin.signOut(data.session.access_token, "local")', "{}"],
+  "link-without-thread": ["threads", "app.js", "#c=${channel}&t=${thread}`;", "#c=${channel}`;"],
+  "kept-link-without-thread": ["threads", "app.js", "localStorage.setItem(LINK, JSON.stringify(linked))", "localStorage.setItem(LINK, JSON.stringify({ ...linked, thread: null }))"],
   "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
 };
 
