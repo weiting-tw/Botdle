@@ -262,7 +262,7 @@
 
 **限制：**
 
-- 他是某個 🔒 頻道唯一的管理者時，指令會拒絕，並列出頻道。要先交給別人或刪掉頻道（`M/20270101140000_e2e_account_deletion.sql`；`docs/account-deletion.md` 第 5 節）
+- 他是某個 🔒 頻道唯一的管理者時，指令會拒絕，並列出頻道。要先交給別人或刪掉頻道（`M/20270102000000_e2e_account_deletion.sql`；`docs/account-deletion.md` 第 5 節）
 - 刪除後，伺服器馬上不再給他 🔒 頻道的內容。剩下的管理者換鑰匙後，新訊息他在加密上也讀不到；在那之前，新訊息還是用他有的鑰匙加密（`docs/account-deletion.md` 第 5 節）
 - 刪到一半可以取消，但已經刪掉的不會回來（`docs/account-deletion.md`「取消」）
 - 已經交給 bot 和 AI 服務的內容刪不到；備份裡的副本要等備份到期（`docs/account-deletion.md` 第 4 節）

@@ -94,7 +94,8 @@ project's migration history.
 | `20261230110000_thread_notifications` | A message in a thread also notifies who wrote the message it hangs from and everyone who wrote in the thread. `push_seen` has a new `p_thread_root_id` and counts as seen only what was looked at, the thread or the channel. `search_messages` and `waiting_on_me` have a new last column, `thread_root_id`. Nobody is told of anything else until something writes `thread_root_id`; old calls go on. Needs `20261230100000_threads`. Changes no data. Stops when one of the five functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before or after the functions and the page. How to go back is at its top |
 | `20270101100000_bots_ask_for_channels` | A bot can ask for a new channel, and a person decides: `hub_create_channel` makes an approval request that says what will be made (`approvals.action`, `action_args`), and `hub_decide_approval` makes the channel in the same transaction as the decision (`private.channel_make`, `approvals.made_channel_id`). `create_channels` in `bot_permission_blocks` says how far a bot may go: `mode` `off` or `allow`, no row: ask; `hub_set_bot_permission` takes `p_mode`. `hub_bot_channels` tells the bot. What signed-in people and AI assistants may insert into `channels` stays as it was. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and publishing the web page |
 | `20270101130000_workspaces_by_plan` | How many workspaces of their own a person can have goes by their plan: `private.plans.workspaces_owned` (free 1, pro 5, null = `max_owned`), only while limits are on, and never more than `private.workspace_settings.max_owned`. Off, as now, it is `max_owned` for everyone. Who has more keeps them all and only gets no further one. `my_workspaces.max_owned` is the person's own number, and the plans in `hub_plan_status` have `workspaces`. Changes no data but that column. Needs `20261227075000_task_limit`. Stops when one of the three functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at before and after, and how to go back, is at its end. See "Plans and invite codes" |
-| `20270101140000_e2e_account_deletion` | An account with 🔒 keys can be deleted: `hub_delete_account` refuses it only while it is the last that can manage a 🔒 channel outside its own workspaces (`e2e_sole_manager`, with the channels in the detail), and waits for rosters that are on their way. `hub_delete_account_look` also gives `e2e_channels` (in the way) and `e2e_rekey` (whose key has to be changed afterwards). `e2e_outdated` answers `left` also for an account that is gone, and for a bot's computer that was disconnected. Nobody opens a 🔒 channel while their account is being deleted. Changes no data. Apply it before publishing the web page that hands a channel over, and delete no account with 🔒 keys before that page is published; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and deleting an account" |
+| `20270101140000_poll_interval_by_plan` | From which gap between two polls a bot takes less of a connection unit goes by its owner's plan: `private.plans.polling_min_seconds` (free 300, pro 60), which takes the place of the one in `private.plan_settings`. Such a bot takes 0.5 (was 0.25). A tenth too early is let through (`private.poll_gap`). Seats keep the interval they were judged by (`connection_seats.poll_seconds`), so another plan counts at once. Limits stay off. Replaces `private.account_term`, `bots_with_units` (both with a new signature), `left_out`, `live_seats`, `connectors_take_seat` and `hub_plan_status`. Changes only settings. Needs `20270101130000_workspaces_by_plan`. Stops when one of them is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at, and how to go back, is at its end |
+| `20270102000000_e2e_account_deletion` | An account with 🔒 keys can be deleted: `hub_delete_account` refuses it only while it is the last that can manage a 🔒 channel outside its own workspaces (`e2e_sole_manager`, with the channels in the detail), and waits for rosters that are on their way. `hub_delete_account_look` also gives `e2e_channels` (in the way) and `e2e_rekey` (whose key has to be changed afterwards). `e2e_outdated` answers `left` also for an account that is gone, and for a bot's computer that was disconnected. Nobody opens a 🔒 channel while their account is being deleted. Changes no data. Apply it before publishing the web page that hands a channel over, and delete no account with 🔒 keys before that page is published; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and deleting an account" |
 
 ## Signing out at once
 
@@ -844,7 +845,7 @@ Until that last step everybody who is left reads and writes as before, with the 
 signed rosters and the headers of messages keep the account's id and public keys: changed, they would no
 longer verify.
 
-**Order:** apply `20270101140000_e2e_account_deletion`, then publish the web page that can hand a channel over,
+**Order:** apply `20270102000000_e2e_account_deletion`, then publish the web page that can hand a channel over,
 and only **then** delete the first account that has 🔒 keys. No function needs a deploy.
 
 Look **before** applying it (reads only). It has to give `t`, `t`, `t`:
@@ -968,7 +969,7 @@ $q$, $q$$q$)
 end;
 $do$;
 drop function private.e2e_sole_manager(uuid), private.e2e_managers(uuid);
-delete from supabase_migrations.schema_migrations where version = '20270101140000';
+delete from supabase_migrations.schema_migrations where version = '20270102000000';
 commit;
 ```
 
@@ -1271,7 +1272,9 @@ update private.plans set own_icon = true where id = 'pro';
 -- which plans have 🔒 channels, to open and to be let into ("🔒 channels and plans"). Counts also while enforce is false
 update private.plans set e2e_channels = true where id = 'pro';
 -- limits that are the same for everyone
-update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60, polling_units = 0.25, polling_min_seconds = 60;
+update private.plan_settings set human_messages_per_minute = 30, bot_messages_per_hour = 60, polling_units = 0.5;
+-- how far apart, in seconds, a bot's polls have to be to take polling_units instead of realtime_units; a tenth less is let through
+update private.plans set polling_min_seconds = 300 where id = 'free';
 -- put someone on a plan (expires_at null = no end); without a row they are on default_plan
 insert into private.account_plans (user_id, plan_id, expires_at) values ('<user uuid>', 'pro', null)
   on conflict (user_id) do update set plan_id = excluded.plan_id, expires_at = excluded.expires_at, source = 'manual', leaving = false, updated_at = now();
@@ -1356,6 +1359,11 @@ Two things that may happen with `tasks_at_once`, both rare:
 
 Prices are only stored: nothing charges anyone. `private.plan_block(agent)` says why
 a bot is stopped, and `agents.plan_pause` (every minute) shows it to the page.
+
+A bot that polls more often than its plan's `polling_min_seconds` is not refused: it takes
+`realtime_units`. In the days after a plan ended its interval goes on with its units
+(`private.poll_seconds`); which bots to keep is worked out with the next plan's interval, so on a
+smaller plan a bot can take more than it does now.
 
 ## Sign-in mail
 
@@ -1478,6 +1486,7 @@ python3 supabase/tests/channel_archive_race.py      # the last two channels at o
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_archive.py     # the owner routes, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_interval.sql               # rolled back; from which interval a bot takes half a unit, by plan, and what a change of plan does
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_friends.sql              # rolled back; accounts that a code opens, and that nothing else does
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
@@ -1610,7 +1619,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_e2e_account_deletion.py  # scripts/delete-account.py on accounts with 🔒 keys, with the real Auth: what the operator is shown, and what the person's own token still reads. Set PSQL and MAILPIT_URL to change the connection
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
-deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
+deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range, and what the api and mcp functions both do with their key, tokens and files; no stack needed
 ```
 
 `tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it

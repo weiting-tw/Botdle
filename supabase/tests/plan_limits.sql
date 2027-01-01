@@ -110,7 +110,8 @@ begin
   -- 0. Defaults --------------------------------------------------------------
   checks := checks + 1;
   if exists (select 1 from private.plan_settings where enforce or human_messages_per_minute <> 30 or bot_messages_per_hour <> 60
-               or realtime_units <> 1 or polling_units <> 0.25 or polling_min_seconds <> 60 or default_plan <> 'free')
+               or realtime_units <> 1 or polling_units <> 0.5 or default_plan <> 'free')
+     or (select string_agg(id || ' ' || polling_min_seconds, ', ' order by id) from private.plans) <> 'free 300, pro 60'
      or (select array_agg(concat_ws(' ', id, currency, price_month, coalesce(price_year::text, '-'), coalesce(intro_price_month::text, '-'), coalesce(intro_until::text, '-'), connection_units, bot_messages_per_month) order by id) from private.plans)
         is distinct from array['free USD 0.00 - - - 3.00 3000', 'pro USD 5.00 - 3.00 - 10.00 30000'] then
     failures := failures || 'the draft numbers, and switched off'::text; end if;
@@ -327,7 +328,9 @@ begin
   m2 := pg_temp.say(gen, u, '@x in hand');
   perform public.hub_poll(x.tok, 0, 20, true);
   delete from private.connection_seats;
-  update private.plans set connection_units = 3 where id = 'free';
+  -- Round numbers for the sums below; those of the plans are in poll_interval.sql.
+  update private.plan_settings set polling_units = 0.25;
+  update private.plans set connection_units = 3, polling_min_seconds = 60 where id = 'free';
   d := pg_temp.bot(u, gen, 'd');
   set local session_replication_role = replica;
   update public.connectors set last_poll_at = null, last_heartbeat_at = null, observed_poll_interval_seconds = null where workspace_id = ws;
@@ -338,9 +341,9 @@ begin
   got := pg_temp.twice(b.tok, b.conn, '60 s');
   checks := checks + 1;
   if got <> 'ok' or pg_temp.units(u) <> 1.25 then failures := failures || format('every 60 s is 0.25 (%s, %s)', got, pg_temp.units(u)); end if;
-  got := pg_temp.twice(b.tok, b.conn, '59 s');
+  got := pg_temp.twice(b.tok, b.conn, '53 s');
   checks := checks + 1;
-  if got <> 'ok' or pg_temp.units(u) <> 2 then failures := failures || format('every 59 s is 1 (%s, %s)', got, pg_temp.units(u)); end if;
+  if got <> 'ok' or pg_temp.units(u) <> 2 then failures := failures || format('every 53 s is 1 (%s, %s)', got, pg_temp.units(u)); end if;
   got := pg_temp.twice(c.tok, c.conn, '25 s');
   checks := checks + 1;
   if got <> 'ok' or pg_temp.units(u) <> 3 then failures := failures || format('three always-on bots fit (%s, %s)', got, pg_temp.units(u)); end if;
