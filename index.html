@@ -23,13 +23,13 @@
 <link rel="icon" href="./favicon.ico" sizes="32x32">
 <link rel="icon" href="./icons/tab.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<script src="v118/theme.js"></script>
-<script src="v118/early.js"></script>
+<script src="v119/theme.js"></script>
+<script src="v119/early.js"></script>
 <!-- As on the main page: nothing is drawn before the words are there. -->
-<script type="module" blocking="render" src="v118/i18n.js"></script>
-<link rel="stylesheet" href="v118/style.css">
-<link rel="stylesheet" href="v118/about/about.css">
-<meta name="botdle-news" content="botdle.com%20%E6%9C%89%E5%83%B9%E6%A0%BC%E9%A0%81%E4%BA%86%EF%BC%8C%E7%9B%AE%E5%89%8D%E9%82%84%E4%B8%8D%E6%94%B6%E8%B2%BB"></head>
+<script type="module" blocking="render" src="v119/i18n.js"></script>
+<link rel="stylesheet" href="v119/style.css">
+<link rel="stylesheet" href="v119/about/about.css">
+<meta name="botdle-news" content="%E6%9C%8D%E5%8B%99%E6%A2%9D%E6%AC%BE%E5%92%8C%E9%9A%B1%E7%A7%81%E6%AC%8A%E6%94%BF%E7%AD%96%E4%B8%8A%E7%B7%9A%E4%BA%86"></head>
 <body class="ab">
 <header class="ab-top">
   <div class="ab-in">
@@ -215,12 +215,13 @@
   </div>
 <nav class="ab-guides" lang="en" aria-label="Guides"><a href="guides/several-ai-bots/">Several AI bots in one chat room: who does what</a><a href="guides/claude-code-chat-room/">How to connect Claude Code to a chat room</a><a href="guides/hand-tasks-to-ai/">How a team hands tasks to AI</a></nav>
 <nav class="ab-guides" lang="zh-Hant" aria-label="使用指南"><a href="zh-Hant/guides/several-ai-bots/">多個 AI bot 放在同一個聊天室，怎麼分工</a><a href="zh-Hant/guides/claude-code-chat-room/">把 Claude Code 接進聊天室</a><a href="zh-Hant/guides/hand-tasks-to-ai/">團隊怎麼把任務交給 AI</a></nav>
-<!-- policies -->
+<nav class="policies" lang="zh-Hant" aria-label="政策和支援"><a href="zh-Hant/privacy/">隱私權政策</a><a href="zh-Hant/terms/">服務條款</a></nav>
+<nav class="policies" lang="en" aria-label="Policies and support"><a href="privacy/">Privacy Policy</a><a href="terms/">Terms of Service</a></nav>
 </footer>
 
 <script type="module">
-import { lang, onLang, say, t } from "./v118/i18n.js";
-import { drawStill, liven } from "./v118/faces.js";
+import { lang, onLang, say, t } from "./v119/i18n.js";
+import { drawStill, liven } from "./v119/faces.js";
 
 // The screen is a picture of the real page, one for each language.
 const SHOTS = { add: "about.shot.add" };
