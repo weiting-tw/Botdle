@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v118/theme.js">
-<link rel="preload" as="script" href="v118/early.js">
-<link rel="modulepreload" href="v118/config.js">
-<link rel="preload" as="style" href="v118/style.css">
-<link rel="preload" as="script" href="v118/boot.js">
-<link rel="modulepreload" href="v118/i18n.js">
-<link rel="modulepreload" href="v118/locales/zh-Hant.js">
-<link rel="modulepreload" href="v118/locales/en.js">
-<link rel="modulepreload" href="v118/phone.js">
-<link rel="modulepreload" href="v118/sound.js">
-<link rel="modulepreload" href="v118/faces.js">
-<link rel="modulepreload" href="v118/supabase.js">
-<link rel="preload" as="script" href="v118/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v118/app.js?v=118">
-<script src="v118/theme.js"></script>
+<link rel="preload" as="script" href="v119/theme.js">
+<link rel="preload" as="script" href="v119/early.js">
+<link rel="modulepreload" href="v119/config.js">
+<link rel="preload" as="style" href="v119/style.css">
+<link rel="preload" as="script" href="v119/boot.js">
+<link rel="modulepreload" href="v119/i18n.js">
+<link rel="modulepreload" href="v119/locales/zh-Hant.js">
+<link rel="modulepreload" href="v119/locales/en.js">
+<link rel="modulepreload" href="v119/phone.js">
+<link rel="modulepreload" href="v119/sound.js">
+<link rel="modulepreload" href="v119/faces.js">
+<link rel="modulepreload" href="v119/supabase.js">
+<link rel="preload" as="script" href="v119/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v119/app.js?v=119">
+<script src="v119/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v118/early.js"></script>
-<link rel="stylesheet" href="v118/style.css">
-<meta name="botdle-news" content="botdle.com%20%E6%9C%89%E5%83%B9%E6%A0%BC%E9%A0%81%E4%BA%86%EF%BC%8C%E7%9B%AE%E5%89%8D%E9%82%84%E4%B8%8D%E6%94%B6%E8%B2%BB"></head>
+<script src="v119/early.js"></script>
+<link rel="stylesheet" href="v119/style.css">
+<meta name="botdle-news" content="%E6%9C%8D%E5%8B%99%E6%A2%9D%E6%AC%BE%E5%92%8C%E9%9A%B1%E7%A7%81%E6%AC%8A%E6%94%BF%E7%AD%96%E4%B8%8A%E7%B7%9A%E4%BA%86"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v118/boot.js"></script>
+<script src="v119/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -97,7 +97,7 @@
     <div id="login-check" class="human-check shut"><p role="status"></p><div></div><button type="button" hidden data-i18n="human.retry"></button></div>
     <a id="login-about" href="about/" data-i18n="login.about"></a>
     <button type="button" class="install" hidden><span class="i i-home" aria-hidden="true"></span><span data-i18n="install.open"></span></button>
-    <!-- policies -->
+    <nav class="policies" lang="zh-Hant" aria-label="政策和支援"><a href="https://botdle.com/zh-Hant/privacy/">隱私權政策</a><a href="https://botdle.com/zh-Hant/terms/">服務條款</a></nav><nav class="policies" lang="en" aria-label="Policies and support"><a href="https://botdle.com/privacy/">Privacy Policy</a><a href="https://botdle.com/terms/">Terms of Service</a></nav>
   </div>
 </section>
 
@@ -500,7 +500,7 @@
       <section id="set-help" hidden>
         <div class="set-row"><span id="guide-label" data-i18n="guide.open"></span><button type="button" id="guide-open" aria-describedby="guide-label" data-i18n="set.show"></button></div>
         <div class="set-row"><span id="about-label" data-i18n="login.about"></span><a class="btn" href="about/" target="_blank" rel="noopener" aria-describedby="about-label" data-i18n="set.show"></a></div>
-        <!-- policies -->
+        <nav class="policies" lang="zh-Hant" aria-label="政策和支援"><a target="_blank" rel="noopener" href="https://botdle.com/zh-Hant/privacy/">隱私權政策</a><a target="_blank" rel="noopener" href="https://botdle.com/zh-Hant/terms/">服務條款</a></nav><nav class="policies" lang="en" aria-label="Policies and support"><a target="_blank" rel="noopener" href="https://botdle.com/privacy/">Privacy Policy</a><a target="_blank" rel="noopener" href="https://botdle.com/terms/">Terms of Service</a></nav>
         <p class="policies"><a target="_blank" rel="noopener" href="licenses/" data-i18n="licenses.title">第三方授權 · Third-party licenses</a></p>
       </section>
     </div>
@@ -645,11 +645,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v118/i18n.js"></script>
-<script type="module" src="v118/phone.js"></script>
-<script type="module" src="v118/sound.js"></script>
+<script type="module" src="v119/i18n.js"></script>
+<script type="module" src="v119/phone.js"></script>
+<script type="module" src="v119/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v118/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v118/app.js?v=118"></script>
+<script defer src="v119/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v119/app.js?v=119"></script>
 </body>
 </html>
