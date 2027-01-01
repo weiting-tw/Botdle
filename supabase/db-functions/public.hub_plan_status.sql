@@ -33,6 +33,8 @@ begin
   gone := case when auto_from is not null then private.auto_left_out(p_user_id) else coalesce(choice.left_out, '{}') end;
   return jsonb_build_object('enforced', true, 'plan', plan.id,
     'source', term.source, 'expires_at', term.expires_at, 'leaving', term.leaving,
+    -- What the person can start themselves (hub_plan_trial), or null.
+    'trial', case when private.trial_open(p_user_id) then (select jsonb_build_object('plan', i.trial_plan, 'days', i.trial_days) from private.invite_settings i) end,
     -- So many bots that look in now and then take the place of one that is always connected.
     'light_per_bot', floor(s.realtime_units / s.polling_units),
     'choice', jsonb_build_object('plan', fit.plan_id, 'units', fit.units, 'from', fit.starts, 'made', made, 'auto_from', auto_from,

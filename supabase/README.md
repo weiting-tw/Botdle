@@ -96,6 +96,7 @@ project's migration history.
 | `20270101110000_plan_lock_order` | Messages, channels that bots ask for, `plan_sweep` and switching the limits off take bots in the order of their ids. While plan limits are on, the messages of an account's bots go one at a time, and each takes the channel's budget, the account's turn and the bots it needs before anything else (`private.bots_in_turn`, called by `messages_a_bot_in_turn` and `hub_create_channel`); `hub_decide_approval` takes the person's turn before the bots of a new channel. The built-in @echo waits for nothing that is in use, and answers in its next run (`private.hosted_echo_run`). `plan_sweep` clears a pause that is left while the limits are off. What is refused, paused and told stays the same. Changes no data, needs no deploy. Needs `20270101100000_bots_ask_for_channels`. Stops after 0.8 seconds without its lock: run it again, the whole file in one transaction |
 | `20270101130000_workspaces_by_plan` | How many workspaces of their own a person can have goes by their plan: `private.plans.workspaces_owned` (free 1, pro 5, null = `max_owned`), only while limits are on, and never more than `private.workspace_settings.max_owned`. Off, as now, it is `max_owned` for everyone. Who has more keeps them all and only gets no further one. `my_workspaces.max_owned` is the person's own number, and the plans in `hub_plan_status` have `workspaces`. Changes no data but that column. Needs `20261227075000_task_limit`. Stops when one of the three functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at before and after, and how to go back, is at its end. See "Plans and invite codes" |
 | `20270101140000_poll_interval_by_plan` | From which gap between two polls a bot takes less of a connection unit goes by its owner's plan: `private.plans.polling_min_seconds` (free 300, pro 60), which takes the place of the one in `private.plan_settings`. Such a bot takes 0.5 (was 0.25). A tenth too early is let through (`private.poll_gap`). Seats keep the interval they were judged by (`connection_seats.poll_seconds`), so another plan counts at once. Limits stay off. Replaces `private.account_term`, `bots_with_units` (both with a new signature), `left_out`, `live_seats`, `connectors_take_seat` and `hub_plan_status`. Changes only settings. Needs `20270101130000_workspaces_by_plan`. Stops when one of them is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at, and how to go back, is at its end |
+| `20270101150000_pro_trial` | A person on Free can start the trial of the invite codes themselves, once, without a code: `hub_plan_trial`, `private.trial_open`, and `trial` in `hub_plan_status`. Uses `invite_settings.trial_plan` and `trial_days`; a trial is a row in `invite_redemptions`, whose `code_id` can now be null. Nothing to start while limits are off. Also makes the gift 30 days instead of 90 (`plan_settings.gift_days`), and stops when `charging_from` is set or the number is not 90. Needs `20270101140000_poll_interval_by_plan`. Apply it, then deploy `api`, then publish the web page. What to look at, and how to go back, is at its end |
 
 ## Signing out at once
 
@@ -693,10 +694,11 @@ insert into private.e2e_people (user_id) values ('<the account''s id>') on confl
 or be let into one, also while `enforce` is false. It can:
 
 - while it has a row in `private.account_plans` for a plan with `e2e_channels`, put there by hand or
-  by an invite code for a trial, until `expires_at`;
+  by a trial (an invite code, or the button on the list of plans), until `expires_at`;
 - while it has the gift: once `charging_from` is set and that day has come, everyone who signed up
   before that day is on `gift_plan` for `gift_days`. While `charging_from` is null, the default, there
-  is no gift. Who signs up on that day or later gets none. This too does not wait for `enforce`.
+  is no gift. Who never had a trial can start one when it is over; one that the gift begins in is not
+  made longer. Who signs up on that day or later gets none. This too does not wait for `enforce`.
 
 Someone on two plans at once counts as on the one with more connection units: a new plan above
 Pro needs `e2e_channels = true` as well.
@@ -1113,7 +1115,7 @@ update private.plans set price_month = 5, connection_units = 10, bot_messages_pe
 -- From that day: who signed up before it is on gift_plan for gift_days, and the
 -- introductory price lasts intro_months. It charges nobody by itself.
 update private.plan_settings set charging_from = '2027-04-01 00:00+08';
-update private.plan_settings set gift_plan = 'pro', gift_days = 90;
+update private.plan_settings set gift_plan = 'pro', gift_days = 30;
 update private.plans set intro_price_month = 3, intro_months = 6 where id = 'pro';
 -- another end for the introductory price than those months, or no such price; the page then shows price_month
 update private.plans set intro_until = '2027-12-01 00:00+08' where id = 'pro';
@@ -1344,6 +1346,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_channel_archive.py     # the owner routes, api, mcp and the connector
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_limits.sql                 # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/poll_interval.sql               # rolled back; from which interval a bot takes half a unit, by plan, and what a change of plan does
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/pro_trial.sql                   # rolled back; who can start a trial, once, and what is left after it
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_codes.sql                # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/invite_friends.sql              # rolled back; accounts that a code opens, and that nothing else does
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
