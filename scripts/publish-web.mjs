@@ -7,7 +7,7 @@
 // The addresses are in sites.json; <site-url> is one of them, and [site] is old, app or www.
 // licenses.mjs adds the page of third-party licenses, licenses/sbom.json and the links to it, and policies.mjs the
 // policy pages and theirs, once docs/policies/ is filled in. pages.mjs writes the words into the page about Botdle, for
-// search engines, and guides.mjs adds the guides of docs/guides/ there.
+// search engines, guides.mjs adds the guides of docs/guides/ there, and pricing.mjs the prices.
 // At the top of the copy are the index.html pages, the files that are no
 // code and keep their address (icons, install.sh, llms.txt, pictures), and sw.js.
 import { execFileSync } from "child_process";
@@ -90,20 +90,22 @@ function build(src, out, version) {
 }
 
 // The copy for one of the addresses in sites.json, from `web`, which is changed. sites.mjs has what differs.
-// from: the folder with scripts/moved/, docs/guides/ and what makes pages of them.
+// from: the folder with scripts/moved/, docs/guides/, scripts/pricing/ and what makes pages of them.
 async function buildFor(web, out, version, sites, kind, from, added) {
   const { prepare, finish } = await import("./sites.mjs"), forSearch = kind === "www" && sites.www.search ? await import("./pages.mjs") : null;
   prepare(web, sites, kind, added);
-  let guides;
+  const more = [];
   if (forSearch) {
-    const { readGuides, addGuides } = await import("./guides.mjs");
-    guides = readGuides(from);
-    await forSearch.addPages(web, sites, guides);
+    const { readGuides, addGuides } = await import("./guides.mjs"), { readPricing, addPricing } = await import("./pricing.mjs");
+    const guides = readGuides(from), pricing = readPricing(from);
+    more.push(...[guides, pricing].filter(Boolean));
+    await forSearch.addPages(web, sites, more);
     if (guides) await addGuides(web, sites, guides, from);
+    if (pricing) await addPricing(web, sites, pricing, from);
   }
   build(web, out, version);
   finish(out, sites, kind, version, path.join(from, "scripts/moved"), added);
-  forSearch?.addFiles(out, sites, added, guides);
+  forSearch?.addFiles(out, sites, added, more);
 }
 
 // No line-ending setting of this computer may change what is published.
@@ -283,7 +285,7 @@ async function publish(siteUrl, remote) {
       const { FOLDERS, FILES } = await import("./pages.mjs");
       anew.push(...FOLDERS); loose.push(...FILES);
       take("scripts/moved");
-      if (isOnMain("docs/guides")) for (const dir of ["docs/guides", "scripts/guides", "scripts/policies"]) if (!fs.existsSync(path.join(tmp, dir))) take(dir); // the last: they look alike
+      for (const its of ["docs/guides", "scripts/pricing"]) if (isOnMain(its)) for (const dir of [its, "scripts/guides", "scripts/policies"]) if (!fs.existsSync(path.join(tmp, dir))) take(dir); // the last two: they look alike
       await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, tmp, added);
     } else build(path.join(tmp, "web"), built, String(version));
     const files = list(built).filter((f) => !["_headers", "_redirects", "wrangler.jsonc", ".assetsignore", ".nojekyll"].includes(f));

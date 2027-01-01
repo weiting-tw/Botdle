@@ -131,7 +131,7 @@ check("nor when the hub does not know the route yet", !d.getElementById("app").h
   await signIn(on({}));
   check("no trial to start, or a hub that doesn't know it: no button", !line().includes("試用") && !button(), line());
   await signIn(offer);
-  check("the trial: how long, and what comes after", line().includes("免費試用 Pro 14 天") && line().includes("不用綁卡") && button()?.textContent === "開始試用", line());
+  check("the trial: how long, and what comes after", line().includes("免費試用 Pro 14 天") && line().includes("不用綁卡") && line().includes("每個 email 只能試用一次") && button()?.textContent === "開始試用", line());
   trial = on({}, "pro", { source: "trial", expires_at: new Date(Date.now() + 14 * 864e5).toISOString(), trial: null });
   button().click(); button()?.click(); await wait(100);
   check("one press, one request; then the plan, its end and no button", calls.filter(([p]) => p === "/owner/plan/trial").length === 1 && planSheet().includes("目前方案：Pro") && planSheet().includes("會改回 Free") && !button(), planSheet());

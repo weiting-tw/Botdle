@@ -132,7 +132,7 @@ check("a link to a heading of another guide leads there", await tried(ONE, (s) =
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.com" };
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { env, encoding: "utf8", stdio: "pipe" }).trim();
 const bare = path.join(tmp, "remote.git"), clone = path.join(tmp, "clone"), show = (f) => { try { return execFileSync("git", ["-C", bare, "show", `site-www:${f}`], { env, stdio: "pipe" }); } catch { return null; } };
-const online = () => git(bare, "ls-tree", "-r", "--name-only", "site-www", "guides", "zh-Hant").split("\n").filter(Boolean).join();
+const online = () => git(bare, "ls-tree", "-r", "--name-only", "site-www", "guides", "zh-Hant").split("\n").filter((f) => f && !f.includes("pricing/")).join(); // not the prices, which are there as well
 const server = http.createServer((req, res) => { const body = show(decodeURIComponent(new URL(req.url, "http://x").pathname.slice(5)).replace(/^$|\/$/, "$&index.html")); res.writeHead(body ? 200 : 404).end(body ?? undefined); });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const site = `http://127.0.0.1:${server.address().port}/www/`;

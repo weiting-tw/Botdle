@@ -3,7 +3,8 @@
 // A page comes from its template in web/, which has no words, and from web/locales/, which has all of them: nothing is
 // written twice. What i18n.js and the page's own script put in place is put there here too, so that it is also read
 // without scripts. publish-web.mjs uses it while "search" is true for www.
-// Whatever can't be filled in stops publishing. The guides, pages of their own, are made in guides.mjs.
+// Whatever can't be filled in stops publishing. The guides and the prices, pages of their own, are made in
+// guides.mjs and pricing.mjs.
 //   /           English, and then the language of the reader, as ever (i18n.js)
 //   /zh-Hant/   always Chinese
 import fs from "fs";
@@ -15,11 +16,10 @@ export const MAIN = "en"; // at the address itself: what i18n.js shows to a devi
 export const OG = { "zh-Hant": "zh_TW", en: "en_US" }; // every language, in the order of the picker in i18n.js, as link previews name it
 
 // What can be online from here: publishing takes away what a build doesn't have any more.
-export const FOLDERS = [...Object.keys(OG).filter((lang) => lang !== MAIN), "guides"]; // the second: guides.mjs
+export const FOLDERS = [...Object.keys(OG).filter((lang) => lang !== MAIN), "guides", "pricing"]; // the last two: guides.mjs, pricing.mjs
 export const FILES = ["robots.txt", "sitemap.xml"];
 
 export const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const GUIDES = "<!-- guides -->"; // where the page gets the links to the guides
 const MARKS = /\*\*(.+?)\*\*|`([^`]+)`/g; // as parts() in i18n.js
 export const inLang = (file, lang) => (lang === MAIN ? file : `${lang}/${file}`);
 const folderOf = (file) => file.replace(/index\.html$/, "");
@@ -104,7 +104,7 @@ function head(page, it, lang, at, www, words) {
   ].join("\n")}\n`);
 }
 
-function make(template, it, lang, locales, { www, app }, guides) {
+function make(template, it, lang, locales, { www, app }, more) {
   const at = urls(www, it.file), mine = inLang(it.file, lang), words = wording(lang, locales[lang]);
   let page = head(template, it, lang, at, www, words);
   if (lang === MAIN) {
@@ -120,7 +120,7 @@ function make(template, it, lang, locales, { www, app }, guides) {
     if (page.includes("data-signin href=")) throw new Error("a link to sign in leads somewhere else than to the app");
   }
   page = fill(page, lang, locales);
-  return guides ? once(page, GUIDES, () => guides.links(lang, locales)) : page;
+  return more.reduce((all, { mark, links }) => once(all, mark, () => links(lang, locales)), page);
 }
 
 // The texts of every language in web/locales/.
@@ -132,26 +132,26 @@ export async function readLocales(web) {
   return locales;
 }
 
-// The pages in every language, in `web`, the copy of web/ for www that sites.mjs has prepared. guides: of readGuides()
-// in guides.mjs, if there are any, for the links to them.
-export async function addPages(web, sites, guides) {
+// The pages in every language, in `web`, the copy of web/ for www that sites.mjs has prepared. more: what readGuides()
+// and readPricing() give, for the links to those pages: mark is where the page gets them.
+export async function addPages(web, sites, more = []) {
   const locales = await readLocales(web);
   for (const it of PAGES) {
     const template = fs.readFileSync(path.join(web, it.file), "utf8");
     for (const lang of Object.keys(OG)) {
       let page;
-      try { page = make(template, it, lang, locales, { www: sites.www.url, app: sites.app.url }, guides); } catch (e) { throw new Error(`${it.file} in ${lang}: ${e.message}`); }
+      try { page = make(template, it, lang, locales, { www: sites.www.url, app: sites.app.url }, more); } catch (e) { throw new Error(`${it.file} in ${lang}: ${e.message}`); }
       fs.mkdirSync(path.join(web, path.dirname(inLang(it.file, lang))), { recursive: true });
       fs.writeFileSync(path.join(web, inLang(it.file, lang)), page);
     }
   }
 }
 
-// robots.txt and sitemap.xml in `out`, the finished build. added: the pages with both languages at one address, as in sites.mjs.
-export function addFiles(out, sites, added = [], guides) {
+// robots.txt and sitemap.xml in `out`, the finished build. added: the pages with both languages at one address, as in sites.mjs. more: as above.
+export function addFiles(out, sites, added = [], more = []) {
   const www = sites.www.url, entry = (url, more = "") => `<url><loc>${escape(url)}</loc>${more}</url>`;
   const all = [
-    ...[...PAGES.map((it) => it.file), ...(guides?.files ?? [])].flatMap((file) => { const at = urls(www, file), links = alternates(at).map(([code, url]) => `<xhtml:link rel="alternate" hreflang="${code}" href="${escape(url)}"/>`).join(""); return Object.values(at).map((url) => entry(url, links)); }),
+    ...[...PAGES.map((it) => it.file), ...more.flatMap(({ files }) => files)].flatMap((file) => { const at = urls(www, file), links = alternates(at).map(([code, url]) => `<xhtml:link rel="alternate" hreflang="${code}" href="${escape(url)}"/>`).join(""); return Object.values(at).map((url) => entry(url, links)); }),
     ...added.map((name) => entry(`${www}${name}/`)),
   ];
   fs.writeFileSync(path.join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${all.join("\n")}\n</urlset>\n`);
