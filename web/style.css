@@ -647,19 +647,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .msg:not(.me) > .text { justify-self: start; max-width: 100%; margin-top: 2px; background: var(--bubble); padding: 10px 15px; border-radius: 14px 20px 20px 14px; }
 .msg:not(.me) > .text :not(pre) > code, .msg:not(.me) > .text pre { background: var(--paper); }
 .msg > .text pre:last-child { margin-bottom: 5px; }
-/* A long answer, folded: where something is left out, and the button that shows all. */
+/* A long answer, folded: where something is left out. Then what ends a text: the button that shows all, and the one for the main point. */
 .msg .text .gap { color: var(--muted); font-size: 13px; }
-.fold-btn { display: flex; min-height: 32px; margin: 4px 0 -4px -8px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--accent-text); font-size: 13px; font-weight: 600; align-items: center; }
-/* The main point of a long message, above it: the button, then what came of it. The face stays beside the message. */
-.point { justify-self: start; max-width: min(100%, 560px); margin: 6px 0; overflow-wrap: anywhere; }
+.text-acts { display: flex; flex-wrap: wrap; gap: 12px 8px; margin: 4px 0 -4px -8px; white-space: normal; }
+:is(.fold-btn, .point-btn) { display: flex; min-height: 32px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--accent-text); font-size: 13px; font-weight: 600; align-items: center; }
+/* What came of it, under the message. */
+.point { justify-self: start; max-width: min(100%, 560px); margin: 6px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--mist); overflow-wrap: anywhere; }
 .point .small-btn { border-color: var(--edge); }
-.point[tabindex] { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--mist); }
 .point b { display: block; color: var(--muted); font-size: 13px; font-weight: 600; } .point p { margin: 0; }
 .point:is(.busy, .failed, .used) p { color: var(--muted); font-size: 14px; } .point.failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .msg.me > .point { max-width: min(86%, 560px); }
-.msg.talk.pointed > .avatar { grid-row: 3; } .msg.talk.quoted.pointed > .avatar { grid-row: 4; }
-.msg.cont.talk.pointed > .avatar, .msg.cont.talk.pointed:not(.me)::before { grid-row: 2; }
-.msg.cont.talk.quoted.pointed > .avatar, .msg.cont.talk.quoted.pointed:not(.me)::before { grid-row: 3; }
 /* What you say yourself: a bubble on the right. */
 .msg.me { display: flex; flex-direction: column; align-items: flex-end; }
 .msg.me > .text { max-width: min(86%, 560px); background: var(--accent-soft); padding: 10px 15px; border-radius: 20px 20px 6px 20px; }
@@ -668,10 +665,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) {
   body:not(.touching) .msg.opens { --bubble-on: color-mix(in srgb, var(--text) 5%, var(--bubble)); }
   body:not(.touching) .msg.opens.me { --bubble-on: color-mix(in srgb, var(--text) 5%, var(--accent-soft)); }
-  body:not(.touching) .msg.opens > .text { cursor: pointer; } .msg.opens .at-person { cursor: auto; }
+  body:not(.touching) .msg.opens > .text { cursor: pointer; } .msg.opens :is(.at-person, .text-acts) { cursor: auto; }
   body:not(.touching) .msg.opens > .text:hover { background: var(--bubble-on); }
   body:not(.touching) .msg.opens:has(> .text:hover) > .avatar > *::after { border-right-color: var(--bubble-on); }
-  body:not(.touching) .msg.opens > .text:hover :is(a, .at-bot, .at-person, .fold-btn):not(.at-me) { color: color-mix(in srgb, var(--text) 20%, var(--accent-text)); }
+  body:not(.touching) .msg.opens > .text:hover :is(a, .at-bot, .at-person, .fold-btn, .point-btn):not(.at-me) { color: color-mix(in srgb, var(--text) 20%, var(--accent-text)); }
 }
 .msg.me .msg-head { order: 5; margin: 4px 4px 0; }
 .msg.me .who { display: none; }
@@ -1421,7 +1418,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   #channel-head { min-height: 60px; padding: 4px 6px; } #menu { margin: 0; }
   :is(#messages, [data-part="messages"]) { --day-top: -8px; padding: 16px 16px calc(20px + var(--fit, 0px)); } .work-acts { padding-top: 6px; } #work { padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
   .msg { --face: 28px; --gap: 8px; --over: 10px; --under: 8px; --stop: -8px; }
-  .msg:not(.me) > .text, .point[tabindex] { padding-inline: 12px; }
+  .msg:not(.me) > .text, .point { padding-inline: 12px; }
   /* Without a frame the face stands beside the name, and cards and files get the whole width. */
   .msg:not(.me, .talk) > .msg-head { align-self: center; margin-bottom: 0; }
   .msg:not(.me) > :is(.card, .attachments, .chain, .eyes-all) { grid-column: 1 / -1; }
@@ -1447,8 +1444,8 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
    goes is what lies free around it, so that no two meet; where that is too little there is a bit more room.
    web/tests/browser.mjs measures it on a phone. */
 @media (pointer: coarse), (max-width: 760px) {
-  :is(.small-btn, .btn, .reply-btn, .share-btn, .react-btn, .more-btn, .reaction, .fold-btn, summary) { position: relative; } .thread-row { min-height: 44px; font-size: 14px; }
-  :is(.small-btn, .btn, .reply-btn, .share-btn, .react-btn, .more-btn, .reaction, .fold-btn, summary)::before, .tile .x::before { content: ""; position: absolute; inset: -5px 0; }
+  :is(.small-btn, .btn, .reply-btn, .share-btn, .react-btn, .more-btn, .reaction, .fold-btn, .point-btn, summary) { position: relative; } .thread-row { min-height: 44px; font-size: 14px; }
+  :is(.small-btn, .btn, .reply-btn, .share-btn, .react-btn, .more-btn, .reaction, .fold-btn, .point-btn, summary)::before, .tile .x::before { content: ""; position: absolute; inset: -5px 0; }
   .btn::before { inset: -2px 0; }
   .eyes::before { content: none; } .eyes > button { position: relative; } .eyes > button::before { content: ""; position: absolute; inset: -6px 0; }
   #channels .channel-more { width: 44px; min-height: 44px; }
@@ -1456,8 +1453,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }
   :is(.reply-btn, .share-btn, .react-btn, .more-btn)::before { inset: -4px -2px; }
   .acts { row-gap: 10px; } .msg:not(.me) > .acts { margin-top: 4px; } .msg.me > .acts:not(:empty) { margin-bottom: 5px; }
-  .fold-btn::before { inset: -6px -2px; }
-  .msg-head + .point:not([tabindex]) { margin-top: 12px; } /* clear of the name */
+  :is(.fold-btn, .point-btn)::before { inset: -6px -2px; }
   .attachments .photo { min-width: 44px; min-height: 44px; }
   .chain summary { min-height: 38px; } .chain summary::before { inset: -3px 0; } .chain .box summary { min-height: 44px; } .chain .box summary::before { content: none; } .msg > .chain { margin-top: 7px; }
   .card summary::before { inset: -6px 0; }
