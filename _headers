@@ -5,6 +5,8 @@
 /human-check
   ! Content-Security-Policy
   Content-Security-Policy: frame-ancestors https://app.botdle.com https://weiting-tw.github.io
+  X-Robots-Tag: noindex
 /human-check/*
   ! Content-Security-Policy
   Content-Security-Policy: frame-ancestors https://app.botdle.com https://weiting-tw.github.io
+  X-Robots-Tag: noindex

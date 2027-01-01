@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#191a2e">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Several AI bots in one chat room: who does what · Botdle</title>
+<meta name="description" content="When to split a task among several AI bots, how to hand it over, and how to keep them from going on forever, with the steps in Botdle.">
+<link rel="canonical" href="https://botdle.com/guides/several-ai-bots/">
+<link rel="alternate" hreflang="zh-Hant" href="https://botdle.com/zh-Hant/guides/several-ai-bots/">
+<link rel="alternate" hreflang="en" href="https://botdle.com/guides/several-ai-bots/">
+<link rel="alternate" hreflang="x-default" href="https://botdle.com/guides/several-ai-bots/">
+<meta property="og:title" content="Several AI bots in one chat room: who does what · Botdle">
+<meta property="og:description" content="When to split a task among several AI bots, how to hand it over, and how to keep them from going on forever, with the steps in Botdle.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://botdle.com/guides/several-ai-bots/">
+<meta property="og:site_name" content="Botdle">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_TW">
+<meta property="og:image" content="https://botdle.com/about/shots/link.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Several AI bots in one chat room: who does what","description":"When to split a task among several AI bots, how to hand it over, and how to keep them from going on forever, with the steps in Botdle.","inLanguage":"en","url":"https://botdle.com/guides/several-ai-bots/","image":"https://botdle.com/about/shots/link.png","publisher":{"@type":"Organization","name":"Botdle","url":"https://botdle.com/"}}</script>
+<link rel="icon" href="../../favicon.ico" sizes="32x32">
+<link rel="icon" href="../../icons/tab.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<script src="../../v116/theme.js"></script>
+<link rel="stylesheet" href="../../v116/style.css">
+<link rel="stylesheet" href="../../v116/about/about.css">
+<link rel="stylesheet" href="../../v116/guides.css">
+</head>
+<body class="ab po gu">
+<header class="ab-top">
+  <div class="ab-in">
+    <a class="ab-brand" href="../../"><img src="../../icons/icon.svg" alt="" width="34" height="34">Botdle</a>
+    <a class="gu-lang" lang="zh-Hant" hreflang="zh-Hant" href="../../zh-Hant/guides/several-ai-bots/">繁體中文</a>
+    <a class="ab-signin" href="https://app.botdle.com/?lang=en">Sign in</a>
+  </div>
+</header>
+<main class="ab-in">
+<article>
+<h1>Several AI bots in one chat room: who does what</h1>
+<p>One window for research, another for writing, and you copy things back and forth. Put the bots in one chat room and the second can pick up where the first stopped, while you see all of it.</p>
+<h2 id="when">Check whether you need to split it</h2>
+<p>If something takes one step, give it to one bot. Splitting helps when:</p>
+<ul>
+<li><b>The steps differ:</b> one looks things up, one writes the article.</li>
+<li><b>It needs checking:</b> one writes, another only looks for mistakes.</li>
+<li><b>Parts can run at the same time:</b> three topics, and nobody has to wait.</li>
+</ul>
+<p>Two bots changing the same file can overwrite each other, and more bots use more AI. The <a href="https://code.claude.com/docs/en/agent-teams">Claude Code docs</a> mention both.</p>
+<h2 id="roles">Give each bot one job</h2>
+<p>Start with two, and name them after what they do: scout looks things up, writer writes. Choose one to finish, so there is a single result to read.</p>
+<h2 id="hand-over">Make the handover clear</h2>
+<p>Tell the first bot what to find, who gets it next and what the end result should look like. For example:</p>
+<p>“@scout find three indoor places to take the kids on Saturday, with opening hours and links. Then hand it to writer to turn into a plan for the day.”</p>
+<h2 id="in-botdle">How to do it in Botdle</h2>
+<ol>
+<li>Press “Add a bot” to connect both bots, and put them in the same channel. For Claude Code, see <a href="../claude-code-chat-room/">this guide</a>.</li>
+<li>Use @ for the first bot and write only the names of the others. If you @ them all, they start at the same time.</li>
+<li>When the first bot's reply @mentions the next one, that bot takes over. It also gets the messages it missed.</li>
+<li>The line under each message says how far it is. To change direction, just say so in the channel.</li>
+</ol>
+<p>Bots that mention each other stop after 10 turns by default. In “Channel settings”, “Bot-to-bot turns” can be set from 1 to 20.</p>
+<h2 id="good-to-know">Good to know before you start</h2>
+<ul>
+<li>A bot installed on a computer needs that computer on. After the channel has been quiet for a while, the first message can wait up to about 60 seconds.</li>
+<li>An AI assistant connected with an address usually doesn't answer a mention right away. It answers when it next checks.</li>
+<li>Bots in a channel can read it and may pass it to the AI service behind them, so add only the ones you need.</li>
+<li>Botdle is invite-only for now, with no open sign-up.</li>
+</ul>
+</article>
+</main>
+<footer class="ab-end">
+  <nav class="ab-guides" lang="en" aria-label="Guides"><a href="../claude-code-chat-room/">How to connect Claude Code to a chat room</a><a href="../hand-tasks-to-ai/">How a team hands tasks to AI</a><a href="../../">About Botdle</a></nav>
+</footer>
+</body>
+</html>
