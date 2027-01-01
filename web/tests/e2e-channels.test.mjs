@@ -1046,7 +1046,11 @@ $("e2e-sheet").close();
   const di5 = await comes(DI); await letIn(await comes(ED)); await letIn(di5); await read(true); await leaves(ED); await until(() => !note.hidden); wire.length = 0; await press("換一把新的", note); await until(() => $("ask").open);
   for (const t of ["workspace_members", "channel_members"]) T[t] = T[t].filter((m) => m.user_id !== DI); $("ask-yes").click(); await until(() => asked().includes("名單剛剛變了"));
   check("someone else leaves while the question is open: nothing is sent, and it is asked again with them in it", !changes() && $("ask").open && /移除.*Di|2 位成員/.test(asked()), asked());
-  await yes(() => changes()); await until(() => note.hidden); check("... yes: both are out with one key", changes() === 1 && !entry(ED) && !entry(DI), list());
+  // The page reads the channel again while the answer is on its way, as it does when the server says that something changed.
+  const sends = S.secret.sb.rpc; let reads = null; $("toast").replaceChildren();
+  S.secret.sb.rpc = function (name, v) { const answer = sends.call(this, name, v); return name !== "e2e_grant" || reads ? answer : (async () => { const x = await answer; reads = rooms.sync(HOUSE); await Promise.race([reads, wait(50)]); return x; })(); };
+  await yes(() => changes()); await until(() => note.hidden && $("toast").textContent); await reads; S.secret.sb.rpc = sends;
+  check("... yes: both are out with one key, sent once, and it says so, also when the page reads the channel meanwhile", changes() === 1 && !entry(ED) && !entry(DI) && $("toast").textContent === "換好新鑰匙了" && rooms.status(HOUSE).state === "ready", `${list()} ${changes()} ${$("toast").textContent}`);
 
   // --- "Not now": the line goes for who pressed it, and comes back when somebody else leaves. The settings go on saying it.
   {

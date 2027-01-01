@@ -44,6 +44,7 @@ export class Rooms {
   #opened = new Map(); // message id -> { of, what }: opened once is enough, as long as the server says that it is from the same one
   #version = 0;
 
+  #busy = new Map(); // channel id -> settled once the roster that is being sent is taken in here, or wasn't
   #waiting = new Set(); // channels whose older keys were not given to this person yet
   #tell; // what is known about a channel may have changed: whoever shows it looks again
   constructor(sb, identity, tell = () => {}) { this.#sb = sb; this.#me = identity; this.#user = identity.contact.id; this.#tell = tell; }
@@ -207,12 +208,13 @@ export class Rooms {
       return;
     }
     // Older than ours, or another one for the same epoch: accept() says what that means.
-    const from = channel.latest ? Math.min(channel.latest + 1, now.epoch) : now.epoch;
+    const had = channel.latest, from = had ? Math.min(had + 1, now.epoch) : now.epoch;
     let done = false;
     for (const grant of await this.#grants(id, from)) {
       const known = channel.latest;
       try {
-        await this.#change(id, (c) => c.accept(grant.delivery));
+        // Meanwhile this page may have sent that very one itself and taken it in.
+        await this.#change(id, (c) => grant.epoch > had && grant.epoch <= c.latest && c.hash(grant.epoch) === grant.hash ? null : c.accept(grant.delivery));
         done = grant.epoch === now.epoch;
         if (known) this.#keyChanged(id, known);
       } catch (e) {
@@ -346,22 +348,35 @@ export class Rooms {
 
   // from: the list that this one was made from. Another tab may have taken in a newer one, and what that changed must not be undone.
   async #next(id, roster, from) {
-    const upload = await this.#change(id, (c) => {
-      if (`${c.latest}:${c.hash(c.latest)}` !== from) throw new E2EError("list_changed");
-      return c.prepareGrant(roster);
-    });
-    try { must(await this.#sb.rpc("e2e_grant", { p_channel_id: id, p_upload: upload })); } catch (e) {
-      if (!refusal(e)) throw e; // no answer: it is sent again by sync(), the very same one
+    const free = this.#claim(id);
+    let upload = null;
+    try {
+      upload = await this.#change(id, (c) => {
+        if (`${c.latest}:${c.hash(c.latest)}` !== from) throw new E2EError("list_changed");
+        return c.prepareGrant(roster);
+      });
+      must(await this.#sb.rpc("e2e_grant", { p_channel_id: id, p_upload: upload }));
+    } catch (e) {
+      free();
+      if (!upload || !refusal(e)) throw e; // no answer: it is sent again by sync(), the very same one
       // Someone else was first, or it doesn't fit any more. Take theirs, and drop ours if it is still there.
       await this.sync(id);
       await this.#giveUp(id, upload);
       throw e;
     }
-    await this.#taken(id, upload);
+    await this.#taken(id, upload, free);
   }
-  async #taken(id, upload) {
+  // While one is on its way, a look at the channel waits for it: it would send the same one again, and only one of the
+  // two could take it in. The other would say that nothing was changed. Call what this gives back when that is over.
+  #claim(id) {
+    let over;
+    const mine = new Promise((ok) => { over = ok; });
+    this.#busy.set(id, mine);
+    return () => { if (this.#busy.get(id) === mine) this.#busy.delete(id); over(); };
+  }
+  async #taken(id, upload, free) {
     const known = this.epoch(id), before = this.roster(id);
-    await this.#change(id, (c) => c.accept(forMember(upload, this.#me.ref)));
+    try { await this.#change(id, (c) => c.accept(forMember(upload, this.#me.ref))); } finally { free(); }
     this.#keyChanged(id, known);
     // People who come later may read what was said before; bots may not. Written down
     // first, so that a lost connection only puts it off.
@@ -384,13 +399,16 @@ export class Rooms {
   }
   // One whose answer never came. Given back when the server has said no to it now.
   async #sendPending(id) {
+    while (this.#busy.has(id)) await this.#busy.get(id);
     const { channel } = this.#rooms.get(id), upload = channel.pending;
     if (!upload || !channel.latest) return;
+    const free = this.#claim(id);
     try { must(await this.#sb.rpc("e2e_grant", { p_channel_id: id, p_upload: upload })); } catch (e) {
+      free();
       if (!refusal(e)) throw e;
       return upload; // sync() goes on to see which one the server has
     }
-    await this.#taken(id, upload);
+    await this.#taken(id, upload, free);
   }
   // As far as this device has the older keys itself. While it still waits for some, they stay owed, and what
   // the server has taken is not sent again.
