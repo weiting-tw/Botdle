@@ -2,3 +2,4 @@
   Access-Control-Allow-Origin: *
   Content-Security-Policy: frame-ancestors 'self'
   X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex
