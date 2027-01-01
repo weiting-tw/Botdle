@@ -68,6 +68,7 @@ declare
 begin
   insert into auth.users (id, email, aud, role)
   select i, 'task-limit-' || i || '@example.test', 'authenticated', 'authenticated' from unnest(array[u, p, x, y]) i;
+  update private.plans set workspaces_owned = null where id = 'free';  -- several each: this is about the tasks in them
   insert into public.workspaces (name, owner_id) values ('One', u) returning id into ws;
   insert into public.workspaces (name, owner_id) values ('Two', u) returning id into ws2;
   insert into public.workspaces (name, owner_id) values ('Another', x) returning id into wsx;
