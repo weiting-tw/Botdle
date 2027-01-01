@@ -5,6 +5,11 @@
 html:has(.ab) { height: auto; scroll-padding-top: 76px; }
 @media (prefers-reduced-motion: no-preference) { html:has(.ab) { scroll-behavior: smooth; } }
 .ab { display: block; height: auto; overflow: visible; overflow-x: clip; font-size: 17px; line-height: 1.65; }
+/* The words in the HTML are English. Until i18n.js has put in those of another language, which early.js has picked, nothing
+   is shown. Should it never come, all is shown after 3 seconds. Also for who wants no movement: it is none. */
+[data-words="en"]:not([lang="en"]) > .ab { animation: ab-wait 3s !important; }
+@keyframes ab-wait { from, to { visibility: hidden; } }
+@media (scripting: none) { .ab-top .lang { display: none; } } /* nothing to pick without scripts */
 .ab-in { width: min(1120px, 100% - 48px); margin-inline: auto; }
 .ab section { padding: 72px 0; }
 .ab h2 { font-size: clamp(26px, 3vw, 36px); line-height: 1.3; font-weight: 700; text-wrap: balance; }
