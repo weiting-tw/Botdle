@@ -2,31 +2,21 @@
 // roster with its duties, and a task's goal. web/app.js with a mocked Supabase
 // client and hub API.
 //   cd web/tests && npm install jsdom@25 && node channel-context.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-context-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9";
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: BOSS, duty: null, ...x });
 const T = {
   workspaces: [{ id: WS, name: "W", owner_id: BOSS }],
-  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
+  channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "ops", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "mine", { created_by: ME, duty: "查資料" }), agent("a2", "jobs", { human_only: true })],
-  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", duty: null }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1", duty: "排<b>程</b>" }],
+  connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", duty: null }, { id: "m2", kind: "agent", agent_id: "a2", duty: "排<b>程</b>" }].map((m) => ({ ...m, workspace_id: WS, channel_id: "ch1", user_id: null, permission: "task" })),
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }],
   channel_briefs: [],
-  messages: [{ id: "t1", channel_id: "ch1", sender_kind: "human", sender_user_id: ME, type: "task_request", body: "@mine 做首頁", mentioned_agent_ids: ["a1"], created_at: iso(5), hop: 0,
+  messages: [{ id: "t1", workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: ME, type: "task_request", body: "@mine 做首頁", mentioned_agent_ids: ["a1"], created_at: iso(5), hop: 0, reply_to_id: null,
     task: { goal: "上線<i>首頁</i>", done_when: "正式站打得開" } }],
 };
 const line = (id, x) => ({ agent_id: id, handle: "?", owner: { user_id: BOSS, role: "owner" }, connection: { kind: "connector", replies: "at_once", checks_every_seconds: 25 },
@@ -35,50 +25,22 @@ let roster = [
   line("a1", { owner: { user_id: ME, role: "member" }, open_task_count: 2, open_tasks: [{ state: "timeout", title: "改標題" }, { state: "open", title: "寫介紹" }], duty: { text: "查資料", set_by: "bot_owner", is_verified: false } }),
   line("a2", { connection: { kind: "schedule", replies: "when_it_checks", checks_every_seconds: 900 }, human_only: true, duty: { text: "排<b>程</b>", set_by: "workspace", is_verified: false } })];
 const selects = [], rpcs = [], hubCalls = []; let hubError = null;
-function from(t) {
-  const eq = [];
-  const q = { then: async (ok, no) => {
-    const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
-  } };
-  for (const m of ["order", "limit", "gte", "is", "in"]) q[m] = () => q;
-  q.select = (s) => { selects.push([t, s]); return q; };
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { if (["task_list", "waiting_on_me", "task_quota", "channel_threads"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state", "my_workspaces", "workspace_seen"].includes(fn)) return { data: false, error: null }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [], error: null }; },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async (url, opts) => {
-  const p = url.split("/functions/v1/api")[1];
-  if (!p) return { ok: false };
-  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
-  hubCalls.push([p, JSON.parse(opts.body)]);
-  return hubError ? { ok: false, status: 409, json: async () => ({ message: hubError }) } : { ok: true, json: async () => ({}) };
-};
+const db = supabase(T, {
+  read: ({ table, columns }) => { selects.push([table, columns]); },
+  rpc: (fn, args) => { if (["task_list", "waiting_on_me", "task_quota", "channel_threads"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state", "my_workspaces", "workspace_seen"].includes(fn)) return { data: false }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [] }; },
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (p, body) => {
+  if (p === "/owner/bootstrap") return;
+  hubCalls.push([p, body]);
+  return hubError ? [409, { message: hubError }] : {};
+});
 let phone = false;
 globalThis.matchMedia = (q) => ({ get matches() { return q.includes("max-width: 760px") ? phone : false; }, addEventListener() {} });
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event("close")); };
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+const app = await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const toast = () => $("toast").hidden ? "" : $("toast").textContent;
 const brief = () => $("channel-brief") ?? d.createElement("div");
 const head = (h) => [...d.querySelectorAll("#channel-bots .rows > button")].find((m) => m.textContent.includes(`@${h}`)) ?? d.createElement("div");
@@ -87,8 +49,8 @@ const facts = (h) => member(h).querySelector(".facts")?.textContent ?? "";
 const open = async (as) => { T.workspace_members[0].role = as; $("channel-sheet").close(); $("channel-gear").click(); await wait(); };
 const change = async (inp, value) => { if (!inp) return; inp.value = value; inp.dispatchEvent(new w.Event("change")); await wait(); };
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
-await wait(); sub.status("SUBSCRIBED"); await wait();
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait();
 
 // --- a task's goal
 const card = d.querySelector("#messages .card");
@@ -116,15 +78,15 @@ check("it says that it gives no permission", brief().textContent.includes("不�
 check("all of it is there at once, and the first page says the first part", !brief().querySelector(".rows details") && brief().querySelector("dl")?.textContent.includes("打得開") && $("room-brief").textContent.includes("上線<u>新站</u>"), $("room-brief").textContent);
 
 // --- a bot whose assistant was signed in to another workspace: found from the first page
-T.connectors.push({ id: "k1", agent_id: "a1", mode: "supervisor", status: "offline", capabilities: ["mcp"], last_poll_at: iso(900), away_since: iso(600) });
-sub.status("SUBSCRIBED"); await wait(); await open("member");
+T.connectors.push({ id: "k1", agent_id: "a1", workspace_id: WS, mode: "supervisor", status: "offline", capabilities: ["mcp"], last_poll_at: iso(900), away_since: iso(600) });
+db.channels.at(-1).status("SUBSCRIBED"); await wait(); await open("member");
 $("room-bots").click();
 check("used elsewhere: the list of bots says so", head("mine").textContent.includes("在別處使用"), head("mine").textContent);
 check("used elsewhere: so does its window, and not when it was last here", member("mine").textContent.includes("別的工作區") && !facts("mine").includes("最後回應"), facts("mine"));
-$("bot-sheet").close(); T.connectors.length = 0; sub.status("SUBSCRIBED"); await wait();
+$("bot-sheet").close(); T.connectors.length = 0; db.channels.at(-1).status("SUBSCRIBED"); await wait();
 
 // --- the rows of the bots
-const reread = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(); };
+const reread = async () => { app.tick(); db.channels.at(-1).status("SUBSCRIBED"); await wait(); };
 const shown = (h) => T.agents.find((a) => a.handle === h);
 check("a line says who, how it is, what it is for, and that it takes people only", ["@jobs", "排<b>程</b>", "只聽真人"].every((x) => head("jobs").textContent.includes(x)), head("jobs")?.textContent);
 await open("admin");
@@ -150,7 +112,7 @@ const field = (k) => brief().querySelector(`[name="${k}"]`);
 check("the form starts with what is there, and has the hub's limits", field("goal")?.value === "上線<u>新站</u>" && ["goal", "scope", "done_when", "notes"].map((k) => field(k).maxLength).join() === "500,1000,1000,2000");
 const submit = async () => { brief().querySelector("form")?.dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(); };
 if (field("goal")) field("goal").value = "換一個目標";
-T.channel_members[0].workspace_id = WS; globalThis.__tick(); sub.status("SUBSCRIBED"); await wait();
+T.channel_members[0].created_at = iso(); app.tick(); db.channels.at(-1).status("SUBSCRIBED"); await wait();
 check("news from the hub leaves a form that is being filled in alone", field("goal")?.value === "換一個目標");
 hubError = "the brief was changed meanwhile: it is at version 4";
 T.channel_briefs[0].version = 4;
@@ -219,5 +181,4 @@ head("jobs").focus(); head("jobs").click(); $("bot-tab-state").focus(); /* as a 
 await open("admin"); $("brief-edit").click(); field("goal").value = "寫到一半"; head("jobs").click(); await back(); await reread();
 check("a brief half written is still there after going to a bot and back", field("goal")?.value === "寫到一半", brief().textContent);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
