@@ -148,6 +148,26 @@ for (const [d, code, want] of [["zh-TW", "", "zh-Hant"], ["zh-TW", "en", "en"], 
 }
 document.querySelectorAll = () => [];
 
+// A page that is always in one language (scripts/pages.mjs), and the one that it leads to.
+const gone = [], fixed = (o) => { document.documentElement = { lang: "zh-Hant", dataset: { home: "../" } }; gone.length = 0; return open({ href: "https://example.com/zh-Hant/", ...o }); };
+Object.defineProperty(globalThis, "location", { configurable: true, get: () => ({ href, assign: (to) => gone.push(to) }) });
+for (const o of [{ device: ["en-US"] }, { store: { "botdle.lang": "en" } }, { href: "https://example.com/zh-Hant/?lang=en" }]) {
+  m = await fixed(o);
+  check(`a page in Chinese stays so, with ${JSON.stringify(o)}, and keeps nothing by itself`, m.lang === "zh-Hant" && document.documentElement.lang === "zh-Hant" && JSON.stringify(store) === JSON.stringify(o.store ?? {}) && !gone.length);
+}
+m = await fixed({ device: ["en-US"], href: "https://example.com/zh-Hant/#faq" });
+m.setLang("zh-Hant");
+check("picking Chinese there keeps the choice and stays", store["botdle.lang"] === "zh-Hant" && !gone.length && m.lang === "zh-Hant");
+m.setLang("en");
+check("picking another keeps it and goes to the page that follows it, at the same place", store["botdle.lang"] === "en" && gone.join() === "https://example.com/#faq" && m.lang === "zh-Hant", gone.join());
+m.setLang("");
+check("so does following the device", !("botdle.lang" in store) && gone[1] === "https://example.com/#faq");
+m = await fixed({ blocked: true }); m.setLang("en");
+check("with storage blocked the address says it", gone.join() === "https://example.com/?lang=en", gone.join());
+document.documentElement = { lang: "", dataset: { words: "en" } };
+m = await open({ device: ["zh-TW"], href: "https://example.com/" });
+check("a page with its words in the HTML says when they are in the language picked", m.lang === "zh-Hant" && document.documentElement.dataset.words === "zh-Hant");
+
 // From connector 0.19.0 on a bot can be in a 🔒 channel, so no text may say that none can yet.
 const version = /^VERSION = "botdle-py\/(\d+)\.(\d+)\.\d+"$/m.exec(read("../connector/botdle.py")).slice(1).map(Number);
 if (version[0] > 0 || version[1] > 18) for (const n of names) {
