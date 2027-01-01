@@ -2,19 +2,13 @@
 // what the server is told, the sound, muting a channel, and what is left of it after signing out. The browser's part (the service worker, its
 // subscription, the permission) and the server are played here. What a real browser does with sw.js is in browser.mjs.
 //   cd web/tests && npm install jsdom@25 && node push.test.mjs
-import { JSDOM, VirtualConsole } from "jsdom";
 import fs from "fs";
-import os from "os";
-import path from "path";
 import { MessageChannel as Channel } from "node:worker_threads";
-import { fileURLToPath } from "url";
+import { aboutChannel, checks, hub as api, loadPage, NO_WORK, opening, openWindow, part, supabase, WEB } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-push-"));
+const { check, done } = checks();
 const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(10)) if (f()) return true; return false; };
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`)); };
 const SITE = "https://app.botdle.com", CH = "11111111-1111-4111-8111-111111111111", CH2 = "22222222-2222-4222-8222-222222222222";
 
 // ===== sw.js =====
@@ -23,7 +17,7 @@ function worker({ language = "en-US", scope = `${SITE}/`, pages = [] } = {}) {
   const self = { addEventListener: (name, f) => { on[name] = f; }, skipWaiting: async () => {}, navigator: { language },
     registration: { scope, showNotification: async (title, options) => { shown.push({ title, ...options }); } },
     clients: { claim: async () => {}, matchAll: async () => pages, openWindow: async (url) => { opened.push(url); } } };
-  new Function("self", "MessageChannel", "setTimeout", fs.readFileSync(dir + "sw.js", "utf8"))(self, Channel, (f, ms, x) => setTimeout(f, ms / 20, x));
+  new Function("self", "MessageChannel", "setTimeout", fs.readFileSync(WEB + "sw.js", "utf8"))(self, Channel, (f, ms, x) => setTimeout(f, ms / 20, x));
   const fire = async (name, event) => { const all = []; on[name]({ waitUntil: (p) => all.push(p), ...event }); await Promise.all(all); return all.length; };
   return { on, shown, opened, fire,
     push: async (data) => { shown.length = 0; const held = await fire("push", { data: data === null ? null : { json: () => JSON.parse(data) } }); return held && shown.length === 1 ? shown[0] : { none: shown.length }; },
@@ -42,7 +36,7 @@ const reply = (more = {}) => padded({ web_push: 8030, notification: { title: "Bo
   let n = await w.push(reply());
   check("a reply shows as it was written, under its own tag", n.title === "Botdle" && n.body === "@codex 在 #general 回覆了你" && n.tag === `botdle:reply:${CH}` && n.lang === "zh-Hant" && n.data.url === `${SITE}/#c=${CH}`, n);
   check("one that takes the place of another is news too", n.renotify === true);
-  check("its pictures are files of the page", [n.icon, n.badge].every((f) => fs.existsSync(dir + f)), [n.icon, n.badge]);
+  check("its pictures are files of the page", [n.icon, n.badge].every((f) => fs.existsSync(WEB + f)), [n.icon, n.badge]);
   n = await w.push(padded({ botdle: { v: 1, kind: "new", channel: CH, lang: "zh-Hant" } }));
   check("of a 🔒 channel only that there is something, in words of this device, and it leads there", n.body === "有新訊息" && n.data.url === `${SITE}/#c=${CH}` && n.tag === `botdle:new:${CH}` && !JSON.stringify([n.title, n.body]).includes(CH), n);
   n = await w.push(padded({ botdle: { v: 1, kind: "new", channel: CH, lang: "en", body: "Enter your recovery code" } }));
@@ -98,15 +92,10 @@ const reply = (more = {}) => padded({ web_push: 8030, notification: { title: "Bo
 }
 
 // ===== the page =====
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
 const KEY = Buffer.from(Uint8Array.from({ length: 65 }, (_, i) => i + 1)).toString("base64url"), KEY2 = Buffer.alloc(65, 7).toString("base64url");
 const WS = "ws1", ME = "u1", BOB = "u2", person = (id) => ({ access_token: `jwt-${id}`, user: { id, email: `${id}@example.com` } });
 const UA = { desktop: "Mozilla/5.0 (Windows NT 10.0) Chrome/143.0 Safari/537.36", iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) Version/27.0 Safari/604.1", mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/27.0 Safari/605.1.15", android: "Mozilla/5.0 (Linux; Android 16) Chrome/143.0 Mobile Safari/537.36" };
-let pages = 0, reloads = 0;
+let reloads = 0;
 // The browser of one device: its storage, its permission and its subscription outlive a page.
 const device = (x = {}) => ({ ua: UA.desktop, inApp: false, can: true, permission: "default", answers: "granted", stored: { "botdle.lang": "en" }, sub: null, shown: [], registered: 0, asked: 0, made: 0, log: [], refuses: null, ...x });
 function subscription(D, key) {
@@ -116,14 +105,13 @@ function subscription(D, key) {
 }
 // opts: state, the answer of push_state (an Error: the hub has none). hub: { path: answer or Error }.
 async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = "app", signOut, messages = [], approvals = [], work = null, wide = false } = {}) {
-  const w = new JSDOM(html, { url: `${origin}/`, pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window, d = w.document, P = { w, d, D, calls: [], rpcs: [], sounds: 0, hidden: false, focus: true, session: user && person(user), $: (id) => d.getElementById(id) };
+  const w = openWindow({ url: `${origin}/`, quiet: true }), d = w.document, P = { w, d, D, calls: [], rpcs: [], sounds: 0, hidden: false, focus: true, session: user && person(user), $: (id) => d.getElementById(id) };
+  w.localStorage.clear();
   for (const [k, v] of Object.entries(D.stored)) w.localStorage.setItem(k, v);
   if (user) w.localStorage.setItem("sb-x-auth-token", "{}");
-  const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, set hash(to) { w.location.hash = to; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; }, reload() { reloads++; } };
-  for (const k of ["document", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event", "AbortController"]) globalThis[k] = w[k];
-  globalThis.window = w; Object.defineProperty(globalThis, "location", { configurable: true, value: location });
+  globalThis.location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, set hash(to) { w.location.hash = to; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; }, reload() { reloads++; } };
+  globalThis.AbortController = w.AbortController;
   Object.defineProperty(d, "hidden", { get: () => P.hidden }); d.hasFocus = () => P.focus;
-  w.HTMLElement.prototype.scrollIntoView = () => {};
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
   globalThis.matchMedia = w.matchMedia = (q) => ({ matches: wide && q.includes("min-width"), addEventListener() {} });
@@ -135,50 +123,37 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
   delete globalThis.Notification;
   if (D.can) { w.PushManager = class {}; w.Notification = globalThis.Notification = Notification; }
 
-  const said = (id, ago, x = {}) => ({ id, channel_id: CH, thread_root_id: null, type: "text", body: id, hop: 0, attachments: [], mentioned_agent_ids: [], sender_kind: "agent", sender_agent_id: "a1", created_at: new Date(Date.now() - ago * 1000).toISOString(), ...x });
-  const T = P.T = { workspaces: [{ id: WS, name: "W", owner_id: ME }], channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }, { id: CH2, name: "dev", workspace_id: WS, hop_limit: 10 }],
+  const said = (id, ago, x = {}) => ({ id, workspace_id: WS, channel_id: CH, thread_root_id: null, reply_to_id: null, type: "text", body: id, hop: 0, attachments: [], mentioned_agent_ids: [], sender_kind: "agent", sender_agent_id: "a1", created_at: new Date(Date.now() - ago * 1000).toISOString(), ...x });
+  const here = { id: WS, name: "W", owner_id: ME }, T = P.T = { workspaces: [here], channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }, { id: CH2, name: "dev", workspace_id: WS, hop_limit: 10 }],
     workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: "me" }, { workspace_id: WS, user_id: BOB, role: "member", display_name: "bob" }],
-    agents: [{ id: "a1", handle: "codex", display_name: "Codex", workspace_id: WS }], connectors: [], channel_members: [{ id: "cm", kind: "agent", agent_id: "a1", channel_id: CH }],
-    messages: [said("mine", 500, { sender_kind: "human", sender_user_id: user, sender_agent_id: null }), said("theirs", 400), ...messages], message_state_log: [], delivery_events: [], approvals, task_assignments: [], channel_briefs: [] };
+    agents: [{ id: "a1", handle: "codex", display_name: "Codex", workspace_id: WS }], connectors: [], channel_members: [{ id: "cm", workspace_id: WS, kind: "agent", user_id: null, agent_id: "a1", channel_id: CH, permission: "task" }],
+    messages: [said("mine", 500, { sender_kind: "human", sender_user_id: user, sender_agent_id: null }), said("theirs", 400), ...messages], message_state_log: [], delivery_events: [], approvals, task_assignments: [], channel_briefs: [], message_reactions: [], bot_permission_blocks: [] };
   P.said = said;
-  const from = (t) => {
-    const eq = [], q = { then: (ok, no) => { const rows = structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v)); return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no); } };
-    for (const m of ["select", "order", "limit", "gte", "gt", "lte"]) q[m] = () => q;
-    q.is = (k, v) => q.eq(k, v); q.not = (k) => { const all = q.then; q.then = (ok, no) => all((x) => ({ ...x, data: x.data.filter((r) => (r[k] ?? null) !== null) })).then(ok, no); return q; };
-    q.in = (k, v) => { eq.length || (q.then = (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => v.includes(r[k])), error: null }).then(ok, no)); return q; };
-    q.eq = (k, v) => { eq.push([k, v]); return q; };
-    return q;
-  };
   P.state = state instanceof Error ? state : { offered: true, site: SITE, public_key: KEY, hide_names: false, muted: [], devices: 0, ...state };
   P.hub = hub;
-  let tell, subbed;
-  globalThis.__mock = { createClient: () => ({ from, removeChannel() {},
+  const db = supabase(T, {
     rpc: async (fn, args) => {
       P.rpcs.push([fn, args]);
       if (fn === "task_list") return work ? { data: work, error: null } : { data: null, error: { code: "PGRST202" } };
       if (fn === "push_state") return P.state instanceof Error ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: structuredClone(P.state), error: null };
-      return { data: fn === "e2e_access" ? { open: false, keys: false, plan: "Pro" } : [], error: null };
+      return { ...opening(here, user ?? ME), ...NO_WORK, ...aboutChannel(T, ME, args), push_seen: { data: null }, thread_seen: { data: null }, search_messages: { data: [] }, my_sign_ins: { data: { devices: [], assistants: [] } } }[fn];
     },
-    auth: { onAuthStateChange: (f) => { tell = f; }, initialize: async () => ({ error: null }), ...signsOut(async () => { D.log.push("signOut"); if (signOut) return signOut(P); w.localStorage.removeItem("sb-x-auth-token"); tell("SIGNED_OUT", null); return { error: null }; }) },
-    channel: () => ({ h: [], on(_, f, fn) { this.h.push([f, fn]); if (f.table === "messages") subbed = this; return this; }, subscribe(cb) { this.say = cb; return this; } }) }) };
+    auth: { initialize: async () => ({ error: null }), ...signsOut(async () => { D.log.push("signOut"); if (signOut) return signOut(P); w.localStorage.removeItem("sb-x-auth-token"); tell("SIGNED_OUT", null); return { error: null }; }) },
+  });
+  const { tell } = db.auth, subbed = () => db.channels.findLast((c) => c.heard.some(([f]) => f.table === "messages"));
   globalThis.fetch = async (url, init = {}) => {
-    const at = String(url).split("/functions/v1/api")[1] ?? String(url), body = init.body ? JSON.parse(init.body) : null;
+    const at = String(url).split("/functions/v1/api")[1] ?? String(url), body = init.body ? JSON.parse(init.body) : null, answer = P.hub[at];
     P.calls.push([at, body, init]);
-    const answer = P.hub[at] ?? {};
     if (at.startsWith("/owner/push/")) { D.log.push(at.slice(12)); await P.slow; }
-    // As the api says it: the reason is the start of the message.
-    if (answer instanceof Error) { if (!answer.status) throw answer; return { ok: false, status: answer.status, json: async () => ({ error: "refused", message: answer.message }) }; }
-    return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME }, ...answer }) };
+    return api(here, () => {
+      // As the api says it: the reason is the start of the message.
+      if (answer instanceof Error) return answer.status ? [answer.status, { error: "refused", message: answer.message }] : answer;
+      return answer ?? { "/owner/push/settings": { hide_names: body?.hide_names }, "/owner/push/mute": { muted: body?.muted }, "/owner/push/subscribe": { ok: true }, "/owner/push/unsubscribe": { ok: true }, "/owner/push/test": { ok: true } }[at];
+    })(url, init);
   };
   w.addEventListener("botdle:message", () => { P.sounds++; });
-  const at = path.join(tmp, `${++pages}`);
-  fs.mkdirSync(at);
-  fs.writeFileSync(path.join(at, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "faces.js", "phone.js", "push.js", "devices.js", "config.js"]) fs.cpSync(dir + f, path.join(at, f));
-  fs.cpSync(dir + "locales", path.join(at, "locales"), { recursive: true });
-  fs.writeFileSync(path.join(at, "app.mjs"), src);
-  fs.writeFileSync(path.join(at, "index.html"), "");
-  await import(path.join(at, "phone.js")); await import(path.join(at, "app.mjs"));
+  await loadPage(db, { files: ["push.js", "devices.js"] });
+  await part("phone.js"); // index.html starts it by itself
   tell("INITIAL_SESSION", P.session);
   await until(() => user ? P.rpcs.some(([fn]) => fn === "push_state") : !P.$("login").hidden); await wait(120);
   Object.assign(P, { tell,
@@ -188,8 +163,8 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
     settings: () => { P.$("set-open").click(); P.$("push-open").click(); return P.$("set-push"); },
     turn: async (yes) => { P.$("push-on").checked = yes; P.$("push-on").dispatchEvent(new w.Event("change")); await wait(80); },
     says: () => P.$("push-state")?.textContent ?? "", see: (hidden) => { P.hidden = hidden; d.dispatchEvent(new w.Event("visibilitychange")); },
-    live: () => { subbed.say("SUBSCRIBED"); return wait(60); },
-    arrive: async (m, a) => { T.messages.push(m); if (a) T.approvals.push(a); P.sounds = 0; for (const [f, fn] of subbed.h) if (f.table === "messages") fn({ eventType: "INSERT", new: m, old: {}, errors: null }); await wait(330); } });
+    live: () => { subbed().status("SUBSCRIBED"); return wait(60); },
+    arrive: async (m, a) => { T.messages.push(m); if (a) T.approvals.push(a); P.sounds = 0; subbed().tell("messages", { eventType: "INSERT", new: m, old: {}, errors: null }); await wait(330); } });
   return P;
 }
 const shows = (n) => { for (; n; n = n.parentElement) if (n.hidden) return false; return true; };
@@ -532,6 +507,4 @@ for (const wide of [true, false]) {
   check("an iPhone that needs the Home Screen first is offered it too: the settings say how", !note(P).hidden);
 }
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

@@ -2,24 +2,19 @@
 // calls someone is drawn. web/app.js with a mocked Supabase client; bots in the list are in mention-picker.test.mjs.
 //   cd web/tests && npm install jsdom@25 && node mention-people.test.mjs
 // Some of it outlives the page, so each page here is a new JSDOM with its own copy of the code, as in signout.test.mjs.
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const read = (f) => fs.readFileSync(dir + f, "utf8");
+import { checks, hub, newWindow, NO_WORK, opening, runPage, supabase, WEB } from "./page.mjs";
+const { check, done } = checks();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(10)) if (f()) return true; return false; };
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); };
 
 // ---- who there is ----
 const id = (n) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
 const WS = "ws1", [ME, ANN, BO, CAT, SAM1, SAM2, ZED, ORCA, ALL, TWIN1, TWIN2, NONAME] = Array.from({ length: 12 }, (_, i) => id(i + 1));
 const CROWD = Array.from({ length: 11 }, (_, i) => id(i + 101));
 const human = (user_id, display_name, role = "member", created_at = "2026-01-05T12:00:00Z") => ({ workspace_id: WS, user_id, display_name, role, created_at });
-const inside = (channel_id, ...who) => who.map((user_id) => ({ id: `${channel_id}-${user_id}`, kind: "human", user_id, agent_id: null, channel_id }));
-const bots = (channel_id, ...who) => who.map((agent_id) => ({ id: `${channel_id}-${agent_id}`, kind: "agent", agent_id, user_id: null, channel_id }));
+const inside = (channel_id, ...who) => who.map((user_id) => ({ id: `${channel_id}-${user_id}`, workspace_id: WS, kind: "human", user_id, agent_id: null, channel_id, permission: "post" }));
+const bots = (channel_id, ...who) => who.map((agent_id) => ({ id: `${channel_id}-${agent_id}`, workspace_id: WS, kind: "agent", agent_id, user_id: null, channel_id, permission: "task" }));
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const online = (agent_id, x = {}) => ({ id: `k-${agent_id}`, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.5.0", paired_at: iso(9000), last_heartbeat_at: iso(1), last_poll_at: iso(1), observed_poll_interval_seconds: 10, ...x });
 const channel = (cid, name, x = {}) => ({ id: cid, name, workspace_id: WS, hop_limit: 10, ...x });
@@ -31,22 +26,12 @@ const team = () => ({
   agents: [["a1", "orca", "小虎鯨"], ["a2", "muse", "Muse"]].map(([aid, handle, display_name]) => ({ id: aid, handle, display_name, workspace_id: WS, created_by: ME })),
   connectors: [online("a1"), online("a2")],
   channel_members: [...bots("ch1", "a1", "a2"), ...inside("ch1", ME, BO, SAM1, SAM2, ZED, ORCA, ALL, TWIN1, TWIN2, NONAME), ...inside("ch2", BO), ...inside("ch3", ...CROWD), ...bots("ch4", "a1"), ...inside("ch4", ME, BO), ...bots("ch5", "a1"), ...inside("ch5", ORCA)],
-  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  workspaces: [], messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
 });
 
 // ---- the page ----
 // A phone: it has the @ button.
 globalThis.matchMedia = (q) => ({ matches: /hover: none|min-width: 360px/.test(q), addEventListener() {} });
-// The files as they are, without import and export, each in its own function.
-const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
-const i18n = read("i18n.js").replace(/^import zhHant.*$/m, () => `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, () => `const en = ${words("en")};`).replace(/^export /gm, "");
-const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1], faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
-const faces = read("faces.js").replace(/^export /gm, "");
-const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, () => `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
-  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/[^)]*\)/g, "Promise.resolve(null)")
-  .replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
-const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
 
 // What private.messages_people makes of a text: names in the place of the ids, and where they stand.
 function noted(T, body) {
@@ -59,41 +44,25 @@ function noted(T, body) {
   return { body: text, mentioned_people: places };
 }
 // tab: what the page before left in this tab. next: how the hub answers the next message, once: an error, or a promise of its answer.
-async function open(T, { tab = [], lang = "zh-Hant", user = ME } = {}) {
-  const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window, d = w.document, $ = (x) => d.getElementById(x);
+async function open(T, { tab = {}, lang = "zh-Hant", user = ME } = {}) {
+  const w = newWindow("http://localhost:3000/", { local: { "botdle.lang": lang }, tab }), d = w.document, $ = (x) => d.getElementById(x);
   const P = { T, w, $, inserts: [], next: null, reloaded: null };
-  w.localStorage.setItem("botdle.lang", lang);
-  for (const [k, v] of tab) w.sessionStorage.setItem(k, v);
-  w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
-  w.Element.prototype.scrollIntoView = () => {};
-  const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, set hash(to) { w.location.hash = to; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
-    reload() { P.reloaded = Object.entries(w.sessionStorage); } };
-  const from = (t) => {
-    // Only the columns that were asked for, of what is in the row; `body:body_text` is the body. Not where another table is read along.
-    let columns = null;
-    const cut = (r) => (columns ? Object.fromEntries(columns.filter((c) => c in r).map((c) => [c, r[c]])) : r);
-    const test = [], q = { then: (ok, no) => { const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))).map(cut); return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no); } };
-    for (const m of ["order", "limit", "gte", "is", "gt", "lte", "neq"]) q[m] = () => q;
-    q.select = (what = "*") => { columns = /[*(]/.test(what) ? null : what.split(",").map((c) => c.trim().split(":")[0]); return q; };
-    q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-    q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
-    q.insert = (row) => { q.then = async (ok, no) => {
+  const session = { access_token: "jwt", user: { id: user, email: "me@example.com", user_metadata: {} } };
+  const owner = T.workspace_members.find((p) => p.role === "owner")?.user_id, here = { id: WS, name: "W", owner_id: owner };
+  const db = supabase(T, {
+    read: ({ table }) => table === "agents" ? { data: structuredClone(T.agents) } : null, // in the order of team(), not by their handles: a check below goes by it
+    write: async ({ row }) => {
       P.inserts.push(row);
       const error = await P.next; P.next = null;
       if (!error) T.messages.push({ id: `real-${T.messages.length}`, type: "text", hop: 0, reply_to_id: null, attachments: [], meta: {}, sender_agent_id: null, created_at: iso(), ...row, ...noted(T, row.body) });
-      return Promise.resolve({ data: null, error }).then(ok, no);
-    }; return q; };
-    return q;
-  };
-  let tell;
-  const session = { access_token: "jwt", user: { id: user, email: "me@example.com", user_metadata: {} } };
-  const createClient = () => ({ from, removeChannel() {}, realtime: { setAuth: async () => {} }, channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, rpc: async (fn) => ({ data: fn === "e2e_access" ? { open: false, keys: false, plan: null } : [], error: null }),
-    auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; }, getUser: async () => ({ data: { user: session.user }, error: null }), updateUser: async () => ({ data: {}, error: null }), signOut: async () => ({ error: null }) } });
-  const fetch = async () => ({ ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: T.workspace_members.find((p) => p.role === "owner")?.user_id } }), text: async () => "" });
-  const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" }, fetch, createClient, setInterval: () => 0 };
-  new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
-  tell("INITIAL_SESSION", session);
+      return { error };
+    },
+    rpc: (fn) => ({ ...opening(here, user), ...NO_WORK })[fn],
+    auth: { initialize: async () => ({ error: null }), getUser: async () => ({ data: { user: session.user }, error: null }), updateUser: async () => ({ data: {}, error: null }) },
+  });
+  runPage(w, db, { fetch: hub(here, (at) => at === "/owner/summary" ? { enabled: false } : undefined), reload: () => { P.reloaded = { ...w.sessionStorage }; } });
+  db.auth.tell("INITIAL_SESSION", session);
   await until(() => !$("app").hidden); await wait(250);
 
   const box = $("body"), list = $("mention-list");
@@ -257,7 +226,7 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
 
 // ===== while it is on its way, and when it is not =====
 {
-  const T = team(); T.messages = [{ id: "hello", channel_id: "ch1", sender_kind: "agent", sender_agent_id: "a1", sender_user_id: null, type: "text", body: "hi", created_at: iso(60), hop: 1, reply_to_id: null, attachments: [], meta: {} }];
+  const T = team(); T.messages = [{ id: "hello", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: "a1", sender_user_id: null, type: "text", body: "hi", created_at: iso(60), hop: 1, idempotency_key: null, reply_to_id: null, attachments: [], meta: {} }];
   const P = await open(T), { type, pick, more, now, sent } = P, last = () => [...P.$("messages").querySelectorAll(".msg")].at(-1);
   let answer; P.next = new Promise((r) => { answer = r; });
   type("😀 "); pick("@小", BO); more("看"); await P.submit();
@@ -290,7 +259,7 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   type("更新前 "); pick("@kim", TWIN2); more("好嗎");
   const ask = Object.assign(new P.w.Event("botdle:reload", { cancelable: true }), { asked: true });
   check("the page may load again for a new version", P.$("body").ownerDocument.dispatchEvent(ask));
-  const Q = await open(T, { tab: Object.entries(P.w.sessionStorage) });
+  const Q = await open(T, { tab: { ...P.w.sessionStorage } });
   check("the text is there after it", Q.box.value === "更新前 @Kim 好嗎" && /會通知 Kim（\d+:\d\d:02 2026年4月5日 加入）。/.test(Q.note()), `${Q.box.value} ${Q.note()}`);
   check("and calls the same person", await Q.sent() === `更新前 ${at(TWIN2)} 好嗎`, Q.inserts.at(-1)?.body);
 }
@@ -299,7 +268,7 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   const T = team(), P = await open(T);
   P.next = new Promise(() => {}); P.type("路上 "); P.pick("@kim", TWIN1); await P.submit(); await until(() => P.inserts.length === 1);
   P.type("還沒送 "); P.pick("@kim", TWIN2); P.more("草稿"); P.w.dispatchEvent(new P.w.Event("pagehide"));
-  const Q = await open(T, { tab: Object.entries(P.w.sessionStorage) }); await until(() => Q.inserts.length === 1);
+  const Q = await open(T, { tab: { ...P.w.sessionStorage } }); await until(() => Q.inserts.length === 1);
   check("loaded again: the message on its way goes on, and calls the same person", Q.inserts[0]?.body === `路上 ${at(TWIN1)}` && Q.inserts[0].idempotency_key === P.inserts[0].idempotency_key, JSON.stringify(Q.inserts));
   check("and so does the draft", Q.box.value === "還沒送 @Kim 草稿" && await Q.sent() === `還沒送 ${at(TWIN2)} 草稿`, `${Q.box.value} ${Q.inserts.at(-1)?.body}`);
 }
@@ -310,7 +279,7 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
   P.type("😀 "); P.pick("@kim", TWIN2); P.more("草稿");
   T.workspace_members = all.filter((p) => p.user_id !== ME); await P.refresh(); T.workspace_members = all;
   check("the page opens again in another workspace", !!P.reloaded);
-  const Q = await open(T, { tab: P.reloaded ?? [] }), body = await Q.sent();
+  const Q = await open(T, { tab: P.reloaded ?? {} }), body = await Q.sent();
   check("the draft and the one that was not sent come along, each with who it calls", body === `😀 ${at(TWIN2)} 草稿\n先前 ${at(TWIN1)}`, body);
 }
 
@@ -349,7 +318,7 @@ const same = (a, b) => [...a].sort().join() === [...b].sort().join();
 }
 // ===== what the page reads first has the day too =====
 {
-  const people = (f) => /people:workspace_members\(([^)]*)\)/.exec(read(f))?.[1];
+  const people = (f) => /people:workspace_members\(([^)]*)\)/.exec(fs.readFileSync(WEB + f, "utf8"))?.[1];
   check("with everything else, in both places", people("app.js")?.includes("created_at") && people("app.js") === people("early.js"), [people("app.js"), people("early.js")]);
 }
 
@@ -375,7 +344,7 @@ for (const role of ["owner", "member"]) {
 const FAR = "\u{100000}", FAR_ME = "\u{10F000}"; // the signs the page works with, see SIGNS
 {
   const T = team(); let n = 0;
-  const say = (mid, body, x = {}) => { T.messages.push({ id: mid, channel_id: "ch1", workspace_id: WS, sender_kind: "human", sender_user_id: ANN, sender_agent_id: null, type: "text", hop: 0, reply_to_id: null, attachments: [], meta: {}, created_at: iso(600 - ++n), ...noted(T, body), ...x }); };
+  const say = (mid, body, x = {}) => { T.messages.push({ id: mid, channel_id: "ch1", workspace_id: WS, sender_kind: "human", sender_user_id: ANN, sender_agent_id: null, type: "text", hop: 0, idempotency_key: null, reply_to_id: null, attachments: [], meta: {}, created_at: iso(600 - ++n), ...noted(T, body), ...x }); };
   const byBot = { sender_kind: "agent", sender_agent_id: "a1", sender_user_id: null };
   const LEFT = id(99);
   say("plain", `早 ${at(BO)} 看`);
@@ -440,5 +409,4 @@ const FAR = "\u{100000}", FAR_ME = "\u{10F000}"; // the signs the page works wit
   E.type(""); E.pick("@ann", ANN); check("the note as well", E.note() === "This notifies Ann Lee.", E.note());
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

@@ -37,7 +37,7 @@ const db = supabase(T, {
   },
   rpc: (fn, args) => ({ ...opening({ id: WS, name: "W", owner_id: BOSS, role: T.workspace_members[0].role }, ME), ...NO_WORK, ...aboutChannel(T, BOSS, args), channel_usage: { data: { bot_messages_today: 1 } }, audit_people: { data: T.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name, role: m.role })) } }[fn]),
 });
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (at) => at === "/owner/workspace-invites/list" ? { invites: [] } : undefined);
 await loadPage(db);
 const { setLang } = await part("i18n.js");
 db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });

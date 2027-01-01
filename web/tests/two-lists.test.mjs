@@ -85,7 +85,7 @@ const db = supabase(T, {
   storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
 });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at, body) => at === "/owner/attachments"
-  ? { path: "p", token: "t", attachment: { path: `p/${body.name}`, name: body.name, mime: "text/plain", size: 1 } } : undefined);
+  ? { path: "p", token: "t", attachment: { path: `p/${body.name}`, name: body.name, mime: "text/plain", size: 1 } } : at === "/owner/attachments/urls" ? { expires_in: 3600, urls: {} } : undefined);
 localStorage.setItem("botdle.lang", "en");
 const app = await loadPage(db, { exports: ["S", "panes", "addPane", "openChannel", "renderMessages", "redraw", "startWait", "goTo", "DRAFTS", "emojiIn", "msgMenuIn", "removedIn"] });
 const { S, panes, addPane, openChannel, renderMessages, redraw, startWait, goTo, DRAFTS } = app;

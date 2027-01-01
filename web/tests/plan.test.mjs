@@ -1,7 +1,7 @@
 // The page when limits or invite codes are on, and that nothing shows while they are off.
 //   cd web/tests && npm install jsdom@25 && node plan.test.mjs
 import fs from "fs";
-import { aboutChannel, checks, loadPage, NO_WORK, opening, openWindow, part, supabase, wait as waitFor, WEB } from "./page.mjs";
+import { aboutChannel, checks, loadPage, NO_WORK, opening, openWindow, part, supabase, wait as waitFor, WEB, unforeseen } from "./page.mjs";
 const w = openWindow(), d = w.document, { check, done } = checks();
 const wait = (ms = 60) => waitFor(ms);
 const U = "u1", WS = "ws1", CH = "ch1", at = new Date().toISOString();
@@ -31,7 +31,8 @@ const calls = [];
 let trial = null; // what starting one answers
 globalThis.fetch = async (url, opts) => {
   const p = url.split("/functions/v1/api")[1];
-  if (!p) return new Response("");
+  if (url.endsWith("/connector/botdle.py")) return new Response("", { status: 404 }); // the newest version: not known
+  if (!p) throw unforeseen(`this test has no answer for ${url}`);
   const body = JSON.parse(opts.body || "{}");
   calls.push([p, body]);
   if (opts.headers.Authorization === `Bearer ${stale}`) return new Response(JSON.stringify({ message: "expired" }), { status: 401 });
@@ -40,7 +41,9 @@ globalThis.fetch = async (url, opts) => {
   if (p === "/owner/invites/redeem") { if (!body.code) return Response.json({ status: "none" }); if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
   if (p === "/owner/plan/trial") return trial ? Response.json(trial) : no(409, "plan_trial: this email address already had a trial");
   if (p.startsWith("/owner/plan")) return plan ? Response.json(plan) : no(404, "not found");
-  return Response.json({});
+  if (p === "/owner/invites/mine") return Response.json({ enabled: false });
+  if (p === "/owner/agents/a1/resume") return Response.json({});
+  throw unforeseen(`this test has no answer of the hub for ${p}`);
 };
 const app = await loadPage(db);
 

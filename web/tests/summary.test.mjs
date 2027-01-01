@@ -36,6 +36,7 @@ globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at, body) => {
   const id = /^\/owner\/messages\/(.+)\/summary$/.exec(at)?.[1];
   if (at === "/owner/summary") { probes++; return on(); }
   if (id) { asked.push({ id, ...body }); return reply[id](); }
+  if (at === "/owner/attachments/urls") return { expires_in: 3600, urls: {} };
 });
 const app = await loadPage(db, { exports: ["S", "isLong", "signedOut"] });
 const $ = (id) => w.document.getElementById(id);

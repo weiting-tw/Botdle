@@ -11,22 +11,35 @@
 import { JSDOM, VirtualConsole } from "jsdom";
 import fs from "fs";
 import { fileURLToPath, pathToFileURL } from "url";
-import os from "os";
 import path from "path";
 import { spawn } from "child_process";
+import { at, checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase, WEB } from "./page.mjs";
 process.env.TZ = "Asia/Taipei"; // file names use local time, which must not be UTC here
 // The page is opened once per kind of device: "" a computer, "touch" a phone
 // that lets the page read the clipboard, "noread" one that doesn't. "leave" is
 // for signing out: the page starts over then, so it gets pages of its own.
-const DEVICE = process.env.PASTE_DROP_DEVICE ?? "", touchy = DEVICE !== "";
-const self = fileURLToPath(import.meta.url);
-const dir = (process.env.WEB_DIR || path.join(path.dirname(self), "..")) + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-paste-"));
-const read = (f) => fs.readFileSync(dir + f, "utf8");
-const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Event", "KeyboardEvent", "MouseEvent", "DOMParser"]) globalThis[k] = w[k];
-globalThis.window = w;
+// Each has its own process, all at once.
+const DEVICE = process.env.PASTE_DROP_DEVICE, touchy = DEVICE !== "";
+if (DEVICE === undefined) {
+  const ran = await Promise.all(["", "touch", "noread", "leave"].map((device) => new Promise((ended) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, PASTE_DROP_DEVICE: device } });
+    let out = "", err = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("close", (code) => ended({ device, out, err, code }));
+  })));
+  let passed = 0, total = 0;
+  for (const { device, out, err } of ran) {
+    process.stdout.write(out);
+    const m = out.match(/(\d+)\/(\d+) passed\s*$/);
+    if (m) { passed += +m[1]; total += +m[2]; } else { total++; console.log("FAIL", `[${device}] ran to the end`, err.slice(-500)); }
+  }
+  console.log(`${passed}/${total} passed in all`);
+  process.exit(passed === total && ran.every((r) => r.code === 0) ? 0 : 1);
+}
+const read = (f) => fs.readFileSync(WEB + f, "utf8");
+const w = openWindow({ quiet: true });
+for (const k of ["Element", "HTMLInputElement", "HTMLTextAreaElement", "KeyboardEvent", "MouseEvent", "DOMParser"]) globalThis[k] = w[k];
 globalThis.addEventListener = w.addEventListener.bind(w);
 const clipboard = {};
 let reads = 0;
@@ -34,62 +47,50 @@ if (DEVICE !== "noread") clipboard.read = () => { reads++; return clipboard.next
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW", clipboard } });
 Object.defineProperty(w.navigator, "clipboard", { configurable: true, value: clipboard });
 Object.defineProperty(w.HTMLElement.prototype, "isContentEditable", { configurable: true, get() { const n = this.closest("[contenteditable]"); return !!n && n.getAttribute("contenteditable") !== "false"; } });
+const answers = (workspace, me) => (fn) => ({ ...opening(workspace, me), ...NO_WORK, task_list: { data: null, error: { code: "PGRST202" } } })[fn]; // as a hub without tasks
 const $ = (id) => document.getElementById(id);
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 // A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
 const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < end; await wait(20)) if (ok()) return true; return false; };
-const results = [];
-const check = (name, ok, detail) => { results.push(!!ok); console.log(ok ? "ok  " : "FAIL", touchy ? `[${DEVICE}] ${name}` : name, ok ? "" : detail ?? ""); };
+const own = checks(), check = (name, ...x) => own.check(touchy ? `[${DEVICE}] ${name}` : name, ...x);
 
 // ---- signing out with a send that failed, or will ----
-// As signout.test.mjs does it: every page is a new JSDOM with its own copy of
-// the code. location.reload() waits for land(): a real one takes a moment too,
-// and the old page stays on screen until then.
+// Every page is a new window with its own copy of the code. location.reload()
+// waits for land(): a real one takes a moment too, and the old page stays on
+// screen until then.
 async function leave() {
-  const bare = (code) => code.replace(/^export /gm, "");
-  const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
-  const i18n = bare(read("i18n.js").replace(/^import zhHant.*$/m, () => `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, () => `const en = ${words("en")};`));
-  let app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-    .replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)");
-  app = app.replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
-  for (const [file, code] of [["i18n", i18n], ["faces", fs.existsSync(dir + "faces.js") ? bare(read("faces.js")) : ""]]) {
-    app = app.replace(new RegExp(`^import \\{([^}]*)\\} from "\\./${file}\\.js.*$`, "m"), (_, names) => `const {${names}} = (() => { ${code}; return {${names}}; })();`);
-  }
-  const page = read("index.html").replace(/<script[^>]*><\/script>/g, "");
+  // They share the globals: a timer of the page before must not reach into the next.
+  const timer = globalThis.setTimeout;
+  let pages = 0;
+  globalThis.setTimeout = (f, ms, ...more) => { const page = pages; return timer(() => { if (page === pages) f(...more); }, ms); };
+  Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} });
   const person = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
-  const rows = { channels: [{ id: "ch1", name: "general", hop_limit: 10 }, { id: "ch2", name: "other", hop_limit: 10 }], messages: [] };
-  const tab = () => {
+  const workspace = { id: "ws1", name: "W", owner_id: "u-alice" };
+  const rows = { channels: [{ id: "ch1", name: "general", workspace_id: "ws1", hop_limit: 10 }, { id: "ch2", name: "other", workspace_id: "ws1", hop_limit: 10 }], messages: [],
+    workspaces: [], workspace_members: [], agents: [], connectors: [], channel_members: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [] };
+  const tab = async () => {
     const T = { session: person("alice"), reload: null, upload: null };
-    T.open = (local, session, values) => {
-      const w = new JSDOM(page, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window, d = w.document;
+    T.open = async (local, session, values) => {
+      const w = openWindow({ quiet: true }), d = w.document;
+      pages++;
       for (const [k, v] of local) w.localStorage.setItem(k, v);
       for (const [k, v] of session) w.sessionStorage.setItem(k, v);
       for (const [id, v] of values) { const n = d.getElementById(id); if (n) n.value = v; } // what the app draws later is not there yet, and a browser puts nothing back in it
       w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
       w.HTMLDialogElement.prototype.close = function () { this.open = false; };
-      w.Element.prototype.scrollIntoView = () => {};
-      const location = Object.fromEntries(["href", "hash", "search", "pathname", "origin"].map((k) => [k, w.location[k]]));
+      globalThis.location = Object.fromEntries(["href", "hash", "search", "pathname", "origin"].map((k) => [k, w.location[k]]));
       // The browser keeps what is in the fields when the page goes.
-      location.reload = () => { T.reload = () => T.open(Object.entries(w.localStorage), Object.entries(w.sessionStorage), [...d.querySelectorAll("input:not([type=file]):not([type=checkbox]), textarea")].filter((n) => n.id).map((n) => [n.id, n.value])); };
-      const from = (t) => {
-        const q = { then: (ok, no) => Promise.resolve({ data: rows[t] ?? [], error: null }).then(ok, no) };
-        for (const m of ["select", "order", "limit", "gte", "is", "lte", "gt", "in", "eq", "insert"]) q[m] = () => q;
-        return q;
-      };
-      let tell;
-      const createClient = () => ({ from, removeChannel() {}, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { data: [], error: null },
-        channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-        storage: { from: () => ({ uploadToSignedUrl: async () => T.upload ?? { error: null } }) },
-        auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signOut: async () => {} } });
-      const fetch = async (address) => ({ ok: true, json: async () => String(address).endsWith("/bootstrap") ? { workspace: { id: "ws1", name: "W", owner_id: "u-alice" } }
-        : String(address).endsWith("/attachments") ? { path: "p", token: "t", attachment: { name: "secret.pdf", mime: "application/pdf", size: 8, path: "p" } } : {}, text: async () => "" });
-      const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, DOMParser: w.DOMParser, navigator: { languages: ["en"], platform: "" },
-        URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:x", revokeObjectURL() {} }), fetch, createClient, setInterval: () => 0, console: { ...console, error() {} } };
-      Object.assign(T, { w, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
-      new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+      globalThis.location.reload = () => { T.reload = () => T.open(Object.entries(w.localStorage), Object.entries(w.sessionStorage), [...d.querySelectorAll("input:not([type=file]):not([type=checkbox]), textarea")].filter((n) => n.id).map((n) => [n.id, n.value])); };
+      globalThis.DOMParser = w.DOMParser;
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["en"], platform: "" } });
+      const db = supabase(rows, { rpc: (fn) => answers(workspace, T.session.user.id)(fn), write: () => {}, storage: { from: () => ({ uploadToSignedUrl: async () => T.upload ?? { error: null } }) } });
+      globalThis.fetch = hub(workspace, (at) => at === "/owner/attachments" ? { path: "p", token: "t", attachment: { name: "secret.pdf", mime: "application/pdf", size: 8, path: "p" } } : undefined);
+      Object.assign(T, { w, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; db.auth.tell(event, s); } });
+      await loadPage(db);
+      setTimeout(() => db.auth.tell("INITIAL_SESSION", T.session));
     };
-    T.open([["botdle.lang", "en"]], [], []);
+    await T.open([["botdle.lang", "en"]], [], []);
     return T;
   };
   const go = async (T, name) => { [...T.w.document.querySelectorAll("#channels button")].find((n) => n.textContent.includes(name))?.click(); await wait(200); };
@@ -103,7 +104,7 @@ async function leave() {
   };
   // Alice sends from #general; the upload fails when she says so.
   const sending = async () => {
-    const T = tab(); await wait(300);
+    const T = await tab(); await wait(300);
     let fail;
     T.upload = new Promise((r) => (fail = () => r({ error: new Error("offline") })));
     T.$("body").value = "alice's secret";
@@ -113,9 +114,9 @@ async function leave() {
     return { T, fail: async () => { fail(); await wait(3300); } }; // past the 3 seconds: also to see that nothing is said
   };
   const bobSees = async (T, what) => {
-    T.reload?.(); await wait(300);
+    await T.reload?.(); await wait(300);
     T.auth("SIGNED_IN", person("bob")); await wait(300);
-    if (T.reload) { const land = T.reload; T.reload = null; land(); await wait(300); }
+    if (T.reload) { const land = T.reload; T.reload = null; await land(); await wait(300); }
     const found = [];
     for (const name of ["general", "other", "general"]) { await go(T, name); found.push(seen(T)); }
     check(`${what}: the next person finds no text, file or toast of it in any channel`, !T.$("app").hidden && T.$("channels").textContent.includes("other") && !found.join(""), found.join(" / "));
@@ -152,7 +153,7 @@ async function leave() {
     await bobSeesHere(T, "something held");
   }
   {
-    const T = tab(); await wait(300);
+    const T = await tab(); await wait(300);
     T.$("body").value = "alice's secret";
     Object.defineProperty(T.$("attach-input"), "files", { configurable: true, value: [new T.w.File(["12345678"], "secret.pdf", { type: "application/pdf" })] });
     T.$("attach-input").dispatchEvent(new T.w.Event("change")); await wait();
@@ -162,8 +163,8 @@ async function leave() {
     await bobSeesHere(T, "files waiting");
   }
   {
-    const T = tab(); await wait(300);
-    await signOut(T); T.reload?.(); T.reload = null; await wait(300);
+    const T = await tab(); await wait(300);
+    await signOut(T); await T.reload?.(); T.reload = null; await wait(300);
     const before = !T.$("login").hidden;
     T.$("email").value = "next@example.com";
     await signOut(T);
@@ -172,8 +173,7 @@ async function leave() {
 }
 if (DEVICE === "leave") {
   await leave();
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-  process.exit(results.every(Boolean) ? 0 : 1);
+  own.done();
 }
 
 // A window with a size.
@@ -225,55 +225,29 @@ const channels = [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 
 const T = {
   channels: [...channels], agents: [{ id: "a1", handle: "scout", display_name: "Scout", workspace_id: WS }],
   connectors: [], channel_members: [],
-  messages: [{ id: "first", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: "a1", type: "text", body: "first", created_at: iso(90), hop: 1, meta: {}, attachments: [att("plan.txt", "text/plain"), att("doc.pdf", "application/pdf")] }],
-  message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
+  messages: [{ id: "first", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_user_id: null, idempotency_key: null, sender_agent_id: "a1", type: "text", body: "first", created_at: iso(90), hop: 1, meta: {}, attachments: [att("plan.txt", "text/plain"), att("doc.pdf", "application/pdf")] }],
+  message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [], message_reactions: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
 const inserted = [], slots = [], uploaded = [];
 let upload = null, insertion = null; // set: what the next upload, or message, waits for
-function from(t) {
-  const test = [], q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit"]) q[k] = () => q;
-  const rows = q.then;
-  q.insert = (row) => {
-    if (t === "messages") { inserted.push(row); if (insertion) { const held = insertion; q.then = (ok, no) => held.then(ok, no); } else q.then = rows; }
-    return q;
-  };
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from, removeChannel: () => {}, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
+const workspace = { id: WS, name: "W", owner_id: U };
+const db = supabase(T, {
+  rpc: answers(workspace),
+  write: async ({ table, row }) => { if (table === "messages") { inserted.push(row); return insertion; } },
   storage: { from: () => ({ uploadToSignedUrl: async (p, token, blob) => { if (upload) return upload; uploaded.push({ path: p, type: blob.type, size: blob.size }); return { error: null }; } }) },
-}) };
-globalThis.fetch = async (url, opts) => {
-  if (url.startsWith(SIGN)) return new Response("inside");
-  const urls = Object.fromEntries(T.messages.flatMap((m) => m.attachments).map((a) => [a.path, `${SIGN}${a.path}?token=t`]));
-  let reply = { workspace: { id: WS, name: "W", owner_id: U } };
-  if (url.endsWith("/urls")) reply = { urls, expires_in: 3600 };
-  else if (url.endsWith("/owner/attachments")) {
-    const b = JSON.parse(opts.body), p = `ws1/ch1/${slots.push(b)}`;
-    reply = { path: p, token: "t", attachment: { path: p, name: b.name, mime: b.mime, size: b.size } };
-  }
-  return { ok: true, json: async () => reply };
-};
-const src = read("app.js")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-if (fs.existsSync(dir + "faces.js")) fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
-const signIn = async () => { authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(300); };
+});
+const answer = hub(workspace, (at, b) => {
+  if (at === "/owner/attachments/urls") return { urls: Object.fromEntries(T.messages.flatMap((m) => m.attachments).map((a) => [a.path, `${SIGN}${a.path}?token=t`])), expires_in: 3600 };
+  if (at !== "/owner/attachments") return;
+  const p = `ws1/ch1/${slots.push(b)}`;
+  return { path: p, token: "t", attachment: { path: p, name: b.name, mime: b.mime, size: b.size } };
+});
+globalThis.fetch = async (url, opts) => url.startsWith(SIGN) || url.startsWith("file:") ? new Response("inside") : answer(url, opts); // file: what is beside app.js
+await loadPage(db);
+const signIn = async () => { db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } }); await wait(300); };
 await signIn();
 const words = {};
-for (const l of ["zh-Hant", "en"]) words[l] = (await import(path.join(tmp, "locales", `${l}.js`))).default.text;
+for (const l of ["zh-Hant", "en"]) words[l] = (await part(`locales/${l}.js`)).default.text;
 const say = (l, key, values) => words[l][key].replace(/\{(\w+)\}/g, (a, k) => values[k]);
 
 // ---- fakes of what a browser hands to paste and drag events ----
@@ -375,14 +349,6 @@ const leaves = async (what, spec) => {
   check(`${what}: the paste is left alone, nothing attached`, !e.defaultPrevented && !names().length, `${list()} prevented=${e.defaultPrevented}`);
 };
 const cssRule = (selector) => [...read("style.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => selector.test(m[1])).map((m) => m[2]).join(";");
-
-const others = (touchy ? [] : ["touch", "noread", "leave"]).map((device) => new Promise((done) => {
-  const child = spawn(process.execPath, [self], { env: { ...process.env, PASTE_DROP_DEVICE: device } });
-  let out = "", err = "";
-  child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
-  child.stderr.on("data", (d) => (err += d));
-  child.on("close", () => done({ device, out, err }));
-}));
 
 // ======================================================================
 if (!touchy) {
@@ -685,7 +651,7 @@ if (!touchy) {
       const { agents, messages, channel_members } = T;
       T.agents = [...agents, { id: "a2", handle: "coder", display_name: "Coder", workspace_id: WS }];
       T.messages = [...messages, { ...messages[0], id: "later", sender_agent_id: "a2", body: "later question", created_at: iso(30), attachments: [] }];
-      T.channel_members = ["a1", "a2"].map((id) => ({ id, kind: "agent", agent_id: id, channel_id: "ch1" }));
+      T.channel_members = ["a1", "a2"].map((id) => ({ id, kind: "agent", agent_id: id, channel_id: "ch1", user_id: null, permission: "task" }));
       try {
         await reread();
         if (own) await replyTo("first");
@@ -921,7 +887,7 @@ if (!touchy) {
   await group("preview frames", async () => {
     await press(document.querySelector('[data-file$="doc.pdf"]')); await wait(100);
     const src = $("viewer-body").querySelector("iframe")?.getAttribute("src");
-    check("the PDF frame is the one beside app.js (in the published copy, its version folder), as ?v=4", src === new URL("pdf-view.html?v=4", pathToFileURL(path.join(fs.realpathSync(tmp), "app.mjs"))).href, src);
+    check("the PDF frame is the one beside app.js (in the published copy, its version folder), as ?v=4", src === new URL("pdf-view.html?v=4", pathToFileURL(path.join(fs.realpathSync(at), "app.js"))).href, src);
     check("so is the Office frame", /office-view\.html\?v=3/.test(read("app.js")));
     for (const name of ["pdf-view.html", "office-view.html"]) {
       const page = new JSDOM(read(name).replace(/<script>[\s\S]*<\/script>/, ""), { url: `https://example.com/${name}`, virtualConsole: new VirtualConsole() }).window;
@@ -951,7 +917,7 @@ if (!touchy) {
   });
 
   await group("signed out", async () => {
-    authCb("SIGNED_OUT", null); await wait(200);
+    db.auth.tell("SIGNED_OUT", null); await wait(200);
     try {
       const e = await paste({ files: [doc("x.pdf")] }, document.body);
       check("signed out a paste attaches nothing", !names().length && !e.defaultPrevented, list());
@@ -1028,16 +994,8 @@ if (!touchy) {
     await late("another channel opened", async () => { await press([...document.querySelectorAll("#channels button")].find((n) => n.textContent.includes("other"))); await wait(300); },
       async () => { document.querySelector("#channels button").click(); await wait(300); });
     await late("a sheet opened", () => press($("new-open")));
-    await late("signed out", async () => { authCb("SIGNED_OUT", null); await wait(200); }, signIn);
+    await late("signed out", async () => { db.auth.tell("SIGNED_OUT", null); await wait(200); }, signIn);
   }
 }
 
-// ---- the other devices, each in its own process, all at once ----
-let passed = results.filter(Boolean).length, total = results.length;
-for (const { device, out, err } of await Promise.all(others)) {
-  process.stdout.write(out);
-  const m = out.match(/(\d+)\/(\d+) passed/);
-  if (m) { passed += +m[1]; total += +m[2]; } else { total++; console.log("FAIL", `[${device}] ran to the end`, err.slice(-500)); }
-}
-console.log(`${passed}/${total} passed`);
-process.exit(passed === total ? 0 : 1);
+own.done();

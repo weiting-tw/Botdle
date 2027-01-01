@@ -45,7 +45,6 @@ const answer = hub({ id: WS, name: "Mine", owner_id: "u2" }, (p, body) => {
     if (refuse) return [403, { message: refuse }];
     return { icon: body.image ? `${WS}/new.webp` : null };
   }
-  return {};
 });
 globalThis.fetch = async (url, opts) => {
   if (opts?.method === "HEAD") {
