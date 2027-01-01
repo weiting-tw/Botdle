@@ -415,7 +415,7 @@ await out(); access(false, true); await enters(); await opens("mine"); await pre
 check("the plan over, with keys: the switch stays off, and what they are in stays", !isOn() && !$("e2e-sheet").open && note().includes("你已經在的 🔒 頻道不受影響"), note());
 closeAll(); access(true, true); await opens("mine"); await until(() => pill().hidden); await press_();
 check("on the plan since: it goes on, without loading the page again, and Pro isn't written there", isOn() && pill().hidden, `${at()} ${note()}`);
-check("on: every limit is said, and that nobody outside has reviewed the encryption; nothing about plans", ["連 Botdle 也讀不到，建好後不能改。", "Botdle 仍看得到頻道名稱、有誰在裡面。", "建好後，用連線程式的 bot 可以加入，用網址連的（MCP）不行。只能傳文字。", "兩樣都沒了就救不回來", UNREVIEWED].every((x) => note().includes(x)) && !$("new-kind-note").querySelector(".lock-plan, [role=alert]"), note());
+check("on: every limit is said, and that nobody outside has reviewed the encryption; nothing about plans", ["連 Botdle 也讀不到，建好後不能改。", "Botdle 仍看得到頻道名稱、有誰在裡面。", "建好後，用最新連線程式的 bot 可以加入，用網址連的（MCP）不行。只能傳文字。", "兩樣都沒了就救不回來", UNREVIEWED].every((x) => note().includes(x)) && !$("new-kind-note").querySelector(".lock-plan, [role=alert]"), note());
 { const was = $("new-kind-note").firstChild; $("new-kind-locked").dispatchEvent(new w.Event("change", { bubbles: true })); check("... and it isn't read out again when nothing changed", $("new-kind-note").firstChild === was); }
 await press_(); check("... turned off: nothing of it for a normal one", !isOn() && !note(), note());
 let asks = db.asks; closeAll(); await opens(); $("set-open").click(); await wait();

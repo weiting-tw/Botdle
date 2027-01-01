@@ -13,7 +13,7 @@ export const WHY = {
   no_wrap: "e2e.why.notin", not_in_roster: "e2e.why.notin", removed: "e2e.why.notin", too_large: "e2e.why.long",
 };
 // Why bots can't be added, when it is the same for all of them.
-const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.mcp": "e2e.add.mcp.all" };
+const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.mcp": "e2e.add.mcp.all", "e2e.add.noconnection": "e2e.add.noconnection.all" };
 const LOOK = 3000; // how often to look for the keys that `botdle join` makes
 const HANDLE = /^[a-z0-9][a-z0-9_-]*$/;
 // The same sentence where it is only about bots, and, if there is one, about both.
@@ -277,7 +277,7 @@ export const roomPages = {
       const bots = cannot.filter(([m]) => m.kind === "bot");
       // While no bot has a connector that could take part, one sentence says so. A list of all of them would look like something to fix.
       // Not with one among them that an update wouldn't help.
-      const none = bots.length && bots.every(([, k]) => k !== "e2e.add.mcp") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => this.byConnector(a) && this.canLock(a));
+      const none = bots.length && bots.every(([, k]) => k !== "e2e.add.mcp" && k !== "e2e.add.noconnection") && !can.some((m) => m.kind === "bot") && !this.around().agents.some((a) => !this.notInLocked(a));
       // Bots that all wait for the same thing: it is said once, above them.
       const why = bots.length > 1 && bots.every((b) => b[1] === bots[0][1]) ? bots[0][1] : null;
       list.replaceChildren(...(can.length ? can.map((m) => row(m, t(m.kind !== "bot" ? "e2e.member.person" : m.enc ? "e2e.member.bot" : "e2e.add.first"), true)) : [el("p", { class: "muted" }, t("e2e.add.nobody"))]),
@@ -304,10 +304,10 @@ export const roomPages = {
       ...persons.data.filter((p) => people.some((x) => x.user_id === p.user_id) && may(p.user_id)).map((p) => ({ id: p.user_id, kind: "person", device: null, enc: p.enc, sig: p.sig })),
       ...bots.data.filter((b) => agents.some((a) => a.id === b.agent_id)).map((b) => ({ id: b.agent_id, kind: "bot", device: b.device, enc: b.enc, sig: b.sig }))].filter((m) => !inside(m));
     const known = (who) => can.some((m) => m.id === who) || here.some((m) => m.id === who);
-    can.push(...agents.filter((a) => !known(a.id) && this.byConnector(a) && this.canLock(a)).map((a) => ({ id: a.id, kind: "bot" })));
+    can.push(...agents.filter((a) => !known(a.id) && !this.notInLocked(a)).map((a) => ({ id: a.id, kind: "bot" })));
     const waits = stop ? can.filter((m) => m.kind === "bot" && !here.some((x) => x.id === m.id)) : []; // no new bot in a paused channel; another computer of one that is in may come
     const cannot = [...people.filter((p) => !known(p.user_id)).map((p) => [{ id: p.user_id, kind: "person" }, may(p.user_id) ? "e2e.add.nokeys" : plan ? "e2e.add.plan" : "e2e.add.noplan"]),
-      ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, this.byConnector(a) ? "e2e.add.oldconnector" : "e2e.add.mcp"])];
+      ...agents.filter((a) => !known(a.id)).map((a) => [{ id: a.id, kind: "bot" }, this.notInLocked(a)])];
     return { can: can.filter((m) => !waits.includes(m)), cannot: [...waits.map((m) => [{ id: m.id, kind: "bot" }, "err.channel.paused"]), ...cannot] };
   },
   // The 30 digits, compared outside Botdle: the server could have handed out another key.

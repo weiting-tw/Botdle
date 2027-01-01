@@ -224,6 +224,8 @@ T.channels.push(more("ch7", "vault", { e2e: true })); await settle();
   await is("a bot that can join", SET, { ...runs, version: "botdle-py/0.19.0" });
   await is("one with an older connector", "連線程式要先更新，才能加入", { ...runs, version: "botdle-py/0.18.1" });
   await is("one connected with an address", "這種 bot 會讓 Botdle 讀到內容，所以不能加入", { ...runs, version: null, capabilities: ["mcp"] });
+  await is("one that was never connected", "先把它連上，才能加入");
+  await is("one whose connection was ended", "先把它連上，才能加入", { ...runs, version: "botdle-py/0.19.0", status: "revoked" });
   T.channels.at(-1).paused_at = iso(9);
   await is("paused, a bot that can join", "恢復後才能加入", { ...runs, version: "botdle-py/0.19.0" });
   await is("paused, one that never can", "這種 bot 會讓 Botdle 讀到內容，所以不能加入", { ...runs, version: null, capabilities: ["mcp"] });
