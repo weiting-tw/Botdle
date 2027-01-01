@@ -47,7 +47,7 @@ globalThis.fetch = hub(workspace, async (at, body) => {
     T.messages.push({ id: `said-${a.request_message_id}`, workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "status", reply_to_id: a.request_message_id, body: `${decision === "approved" ? "已核准" : "已拒絕"}\n${note}`, created_at: iso(0), hop: 0, attachments: [], meta: { event: "approval_decided", status: decision } });
     return {};
   }
-  if (at !== "/owner/bootstrap") return at.endsWith("/lookup") ? { requested_name: "Echo", requested_mode: "polling", expires_at: iso(-600) } : at.endsWith("/approve") ? { agent: { handle: "echo" } } : {};
+  if (at !== "/owner/bootstrap") return at.endsWith("/lookup") ? { requested_name: "Echo", requested_mode: "polling", expires_at: iso(-600) } : at.endsWith("/approve") ? { agent: { handle: "echo" } } : undefined;
 });
 await loadPage(db);
 // Sign in again as someone with this role.

@@ -25,7 +25,7 @@ const db = supabase(T, {
   rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: ME }), audit_people: { data: [{ user_id: ME, name: "weiting", role: "owner" }] }, search_messages: { data: [] } }[fn],
   auth: signsOut(async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); }),
 });
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at) => at === "/owner/me/name" ? [409, { message: "this name is taken in the workspace" }] : undefined);
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at) => at === "/owner/me/name" ? [409, { message: "this name is taken in the workspace" }] : at === "/owner/workspace-invites/list" ? { invites: [] } : undefined);
 await loadPage(db, { files: ["sound.js"] });
 await part("sound.js"); // index.html starts it by itself
 

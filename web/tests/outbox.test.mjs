@@ -35,6 +35,7 @@ const db = supabase(T, {
 const heard = { messages: (x) => db.tell("messages", x) }; // null: the page is told of nothing
 let toHub = null; // why the hub refuses a file that it is to encrypt itself; "": it takes it
 const server = hub({ id: WS, name: "W", owner_id: U }, async (at, f) => {
+  if (at === "/owner/attachments/urls") return { expires_in: 3600, urls: {} };
   if (at !== "/owner/attachments") return;
   if (stuckSlot) await new Promise(() => {});
   slots.push(f.name);

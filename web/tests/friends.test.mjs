@@ -2,27 +2,13 @@
 // signed out and signed in, and what the page says when a link doesn't work any more.
 // web/app.js with a mocked Supabase, as in workspaces.test.mjs.
 //   cd web/tests && npm install jsdom@25 && node friends.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import path from "path";
+import { HUB_API, checks, newWindow, NO_WORK, opening, runPage, supabase, unforeseen } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const read = (f) => fs.readFileSync(dir + f, "utf8");
+const { check, done } = checks();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok) => { for (let i = 0; i < 100; i++) { if (ok()) return true; await wait(30); } return false; };
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 
-const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
-const i18n = read("i18n.js").replace(/^import zhHant.*$/m, `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, `const en = ${words("en")};`).replace(/^export /gm, "");
-const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1];
-const faces = read("faces.js").replace(/^export /gm, ""), faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
-const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, () => `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
-  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)")
-  .replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
-const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
+const SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py", SEEN = "https://x.supabase.co/rest/v1/rpc/workspace_seen"; // what the page asks beside the hub
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
 
 const login = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
@@ -35,7 +21,7 @@ function world({ benIn = null } = {}) {
     workspaces: [{ id: "wa", name: "Ann's lab", owner_id: "u-ann" }, { id: "wb", name: "Ben's place", owner_id: "u-ben" }],
     workspace_members: [{ workspace_id: "wa", user_id: "u-ann", role: "owner", display_name: "Ann" }, { workspace_id: "wb", user_id: "u-ben", role: "owner", display_name: "Ben" }],
     channels: [{ id: "c1", workspace_id: "wa", name: "general", hop_limit: 10 }, { id: "c2", workspace_id: "wa", name: "secret", hop_limit: 10 }, { id: "cb", workspace_id: "wb", name: "home", hop_limit: 10 }],
-    channel_members: [{ id: "m1", workspace_id: "wa", channel_id: "c1", kind: "agent", agent_id: "a1", permission: "post" }, { id: "mb", workspace_id: "wb", channel_id: "cb", kind: "agent", agent_id: "ab", permission: "post" }],
+    channel_members: [{ id: "m1", workspace_id: "wa", channel_id: "c1", kind: "agent", user_id: null, agent_id: "a1", permission: "post" }, { id: "mb", workspace_id: "wb", channel_id: "cb", kind: "agent", user_id: null, agent_id: "ab", permission: "post" }],
     agents: [{ id: "a1", workspace_id: "wa", handle: "helper", display_name: "Helper", created_by: "u-ann", audience: "owner" }, { id: "ab", workspace_id: "wb", handle: "bbot", display_name: "Bbot", created_by: "u-ben", audience: "owner" }],
     messages: [said("x1", "wa", "c1", "ann", "from the lab"), said("x2", "wa", "c2", "ann", "lab secret"), said("x3", "wb", "cb", "ben", "from my place")],
     connectors: [{ id: "k1", workspace_id: "wa", agent_id: "a1", status: "connected", capabilities: [], version: "botdle-py/0.12.0", last_poll_at: now, last_heartbeat_at: now, paired_at: now }],
@@ -46,14 +32,17 @@ function world({ benIn = null } = {}) {
 }
 function join(B, { role = "member", channels = ["c1"] }) {
   B.workspace_members.push({ workspace_id: "wa", user_id: "u-ben", role, display_name: null });
-  for (const c of channels) B.channel_members.push({ id: `h-${c}`, workspace_id: "wa", channel_id: c, kind: "human", user_id: "u-ben", permission: "post" });
+  for (const c of channels) B.channel_members.push({ id: `h-${c}`, workspace_id: "wa", channel_id: c, kind: "human", user_id: "u-ben", agent_id: null, permission: "post" });
 }
 // What Row Level Security leaves of a table for someone.
 function seen(B, me, t) {
   const role = (ws) => B.workspace_members.find((m) => m.workspace_id === ws && m.user_id === me)?.role;
   const channel = (id) => { const c = B.channels.find((x) => x.id === id), r = c && role(c.workspace_id); return !!r && (r !== "member" || B.channel_members.some((m) => m.channel_id === id && m.user_id === me)); };
-  return B[t].filter((r) => t === "workspaces" ? role(r.id) : t === "channels" ? channel(r.id) : r.channel_id ? channel(r.channel_id) : role(r.workspace_id));
+  return B[t]?.filter((r) => t === "workspaces" ? role(r.id) : t === "channels" ? channel(r.id) : r.channel_id ? channel(r.channel_id) : role(r.workspace_id));
 }
+
+// The tables as they are for who is signed in.
+const rowsFor = (B, T) => new Proxy({}, { get: (_, t) => seen(B, T.session?.user.id, t) });
 
 function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
   const T = { pages: 0, calls: [], updates: [], subs: [], inserts: [], rpcs: [], mails: [], session, hub: {}, rpc };
@@ -61,58 +50,47 @@ function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
   const mine = () => { const me = T.session?.user.id, all = seen(B, me, "workspaces").map(({ id, name, owner_id }) => ({ id, name, owner_id, mine: owner_id === me, role: B.workspace_members.find((m) => m.workspace_id === id && m.user_id === me).role, created_at: "", news: !!B.news?.includes(id) })).sort((a, b) => b.mine - a.mine); return { max_owned: B.max ?? 5, owned: all.filter((w) => w.mine).length, workspaces: all }; };
   T.open = (address, kept, tabOnly) => {
     T.pages++; T.errors = [];
-    const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
-    for (const [k, v] of kept) w.localStorage.setItem(k, v);
-    for (const [k, v] of tabOnly) w.sessionStorage.setItem(k, v);
-    w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
-    w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); } };
-    w.Element.prototype.scrollIntoView = () => {};
-    const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
-      reload() { T.shownAtReload = !d.getElementById("app").hidden; setTimeout(() => { if (T.w === w) T.open(w.location.href, Object.entries(w.localStorage), Object.entries(w.sessionStorage)); }, 20); } };
-    const from = (t) => {
-      const tests = []; let change = null, columns = "";
-      const q = { then: (ok, no) => Promise.resolve().then(() => {
-        const rows = seen(B, T.session?.user.id, t).filter((r) => tests.every((f) => f(r)));
-        if (change) { T.updates.push([t, change]); for (const r of rows) Object.assign(r, change); return { data: [], error: null }; }
-        if (T.refuse === `${t}:${columns}`) return { data: null, error: { message: "refused" } };
-        return B.unreadable === t ? { data: null, error: { message: "unreadable" } } : { data: structuredClone(rows), error: null };
-      }).then(ok, no) };
-      q.select = (c) => { columns = c; return q; };
-      for (const m of ["order", "limit", "gte", "is", "lte", "gt"]) q[m] = () => q;
-      q.insert = (row) => { T.inserts.push([t, row]); return T.insert?.(t, row) ?? q; };
-      q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
-      q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
-      q.update = (x) => { change = x; return q; };
-      return q;
+    const w = newWindow(address, { local: kept, tab: tabOnly }), d = w.document;
+    const reload = () => { T.shownAtReload = !d.getElementById("app").hidden; setTimeout(() => { if (T.w === w) T.open(w.location.href, { ...w.localStorage }, { ...w.sessionStorage }); }, 20); };
+    const db = supabase(rowsFor(B, T), {
+      read: ({ table, columns }) => T.refuse === `${table}:${columns}` ? { error: { message: "refused" } } : B.unreadable === table ? { error: { message: "unreadable" } } : null,
+      write: ({ table, op, row, rows }) => {
+        if (op === "insert") { T.inserts.push([table, row]); return T.insert?.(table, row); }
+        T.updates.push([table, row]); for (const r of rows) Object.assign(r, row);
+      },
+      rpc: (fn, args) => { T.rpcs.push([fn, args]); return T.rpc[fn] ? T.rpc[fn](args) : { ...opening(B.workspaces[0]), ...NO_WORK, my_workspaces: { data: mine() }, task_list: { error: { code: "PGRST202" } } }[fn]; },
+      auth: { signInWithOtp: async (x) => (T.mails.push(x.email), { error: T.otp ?? null }), ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) },
+      storage: { from: () => ({}) },
+    }), { channel } = db;
+    // What each live connection listens to, and a way to say that something came.
+    db.channel = (name) => {
+      const c = channel(name);
+      T.subs.push({ get filters() { return c.heard.flatMap(([f]) => f.filter ?? []); }, get heard() { return Object.fromEntries(c.heard.map(([{ table, filter }, f]) => [table, { filter, f }])); } });
+      return c;
     };
-    const usualRpc = (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: fn === "audit_people" ? B.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name ?? m.user_id.slice(2), role: m.role })) : [], error: null });
-    let tell;
-    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({}) },
-      channel: () => { const sub = { filters: [], heard: {}, on: (_e, c, f) => { if (c.filter) sub.filters.push(c.filter); if (c.table) sub.heard[c.table] = { filter: c.filter, f }; return sub; }, subscribe: () => sub }; T.subs.push(sub); return sub; },
-      rpc: async (fn, args) => { T.rpcs.push([fn, args]); return T.rpc[fn] ? T.rpc[fn](args) : fn === "my_workspaces" ? { data: mine(), error: null } : usualRpc(fn); },
-      auth: { onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, signInWithOtp: async (x) => (T.mails.push(x.email), { error: T.otp ?? null }), ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
     const fetch = async (address, { body } = {}) => {
       if (T.seen && String(address).endsWith("/rpc/workspace_seen")) await T.seen();
-      const p = String(address).replace(/^\/api/, ""), b = body ? JSON.parse(body) : {}, me = T.session?.user.id;
+      const p = String(address).replace(HUB_API, ""), b = body ? JSON.parse(body) : {}, me = T.session?.user.id;
       T.calls.push([p, b]);
       const usual = {
         "/owner/bootstrap": () => ({ workspace: seen(B, me, "workspaces").toSorted((x, y) => (y.owner_id === me) - (x.owner_id === me))[0] }),
+        "/owner/plan": () => ({ enforced: false }), "/owner/invites/mine": () => ({ enabled: false }), [SEEN]: () => null, [SRC]: () => new Response("", { status: 404 }),
         "/owner/workspace-invites/list": () => ({ invites: B.links ?? [] }),
       };
-      const got = await (T.hub[p] ?? usual[p])?.(b) ?? {};
-      return got instanceof Error ? { ok: false, status: 409, json: async () => ({ message: got.message }) } : { ok: true, json: async () => structuredClone(got) }; // as over the wire: not the same object as in the tables
+      const got = await (T.hub[p] ?? usual[p])?.(b);
+      if (got === undefined) throw unforeseen(`this test has no answer of the hub for ${p}`);
+      return got instanceof Response ? got : Response.json(got instanceof Error ? { message: got.message } : got, { status: got instanceof Error ? 409 : 200 });
     };
-    const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" },
-      fetch, createClient, setInterval: (f) => { T.tick = f; return 0; }, console: { ...console, error: (...x) => T.errors.push(x.map((y) => y?.stack ?? y).join(" ")), warn() {} } };
-    Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
-    new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+    Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; db.auth.tell(event, s); } });
+    Object.assign(T, runPage(w, db, { reload, fetch, console: { ...console, error: (...x) => T.errors.push(x.map((y) => y?.stack ?? y).join(" ")), warn() {} } }));
+    setTimeout(() => db.auth.tell("INITIAL_SESSION", T.session));
   };
   T.did = (p) => T.calls.filter(([x]) => x === p).map(([, b]) => b);
   T.press = (text, root = T.d) => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent.trim() === text || x.getAttribute("aria-label") === text); if (!b) throw new Error(`no button "${text}" in ${root.textContent.slice(0, 300)}`); b.click(); };
   T.type = (n, v) => { n.value = v; n.dispatchEvent(new T.w.Event("input", { bubbles: true })); };
   T.submit = (n) => n.dispatchEvent(new T.w.Event("submit", { cancelable: true, bubbles: true }));
   T.at = (text) => until(() => !T.$("app").hidden && T.$("messages").textContent.includes(text));
-  T.open("http://localhost:3000/" + hash, Object.entries({ "botdle.lang": "en", "botdle.guide.u-ann": "off", "botdle.guide.u-ben": "off", ...local }).filter(([, v]) => v !== null), []);
+  T.open("http://localhost:3000/" + hash, Object.fromEntries(Object.entries({ "botdle.lang": "en", "botdle.guide.u-ann": "off", "botdle.guide.u-ben": "off", ...local }).filter(([, v]) => v !== null)));
   return T;
 }
 
@@ -255,5 +233,4 @@ const opens = async (T) => { T.$("set-open").click(); T.$("friends-open").click(
   check("in the other language", /邀請朋友|你的邀請/.test(text()) && /朋友接上 bot 了/.test(text()), text());
 }
 
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

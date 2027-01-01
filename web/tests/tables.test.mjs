@@ -49,7 +49,7 @@ const T = {
   message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [], message_reactions: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
 const db = supabase(T, { rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn] });
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at === "/owner/summary" ? { enabled: false } : undefined);
 await loadPage(db);
 // CPU time, not the clock: on a busy computer that also counts the time others had. And not so many ms, but so many times
 // what this computer needs for a known piece of the same work, 40,000 rows of a table, just before and just after.

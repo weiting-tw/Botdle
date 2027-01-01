@@ -2,19 +2,9 @@
 // filters, pages and the raw entry. web/app.js with a mocked Supabase client
 // that answers the page's filters, order and limit like PostgREST does.
 //   cd web/tests && npm install jsdom@25 && node audit.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
 import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 process.env.TZ = "Asia/Taipei"; // days in the filter are the person's own
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-audit-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const as = process.argv[2] ?? "all";
 if (as === "all") { // one page for each role, as each signs in anew, and one (an admin's) for when 🔒 kinds are listed
@@ -25,6 +15,7 @@ if (as === "all") { // one page for each role, as each signs in anew, and one (a
   process.exit(codes.every((r) => r.status === 0) ? 0 : 1);
 }
 
+const w = openWindow(), own = checks(), { done } = own;
 const WS = "ws1", ME = "11111111-0000-4000-8000-000000000001", ANN = "22222222-0000-4000-8000-000000000002", GONE = "33333333-0000-4000-8000-000000000003", LOST = "44444444-0000-4000-8000-000000000004";
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: ANN, duty: null, ...x });
 let seq = 0;
@@ -94,70 +85,37 @@ const T = {
 };
 let people = [{ user_id: ME, name: "me", role: as }, { user_id: ANN, name: "ann", role: "owner" }, { user_id: GONE, name: "gone", role: null }];
 const asked = [], rpcs = []; let peopleError = null, logError = null, slow = 0, slowNames = 0, mayLock = false, slowLock = 0;
-const cmp = { eq: (a, b) => String(a) === b, lt: (a, b) => a < b, gte: (a, b) => a >= b };
-function from(t) {
-  const tests = [], q = { log: [] }; let desc = false, max = Infinity;
-  q.then = (ok, no) => {
-    const late = t === "audit_log" ? slow : 0; slow = t === "audit_log" ? 0 : slow;
-    if (t === "audit_log") asked.push(q.log);
-    const rows = structuredClone(T[t]).filter((r) => tests.every((f) => f(r)));
-    if (desc && t === "audit_log") rows.reverse();
-    const answer = t === "audit_log" && logError ? { data: null, error: { message: logError } } : { data: rows.slice(0, max), error: null };
-    return wait(late).then(() => answer).then(ok, no);
-  };
-  for (const m of ["select", "in", "gte", "is", "lt", "not", "or"]) q[m] = (...a) => { q.log.push([m, ...a]); return q; };
-  q.eq = (k, v) => { q.log.push(["eq", k, v]); tests.push((r) => !(k in r) || r[k] === v); return q; };
-  q.order = (k, o) => { desc = o?.ascending === false; return q; };
-  q.limit = (n) => { max = n; return q; };
-  if (t !== "audit_log") return q;
-  const time = (v) => (/^\d{4}-/.test(v) ? Date.parse(v) : v);
-  q.lt = (k, v) => { tests.push((r) => cmp.lt(time(r[k]), time(v))); return q; };
-  q.gte = (k, v) => { tests.push((r) => cmp.gte(time(r[k]), time(v))); return q; };
-  q.not = (k, op, v) => { if (op !== "in") throw new Error(op); const list = v.slice(1, -1).split(","); tests.push((r) => !list.includes(r[k])); return q; };
-  q.or = (s) => {
-    const m = /^actor_user_id\.eq\.([\w-]+),and\(target_type\.eq\.user,target_id\.eq\.([\w-]+)\)$/.exec(s);
-    if (!m) throw new Error(`the mock can't read ${s}`);
-    tests.push((r) => r.actor_user_id === m[1] || (r.target_type === "user" && r.target_id === m[2])); return q;
-  };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { rpcs.push([fn, args]); if (fn === "e2e_access") { const data = { open: mayLock, keys: mayLock, plan: "Pro" }; await wait(slowLock); return { data, error: null }; } if (fn === "audit_people") { const ms = slowNames; slowNames = 0; await wait(ms); } return fn !== "audit_people" ? { data: [], error: null } : peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people), error: null }; },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async (url) => {
-  const p = url.split("/functions/v1/api")[1];
-  return p === "/owner/bootstrap" ? { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ANN } }) } : { ok: false, json: async () => ({}) };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
+const HERE = { id: WS, name: "W", owner_id: ANN };
+const db = supabase(T, {
+  read: async ({ table, rows }) => {
+    if (table !== "audit_log") return;
+    const late = slow, error = logError; slow = 0;
+    asked.push(rows); await wait(late);
+    return error ? { error: { message: error } } : { data: rows }; // whole, so that it shows whose each is
+  },
+  rpc: async (fn, args) => {
+    rpcs.push([fn, args]);
+    if (fn === "e2e_access") { const data = { open: mayLock, keys: mayLock, plan: "Pro" }; await wait(slowLock); return { data }; }
+    if (fn !== "audit_people") return { ...opening({ ...HERE, role: T.workspace_members[0].role }, ME), ...NO_WORK, search_messages: { data: [] } }[fn];
+    const ms = slowNames; slowNames = 0; await wait(ms);
+    return peopleError ? { data: null, error: { message: peopleError } } : { data: structuredClone(people) };
+  },
+});
+globalThis.fetch = hub(HERE);
 let phone = false; // a phone, or else a wide desk screen
 globalThis.matchMedia = (q) => ({ get matches() { return q.includes("max-width: 760px") ? phone : !phone; }, addEventListener() {} });
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id) ?? d.createElement("div");
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${as}: ${n}${ok ? "" : `  ${info ?? ""}`}`); };
-const done = () => { console.log(`${results.filter(Boolean).length}/${results.length} passed`); process.exit(results.every(Boolean) ? 0 : 1); };
+const check = (name, ...x) => own.check(`${as}: ${name}`, ...x);
 const rows = () => [...d.querySelectorAll("#audit-list > li")];
 const says = () => rows().map((li) => li.querySelector(".audit-what")?.textContent);
 const title = () => $("audit-filter-title").textContent;
 const pick = async (id, value) => { $(id).value = value; $(id).dispatchEvent(new w.Event("change", { bubbles: true })); await wait(); };
 const open = async () => { $("settings-sheet").open = false; $("audit-open").click(); await wait(); };
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
-await wait(); sub.status("SUBSCRIBED"); await wait();
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait();
 
 check("there is a button for it, which only owners and admins see", d.getElementById("audit-open") && $("audit-open").hidden === (as === "member"));
 check("nothing of it is read before it is opened", !asked.length && !rpcs.some(([fn]) => fn === "audit_people"));
@@ -197,19 +155,19 @@ if (as === "locks") {
   await pick("audit-kind", "member.removed");
   check("... and stay listed while something else is shown", !rows().length && listed());
   // The next person in this tab. supabase-js tells of one sign-in twice, each time with an object of its own.
-  authCb("SIGNED_OUT", null); await wait();
+  db.auth.tell("SIGNED_OUT", null); await wait();
   T.audit_log = [entry("member.removed", { ...user(GONE), detail: {} })]; T.workspace_members.push({ workspace_id: WS, user_id: LOST, role: "admin" });
   mayLock = true; slowLock = 900;
   const lost = { access_token: "jwt", user: { id: LOST, email: "lost@example.com" } };
-  authCb("SIGNED_IN", lost); authCb("INITIAL_SESSION", structuredClone(lost)); await wait(); sub.status("SUBSCRIBED"); await wait(100);
+  db.auth.tell("SIGNED_IN", lost); db.auth.tell("INITIAL_SESSION", structuredClone(lost)); await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait(100);
   await open(); await pick("audit-kind", "member.removed");
   check("the next person: not listed for what the last one saw", !listed() && kinds().length > 1, kinds().join());
   await wait(900);
   check("let into 🔒, which the server says later: listed without opening it again, and what was picked stays", listed() && $("audit-kind").value === "member.removed", `${$("audit-kind").value} ${kinds().join()}`);
   // Signed in again and gone before the server says so: that is not the next person's.
-  authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", structuredClone(lost)); await wait();
-  authCb("SIGNED_OUT", null); await wait(); mayLock = false; slowLock = 0;
-  authCb("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(); sub.status("SUBSCRIBED"); await wait(100);
+  db.auth.tell("SIGNED_OUT", null); await wait(); db.auth.tell("SIGNED_IN", structuredClone(lost)); await wait();
+  db.auth.tell("SIGNED_OUT", null); await wait(); mayLock = false; slowLock = 0;
+  db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait(100);
   await open();
   await wait(900);
   check("the server's yes comes after they left: not listed for the next person", !listed() && kinds().length > 1, kinds().join());
@@ -336,10 +294,10 @@ check("also when the language changes while the log is closed", title() === "篩
 $("settings-sheet").open = true; await speak("en");
 check("another language words it anew", says().at(-1) === "ann (22222222) created the workspace", says().at(-1));
 check("and what it doesn't know, without a long id", says().includes("ann (22222222) took another action (approval.expired)") && says().includes("ann (22222222) took another action (agent.moved) on @scout"), says().join(" | "));
-authCb("SIGNED_OUT", null); await wait();
+db.auth.tell("SIGNED_OUT", null); await wait();
 check("signed out: no names or entries are left for the next person", !rows().length && !$("audit-person").textContent.includes("ann"), $("audit-person").textContent);
 check("nor the days picked, nor a count of them", !$("audit-from").value && !$("audit-to").value && title() === "Filters", `${$("audit-from").value} ${title()}`);
-authCb("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(); sub.status("SUBSCRIBED"); await wait(100);
+db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait(100);
 phone = true; box().open = true; await open();
 check("nor what they chose about the box: a phone starts folded again", !box().open);
 

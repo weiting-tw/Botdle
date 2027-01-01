@@ -67,7 +67,7 @@ const db = supabase(T, {
   rpc,
   auth: signsOut(async () => { signedOut++; }),
 });
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => ({ "/owner/summary": { enabled: false }, "/owner/attachments/urls": { expires_in: 3600, urls: {} } })[at]);
 const app = await loadPage(db, { exports: ["S", "renderAll", "loadChannel"] });
 db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);

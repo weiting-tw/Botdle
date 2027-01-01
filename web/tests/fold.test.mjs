@@ -75,7 +75,7 @@ const db = supabase(T, {
   read: ({ table, columns }) => { asked[table] = columns; },
   write: ({ row }) => new Promise((ok) => inserts.push({ row, ok })),
 });
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at === "/owner/summary" ? { enabled: false } : undefined);
 const app = await loadPage(db, { exports: ["S", "redraw", "renderAll", "signedOut", "goTo", "loadChannel"] });
 db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
