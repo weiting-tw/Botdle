@@ -5724,7 +5724,7 @@ async function workList(b, size) {
   await shot(b, `task-menu-${size}`);
   if (phone) await fits(b, "the menu of a message", "#msg-menu", "button");
   await sweeper(b, size, ["light", "dark"])("the menu of a message", "#msg-menu", ["b"]); await page.emulateMedia({ colorScheme: "light" });
-  await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-add-sheet").waitFor(); await until(() => $("#task-add-bot option").count().then((n) => n > 2));
   say("the title is there to be changed, without the name", await $("#task-add-title").inputValue() === "我看可以，@scout 你覺得呢？", await $("#task-add-title").inputValue());
   i = await inside(); say("the small window fits", !i.wide && i.on && !i.out.length, i);
   const reopen = async () => { await page.keyboard.press("Escape"); await $("#task-add-sheet").waitFor({ state: "hidden" }); await more("m5").click(); await $("#msg-menu button:last-child").click(); await until(() => $("#task-add-bot option").count().then((n) => n > 2)); };
@@ -5735,7 +5735,7 @@ async function workList(b, size) {
   answers("/owner/tasks", (x) => { const made = { ...rows[0], task_id: "t-new", state: "open", agent_id: null, agent_handle: null, title: x.title, source_message_id: x.message_id, goal_id: x.goal_id, goal_name: "春季出遊", state_at: iso(0), also: [] }; if (!rows.some((r) => r.task_id === "t-new")) rows.push(made); return { ...made, duplicate: false }; });
   await $("#task-add-title").press("Enter"); await $("#task-add-sheet").waitFor({ state: "hidden" });
   say("added with Enter, to the goal of that name that is there", call("POST", "/functions/v1/api/owner/tasks").at(-1).postDataJSON().goal_id === "g-春季出遊" && !call("POST", "/functions/v1/api/owner/goals").length);
-  await more("m5").click(); say("now the menu opens it", await $("#msg-menu button:last-child").textContent() === "打開任務"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-sheet").waitFor(); await page.keyboard.press("Escape");
+  await more("m5").click(); say("now the menu opens it", await $("#msg-menu button:last-child").textContent() === "打開任務"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await $("#task-sheet").waitFor(); await page.keyboard.press("Escape");
   // ---- nothing ----
   p.rpc.task_list = []; p.rpc.waiting_on_me = []; taskTold(p);
   await open(); await $("#work-none button").waitFor();
@@ -6333,6 +6333,37 @@ await Promise.all([
     opens(`${where}, by a link`, size, async (b, say) => {
       await b.page.goto("about:blank"); await b.page.goto(`${home}#c=${AT.room}&t=${AT.en}`); await b.$(`#second-messages [data-id="${AT.under}"]`).waitFor();
       say("it plays nothing", await threadOpen(b) && await b.page.evaluate(() => window.played.length === 0));
+    }),
+    opens(`${where}, by a link, answers of two days`, size, async (b, say) => {
+      const { page, $, p } = b, link = `#c=${AT.room}&t=${AT.en}`, root = p.tables.messages.find((m) => m.id === AT.en), ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+      root.created_at = ago(2 * 86400); p.tables.channels.push({ ...p.tables.channels[0], id: "c-trip", name: "trip" });
+      for (let i = 0; i < 40; i++) p.tables.messages.push({ ...root, id: `days${i}`, thread_root_id: AT.en, body: `第 ${i + 1} 則。${"改成早上出發，大家看看可不可以。".repeat(4)}`, created_at: ago(i < 20 ? 93600 - i : 60 - i) });
+      // How much was seen, at the most, of a day held at the top of either list.
+      await page.addInitScript(() => { window.daySeen = 0; const look = () => { for (const n of document.querySelectorAll(".day.held:not(.under)")) if (n.checkVisibility()) window.daySeen = Math.max(window.daySeen, Number(getComputedStyle(n).opacity)); requestAnimationFrame(look); }; requestAnimationFrame(look); });
+      // The newest are of today, unless midnight has passed since the first of them.
+      const since = new Date(Date.now() - 60000).getDate(), newest = (text) => text === "今天" || (text === "昨天" && new Date().getDate() !== since);
+      const box = $("#second-messages"), hand = async (list, by) => {
+        if (size.hasTouch) return list.evaluate((l, by) => { l.dispatchEvent(new Event("touchmove", { bubbles: true })); l.scrollTop += by; }, by);
+        const r = await list.boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.wheel(0, by);
+      };
+      const held = () => box.evaluate((l) => [...l.querySelectorAll(".day.held:not(.under)")].map((n) => [n.textContent, Number(getComputedStyle(n).opacity)])), seen = () => page.evaluate(() => window.daySeen);
+      const arrives = async (how) => {
+        await $('#second-messages [data-id="days39"]').waitFor(); await atRest(page); await page.waitForTimeout(300);
+        const at = await box.evaluate((l) => ({ end: l.scrollHeight - l.scrollTop - l.clientHeight, scrolls: l.scrollHeight > l.clientHeight * 1.5 }));
+        say(`${how}: the thread is open at its newest answer, under its link`, await threadOpen(b) && at.scrolls && at.end < 4 && await page.evaluate(() => location.hash) === link, at);
+        say(`${how}: the page went there by itself, so no day shows`, await seen() === 0 && (await held()).length === 1, [await seen(), await held()]);
+        say(`${how}: nothing is played`, await page.evaluate(() => window.played.length === 0));
+        await hand(box, -60);
+        say(`${how}: someone scrolls: the day shows`, await until(async () => { const all = await held(); return all.length === 1 && newest(all[0][0]) && all[0][1] === 1; }, 900), await held());
+        say(`${how}: and goes again after that`, await until(async () => (await held()).every(([, o]) => o === 0), 3000), await held());
+      };
+      await page.goto("about:blank"); await page.goto(`${home}${link}`); await arrives("loaded with it");
+      const follow = () => page.evaluate((to) => { window.daySeen = 0; window.stayed = true; window.played = []; location.hash = to; }, link);
+      await shutThread(b); await hand($("#messages"), -40); await until(() => $("#messages").evaluate((l) => l.matches(".dated"))); await until(() => $("#messages").evaluate((l) => !l.matches(".dated") && ![...l.querySelectorAll(".day")].some((n) => n.getAnimations().length)));
+      await follow(); await arrives("followed in its channel");
+      await shutThread(b); await goInto(b, "trip"); await atRest(page);
+      await follow(); await arrives("followed from another channel");
+      say("followed: the page was not loaded again", await page.evaluate(() => window.stayed === true));
     }),
     opens(`${where}, less motion`, { ...size, reducedMotion: "reduce" }, async (b, say) => {
       const at = await letterAt(b, "en", "harbour"); if (size.hasTouch) await b.page.touchscreen.tap(at.x, at.y); else await b.page.mouse.click(at.x, at.y);
