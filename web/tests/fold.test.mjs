@@ -1,21 +1,9 @@
 // Long answers folded, and the status of several bots in one line: web/app.js
 // with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node fold.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-fold-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = function () {};
+import { checks, hub, loadPage, openWindow, part, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", U = "u1";
 let ago = 1000;
@@ -32,7 +20,7 @@ const REPORT = msg("進度回報：四個改善都做完了。", "- 草稿會跟
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: ["orca", "muse", "boss", "away"].map((handle, i) => ({ id: `a${i + 1}`, handle, display_name: handle, workspace_id: WS })),
-  connectors: [], workspace_members: [], channel_members: [1, 2, 3, 4].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1" })),
+  connectors: [], workspace_members: [], channel_members: [1, 2, 3, 4].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1", user_id: null, permission: "task" })), workspaces: [], message_reactions: [],
   messages: [
     bot("five", para(5)),
     bot("eight", para(8)),
@@ -68,7 +56,7 @@ const T = {
     human("two", "@orca @muse 查"), human("all-bad", "@orca @muse 再查"), human("mixed", "@orca @muse @boss @away 查"), human("three", "@orca @muse @boss 查"), human("one", "@orca 查"),
   ],
   message_state_log: [], delivery_events: [], task_assignments: [],
-  approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", agent_id: "a1", message_id: "ap", action: "deploy", summary: msg(INTRO, LONG), payload: {}, status: "pending", created_at: iso(10) }],
+  approvals: [{ id: "ap1", workspace_id: WS, channel_id: "ch1", agent_id: "a1", request_message_id: "ap", action: "deploy", summary: msg(INTRO, LONG), payload: {}, status: "pending", created_at: iso(10) }],
 };
 // These end with a line of their own, since the last paragraph always shows.
 for (const id of ["eight", "long", "label", "label2", "loose", "section", "ask", "list", "table-first"]) T.messages.find((m) => m.id === id).body += "\n\n結尾。";
@@ -82,45 +70,16 @@ T.message_state_log = [
   ...chain("three", "a1", "dispatched", "replied"), ...chain("three", "a2", "dispatched", "replied"), ...chain("three", "a3", "dispatched", "processing"),
 ];
 const asked = {}, inserts = []; // an insert gets no answer until the test gives one
-function from(t) {
-  let test = [], sort = null, max = Infinity;
-  const q = { then: async (ok, no) => {
-    let rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r)));
-    if (sort) rows.sort((a, b) => (a[sort[0]] < b[sort[0]] ? -1 : a[sort[0]] > b[sort[0]] ? 1 : 0) * (sort[1] ? 1 : -1));
-    return Promise.resolve({ data: rows.slice(0, max), error: null }).then(ok, no);
-  } };
-  const has = (k, f) => (r) => !(k in r) || f(r[k]);
-  q.select = (cols) => { asked[t] = cols; return q; };
-  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
-  for (const [op, f] of [["eq", (x, v) => x === v], ["neq", (x, v) => x !== v], ["in", (x, v) => v.includes(x)], ["gte", (x, v) => x >= v], ["gt", (x, v) => x > v], ["lte", (x, v) => x <= v]]) q[op] = (k, v) => { test.push(has(k, (x) => f(x, v))); return q; };
-  q.order = (k, { ascending = true } = {}) => { sort = [k, ascending]; return q; };
-  q.limit = (n) => { max = n; return q; };
-  q.insert = (row) => new Promise((ok) => inserts.push({ row, ok }));
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }),
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { S, redraw, renderAll, signedOut, goTo, loadChannel };";
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-const app = await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+const db = supabase(T, {
+  read: ({ table, columns }) => { asked[table] = columns; },
+  write: ({ row }) => new Promise((ok) => inserts.push({ row, ok })),
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+const app = await loadPage(db, { exports: ["S", "redraw", "renderAll", "signedOut", "goTo", "loadChannel"] });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
 const $ = (id) => w.document.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const li = (id) => $("messages").querySelector(`[data-id="${id}"]`);
 const text = (id) => li(id).querySelector(".text").textContent;
 const btn = (id) => li(id).querySelector(".fold-btn");
@@ -672,7 +631,7 @@ app.S.connectors[0].last_poll_at = seenAt; app.redraw(); await wait(20);
 }
 
 // ---- English ----
-const { setLang } = await import(path.join(tmp, "i18n.js"));
+const { setLang } = await part("i18n.js");
 setLang("en"); await wait(50);
 check("English: button and gap", btn("table").textContent === "Show all" && li("table").querySelector(".gap").textContent.includes("hidden") && btn("long").textContent === "Show less", btn("table").textContent);
 check("English: the line for all bots", sum("three").textContent === "3 bots read or done", sum("three")?.textContent);
@@ -681,5 +640,4 @@ const quotes = app.S.quotesOpen.size;
 app.signedOut();
 check("signing out forgets what was open, quotes too", app.S.unfolded.size === 0 && quotes > 0 && app.S.quotesOpen.size === 0, quotes);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
