@@ -27,7 +27,7 @@
 
 - 網址：`botdle.com/privacy/`、`/terms/`（英文），`/zh-Hant/privacy/`、`/zh-Hant/terms/`（中文）。由 `scripts/short-policies.mjs` 用使用指南的版型產生。
 - 發佈條件只有 [values.json](values.json) 裡 `short` 的三個值：`operatorName`、`contactEmail`、`effectiveDate`。**少一個就沒有頁面，也沒有連結。** 還缺什麼用 `node scripts/short-policies.mjs` 看。
-- 前兩個已經決定：經營者只寫專案名稱和「由個人經營」，聯絡信箱是 support@botdle.com。`effectiveDate` 留到決定公開時才填；沒填之前，合併和發佈都不會讓頁面上線。
+- 三個都填好了：經營者只寫專案名稱和「由個人經營」，聯絡信箱是 support@botdle.com，生效日期是 2027-01-02。要先收起來，就把 `effectiveDate` 改回 `null` 再發佈。
 - **填了 `effectiveDate`，下一次發佈就會上線，填未來的日期也一樣。** 程式不會等到那一天；不想提早上線，就到那時再填。
 - 完整版準備好時會取代短版，兩個版本不會同時出現。到時 `/zh-Hant/privacy/` 和 `/zh-Hant/terms/` 會消失，要先決定要不要轉址。
 - 連結在登入頁、「設定」的「教學與條款」、介紹頁的頁尾。App 的連結指到 `botdle.com`，所以要先發佈 `botdle.com`，再發佈 `app.botdle.com`。

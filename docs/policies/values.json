@@ -21,7 +21,7 @@
     "values": {
       "operatorName": { "value": { "zh-Hant": "Botdle（邀請制測試中），由個人經營", "en": "Botdle (invite-only testing), run by an individual" }, "note": "短版的經營者寫法：只寫專案名稱，不寫人的姓名" },
       "contactEmail": { "value": "support@botdle.com", "note": "短版的聯絡信箱。要收得到信，查閱、更正、刪除和檢舉都寄到這裡" },
-      "effectiveDate": { "value": null, "note": "決定公開時才填，填了之後下一次發佈就會上線。短版的生效日期，寫成 2027-01-31 這種格式" }
+      "effectiveDate": { "value": "2027-01-02", "note": "決定公開時才填，填了之後下一次發佈就會上線。短版的生效日期，寫成 2027-01-31 這種格式" }
     }
   }
 }

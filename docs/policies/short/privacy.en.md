@@ -24,13 +24,8 @@ Others can sometimes see the part of your email before the @, for example if you
 
 - **Supabase:** database (in Tokyo, Japan), sign-in and some files
 - **Cloudflare:** website, files, human check, forwarding support email, and the AI behind “Main point”
-- **SMTP2GO:** sends sign-in emails
-- **Google (Gmail) and our own mail server:** receive support email
-- **GitHub:** checks for new versions, old address
-- **Your browser's push service:** only if you turn notifications on
-- **Anthropic:** the AI behind our one test bot
 
-These services may process data outside Japan.
+Email, notifications and a few other things use other companies' services too, and data may be processed in other countries.
 
 ## 🔒 channels <!-- #locked -->
 
