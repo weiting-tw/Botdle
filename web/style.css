@@ -899,6 +899,8 @@ body:not(.zoomed) .msg { touch-action: pan-y pinch-zoom; }
 .card-decide { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* No resizing: it writes a style, putRows would take the row for changed and drop the text. */
 .card-decide textarea { flex: 1 0 100%; min-width: 0; resize: none; }
+.card > .card-facts { margin-block: 12px; }
+.card > .card-open { margin-top: 12px; }
 .card pre { max-height: 240px; overflow: auto; }
 
 /* Files. */
@@ -1143,6 +1145,8 @@ ul.facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; fon
 .guard table { width: 100%; border-collapse: collapse; font-size: 15px; } .guard th { font-weight: 550; text-align: left; } .guard thead th { padding: 0 4px 8px; font-size: 13px; line-height: 1.35; color: var(--muted); vertical-align: bottom; } .guard thead th + th { width: 27%; text-align: center; }
 .guard tbody tr { border-top: 1px solid var(--line); } .guard tbody th { padding: 10px 4px; } .guard td { padding: 0; } .guard td label { display: grid; place-items: center; min-height: 56px; cursor: pointer; } .guard th span { display: block; font-size: 13px; font-weight: 400; line-height: 1.45; } .guard .why { color: var(--warn); }
 .guard p { margin: 0; }
+.guard-ask { display: grid; gap: 10px; padding: 12px 4px; border-block: 1px solid var(--line); font-size: 15px; } .guard-ask b { font-weight: 550; } .guard-ask span { display: block; font-size: 13px; line-height: 1.45; } .guard-ask .why { color: var(--warn); }
+.guard-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .guard-picks label { display: grid; gap: 4px; min-width: 0; color: var(--muted); } .guard-picks select { min-width: 0; padding-inline: 10px; text-overflow: ellipsis; }
 #channel-limits { display: grid; gap: 6px; }
 .budget { display: flex; align-items: center; gap: 8px; } .budget input { width: 8em; }
 .stepper { display: flex; align-items: center; gap: 8px; }

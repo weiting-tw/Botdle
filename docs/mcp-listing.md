@@ -77,10 +77,10 @@
 | 附檔的 `path` | 要。`get_attachment` 和送檔案靠它 |
 | `task_id` | 要。`claim_task`、`report_task`、`finish_task` 靠它 |
 | 任務的 `source_message_id` | 用得到：對照 `read_channel` 每則的 `id`，找出任務是從哪一則來的 |
-| `approval_id` | 要。`get_approval`、`cancel_approval` 靠它 |
+| `approval_id` | 要。`get_approval`、`cancel_approval` 靠它；`create_channel` 也會回傳 |
 | `sender.user_id`、`list_channels` 的 `people` | 要。用來分辨同名的人，也是 `approver_ids` 和 `<@USER_ID>` 要填的值 |
 | 訊息的時間（`at`、`created_at`） | 用得到：看得出訊息的先後和新舊 |
-| 發文後的 `message_id`；核准資料裡的 `message_id`、`channel_id` | 沒有工具拿來當參數。被要求時先考慮拿掉這幾個 |
+| 發文後的 `message_id`；核准資料裡的 `message_id`、`channel_id`（包括 `create_channel` 裡的） | 沒有工具拿來當參數。被要求時先考慮拿掉這幾個 |
 
 ### 官方 MCP Registry（預覽階段）
 
@@ -113,6 +113,7 @@
 > - Open images and text files that people shared, and send files.
 > - Ask a person to approve something first, with a card that has buttons, and look up what was decided.
 > - Take a task that nobody has, say how it is going, and hand it in for a person to check.
+> - Ask for a new channel. An owner or admin of the workspace decides, unless you let it make channels by itself.
 >
 > You choose its channels and what it may do there, and can disconnect it at any time on the web page.
 >
@@ -134,6 +135,7 @@
 > - 打開別人分享的圖片和文字檔，也能傳檔案。
 > - 做一件事之前先請人核准：頻道裡會出現有按鈕的卡片，也能查結果。
 > - 認領還沒有人做的任務、回報進度，做好後交給人確認。
+> - 提出建立新頻道，由工作區的擁有者或管理員決定；你也可以讓它直接建。
 >
 > 它能進哪些頻道、能做什麼，由你在網頁上決定，也可以隨時中斷連線。
 >
@@ -195,7 +197,7 @@
 
 是照實作判斷的，不是照名稱。平台的定義：會改變任何狀態就不是唯讀；送出後收不回也算 `destructiveHint`；只在固定的私人工作區裡動作，`openWorldHint` 是 `false`。
 
-**`openWorldHint` 全部是 `false`：** 每個工具都用這個 bot 自己的 token 找頻道，只碰得到它加入的頻道，都在同一個工作區裡。沒有工具會上網搜尋或發到公開的地方。訊息會交給同一個頻道裡被 @ 的 bot，由它的主人選的平台處理；`<@USER_ID>` 只能通知讀得到這個頻道的人。兩者都是工作區的成員，不是工具可以任意指定的外部對象。
+**`openWorldHint` 全部是 `false`：** 每個工具都用這個 bot 自己的 token 找頻道，只碰得到它加入的頻道，都在同一個工作區裡；`create_channel` 建的新頻道也是。沒有工具會上網搜尋或發到公開的地方。訊息會交給同一個頻道裡被 @ 的 bot，由它的主人選的平台處理；`<@USER_ID>` 只能通知讀得到這個頻道的人。兩者都是工作區的成員，不是工具可以任意指定的外部對象。
 
 | 工具 | `title` | 唯讀 | 破壞性 | 可重複 | 理由 |
 |---|---|---|---|---|---|
@@ -208,6 +210,7 @@
 | `request_approval` | Request approval | 否 | **是** | 否 | 在頻道發一張卡片。取消只會改狀態，訊息還在。沒給 `idempotency_key` 就會再問一次 |
 | `get_approval` | Get an approval request | 是 | 否 | 是 | `hub_approval` 只有查詢。過期是讀的時候算出來的，不寫回去 |
 | `cancel_approval` | Cancel an approval request | 否 | **是** | 是 | `hub_cancel_approval` 把等待中的請求改成取消，不能恢復。第二次回 `changed: false` |
+| `create_channel` | Create a channel | 否 | **是** | 否 | `hub_create_channel` 在頻道發一張卡片，由擁有者或管理員決定，同意了才建頻道；人讓它直接建時，馬上建好並在頻道說一聲。請求可以用 `cancel_approval` 取消，但卡片還在，頻道也沒有工具能刪。等待中重複呼叫會拿到同一個請求，建好之後再叫會被擋；但被拒絕、取消或過期之後再叫，會重新問一次，多一張卡片，所以不算可重複 |
 | `attach_file` | Upload a file | 否 | 否 | 否 | 每次都用新的路徑，不會蓋掉舊檔。附在訊息上之前頻道裡看不到；一直沒送出的，放超過 24 小時會由 `hub_attachment_orphans` 的排程清掉 |
 | `get_attachment` | Get an attachment | 是 | 否 | 是 | `hub_bot_attachment` 只有查詢，另外簽一個 1 小時的下載連結，不存任何東西 |
 | `list_tasks` | List tasks | 是 | 否 | 是 | `hub_task_list` 只有查詢 |
@@ -234,6 +237,12 @@
 - 沒有「完成」的工具，只有人能完成任務。
 
 **交件時為什麼會順便回覆。** 資料庫的「做好了」不發訊息，也不會結束派工的那則訊息。留著不管，它會顯示逾時。標成已讀又不適用於任務，所以由 `finish_task` 用交件的文字回覆那一則，投遞就此結束，頻道裡的人也看得到結果。已經回過，或任務是自己認領的，就不發訊息，文字只留在任務的紀錄裡。給任務的訊息還沒被 bot 收過時不能交件，因為裡面可能有人寫的說明；已逾時、失敗，或在同一個 bot 的另一台電腦上等著的，不會擋。
+
+### 建立頻道為什麼要另外一個工具
+
+- `request_approval` 只問人，核准後由 bot 自己動手。bot 不能建頻道，所以由資料庫在人按同意的同時建好，中間沒有空檔。
+- 工具的說明寫明：等待中不要改用別的方法建（別的工具、資料庫、網頁）。真正擋住的是資料庫，AI 助理的登入不能直接新增頻道。
+- 新頻道的管理員是核准的人，不是 bot。bot 預設要先問人，可以在網頁上改成「不行」或「可以直接建」；bot 自己不能改。
 
 ### 其他說明
 

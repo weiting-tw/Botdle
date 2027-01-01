@@ -92,7 +92,8 @@ project's migration history.
 | `20261230020000_connector_min_version` | Connectors before `private.connector_settings.min_version` can be refused with 401, on the connector's routes of `api` and on `connector_sync`. **Off** (null) until somebody sets it. Edits `private.hub_connector` and `connector_sync`; changes no data. `api` passes the version on; either can go first, but set the line only when both are there. See "Connectors that are too old" |
 | `20261230100000_threads` | Threads, for ordinary channels; no page shows them yet. A trigger lets a message hang only from one of its own channel that is in no thread, and it stays there. `hub_poll` and `hub_bot_read` (new `p_thread_root_id`, old calls go on) keep threads and the channel apart, `messages_dispatch` wakes only mentioned bots in a thread. `channel_threads` gives the page the numbers of many threads at once, `thread_seen` keeps in `private.thread_reads` how far a person has read. Nothing changes until something writes `thread_root_id`. It stops when one of the three functions is not as expected, or when there are threads in threads already. Apply it at any time, before or after the functions and the page. How to go back is at its top |
 | `20261230110000_thread_notifications` | A message in a thread also notifies who wrote the message it hangs from and everyone who wrote in the thread. `push_seen` has a new `p_thread_root_id` and counts as seen only what was looked at, the thread or the channel. `search_messages` and `waiting_on_me` have a new last column, `thread_root_id`. Nobody is told of anything else until something writes `thread_root_id`; old calls go on. Needs `20261230100000_threads`. Changes no data. Stops when one of the five functions it replaces is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before or after the functions and the page. How to go back is at its top |
-| `20270101060000_e2e_account_deletion` | An account with 🔒 keys can be deleted: `hub_delete_account` refuses it only while it is the last that can manage a 🔒 channel outside its own workspaces (`e2e_sole_manager`, with the channels in the detail), and waits for rosters that are on their way. `hub_delete_account_look` also gives `e2e_channels` (in the way) and `e2e_rekey` (whose key has to be changed afterwards). `e2e_outdated` answers `left` also for an account that is gone, and for a bot's computer that was disconnected. Nobody opens a 🔒 channel while their account is being deleted. Changes no data. Apply it before publishing the web page that hands a channel over, and delete no account with 🔒 keys before that page is published; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and deleting an account" |
+| `20270101100000_bots_ask_for_channels` | A bot can ask for a new channel, and a person decides: `hub_create_channel` makes an approval request that says what will be made (`approvals.action`, `action_args`), and `hub_decide_approval` makes the channel in the same transaction as the decision (`private.channel_make`, `approvals.made_channel_id`). `create_channels` in `bot_permission_blocks` says how far a bot may go: `mode` `off` or `allow`, no row: ask; `hub_set_bot_permission` takes `p_mode`. `hub_bot_channels` tells the bot. What signed-in people and AI assistants may insert into `channels` stays as it was. Stops after 0.8 seconds without its locks: apply the whole file in one transaction. Apply it before deploying `api` and `mcp` and publishing the web page |
+| `20270101110000_e2e_account_deletion` | An account with 🔒 keys can be deleted: `hub_delete_account` refuses it only while it is the last that can manage a 🔒 channel outside its own workspaces (`e2e_sole_manager`, with the channels in the detail), and waits for rosters that are on their way. `hub_delete_account_look` also gives `e2e_channels` (in the way) and `e2e_rekey` (whose key has to be changed afterwards). `e2e_outdated` answers `left` also for an account that is gone, and for a bot's computer that was disconnected. Nobody opens a 🔒 channel while their account is being deleted. Changes no data. Apply it before publishing the web page that hands a channel over, and delete no account with 🔒 keys before that page is published; no function needs a deploy. What to look at before and after, and how to take it back: "🔒 channels and deleting an account" |
 
 ## Signing out at once
 
@@ -348,7 +349,7 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
 | `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause), `archived_at`, and `is_default` for the one that can't go (the first of the workspace, and any called `general`), which a trigger sets. Agents reach only channels they are members of |
 | `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities); `human_only` for high-privilege bots; `audience`, whom it listens to |
-| `bot_permission_blocks` | What a bot may not do in Botdle, one row per action, layer (`bot_owner` / `workspace`) and channel (null: every channel). Members read it; only `hub_set_bot_permission` writes it |
+| `bot_permission_blocks` | What a bot may not do in Botdle, one row per action, layer (`bot_owner` / `workspace`) and channel (null: every channel). `mode` is `off`; for `create_channels` also `allow`, and without a row the bot asks a person. Members read it; only `hub_set_bot_permission` writes it |
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
 | `connector_credentials` | Hashed, revocable credentials (rotation keeps two live) |
 | `pairing_codes` | Pairing codes (5 minutes to approve) and one-line connect codes (30 minutes): hashed, single use, attempt limit, cancellable |
@@ -362,7 +363,7 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | `delivery_events` | One per (message, woken connector): `event_seq` cursor, lease, retries, dead letter; handed out again after 3 s when the one program with that cursor asks again |
 | `message_state_log` | Append-only ten-state lifecycle log, metadata only |
 | `session_mappings` | channel + agent (+ optional `thread_root_id`) -> session |
-| `approvals` | What a bot or person asked to have approved: who may decide besides owner and admins, status, who decided when. The request and the reason are the text of its two messages (`request_message_id`, `result_message_id`). Read with the channel, written only by the hub functions |
+| `approvals` | What a bot or person asked to have approved: who may decide besides owner and admins, status, who decided when. The request and the reason are the text of its two messages (`request_message_id`, `result_message_id`). For a channel that a bot asked for, `action` and `action_args` say what is made on approval, and `made_channel_id` which channel it became. Read with the channel, written only by the hub functions |
 | `audit_log` | Append-only audit trail. Read by the workspace's owner and admins (the web page, 稽核紀錄); written only by hub functions |
 
 What only the server needs is in the `private` schema, which the Data API doesn't
@@ -842,7 +843,7 @@ Until that last step everybody who is left reads and writes as before, with the 
 signed rosters and the headers of messages keep the account's id and public keys: changed, they would no
 longer verify.
 
-**Order:** apply `20270101060000_e2e_account_deletion`, then publish the web page that can hand a channel over,
+**Order:** apply `20270101110000_e2e_account_deletion`, then publish the web page that can hand a channel over,
 and only **then** delete the first account that has 🔒 keys. No function needs a deploy.
 
 Look **before** applying it (reads only). It has to give `t`, `t`, `t`:
@@ -966,7 +967,7 @@ $q$, $q$$q$)
 end;
 $do$;
 drop function private.e2e_sole_manager(uuid), private.e2e_managers(uuid);
-delete from supabase_migrations.schema_migrations where version = '20270101060000';
+delete from supabase_migrations.schema_migrations where version = '20270101110000';
 commit;
 ```
 
@@ -1465,6 +1466,7 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/i
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/account_terms.sql               # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/plan_speed.sql                  # rolled back; the minute check with 1,200 bots, fails over 10 seconds
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_permissions.sql             # rolled back
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/bots_ask_for_channels.sql  # rolled back; a bot asks for a channel, who decides, limits, what it may not
 bash supabase/tests/bot_permission_race.sh          # a permission taken away while the bot is sending; set PSQL to change the connection
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_bot_permissions.py     # both layers, through api and mcp
@@ -1574,11 +1576,14 @@ deno test --no-lock --allow-env supabase/functions/mcp/signed_in_test.ts   # wha
 deno test --no-lock --allow-env supabase/functions/mcp/skills_test.ts   # skills as tools and as MCP extension, unknown ones, digests; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/thread_test.ts   # what read_channel asks for a thread, and thread_root_id in get_new_messages; no stack needed
 deno test --no-lock --allow-env supabase/functions/mcp/tools_test.ts   # every tool has a title and all four hints, names and arguments stay, texts give no orders; no stack needed
+deno test --no-lock --allow-env supabase/functions/mcp/create_channel_test.ts   # where the card shows, what a bot hears while a person decides; no stack needed
 node scripts/mcp-skills.mjs --check                    # skills_data.ts is made from the skills as they are now
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_skills.py          # the same through the served function, and a revoked bot
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_workspace_choice.py  # an assistant signs in with OAuth, its bot goes where the person chose, and moves when they choose another; needs Docker
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_mcp_create_channel.py  # an assistant signs in with OAuth and asks for a channel; who approves, and that its sign-in makes none; needs Docker
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_mcp_flow.py            # a new MCP bot: skills, messages, files of every kind, whom an @ wakes, a handover with a file
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \

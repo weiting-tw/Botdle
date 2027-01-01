@@ -1443,6 +1443,13 @@ await part("approvals", {}, async (b) => {
     check(`approvals, ${decision}: the page says so, and the card shows how it ended`, await until(async () => await $("#toast").innerText() === pill && await has(pill, "你在 ", ` ${by}`, `理由：${note}`) && !await card.locator(".card-decide").count()), await card.innerText());
     check(`approvals, ${decision}: the answer is in the channel, in the page's words`, await until(async () => (await $(`#messages [data-id="said-${id}"]`).allInnerTexts())[0]?.includes(`${by}了這個請求\n${note}`)), await $(`#messages [data-id="said-${id}"]`).allInnerTexts());
   }
+  // One that asks for a channel, with a name as long as they can be.
+  const long = `plan-${"x".repeat(75)}`;
+  p.tables.approvals.push({ id: "ap-room", request_message_id: "ask-room", action_summary: null, payload: {}, status: "pending",
+    decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [], action: "create_channel", action_args: { name: long, agent_ids: ["a1"] }, made_channel_id: null });
+  arrive(p, { ...p.tables.messages[0], id: "ask-room", type: "approval_request", body: `建立頻道 #${long}，加入 @scout\n整理測試`, created_at: iso() });
+  const room = $('#messages [data-id="ask-room"] .card');
+  check("approvals, a channel: what it would be, and all of it in the card", await until(async () => { const roomText = (await room.allInnerTexts()).join(); return ["建立頻道", `#${long}`, "整理測試", "同意建立"].every((x) => roomText.includes(x)); }) && await room.evaluate((n) => n.scrollWidth <= n.clientWidth), await room.allInnerTexts());
   check("approvals: each was sent once", p.calls.filter((r) => r.url().endsWith("/decide")).length === 2);
 });
 
@@ -3130,7 +3137,7 @@ part("touch, bots and channels", PHONE, async (b) => {
   await bot("Scout"); await $("#bot-body .fix.update").waitFor();
   await until(async () => { await $("#bot-body details.self").evaluate((n) => { n.open = true; }); return $("#bot-body .cmd button").first().isVisible(); }); // it may be drawn anew just then
   await fits(b, "a bot", "#bot-sheet", "[role=tab]", ".fix summary", ".cmd button");
-  await $("#bot-tab-rights").click(); await $("#bot-body .guard").waitFor(); await fits(b, "what a bot may do", "#bot-sheet", ".guard input");
+  await $("#bot-tab-rights").click(); await $("#bot-body .guard").waitFor(); await fits(b, "what a bot may do", "#bot-sheet", ".guard input", ".guard-ask select");
   await $("#bot-tab-link").click(); await fits(b, "a bot's connection", "#bot-sheet", ".danger-zone button");
   await $("#bot-tab-set").click(); await fits(b, "a bot's settings", "#bot-sheet", ".rename", ".change-icon", ".human-only");
   await $("#bot-body .rename").click(); await fits(b, "a bot's name", "#bot-sheet", ".rename-form input");

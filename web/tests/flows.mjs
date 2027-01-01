@@ -1488,6 +1488,36 @@ async function several(b) {
   await tap("the line of the one that failed", failed.locator("summary"));
   check(`${say}: opening it says what to do`, await until(async () => (await why()).includes("看 bot 那邊的日誌"), 5000), await why());
   await walk.fits("at the end", $("#send-btn"));
+  await asksForChannel(b, f, say, tap);
+}
+// A bot asks for a channel, as it does over MCP: its card, the channel once a person agreed, and what the bot may do after its rights were changed.
+async function asksForChannel({ page, $, live }, f, say, tap) {
+  const { connect_code } = await api(f.token, "POST", "/functions/v1/api/owner/connect", { workspace_id: f.ws, handle: "dex", channel_ids: [f.general], capabilities: [] });
+  const paired = await (await fetch(`${stack}/functions/v1/api/v1/pair/token`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ device_code: connect_code }) })).json();
+  if (!/^[\w.-]+$/.test(paired.token ?? "")) throw new Error(`dex was not paired: ${JSON.stringify(paired)}`);
+  const asks = (name) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`],
+    { input: `select public.hub_create_channel('${paired.token}', '${f.general}', null, '${name}', '整理**測試**結果', '{ada}');`, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  const name = word("made-"), rows = async () => (await api(f.token, "GET", `/rest/v1/channels?workspace_id=eq.${f.ws}&name=eq.${name}&select=id,created_by`));
+  await until(() => live.has(f.general), 15000);
+  asks(name);
+  const card = $("#messages .card").filter({ hasText: `#${name}` }), said = () => card.innerText();
+  check(`${say}: a bot asks for a channel: the card says what it would be`, await until(async () => { const text = (await card.allInnerTexts()).join("|"); return await card.count() === 1 && ["建立頻道", "待核准", "@dex", "整理**測試**結果", "@ada", "同意後才會建立，由你管理"].every((x) => text.includes(x)); }, 15000)
+    && !(await rows()).length, await card.allInnerTexts());
+  await tap("agree to the channel", card.getByRole("button", { name: "同意建立" }));
+  const go = card.getByRole("button", { name: `打開 #${name}` });
+  check(`${say}: once agreed it is there and in the list, and the page stays where it was`, await until(async () => await go.count() === 1 && await $("#channels").evaluate((n, x) => n.textContent.includes(x), name), 15000)
+    && await $("#channel-title").innerText() === "# general", [await said(), await $("#channel-title").innerText()]);
+  check(`${say}: it belongs to who agreed`, (await rows())[0]?.created_by === f.uid, await rows());
+  await $("#messages .msg").filter({ has: page.locator(".card", { hasText: `#${name}` }) }).locator(".name-btn").first().click(); await $("#bot-tab-rights").click();
+  const rule = $("#bot-body .guard-picks select").first(), effect = $("#bot-body .guard-ask > div").first();
+  check(`${say}: its rights say that an admin is asked first`, await until(async () => await rule.inputValue() === "ask" && (await effect.innerText()).includes("同意後才會建立"), 5000), await effect.allInnerTexts());
+  await rule.selectOption("off");
+  check(`${say}: they can be taken away`, await until(async () => (await effect.innerText()).includes("bot 的主人關掉了"), 15000), await effect.allInnerTexts());
+  let refused = ""; try { asks(word("not-made-")); } catch (e) { refused = String(e.stderr); }
+  check(`${say}: and then it may not even ask`, refused.includes("bot_permission: this bot may not create channels"), refused);
+  await $("#bot-sheet .sheet-close:visible").click();
+  await tap("the new channel", go);
+  check(`${say}: one press on the card opens it`, await until(async () => (await $("#channel-title").innerText()).includes(name), 5000), await $("#channel-title").innerText());
 }
 
 // ---- the workspace's name: its owner changes it, a member sees it at once, nobody outside hears of it ----
