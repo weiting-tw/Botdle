@@ -3,25 +3,13 @@
 // Sizes, places and what the browser itself does with Tab are checked in browser.mjs; the 🔒 keys
 // when signing out from here in e2e-keys.test.mjs, what is left for the next person in signout.test.mjs.
 //   cd web/tests && npm install jsdom@25 && node account-menu.test.mjs
-import { JSDOM, VirtualConsole } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
+import { checks, hub, loadPage, openWindow, supabase, wait as waitFor } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-account-menu-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const wait = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+const w = openWindow({ quiet: true }), { check, done } = checks();
+w.localStorage.clear(); // no language chosen yet: the one of the device
+const wait = (ms = 50) => waitFor(ms);
 const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await wait(); };
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
 
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
 let width = 1400;
 const queries = new Map();
 w.matchMedia = globalThis.matchMedia = (q) => {
@@ -41,29 +29,12 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "owner", display_name: null }],
 };
-function from(t) {
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const m of ["select", "order", "limit", "gte", "is", "gt", "lte", "in", "eq"]) q[m] = () => q;
-  return q;
-}
-let authCb, signOutAnswer = async () => ({ error: null });
+let signOutAnswer = async () => ({ error: null });
 const outs = []; // what each signing out was asked with
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), removeChannel: () => {},
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async (options) => { outs.push(options); return signOutAnswer(); }) },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-}) };
-globalThis.fetch = async (url, { body } = {}) => ({ ok: true, json: async () => (String(url).endsWith("/owner/me/name")
-  ? { display_name: T.workspace_members[0].display_name = JSON.parse(body).name }
-  : { workspace: { id: WS, name: "W", owner_id: ME } }) });
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js"]) fs.cpSync(dir + f, path.join(tmp, f));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})("));
-await import(path.join(tmp, "app.mjs"));
+const db = supabase(T, { auth: signsOut(async (options) => { outs.push(options); return signOutAnswer(); }) });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at, body) => at === "/owner/me/name"
+  ? { display_name: T.workspace_members[0].display_name = body.name } : undefined);
+await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
 const attr = (id, name) => $(id)?.getAttribute(name);
@@ -80,7 +51,7 @@ const again = () => { if (!isOpen()) press("me"); };
 const state = () => `menu ${$("account-menu") ? ($("account-menu").hidden ? "shut" : "open") : "missing"}, expanded ${attr("me", "aria-expanded")}, focus ${at()}`;
 const closeSettings = () => $("settings-sheet").querySelector(".sheet-close").click();
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: MAIL } }); await wait(600);
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: MAIL } }); await wait(600);
 
 // --- two buttons
 check("the foot has two buttons, the account and then the settings", [...$("side-foot").querySelectorAll("button")].map((b) => b.id).join() === "me,set-open", $("side-foot").innerHTML);
@@ -206,11 +177,9 @@ $("signout").blur(); go(); await wait(); // a browser takes the focus from a dis
 check("when it fails it says so, and it can be pressed again", !$("toast").hidden && $("toast").textContent === "登出失敗：連不到伺服器，檢查網路後再試一次" && !$("signout").disabled && $("signout").textContent.trim() === "登出這台裝置", `${$("toast").textContent} ${$("signout").textContent}`);
 check("the focus is back on it", at() === "signout" && !$("app").hidden, state());
 again();
-signOutAnswer = async () => { authCb("SIGNED_OUT", null); return { error: null }; };
+signOutAnswer = async () => { db.auth.tell("SIGNED_OUT", null); return { error: null }; };
 press("signout"); await wait();
 check("signed out: the menu is closed and the login page is there", isShut() && !$("login").hidden && $("app").hidden, state());
 check("and the address and the name are nowhere on the page", ["me-line", "me-name", "me-face", "account-name", "account-mail", "me-mail"].every((id) => $(id)?.textContent === "") && !d.body.textContent.includes(MAIL), [...d.querySelectorAll("body *")].filter((n) => !n.children.length && n.textContent.includes(MAIL)).map((n) => n.id).join());
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

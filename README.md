@@ -800,7 +800,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
-| `web/tests/` | Web page tests with a mocked backend |
+| `web/tests/` | Web page tests with a mocked backend. `page.mjs` loads `app.js` for them: a new test gives it the rows and what is special about its server |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to the branch of each address: `site-app`, `site-www`, `gh-pages` |
 | `scripts/pages.mjs` | Writes the words of `web/locales/` into the page about Botdle, one page for each language, and makes `sitemap.xml` and `robots.txt`, for botdle.com |
 | `scripts/policies.mjs`, `scripts/policies/` | Makes the policy and support pages from `docs/policies/` (繁體中文 and English on one page), once all of `values.json` there is filled in |

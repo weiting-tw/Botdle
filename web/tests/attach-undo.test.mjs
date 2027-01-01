@@ -2,19 +2,8 @@
 // jsdom has no layout and no popovers: how it looks, its size and its contrast are in browser.mjs.
 // What this can't prove: that a screen reader really says it.
 //   cd web/tests && npm install jsdom@25 && node attach-undo.test.mjs
-import { JSDOM, VirtualConsole } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-undo-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+const w = openWindow({ quiet: true }), { check, done } = checks();
 const urls = new Map(); // address -> file, for as long as it works
 URL.createObjectURL = (f) => { const u = `blob:${crypto.randomUUID()}`; urls.set(u, f); return u; };
 URL.revokeObjectURL = (u) => { urls.delete(u); };
@@ -37,38 +26,20 @@ const T = {
 };
 const inserts = [], slots = [];
 let sent = async () => null;
-function from(t) {
-  const test = [];
-  const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
-  for (const m of ["select", "gte", "is", "gt", "lte", "in", "order", "limit"]) q[m] = () => q;
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.insert = (row) => { q.then = async (ok, no) => { inserts.push(row); const error = await sent(); return Promise.resolve({ data: null, error }).then(ok, no); }; return q; };
-  return q;
-}
-let authCb; const heard = {};
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
+const db = supabase(T, {
+  write: async ({ row }) => { inserts.push(row); return { error: await sent() }; },
   storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-  channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-}) };
-globalThis.fetch = async (url, o) => {
-  if (!String(url).endsWith("/owner/attachments")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: "someone" } }) };
-  const { name, mime, size } = JSON.parse(o.body); slots.push(name);
-  return { ok: true, json: async () => ({ path: "p", token: "t", attachment: { name, mime, size, path: `p/${name}` } }) };
-};
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})("));
-localStorage.setItem("botdle.lang", "zh-Hant");
-await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: "someone" }, (at, body) => {
+  if (at !== "/owner/attachments") return;
+  const { name, mime, size } = body; slots.push(name);
+  return { path: "p", token: "t", attachment: { name, mime, size, path: `p/${name}` } };
+});
+await loadPage(db);
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
-const d = w.document, $ = (id) => d.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); };
+const d = w.document, $ = (id) => d.getElementById(id);
 const go = async (name) => { [...d.querySelectorAll("#channels button")].find((n) => n.textContent.includes(name)).click(); await wait(); };
 const type = (text) => { $("body").value = text; $("body").dispatchEvent(new Event("input", { bubbles: true })); };
 const submit = async () => { $("composer").dispatchEvent(new Event("submit", { cancelable: true })); await wait(); };
@@ -196,10 +167,10 @@ await empty();
 
 // ---- the channel goes ----
 await go("ops"); pick("ops.pdf"); out("ops.pdf"); await go("general");
-T.channels[2].archived_at = at; heard.channels({}); await wait(500);
+T.channels[2].archived_at = at; db.tell("channels"); await wait(500);
 check("archived meanwhile: no way back anymore", $("undo")?.hidden && $("channel-title").textContent === "# general", offer());
 await go("old"); pick("old.pdf"); press(cross("old.pdf"), 0);
-T.channels = T.channels.filter((c) => c.name !== "old"); heard.channels({}); await wait(500);
+T.channels = T.channels.filter((c) => c.name !== "old"); db.tell("channels"); await wait(500);
 check("the open one is deleted: nor then, and nothing lands in the next", $("undo")?.hidden && $("channel-title").textContent === "# general" && !files(), [offer(), files()]);
 
 // ---- in English ----
@@ -215,14 +186,13 @@ await empty();
 
 // ---- someone else, somewhere else ----
 pick("theirs.pdf"); out("theirs.pdf");
-const theirs = offer(); authCb("SIGNED_OUT", null);
+const theirs = offer(); db.auth.tell("SIGNED_OUT", null);
 check("signing out: gone at once, with its words", !!theirs && $("undo")?.hidden && !$("undo-said").textContent, $("undo")?.outerHTML);
-await wait(); authCb("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "next@example.com" } }); await wait(400);
+await wait(); db.auth.tell("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "next@example.com" } }); await wait(400);
 press($("undo-btn")); await wait();
 check("the next person can't bring it back", !$("app").hidden && !files() && !!$("undo"), files());
 pick("mine.pdf"); out("mine.pdf"); const before = offer();
-T.workspace_members = T.workspace_members.filter((p) => p.user_id !== "u2"); heard.channels({}); await wait(500);
+T.workspace_members = T.workspace_members.filter((p) => p.user_id !== "u2"); db.tell("channels"); await wait(500);
 check("another workspace: gone too", before === "Removed mine.pdf" && $("app").hidden && $("undo")?.hidden, [before, offer(), $("app").hidden]);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
