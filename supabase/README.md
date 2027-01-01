@@ -1429,7 +1429,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_e2e_pro.py             # signed-in people call it themselves: refused without a plan, by every way in; a plan that ended keeps the channel
 deno test supabase/functions/api/icon_test.ts          # what a bot's own picture may be; also: node --test (Node 22.18 or newer)
-deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range; no stack needed
+deno test --allow-env supabase/functions/_shared/      # how files are encrypted, links to them, Range, and what the api and mcp functions both do with their key, tokens and files; no stack needed
 ```
 
 `tests/routine_wake.sql` is rolled back too, and nothing it does is sent, so it
