@@ -121,7 +121,7 @@ const playCheck = (context) => standIn(context, [origin, process.env.PASSKEY_ORI
 function errorIn(e) {
   const error = e.error(), { url, line } = e.location();
   const said = error.stack || `${[error.name, error.message].filter(Boolean).join(": ")} (no stack)${url ? `\n    at ${url}:${line + 1}` : ""}`;
-  return said.split("\n").slice(0, 4).join("\n").replace(/((?:https?:\/)?\/[^\s?#"')]*)[?#][^\s"')]*?((?::\d+){0,2})(?=[\s"')]|$)/g, "$1$2");
+  return said.split("\n").slice(0, 4).join("\n").replace(/((?:https?:\/)?\/[^\s?#]*)[?#]\S*?((?::\d+){0,2}[)"',\]>]*)(?=\s|$)/g, "$1$2");
 }
 
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
@@ -2288,11 +2288,11 @@ async function locked(b) {
 }
 
 { // an error that has no stack is still told, and where; what signs somebody in is not
-  const b = await open({ width: 390, height: 844 }), at = `${origin}/no-stack`, thrown = `new DOMException("cut off at ${origin}/verify?token=abc123", "AbortError")`;
+  const b = await open({ width: 390, height: 844 }), at = `${origin}/no-stack`, thrown = `new DOMException("cut off at ${origin}/verify(1)?a=f(1)&q=it's&token=abc123", "AbortError")`;
   await b.context.route(`${at}*`, (route) => route.fulfill({ contentType: "text/html", body: `<script>Promise.reject(${thrown})</script>` }));
   await b.page.goto(`${at}?code=123456#token_hash=abc123`);
   await until(() => b.log.length);
-  check("an error in a page: its name, its message and where, without a code or a token", b.log.length === 1 && ["AbortError", `cut off at ${origin}/verify`, `(${at})`].every((x) => b.log[0].includes(x)) && !/abc123|123456/.test(b.log[0]), b.log);
+  check("an error in a page: its name, its message and where, without a code or a token", b.log.length === 1 && ["AbortError", `cut off at ${origin}/verify(1)`, `(${at})`].every((x) => b.log[0].includes(x)) && !/abc123|123456/.test(b.log[0]), b.log);
   await b.context.close();
 }
 for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, noTick: true, locale }, mail(locale));
