@@ -1,67 +1,31 @@
 // A channel's pause and daily bot messages on the page: who sees what, what is
 // saved, and what a refusal says. web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node channel-limits.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-limits-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 
 const WS = "ws1", ME = "u1", BOSS = "u9", RESET = "2026-12-25T00:00:00Z";
 const T = {
   workspaces: [{ id: WS, name: "W", owner_id: BOSS }],
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null }],
-  agents: [], connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_members: [], channel_briefs: [], messages: [],
+  agents: [], connectors: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_members: [], channel_briefs: [], bot_permission_blocks: [], messages: [],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }],
 };
 let usage = { bot_messages_today: 3, starts_over_at: RESET }, refuse = null;
 const updates = [];
-function from(t) {
-  const eq = []; let change = null;
-  const q = { then: async (ok, no) => {
-    const rows = T[t].filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    if (change) {
-      updates.push([t, change]);
-      if (refuse) return Promise.resolve(refuse === "no row" ? { data: [], error: null } : { data: null, error: new Error(refuse) }).then(ok, no);
-      for (const r of rows) Object.assign(r, change);
-    }
-    return Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no);
-  } };
-  for (const m of ["order", "limit", "gte", "is", "in", "select"]) q[m] = () => q;
-  q.update = (c) => { change = c; return q; };
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : fn === "channel_usage" ? (usage ? { data: usage, error: null } : { data: null, error: new Error("no such function") }) : { data: [], error: null },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async (url) => url.endsWith("/owner/bootstrap") ? { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) } : { ok: false };
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+const db = supabase(T, {
+  write: ({ table, row, rows }) => {
+    updates.push([table, row]);
+    if (refuse) return refuse === "no row" ? { data: [] } : { error: new Error(refuse) };
+    for (const r of rows) Object.assign(r, row);
+    return { data: structuredClone(rows) };
+  },
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : fn === "channel_usage" ? (usage ? { data: usage } : { data: null, error: new Error("no such function") }) : null,
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS });
+await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const toast = () => $("toast").hidden ? "" : $("toast").textContent;
 const text = () => $("channel-limits")?.textContent ?? "";
 const open = async (as) => { d.activeElement?.blur(); T.workspace_members[0].role = as; $("channel-sheet").open = false; $("channel-gear").click(); await wait(400); };
@@ -70,8 +34,8 @@ const option = () => $("channel-pause")?.querySelector("b").textContent;
 // Pausing asks first, resuming doesn't.
 const press = async () => { $("channel-pause")?.click(); await wait(50); if ($("ask").open) $("ask-yes").click(); await wait(400); };
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
-await wait(); sub.status("SUBSCRIBED"); await wait();
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+await wait(); db.channels.at(-1).status("SUBSCRIBED"); await wait();
 
 // --- a member looks
 await open("member");
@@ -114,12 +78,12 @@ check("pausing is saved", updates.at(-1)?.[1].paused_at, JSON.stringify(updates.
 check("and shown: in the settings, on the button, and at the top of the channel", $("channel-paused")?.textContent.includes("已暫停") && option() === "恢復" && $("channel-sub").textContent.startsWith("已暫停"), $("channel-sub").textContent);
 check("since when: just now", $("channel-paused")?.textContent === "已暫停 · 剛剛", $("channel-paused")?.textContent);
 check("and what it means for the messages meanwhile", $("channel-options").textContent.includes("不會補送給 bot"), $("channel-options").textContent);
-T.channels[0].paused_at = new Date(Date.now() - 300000).toISOString(); sub.status("SUBSCRIBED"); await wait(400);
+T.channels[0].paused_at = new Date(Date.now() - 300000).toISOString(); db.channels.at(-1).status("SUBSCRIBED"); await wait(400);
 check("or how long ago", $("channel-paused")?.textContent === "已暫停 · 5 分鐘前", $("channel-paused")?.textContent);
 const speak = async (lang) => { const box = [...d.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === lang)); box.value = lang; box.dispatchEvent(new w.Event("change", { bubbles: true })); await wait(300); };
 await speak("en");
 check("in English too", $("channel-paused")?.textContent === "Paused 5 min ago", $("channel-paused")?.textContent);
-T.channels[0].paused_at = new Date().toISOString(); sub.status("SUBSCRIBED"); await wait(400);
+T.channels[0].paused_at = new Date().toISOString(); db.channels.at(-1).status("SUBSCRIBED"); await wait(400);
 check("and just now", $("channel-paused")?.textContent === "Paused just now", $("channel-paused")?.textContent);
 await speak("zh-Hant");
 await open("member");
@@ -142,7 +106,7 @@ refuse = null;
 // --- news while the number of turns is being typed
 await open("admin");
 const hops = $("channel-settings").querySelector(".hop-limit"); hops.focus(); hops.value = "1"; // on the way to 15
-usage = { ...usage, bot_messages_today: 7 }; T.channels[0].name = "renamed"; sub.status("SUBSCRIBED"); await wait(400);
+usage = { ...usage, bot_messages_today: 7 }; T.channels[0].name = "renamed"; db.channels.at(-1).status("SUBSCRIBED"); await wait(400);
 check("it stays as typed, with the keyboard in it, and the rest follows", d.activeElement === hops && hops.isConnected && hops.value === "1" && $("channel-sheet-title").textContent.includes("renamed") && text().includes("今天已發 7 則"), `${hops.isConnected} ${text()}`);
 check("the whole name of a limit leads to its box", [...$("channel-settings").querySelectorAll("label[for]")].map((l) => l.htmlFor).join() === "channel-hops,channel-budget");
 hops.value = "10"; hops.blur();
@@ -152,5 +116,4 @@ usage = null;
 await open("admin");
 check("without the count the settings still work", $("channel-budget") && $("channel-pause") && !text().includes("今天已發"), text());
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
