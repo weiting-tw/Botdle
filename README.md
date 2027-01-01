@@ -919,7 +919,7 @@ node bot-permissions.test.mjs                                 # 70 checks: what 
 node breaks.test.mjs                                          # 58 checks: every fault of breaks.mjs still finds its place in the page, exactly once (needs nothing installed)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
-node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
+node summary.test.mjs                                     # 66 checks, offline (the main point of a long message; same folder)
 node summary-models.test.mjs                              # 21 checks, offline (the script that compares models, against a stand-in; needs Node 22.18, nothing installed)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 node attach-undo.test.mjs                                 # 46 checks, offline (taking a file out and putting it back; same folder)
