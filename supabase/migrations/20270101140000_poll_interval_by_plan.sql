@@ -9,7 +9,9 @@
 --   Plan changes  a seat has the interval it was judged by (connection_seats.poll_seconds). When
 --             the plan has another one since, private.polls_often goes by the gap between the
 --             bot's last two polls, at once and for every bot, without waiting for its next poll.
---             The bot keeps its place in the line.
+--             The bot keeps its place in the line. One that is too often for the new interval
+--             counts as always connected for 10 minutes from when it is next heard from, as
+--             after any sign of that, whatever it sends first.
 --   Plan ends the bots go on for downgrade_grace_days with the units of the plan that ended, and
 --             so with its interval (private.poll_seconds). Which bots fit in the next plan, and
 --             which are kept, is worked out with the next plan's interval.
@@ -107,15 +109,16 @@ set search_path = ''
 as $$ select make_interval(secs => p_seconds * 0.9) $$;
 
 -- Whether a bot counts as always connected with this interval: as its seat says, if that was
--- judged by the same one, else by the gap between its last two polls. Not known: yes.
+-- judged by the same one, else by the gap between its last two polls. It has polled only once:
+-- as its seat says all the same. No seat either: yes.
 create function private.polls_often(p_seat private.connection_seats, p_observed integer, p_seconds integer)
 returns boolean
 language sql
 immutable
 set search_path = ''
 as $$
-  select case when p_seat.poll_seconds = p_seconds then p_seat.realtime
-              else make_interval(secs => coalesce(p_observed, 0)) < private.poll_gap(p_seconds) end;
+  select case when p_seat.poll_seconds = p_seconds or p_observed is null then coalesce(p_seat.realtime, true)
+              else make_interval(secs => p_observed) < private.poll_gap(p_seconds) end;
 $$;
 
 -- With the interval of the plan to fit in (private.plan_to_fit), or the one given.
@@ -233,9 +236,12 @@ begin
   fast := (polled and old.last_poll_at > now() - private.poll_gap(every))
     or exists (select 1 from private.mcp_subscriptions m where m.connector_id = new.id and m.expires_at > now())
     -- At work on something long it only sends heartbeats: still the same bot.
-    or (live and held.realtime and new.self_status = 'busy');
+    or (live and held.realtime and new.self_status = 'busy')
+    -- Judged by another interval for the first time (the plan changed): what its seat says about
+    -- when it was always connected is about the old one. It starts anew, and keeps its place.
+    or (live and held.realtime and seat.poll_seconds is distinct from every);
   -- It is a polling bot again after 10 minutes without such a sign.
-  rt := coalesce(fast, false) or (live and held.realtime and seat.realtime_at > now() - interval '10 minutes');
+  rt := coalesce(fast or (live and held.realtime and seat.realtime_at > now() - interval '10 minutes'), false);
   need := case when rt then s.realtime_units else s.polling_units end;
 
   -- Asking for more than before means queueing again, behind everyone.
@@ -244,8 +250,8 @@ begin
    where l.connector_id <> new.id
      and (since is null or (l.admitted_at, l.connector_id) < (since, new.id));
   if others + need > units then
-    raise exception 'plan_limit: the % plan has % connection units and % are in use; this bot needs %. Stop another bot, let this one check for messages only every % minutes or more (% units), or change the plan',
-      plan.name, trim_scale(units), trim_scale(others), trim_scale(need), trim_scale(round(every / 60.0, 1)), trim_scale(s.polling_units)
+    raise exception 'plan_limit: the % plan has % connection units and % are in use; this bot needs %. Stop another bot, let this one check for messages only every % or more (% units), or change the plan',
+      plan.name, trim_scale(units), trim_scale(others), trim_scale(need), case when every = 60 then 'minute' else trim_scale(round(every / 60.0, 1)) || ' minutes' end, trim_scale(s.polling_units)
       using errcode = '55000';
   end if;
 

@@ -39,6 +39,14 @@ exception when others then
   return sqlstate || ' ' || sqlerrm;
 end;
 $$;
+create function pg_temp.outcome(p_sql text) returns text language plpgsql as $$
+begin
+  execute p_sql;
+  return 'ok';
+exception when others then
+  return sqlstate || ' ' || sqlerrm;
+end;
+$$;
 -- now() stands still in here: move everything a connection did into the past.
 create function pg_temp.back(p_conn uuid, p_by interval) returns void language plpgsql as $$
 begin
@@ -66,6 +74,7 @@ create function pg_temp.of_(b pg_temp.bots) returns numeric language sql as $$ s
 do $test$
 declare
   u uuid; b pg_temp.bots; c pg_temp.bots; got text; n integer; r jsonb; x record; was timestamptz;
+  d pg_temp.bots; since timestamptz; first_ text; label text; label_ text; gap interval;
 begin
   perform pg_temp.ok('5 minutes on Free, 1 on Pro', (select string_agg(id || ' ' || polling_min_seconds, ', ' order by id) from private.plans) = 'free 300, pro 60');
   perform pg_temp.ok('half a unit, and limits are off', (select polling_units = 0.5 and not enforce from private.plan_settings));
@@ -102,7 +111,7 @@ begin
       n := n + 1;
     end loop;
     perform pg_temp.ok(format('%s: %s bots, and the next is told why', x.plan, x.n), n = x.n and got like '55000 plan_limit%(0.5 units)%'
-      and got like case x.plan when 'free' then '%every 5 minutes or more%' else '%every 1 minutes or more%' end, n || ' ' || got);
+      and got like case x.plan when 'free' then '%every 5 minutes or more%' else '%every minute or more%' end, n || ' ' || got);
   end loop;
 
   -- Another plan counts at once, before the bot polls again, and its place in the line stays.
@@ -119,6 +128,59 @@ begin
   perform pg_temp.ok('on Pro again: half at once', pg_temp.of_(b) = 0.5, pg_temp.of_(b)::text);
   perform pg_temp.back(b.conn, '90 s');
   perform pg_temp.ok('... and after the next poll', pg_temp.poll(b.tok) = 'ok' and pg_temp.of_(b) = 0.5, pg_temp.of_(b)::text);
+
+  -- ... also when the next thing heard from it is not a poll 90 seconds later. Its seat says since when
+  -- it is always connected (realtime_at): never, or long ago, when it was judged by the plan before.
+  foreach since in array array[null, now() - interval '3 hours'] loop
+    label := case when since is null then 'never always connected before' else 'always connected long ago' end;
+    foreach first_ in array array['heartbeat', 'register', 'late poll'] loop
+      u := pg_temp.person('pro');
+      update private.plans set connection_units = 1.5 where id = 'free';
+      b := pg_temp.bot(u, 'b'); c := pg_temp.bot(u, 'c'); d := pg_temp.bot(u, 'd');
+      perform pg_temp.every(b, '90 s', 3); perform pg_temp.every(c, '10 minutes', 1); perform pg_temp.every(d, '10 minutes', 1);
+      update private.connection_seats set realtime_at = since, admitted_at = now() - interval '5 hours' where connector_id = b.conn;
+      update private.connection_seats set admitted_at = now() - interval '4 hours' where connector_id = c.conn;
+      update private.connection_seats set admitted_at = now() - interval '3 hours' where connector_id = d.conn;
+      delete from private.account_plans where user_id = u;   -- Free, with room for b and one of the others
+      label_ := format('now on Free, %s, first a %s: ', label, first_);
+      perform pg_temp.back(b.conn, case first_ when 'late poll' then interval '295 s' else '30 s' end);
+      got := case first_ when 'late poll' then pg_temp.poll(b.tok)
+        when 'register' then pg_temp.outcome(format('select public.hub_register(%L, ''x'', null, null, null)', b.tok))
+        else pg_temp.outcome(format('select public.hub_heartbeat(%L, ''idle'', null)', b.tok)) end;
+      perform pg_temp.ok(label_ || 'it is taken, as 1', got = 'ok' and pg_temp.of_(b) = 1, concat_ws(' ', got, pg_temp.of_(b)));
+      -- The last of the others asks at that moment: there is no room, and it doesn't get b's.
+      got := pg_temp.poll(d.tok);
+      perform pg_temp.ok(label_ || 'who came last gets no place', got like '55000 plan_limit%', got);
+      perform pg_temp.back(b.conn, '60 s');
+      got := pg_temp.poll(b.tok);
+      perform pg_temp.ok(label_ || 'the next poll: still 1, and the first in line', got = 'ok' and pg_temp.of_(b) = 1
+        and b.conn = (select l.connector_id from private.live_seats(u) l order by l.admitted_at limit 1), concat_ws(' ', got, pg_temp.of_(b)));
+    end loop;
+  end loop;
+  update private.plans set connection_units = 3 where id = 'free';
+
+  -- Run from cron (--once): it registers, polls and is gone, and once more by the next plan.
+  foreach gap in array array[interval '5 minutes', '2 minutes'] loop
+    u := pg_temp.person('pro'); b := pg_temp.bot(u, 'b');
+    for i in 1..6 loop
+      if i = 4 then
+        delete from private.account_plans where user_id = u;
+      end if;
+      got := pg_temp.outcome(format('select public.hub_register(%L, ''x'', null, null, null)', b.tok));
+      if got = 'ok' then got := pg_temp.poll(b.tok); end if;
+      n := case when i > 3 and gap < interval '5 minutes' then 2 else 1 end;
+      perform pg_temp.ok(format('from cron every %s, run %s: %s', gap, i, n / 2.0), got = 'ok' and pg_temp.of_(b) = n / 2.0, concat_ws(' ', got, pg_temp.of_(b)));
+      perform public.hub_disconnect(b.tok);
+      perform pg_temp.back(b.conn, gap);
+    end loop;
+  end loop;
+  -- Its first poll says nothing about a gap yet: the next plan takes it as it was.
+  u := pg_temp.person('pro'); b := pg_temp.bot(u, 'b');
+  perform pg_temp.poll(b.tok);
+  delete from private.account_plans where user_id = u;
+  perform pg_temp.back(b.conn, '20 s');
+  got := pg_temp.outcome(format('select public.hub_heartbeat(%L, ''idle'', null)', b.tok));
+  perform pg_temp.ok('polled only once, then another plan: still half', got = 'ok' and pg_temp.of_(b) = 0.5, concat_ws(' ', got, pg_temp.of_(b)));
 
   -- Pro has an end: who keeps which bots is worked out for Free, what counts now is Pro's.
   u := pg_temp.person('pro');
