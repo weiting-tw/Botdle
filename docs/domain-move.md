@@ -391,6 +391,7 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 開關是 `scripts/sites.json` 裡 `www` 的 `"search"`。打開時，發佈會多做這些，由 `scripts/pages.mjs` 和 `scripts/sites.mjs` 產生：
 
 - `botdle.com/` 是英文，打開後照讀者選的語言或裝置的語言顯示；`botdle.com/zh-Hant/` 固定是中文。文字都直接寫在 HTML 裡，來源只有 `web/locales/`。少了任何一句，發佈會停下來，線上不變。
+- `botdle.com/guides/<名稱>/` 和 `botdle.com/zh-Hant/guides/<名稱>/` 是使用指南，由 `scripts/guides.mjs` 從 `docs/guides/` 產生，介紹頁最下面有連結。
 - `botdle.com` 有 `robots.txt` 和 `sitemap.xml`。還沒上線的政策頁不會列進去，上線後自動加入。
 - `app.botdle.com` 每個回應都帶 `X-Robots-Tag: noindex`，不出現在搜尋結果。**不要用 `robots.txt` 擋 `app.botdle.com`**，也不要在 Cloudflare 開會擋它的設定：擋了，搜尋引擎就讀不到 noindex。
 - 舊網址的主頁告訴搜尋引擎，正式的頁面是 `botdle.com`。人還是一樣轉到 `app.botdle.com`。
@@ -407,11 +408,12 @@ node scripts/publish-web.mjs publish https://weiting-tw.github.io/Botdle/
   - `curl -s https://botdle.com/zh-Hant/ | grep '<h1>'` 看得到中文標題。
   - `curl -sI https://app.botdle.com/ | grep -i x-robots-tag` 是 `noindex`，`curl -sI https://botdle.com/` 沒有這一行。
   - `https://botdle.com/robots.txt` 和 `https://botdle.com/sitemap.xml` 打得開。Cloudflare 可能在 `robots.txt` 前面加自己的幾行，發佈時會略過那幾行。
-- 退回：開 PR 把 `"search"` 改成 `false`（`pages.test.mjs` 的第一項一起改），合併，再跑上面三個指令。`/zh-Hant/`、`robots.txt`、`sitemap.xml` 會拿掉，app 的 noindex 也會拿掉。搜尋結果要等搜尋引擎下次來才會變。
+- 退回：開 PR 把 `"search"` 改成 `false`（`pages.test.mjs` 的第一項一起改），合併，再跑上面三個指令。`/zh-Hant/`、`/guides/`、`robots.txt`、`sitemap.xml` 會拿掉，app 的 noindex 也會拿掉。搜尋結果要等搜尋引擎下次來才會變。
 
 ## 測過什麼
 
 - `node web/tests/move.test.mjs`：每個網址發佈出來的檔案、還沒切換時逐位元組不變、發佈到對的分支、舊網址的頁面該轉走還是停下來、切換和切回來。
 - `node web/tests/pages.test.mjs`：給搜尋引擎看的中英文頁面、`sitemap.xml`、`robots.txt`、noindex，以及開關關掉後都拿掉。
+- `node web/tests/guides.test.mjs`：使用指南的中英文頁面和連結、文中的按鈕名稱和數字和產品一致、發佈和拿掉。
 - `web/tests/move.mjs`（`web/tests/flows.sh` 會跑）：本機三個網址、真的 Supabase、真的瀏覽器。新網址由 Cloudflare 自己的 `wrangler dev` 提供。走過登入信、邀請連結、MCP 的 OAuth、連線程式安裝和自動更新、救援碼、頻道連結、推播只在新網址、登入中的裝置、舊網址轉新網址、切回來，並把兩個新站的每個檔案都抓一次來比對。
 - 沒辦法在本機測的：真的 DNS 和憑證、Cloudflare 的步驟 1、Workers Builds、iPhone 主畫面 app 開外部網址。所以才有步驟 7。

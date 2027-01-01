@@ -7,7 +7,7 @@
 // The addresses are in sites.json; <site-url> is one of them, and [site] is old, app or www.
 // licenses.mjs adds the page of third-party licenses, licenses/sbom.json and the links to it, and policies.mjs the
 // policy pages and theirs, once docs/policies/ is filled in. pages.mjs writes the words into the page about Botdle, for
-// search engines.
+// search engines, and guides.mjs adds the guides of docs/guides/ there.
 // At the top of the copy are the index.html pages, the files that are no
 // code and keep their address (icons, install.sh, llms.txt, pictures), and sw.js.
 import { execFileSync } from "child_process";
@@ -88,13 +88,20 @@ function build(src, out, version) {
 }
 
 // The copy for one of the addresses in sites.json, from `web`, which is changed. sites.mjs has what differs.
-async function buildFor(web, out, version, sites, kind, templates, added) {
+// from: the folder with scripts/moved/, docs/guides/ and what makes pages of them.
+async function buildFor(web, out, version, sites, kind, from, added) {
   const { prepare, finish } = await import("./sites.mjs"), forSearch = kind === "www" && sites.www.search ? await import("./pages.mjs") : null;
   prepare(web, sites, kind, added);
-  await forSearch?.addPages(web, sites);
+  let guides;
+  if (forSearch) {
+    const { readGuides, addGuides } = await import("./guides.mjs");
+    guides = readGuides(from);
+    await forSearch.addPages(web, sites, guides);
+    if (guides) await addGuides(web, sites, guides, from);
+  }
   build(web, out, version);
-  finish(out, sites, kind, version, templates, added);
-  forSearch?.addFiles(out, sites, added);
+  finish(out, sites, kind, version, path.join(from, "scripts/moved"), added);
+  forSearch?.addFiles(out, sites, added, guides);
 }
 
 // No line-ending setting of this computer may change what is published.
@@ -227,11 +234,13 @@ async function publish(siteUrl, remote) {
       else console.log(`Without the policy pages: ${left.length} things are still to be filled in or done (node scripts/policies.mjs lists them).`);
     }
     const loose = ["old.html"]; // files that go when a build doesn't have them, such as after a move that was taken back: the folder it needs goes one day
+    const anew = []; // folders that a build has as a whole or not at all: no page of before stays in them
     if (sites) {
       const { FOLDERS, FILES } = await import("./pages.mjs");
-      names.push(...FOLDERS); loose.push(...FILES);
+      anew.push(...FOLDERS); loose.push(...FILES);
       take("scripts/moved");
-      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, path.join(tmp, "scripts/moved"), added);
+      if (isOnMain("docs/guides")) for (const dir of ["docs/guides", "scripts/guides", "scripts/policies"]) if (!fs.existsSync(path.join(tmp, dir))) take(dir); // the last: they look alike
+      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, tmp, added);
     } else build(path.join(tmp, "web"), built, String(version));
     const files = list(built).filter((f) => !["_headers", "_redirects", "wrangler.jsonc", ".assetsignore", ".nojekyll"].includes(f));
 
@@ -265,7 +274,7 @@ async function publish(siteUrl, remote) {
     // The oldest folders go. The one the pages used until now stays.
     const old = folders.filter((v) => v !== live).sort((a, b) => b - a).slice(KEEP - 2).map((v) => `v${v}`);
     const gone = names.filter((name) => !files.includes(`${name}/index.html`)); // pages that are not online any more, or on another site now
-    push(commit("last", first, "the pages", ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : []),
+    push(commit("last", first, "the pages", ...(anew.length ? [["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...anew]] : []), ["add", "-f", "--ignore-removal", "."], ...(old.length ? [["rm", "-r", "-f", "-q", "--cached", ...old]] : []),
       ["rm", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...loose.filter((name) => !files.includes(name))],
       ...(gone.length ? [["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", ...gone]] : [])));
     now = `Everything is pushed to ${remote} ${branch}, but the site has not shown all of it yet.`;
@@ -303,7 +312,7 @@ try {
       else {
         const { readSites } = await import("./sites.mjs"), sites = readSites(fs.readFileSync(process.env.PUBLISH_SITES || path.join(root, "scripts/sites.json"), "utf8")); // PUBLISH_SITES: other addresses, for the tests
         if (!sites[kind]?.url) throw new Error(`"${kind}" is no site in sites.json`);
-        await buildFor(web, path.resolve(out), version, sites, kind, path.join(root, "scripts/moved"), added);
+        await buildFor(web, path.resolve(out), version, sites, kind, root, added);
       }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }

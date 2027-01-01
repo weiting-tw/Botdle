@@ -410,6 +410,9 @@ export default {
     "policy.terms": "Terms of Service",
     "policy.use": "Acceptable Use",
     "policy.support": "Support",
+    // The links between the guides of docs/guides/ (scripts/guides.mjs)
+    "guides.label": "Guides",
+    "guides.about": "About Botdle",
     // The page of licenses (scripts/licenses.mjs)
     "licenses.title": "Third-party licenses",
     "licenses.intro": "Botdle's web page uses this software and these files made by others. Open one to read its full license.",

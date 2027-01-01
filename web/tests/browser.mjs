@@ -1788,7 +1788,7 @@ await part("two tabs, each in a workspace of its own", {}, async (b) => {
 const PRESSED = "button, a[href], summary, select, textarea, input:not([type=hidden]), [role=button], [role=option], [role=tab]";
 const SMALLER = [ // the only ones that may be, each with why
   [".msg .text a, .msg .text .at-bot, .notice-line .name-btn", "in the middle of a sentence: the lines above and below are as close (WCAG 2.5.8, inline)"],
-  [".po article a", "as above, in a policy page"],
+  [".po article a", "as above, in a policy page or a guide"],
   [".msg.cont.talk .face-btn", "behind the cover of .msg.cont until it is scrolled to; the bot's name above opens the same"],
 ];
 const reaches = (page, within) => page.evaluate(([pressed, smaller, within]) => {
@@ -3658,6 +3658,7 @@ const mixed = (code, words) => words.filter((s) => ![zhHant.name, en.name, "＋"
 const wordsOf = () => {
   const found = [document.title], walk = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) {
+    if ((n.nodeType === 3 ? n.parentElement : n).closest("[lang]").lang !== document.documentElement.lang) continue; // says itself that it is in another language
     if (n.nodeType === 3) { if (!n.parentElement.closest("script, style, code, title, option:not([value=''])")) found.push(n.data); } else for (const a of ["aria-label", "title", "placeholder", "alt"]) found.push(n.getAttribute(a) ?? "");
   }
   return [...new Set(found.map((s) => s.trim()).filter(Boolean))];
@@ -7273,6 +7274,47 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
     }
     await b.$('footer a[href="../licenses/"]').click(); await b.page.waitForURL(`${home}licenses/`);
     check("botdle.com: the links at the foot of /zh-Hant/ lead somewhere", await until(() => b.$("main details").count()));
+  });
+  // ---- the guides, made from docs/guides/ (scripts/guides.mjs) ----
+  const { GUIDES } = await import("../../scripts/guides.mjs"), guide = (name, lang) => `${lang === "en" ? home : ZH}guides/${name}/`;
+  const seen = ({ page }) => page.evaluate(() => [...document.querySelectorAll(".ab-guides")].filter((n) => n.checkVisibility()).map((n) => n.lang).join());
+  await part("guides", { signedIn: false, locale: "en-US", reducedMotion: "reduce" }, async (b) => {
+    const { page, $ } = b;
+    for (const lang of ["en", "zh-Hant"]) {
+      const wide = [];
+      for (const name of GUIDES) for (const width of [320, 390, 701, 1440]) {
+        await page.setViewportSize({ width, height: 800 }); await page.goto(guide(name, lang));
+        wide.push(...await page.evaluate(() => [...document.querySelectorAll("body *")].filter((n) => n.getBoundingClientRect().right > innerWidth + .5).map((n) => `${innerWidth}: ${n.localName} ${n.textContent.slice(0, 30)}`).concat(document.documentElement.scrollWidth > innerWidth ? [`${innerWidth}: the page`] : [])));
+        if (width === 390 || width === 1440) await shot(b, `guide-${name}-${lang}-${width}`);
+      }
+      check(`guides: ${lang}: from 320 to 1440 wide nothing is wider than the page`, !wide.length, wide.slice(0, 5));
+      check(`guides: ${lang}: a line of text is no longer than is easy to read`, await $("article p").first().evaluate((n) => n.getBoundingClientRect().width / parseFloat(getComputedStyle(n).fontSize)) <= 40);
+    }
+    const other = { en: "zh-Hant", "zh-Hant": "en" };
+    for (const lang of ["en", "zh-Hant"]) {
+      await page.goto(guide(GUIDES[0], lang)); await $(".ab-guides a").first().click(); await page.waitForURL(guide(GUIDES[1], lang));
+      await $(".gu-lang").click(); await page.waitForURL(guide(GUIDES[1], other[lang]));
+      check(`guides: from ${lang}, the other language is the same guide`, await page.evaluate(() => document.documentElement.lang) === other[lang] && await $("h1").isVisible());
+    }
+    await $(".ab-brand").click(); await page.waitForURL(home); await ready(b); // the last one was in English
+    check("guides: the page about Botdle shows the links to them in its language", await seen(b) === "en", await seen(b));
+    await $("[data-lang]").selectOption("zh-Hant");
+    check("guides: another language picked there, they are in that one too", await seen(b) === "zh-Hant", await seen(b));
+    await $(".ab-guides:visible a").nth(1).click(); await page.waitForURL(guide(GUIDES[1], "zh-Hant"));
+    await $(".ab-guides a").last().click(); await page.waitForURL(ZH); await ready(b);
+    check("guides: from a Chinese one back to the Chinese page, which has the Chinese links alone", await seen(b) === "zh-Hant" && await $(".ab-guides").count() === 1);
+  });
+  await part("touch, guides", { ...PHONE, signedIn: false }, async (b) => {
+    for (const lang of ["en", "zh-Hant"]) { await b.page.goto(guide(GUIDES[1], lang)); await fits(b, `a guide, ${lang}`, "body", ".ab-brand", ".gu-lang", ".ab-signin", ".ab-guides a"); }
+    await go(b, ZH); await fits(b, "the foot of the page about Botdle, with the guides", "footer", ".ab-guides a");
+  });
+  await part("contrast, guides", { signedIn: false, reducedMotion: "reduce", colorScheme: "light" }, async (b) => {
+    for (const width of [1440, 390]) {
+      await b.page.setViewportSize({ width, height: 900 }); await b.page.goto(guide(GUIDES[1], "en"));
+      await sweeper(b, `${width} wide`, ["light", "dark"])("a guide", "body", ["h1", "h2", "article p", "article li", "article a", ".gu-lang", ".ab-guides a"], undefined, "a");
+      await shot(b, `guide-dark-${width}`);
+    }
+    await go(b, ZH); await sweeper(b, "phone", ["light", "dark"])("the links to the guides", ".ab-guides", ["a"], undefined, "a");
   });
   site.root = built;
   rmSync(made, { recursive: true, force: true });

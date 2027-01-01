@@ -122,6 +122,10 @@ html:has(.ab) { height: auto; scroll-padding-top: 76px; }
 .ab-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--ink-2); font-size: 15px; }
 .ab-foot > span { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .ab-foot a { padding: 6px 0; color: inherit; text-underline-offset: 4px; }
+/* The guides (scripts/guides.mjs). Where the page is in the language picked, it has their links in every language and shows those of one. */
+.ab-guides { display: flex; flex-wrap: wrap; gap: 0 24px; width: min(1120px, 100% - 48px); margin: 8px auto 0; font-size: 15px; text-align: start; }
+.ab-guides a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-underline-offset: 4px; }
+html[lang="en"] .ab-guides[lang="zh-Hant"], html[lang="zh-Hant"] .ab-guides[lang="en"] { display: none; }
 @media (pointer: coarse), (max-width: 760px) { .ab-brand { min-height: 44px; } .ab-foot a { padding: 10px 0; } } /* room for a finger */
 
 /* ---- narrower ---- */
@@ -132,7 +136,7 @@ html:has(.ab) { height: auto; scroll-padding-top: 76px; }
 }
 @media (max-width: 860px) { .ab-hero .ab-in { grid-template-columns: minmax(0, 1fr); gap: 32px; } .ab-demo { max-width: 480px; } }
 @media (max-width: 700px) {
-  .ab-in { width: calc(100% - 40px); }
+  .ab-in, .ab-guides { width: calc(100% - 40px); }
   .ab section { padding: 48px 0; }
   .ab-top .ab-in { gap: 10px; min-height: 60px; }
   /* Only the globe: the picker lies over it, without its words. */

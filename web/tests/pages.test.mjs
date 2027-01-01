@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
+import { GUIDES } from "../../scripts/guides.mjs";
 import { addPages } from "../../scripts/pages.mjs";
 import { NAMES, sample } from "../../scripts/policies.mjs";
 import { prepare, readSites } from "../../scripts/sites.mjs";
@@ -60,6 +61,7 @@ for (const lang of ["en", "zh-Hant"]) {
   check(`${lang}: the picker has every language`, options === `:${T["lang.auto"]},zh-Hant:${zh.name},en:${en.name}` && picker.value === (lang === "en" ? "" : lang), options);
   picker.remove();
   for (const x of d.querySelectorAll("script:not([type='application/ld+json']), style")) x.remove();
+  for (const x of d.body.querySelectorAll(`[lang]:not([lang="${lang}"])`)) x.remove(); // the links to the guides in the other language, shown only in that one: guides.test.mjs
   const all = `${d.body.textContent}\n${[...d.querySelectorAll("title, meta, [alt], [aria-label]")].map((x) => [x.textContent, x.content, x.getAttribute("alt"), x.getAttribute("aria-label")].join(" ")).join("\n")}`;
   const mixed = lang === "en" ? all.match(new RegExp(`.{0,20}${CJK.source}+`, "g")) : marked.map((x) => x.textContent).filter((s) => !CJK.test(s) && s === plain(en.text[marked.find((x) => x.textContent === s).dataset.i18n]));
   check(`${lang}: nothing is in the other language`, !mixed?.length, mixed?.join(" | "));
@@ -102,9 +104,10 @@ const map = (dir) => {
   return [...d.getElementsByTagName("url")].map((u) => ({ at: u.getElementsByTagName("loc")[0].textContent, links: [...u.getElementsByTagName("xhtml:link")].map((l) => `${l.getAttribute("hreflang")} ${l.getAttribute("href")}`).sort().join() }));
 };
 const online = (dir) => map(dir).every(({ at }) => text(dir, fileOf(at)) !== null && new JSDOM(text(dir, fileOf(at))).window.document.querySelector("link[rel=canonical]").href === at);
-const places = (dir) => map(dir).map((u) => u.at).sort().join();
+const places = (dir) => map(dir).map((u) => u.at).filter((u) => !/\/guides\//.test(u)).sort().join();
 check("sitemap.xml has the pages that are online, by their main address, and no policy page while something is open", places(www) === [WWW, `${WWW}licenses/`, AT["zh-Hant"]].join() && online(www), places(www));
-check("and which two are one page in two languages, as the pages say it", map(www).filter((u) => u.links).length === 2 && map(www).filter((u) => u.links).every((u) => u.links === [`en ${WWW}`, `x-default ${WWW}`, `zh-Hant ${AT["zh-Hant"]}`].join()));
+const pairs = map(www).filter((u) => u.links), asSaid = (u) => [...new JSDOM(text(www, fileOf(u.at))).window.document.querySelectorAll("link[rel=alternate][hreflang]")].map((l) => `${l.hreflang} ${l.href}`).sort().join();
+check("and which two are one page in two languages, as the pages say it", pairs.length === 2 + 2 * GUIDES.length && pairs.every((u) => u.links === asSaid(u)) && pairs.filter((u) => u.links === [`en ${WWW}`, `x-default ${WWW}`, `zh-Hant ${AT["zh-Hant"]}`].join()).length === 2);
 const filled = build("www", { values: FULL });
 check("once the policy pages are online they are in it", places(filled) === [WWW, `${WWW}licenses/`, AT["zh-Hant"], ...NAMES.map((p) => `${WWW}${p}/`)].sort().join() && online(filled), places(filled));
 const nav = page(filled, "zh-Hant").querySelector("footer nav.policies");
