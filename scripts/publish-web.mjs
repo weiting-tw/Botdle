@@ -7,7 +7,8 @@
 // The addresses are in sites.json; <site-url> is one of them, and [site] is old, app or www.
 // licenses.mjs adds the page of third-party licenses, licenses/sbom.json and the links to it, and policies.mjs the
 // policy pages and theirs, once docs/policies/ is filled in. pages.mjs writes the words into the page about Botdle, for
-// search engines, guides.mjs adds the guides of docs/guides/ there, and pricing.mjs the prices.
+// search engines, guides.mjs adds the guides of docs/guides/ there, pricing.mjs the prices, and short-policies.mjs the
+// short privacy policy and terms, while the policy pages are not ready.
 // At the top of the copy are the index.html pages, the files that are no
 // code and keep their address (icons, install.sh, llms.txt, pictures), and sw.js.
 import { execFileSync } from "child_process";
@@ -90,18 +91,22 @@ function build(src, out, version) {
 }
 
 // The copy for one of the addresses in sites.json, from `web`, which is changed. sites.mjs has what differs.
-// from: the folder with scripts/moved/, docs/guides/, scripts/pricing/ and what makes pages of them.
-async function buildFor(web, out, version, sites, kind, from, added) {
-  const { prepare, finish } = await import("./sites.mjs"), forSearch = kind === "www" && sites.www.search ? await import("./pages.mjs") : null;
+// from: the folder with scripts/moved/, docs/guides/, docs/policies/, scripts/pricing/ and what makes pages of them. values: the text of values.json.
+async function buildFor(web, out, version, sites, kind, from, added, values) {
+  const { prepare, finish, searched } = await import("./sites.mjs"), forSearch = kind === "www" && sites.www.search ? await import("./pages.mjs") : null;
+  const { readShort, linkShort, addShort } = await import("./short-policies.mjs");
+  const short = searched(sites) && !added.includes("privacy") ? readShort(from, values) : null; // never both: they have the same addresses
+  if (short && kind !== "www") await linkShort(web, sites);
   prepare(web, sites, kind, added);
   const more = [];
   if (forSearch) {
     const { readGuides, addGuides } = await import("./guides.mjs"), { readPricing, addPricing } = await import("./pricing.mjs");
     const guides = readGuides(from), pricing = readPricing(from);
-    more.push(...[guides, pricing].filter(Boolean));
+    more.push(...[guides, pricing, short].filter(Boolean));
     await forSearch.addPages(web, sites, more);
     if (guides) await addGuides(web, sites, guides, from);
     if (pricing) await addPricing(web, sites, pricing, from);
+    if (short) await addShort(web, sites, short, from);
   }
   build(web, out, version);
   finish(out, sites, kind, version, path.join(from, "scripts/moved"), added);
@@ -285,8 +290,9 @@ async function publish(siteUrl, remote) {
       const { FOLDERS, FILES } = await import("./pages.mjs");
       anew.push(...FOLDERS); loose.push(...FILES);
       take("scripts/moved");
-      for (const its of ["docs/guides", "scripts/pricing"]) if (isOnMain(its)) for (const dir of [its, "scripts/guides", "scripts/policies"]) if (!fs.existsSync(path.join(tmp, dir))) take(dir); // the last two: they look alike
-      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, tmp, added);
+      for (const its of ["docs/guides", "docs/policies", "scripts/pricing"]) if (isOnMain(its)) for (const dir of [its, "scripts/guides", "scripts/policies"]) if (!fs.existsSync(path.join(tmp, dir)) && isOnMain(dir)) take(dir); // the last two: they look alike
+      const values = path.join(tmp, "docs/policies/values.json");
+      await buildFor(path.join(tmp, "web"), built, String(version), sites, kind, tmp, added, fs.existsSync(values) ? fs.readFileSync(values, "utf8") : undefined);
     } else build(path.join(tmp, "web"), built, String(version));
     const files = list(built).filter((f) => !["_headers", "_redirects", "wrangler.jsonc", ".assetsignore", ".nojekyll"].includes(f));
 
@@ -347,6 +353,7 @@ try {
     try {
       fs.cpSync(path.join(root, "web"), web, { recursive: true, filter: (from) => path.relative(path.join(root, "web"), from) !== "tests" });
       const added = [];
+      let values;
       if (fs.existsSync(path.join(root, "scripts/components"))) {
         const { addLicenses } = await import("./licenses.mjs");
         addLicenses(web, root, { version }); // without a time: this checkout may be like no commit
@@ -354,13 +361,14 @@ try {
       }
       if (fs.existsSync(path.join(docs, "values.json"))) {
         const { addPolicies, NAMES } = await import("./policies.mjs"), other = process.env.PUBLISH_POLICY_VALUES; // another values.json, for the tests and to look at the pages
-        if (!addPolicies(web, docs, path.join(root, "scripts/policies"), other ? fs.readFileSync(other, "utf8") : undefined).length) added.push(...NAMES);
+        values = fs.readFileSync(other || path.join(docs, "values.json"), "utf8");
+        if (!addPolicies(web, docs, path.join(root, "scripts/policies"), values).length) added.push(...NAMES);
       }
       if (!kind) build(web, path.resolve(out), version);
       else {
         const { readSites } = await import("./sites.mjs"), sites = readSites(fs.readFileSync(process.env.PUBLISH_SITES || path.join(root, "scripts/sites.json"), "utf8")); // PUBLISH_SITES: other addresses, for the tests
         if (!sites[kind]?.url) throw new Error(`"${kind}" is no site in sites.json`);
-        await buildFor(web, path.resolve(out), version, sites, kind, root, added);
+        await buildFor(web, path.resolve(out), version, sites, kind, root, added, values);
       }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }

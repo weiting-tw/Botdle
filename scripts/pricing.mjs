@@ -1,4 +1,4 @@
-// The prices at botdle.com/pricing/ and /zh-Hant/pricing/, and the link to them at the foot of the page about Botdle.
+// The prices at botdle.com/pricing/ and /zh-Hant/pricing/, and the links to them at the top and the foot of the page about Botdle.
 // publish-web.mjs adds them to the copy of web/ for www while "search" is true there (pages.mjs). They are made as the
 // guides are (guides.mjs): each page in one language, by its address, with no script but theme.js.
 // The numbers are in pricing/plans.json, once for both languages; pricing.test.mjs holds them against private.plans of
@@ -24,7 +24,7 @@ export function readPricing(from) {
   if (!fs.existsSync(file)) return null;
   const links = (lang, locales) => (lang === MAIN ? LANGS : [lang])
     .map((l) => `<a lang="${l}" href="${l === lang ? "" : `${l}/`}pricing/">${escape(wording(l, locales[l]).t("pricing.title"))}</a>`).join("");
-  return { ...JSON.parse(fs.readFileSync(file, "utf8")), mark: "<!-- pricing -->", links, files: [FILE] };
+  return { ...JSON.parse(fs.readFileSync(file, "utf8")), mark: ["<!-- pricing top -->", "<!-- pricing -->"], links, files: [FILE] };
 }
 
 function render(lang, { free, pro, botMessagesPerHour, timedForOneLive }, template, locales, { www, app }) {

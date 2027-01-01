@@ -117,6 +117,8 @@ for (const lang of Object.keys(LOCALES)) {
   says("every file it names is there", !lost.length, lost.join(" "));
   const foot = [...page(front(lang)).querySelectorAll(".ab-foot a[lang]")].map((a) => `${a.lang} ${a.href} ${a.textContent}`).join("|"), wanted = (l) => `${l} ${at(l)} ${LOCALES[l].text["pricing.title"]}`;
   says("the page about Botdle links to it", lang === "en" ? foot.split("|").sort().join("|") === [wanted("en"), wanted("zh-Hant")].join("|") : foot === wanted(lang), foot);
+  const top = [...page(front(lang)).querySelectorAll(".ab-top a[lang]")].map((a) => `${a.lang} ${a.href} ${a.textContent}`).sort().join("|");
+  says("and at its top, before the sign-in", top === (lang === "en" ? [wanted("en"), wanted("zh-Hant")].join("|") : wanted(lang)) && page(front(lang)).querySelector(".ab-more").nextElementSibling.matches(".ab-signin"), top);
   for (const x of d.querySelectorAll(".gu-lang, script")) x.remove();
   const words = d.body.textContent;
   says("that nobody can try Pro yet", words.includes(lang === "en" ? "Trials start together with the limits on numbers, and aren't open yet." : "和數量限制同時開始，現在還不能試用。") && cards[1].textContent.includes(lang === "en" ? "Not open yet: 14-day trial" : "還沒開放：試用 14 天"));

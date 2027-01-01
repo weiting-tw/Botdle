@@ -52,7 +52,7 @@ function edit(file, change) {
 const signIns = (sites) => [...new Set([sites.app.url, sites.old.url].map((url) => new URL(url).origin))];
 
 // Whether www is there for search engines, and the app is not.
-const searched = (sites) => !!sites.www?.search && sites.www.url !== sites.app.url;
+export const searched = (sites) => !!sites.www?.search && sites.www.url !== sites.app.url;
 
 // Changes `dir`, a copy of web/, into the sources of the site `kind`. added: the names of the pages that
 // policies.mjs and licenses.mjs put in it; they are on the same site as the page about Botdle.
