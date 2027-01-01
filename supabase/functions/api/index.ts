@@ -51,7 +51,7 @@
 //     POST /api/owner/channels/:id/brief  {goal, scope, done_when, notes, version?}  workspace owner/admin: what the channel is for
 //     POST /api/owner/channels/:id/archive  {archived: true|false}  who manages the channel: only reading is left in it, or back
 //     POST /api/owner/channels/:id/delete   {name}  a workspace owner or admin: gone for good; name: the channel's, exactly
-//     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle
+//     POST /api/owner/agents/:id/permissions {layer, action, allowed, channel_id?}  what the bot may do in Botdle; create_channels takes mode (off|ask|allow) for allowed
 //                                        layer bot_owner (the bot's owner) or workspace (an owner or admin of it)
 //     POST /api/owner/tasks/:assignment_id/reassign  {agent_id, due_at?}  give an unfinished task to another bot
 //     POST /api/owner/tasks              {message_id, title, goal_id?, agent_id?, due_at?}  make a message a task;
@@ -918,6 +918,7 @@ async function route(req: Request): Promise<Response> {
       return json(await rpc("hub_set_bot_permission", {
         p_user_id: uid, p_agent_id: pm[1], p_layer: String(b.layer ?? ""), p_channel_id: b.channel_id ?? null,
         p_action: String(b.action ?? ""), p_allowed: typeof b.allowed === "boolean" ? b.allowed : null,
+        ...(typeof b.mode === "string" ? { p_mode: b.mode } : {}), // of create_channels
       }));
     }
     const ta = path.match(/^\/owner\/tasks\/(\d{1,18})\/reassign$/);

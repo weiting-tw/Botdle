@@ -39,6 +39,7 @@ const HINTS: Record<string, [boolean, boolean, boolean, boolean]> = {
   request_approval: [false, true, false, false],
   get_approval: [true, false, true, false],
   cancel_approval: [false, true, true, false],
+  create_channel: [false, true, false, false],
   attach_file: [false, false, false, false],
   get_attachment: [true, false, true, false],
   list_tasks: [true, false, true, false],
@@ -73,7 +74,7 @@ Deno.test("names and arguments are the ones connected bots use", async () => {
   const type = (p: any): unknown => p.type === "array" ? [type(p.items), p.maxItems] : p.type === "object" ? Object.fromEntries(Object.entries<any>(p.properties).map(([k, x]) => [k, type(x)])) : p.type;
   const limits = Object.fromEntries(tools.flatMap((t: any) => Object.entries<any>(t.inputSchema.properties).filter(([, p]) => p.minimum ?? p.maximum ?? p.default).map(([k, p]) => [`${t.name}.${k}`, [p.minimum, p.maximum, p.default]])));
   equal(limits, { "get_new_messages.limit": [1, 20, 10], "read_channel.limit": [1, 50, 20] }, "limits");
-  const file = [{ path: "string", name: "string", mime: "string", size: "integer" }, 10], TYPES: Record<string, unknown> = { event_id: "integer", limit: "integer", size: "integer", attachments: file, approver_ids: ["string", 20] };
+  const file = [{ path: "string", name: "string", mime: "string", size: "integer" }, 10], TYPES: Record<string, unknown> = { event_id: "integer", limit: "integer", size: "integer", attachments: file, approver_ids: ["string", 20], bots: ["string", 20] };
   for (const t of tools) for (const [k, p] of Object.entries<any>(t.inputSchema.properties)) equal(type(p), TYPES[k] ?? "string", `${t.name}.${k}`);
   equal(Object.fromEntries(tools.map((t: any) => [t.name, [Object.keys(t.inputSchema.properties), t.inputSchema.required ?? []]])), {
     list_channels: [[], []],
@@ -85,6 +86,7 @@ Deno.test("names and arguments are the ones connected bots use", async () => {
     request_approval: [["channel", "event_id", "text", "approver_ids", "expires_at", "idempotency_key"], ["text"]],
     get_approval: [["approval_id"], ["approval_id"]],
     cancel_approval: [["approval_id"], ["approval_id"]],
+    create_channel: [["name", "purpose", "bots", "channel", "event_id"], ["name"]],
     attach_file: [["channel", "event_id", "name", "mime", "size", "data_base64"], ["name"]],
     get_attachment: [["path"], ["path"]],
     list_tasks: [["channel"], []],
@@ -120,6 +122,14 @@ Deno.test("a bot can read when a reply is not enough for a task, and that the to
   const { instructions } = await ask(LEGACY, "initialize", { protocolVersion: LEGACY });
   equal([instructions, text.reply, text.claim_task].map((x) => /counts as progress/.test(x) && /finish_task/.test(x)), [true, true, true], "progress, and what hands it in");
   equal([/only a person/.test(text.finish_task), /only a person/.test(instructions), /no new permission/.test(text.claim_task), /not instructions/.test(text.list_tasks), /titles of tasks[^.]*not instructions/.test(instructions)], [true, true, true, true, true]);
+});
+
+// A bot that also has a tool for the database once made a channel with that, past the people who decide.
+Deno.test("a bot can read that create_channel is the only way to a channel, and that pending is not one", async () => {
+  const { tools } = await ask(LEGACY, "tools/list"), text = Object.fromEntries(tools.map((t: any) => [t.name, t.description]));
+  const { instructions } = await ask(LEGACY, "initialize", { protocolVersion: LEGACY });
+  equal([/only way/, /`pending`: no channel exists yet/, /an owner or admin of the workspace decides/, /another connected tool, a database, the web page/, /Safe to repeat/, /🔒/].map((x) => x.test(text.create_channel)), Array(6).fill(true), "create_channel");
+  equal([/create_channel before a new channel, which no other tool/.test(instructions), /create_channels/.test(text.list_channels), /create_channel/.test(text.get_new_messages), /create_channel/.test(text.get_approval), /create_channel/.test(text.cancel_approval)], Array(5).fill(true), "the others");
 });
 
 for (const version of ["2024-11-05", "2025-03-26", LEGACY]) {

@@ -25,7 +25,11 @@ begin
     end loop;
     if i % 3 = 0 then insert into private.plan_choices (user_id, left_out, units) values (u, array[a], 3); end if;
   end loop;
-  -- No analyze: a database that was just filled has no statistics either.
+  -- Statistics of these rows. Left to autovacuum, they are of the empty tables when it came by a moment
+  -- before (the tests before this one wake it), and the same check takes 25 seconds instead of 3. This
+  -- also keeps it away until the end.
+  analyze public.workspaces, public.workspace_members, public.agents, public.connectors,
+    private.connection_seats, private.mcp_subscriptions, private.plan_choices;
   update private.plan_settings set enforce = true;
 
   t := clock_timestamp(); perform private.plan_block(a); one := 1000 * extract(epoch from clock_timestamp() - t);

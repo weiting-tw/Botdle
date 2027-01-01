@@ -63,6 +63,12 @@ globalThis.fetch = async (url, opts) => {
   const b = JSON.parse(opts.body);
   hubCalls.push([p, b]);
   if (hubError) return { ok: false, status: 403, json: async () => ({ message: hubError }) };
+  if (b.mode) { // of create_channels: no row is "ask"
+    const agent_id = p.split("/")[3];
+    T.bot_permission_blocks = T.bot_permission_blocks.filter((x) => !(x.agent_id === agent_id && x.layer === b.layer && x.action === b.action))
+      .concat(b.mode === "ask" ? [] : [{ agent_id, layer: b.layer, action: b.action, channel_id: null, mode: b.mode, set_by: ME }]);
+    return { ok: true, json: async () => ({}) };
+  }
   const row = { agent_id: p.split("/")[3], layer: b.layer, action: b.action, channel_id: b.channel_id ?? null };
   T.bot_permission_blocks = T.bot_permission_blocks.filter((x) => JSON.stringify(x) !== JSON.stringify(row)).concat(b.allowed ? [] : [row]);
   return { ok: true, json: async () => ({}) };
@@ -105,7 +111,7 @@ const state = () => $("bot-page-state").textContent, dot = () => !$("bot-rights-
 check("nothing is taken away: the first page says nothing of it, and its tab has no dot", $("bot-sheet").open && !$("bot-page-state").querySelector(".limits") && !dot(), state());
 check("a column for the bot's owner and one for the workspace, and each box is named after both", [...d.querySelectorAll("#bot-page-rights thead th")].map((x) => x.textContent).join("|") === "所有頻道|bot 的主人|工作區管理者" && box("a1", "workspace", "attach_files").getAttribute("aria-label") === "傳檔案，工作區管理者的設定");
 const text = () => $("bot-body").textContent;
-check("by default all six boxes are ticked", d.querySelectorAll("#bot-body [data-guard]").length === 6 && [...d.querySelectorAll("#bot-body [data-guard]")].every((b) => b.checked), text());
+check("by default all six boxes are ticked", d.querySelectorAll("#bot-body input[data-guard]").length === 6 && [...d.querySelectorAll("#bot-body input[data-guard]")].every((b) => b.checked), text());
 check("my own bot: I change the owner's side, not the workspace's", box("a1", "bot_owner", "wake_bots")?.disabled === false && box("a1", "workspace", "wake_bots")?.disabled === true);
 const more = () => $("bot-page-rights").querySelector(".learn-more");
 check("it says in sight what is out of reach, and what Botdle enforces one press further", !more().open && text().includes("Botdle 管不到") && text().includes("花錢") && !more().textContent.includes("管不到")
@@ -127,7 +133,7 @@ await set(box("a1", "bot_owner", "attach_files"), false);
 check("a refusal puts the tick back", box("a1", "bot_owner", "attach_files")?.checked === true && $("toast").textContent.includes("沒存成功"), $("toast").textContent);
 hubError = null;
 await bot("jobs");
-check("someone else's bot, as a plain member: nothing to change", d.querySelectorAll("#bot-body [data-guard]").length === 6 && [...d.querySelectorAll("#bot-body [data-guard]")].every((b) => b.disabled));
+check("someone else's bot, as a plain member: nothing to change", d.querySelectorAll("#bot-body input[data-guard]").length === 6 && [...d.querySelectorAll("#bot-body input[data-guard]")].every((b) => b.disabled));
 
 T.workspace_members[0].role = "admin";
 await bot("jobs");
@@ -226,6 +232,37 @@ authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }
 check("what was read is gone with the person who signed out: the next one reads it again", asks() === readBefore + 1, [readBefore, asks()]);
 await bot("orphan");
 check("a bot whose person has left is the workspace owner's", box("a3", "bot_owner", "wake_bots")?.disabled === false);
+
+// Making channels: three answers on each side, and the stricter one counts.
+await bot("mine");
+const rule = (layer) => box("a1", layer, "create_channels"), effect = () => d.querySelector("#bot-body .guard-ask > div").textContent;
+const pick = async (layer, mode) => { rule(layer).value = mode; rule(layer).dispatchEvent(new w.Event("change")); await wait(); };
+check("making channels: an admin is asked first, on both sides", rule("bot_owner")?.value === "ask" && rule("workspace")?.value === "ask" && effect() === "建立頻道擁有者或管理員同意後才會建立"
+  && [...rule("workspace").options].map((o) => o.textContent).join() === "不行,先問管理員,可以直接建" && rule("workspace").getAttribute("aria-label") === "建立頻道，工作區管理者的設定", effect());
+T.bot_permission_blocks = []; await pick("bot_owner", "allow");
+check("a choice sends that side and the answer", JSON.stringify(hubCalls.at(-1)) === JSON.stringify(["/owner/agents/a1/permissions", { layer: "bot_owner", action: "create_channels", mode: "allow" }]), JSON.stringify(hubCalls.at(-1)));
+check("one side alone still asks, and a row that allows takes nothing away", rule("bot_owner").value === "allow" && effect().includes("同意後才會建立") && !dot() && !state().includes("現在不能做"), `${effect()} ${state()}`);
+await pick("workspace", "allow");
+check("both: without asking", effect() === "建立頻道可以直接建，不用先問" && !dot(), effect());
+const mineRow = T.bot_permission_blocks.find((x) => x.layer === "bot_owner"); mineRow.set_by = "gone"; $("bot-sheet").close(); await bot("mine");
+check("what the bot's former owner allowed does not count: asked first again", rule("bot_owner").value === "ask" && effect().includes("同意後才會建立"), effect());
+mineRow.set_by = ME;
+rule("workspace").focus(); await pick("workspace", "off");
+check("one side says no: it can't, and the first page says so", effect().includes("工作區管理者已在所有頻道關掉") && dot() && state().includes("有 1 件事現在不能做") && state().includes("建立頻道：工作區管理者已在所有頻道關掉"), `${effect()} ${state()}`);
+check("the keyboard stays on that choice", d.activeElement === rule("workspace"), d.activeElement?.outerHTML.slice(0, 120));
+hubError = "workspace owner or admin required"; await pick("workspace", "allow"); hubError = null;
+check("a refusal puts the choice back", rule("workspace").value === "off" && $("toast").textContent.includes("沒存成功"), $("toast").textContent);
+$("bot-sheet").close(); $("channel-gear").click(); await wait();
+check("it is not for one channel: its settings have no such switch", !d.querySelector('#channel-panel [data-guard*="create_channels"]') && !d.querySelector("#channel-panel").textContent.includes("建立頻道"));
+$("channel-sheet").close();
+T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "member" }, { workspace_id: WS, user_id: BOSS, role: "owner" }]; T.workspaces[0].owner_id = owner = BOSS;
+authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
+await bot("mine");
+check("a member with a bot chooses for the bot's side only", rule("bot_owner").disabled === false && rule("workspace").disabled === true);
+await bot("jobs");
+check("and for someone else's bot nothing", box("a2", "bot_owner", "create_channels").disabled && box("a2", "workspace", "create_channels").disabled);
+$("bot-sheet").close(); T.workspace_members = [{ workspace_id: WS, user_id: ME, role: "owner" }]; T.workspaces[0].owner_id = owner = ME;
+authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { user: { id: ME }, access_token: "t" }); await wait(600);
 
 const kept = T.bot_permission_blocks; T.bot_permission_blocks = null;
 await bot("mine");

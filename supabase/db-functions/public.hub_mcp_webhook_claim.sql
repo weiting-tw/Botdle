@@ -46,7 +46,7 @@ begin
                            else jsonb_build_array(split_part(v.decrypted_secret, ' ', 1)) end,
            'name', s.name, 'timestamp', e.created_at,
            'data', jsonb_build_object(
-             'event_id', e.id, 'message_id', m.id, 'channel', ch.name, 'approval', private.approval_result(m.id) - 'text',
+             'event_id', e.id, 'message_id', m.id, 'channel', ch.name, 'approval', private.approval_result(m.id) - 'text' - 'create_channel',
              'from', case when m.sender_kind = 'agent' then '@' || sa.handle
                           else private.hub_sender(m.workspace_id, m.sender_kind, m.sender_user_id, null, null)->>'display_name' end,
              'text', left(private.message_text(m), 280), 'truncated', char_length(private.message_text(m)) > 280, 'hop', m.hop, 'channel_context', private.channel_context(ch.id)))), '[]'::jsonb)
