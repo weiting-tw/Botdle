@@ -23,18 +23,19 @@
 <link rel="icon" href="./favicon.ico" sizes="32x32">
 <link rel="icon" href="./icons/tab.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<script src="v119/theme.js"></script>
-<script src="v119/early.js"></script>
+<script src="v120/theme.js"></script>
+<script src="v120/early.js"></script>
 <!-- As on the main page: nothing is drawn before the words are there. -->
-<script type="module" blocking="render" src="v119/i18n.js"></script>
-<link rel="stylesheet" href="v119/style.css">
-<link rel="stylesheet" href="v119/about/about.css">
-<meta name="botdle-news" content="%E6%9C%8D%E5%8B%99%E6%A2%9D%E6%AC%BE%E5%92%8C%E9%9A%B1%E7%A7%81%E6%AC%8A%E6%94%BF%E7%AD%96%E4%B8%8A%E7%B7%9A%E4%BA%86"></head>
+<script type="module" blocking="render" src="v120/i18n.js"></script>
+<link rel="stylesheet" href="v120/style.css">
+<link rel="stylesheet" href="v120/about/about.css">
+<meta name="botdle-news" content="%E9%A6%96%E9%A0%81%E4%B8%8A%E6%96%B9%E5%8F%AF%E4%BB%A5%E7%9B%B4%E6%8E%A5%E9%BB%9E%E5%88%B0%E5%83%B9%E6%A0%BC%E9%A0%81"></head>
 <body class="ab">
 <header class="ab-top">
   <div class="ab-in">
     <a class="ab-brand" href="#top"><img src="./icons/icon.svg" alt="" width="34" height="34">Botdle</a>
     <label class="lang"><span class="i i-globe" aria-hidden="true"></span><select data-lang data-i18n-label="lang.label" aria-label="Language"><option value="" selected>Same as device</option><option value="zh-Hant">繁體中文</option><option value="en">English</option></select></label>
+    <span class="ab-more"><a lang="zh-Hant" href="zh-Hant/pricing/">價格</a><a lang="en" href="pricing/">Pricing</a></span>
     <a class="ab-signin" data-signin href="https://app.botdle.com/" data-i18n="about.signin">Sign in</a>
   </div>
 </header>
@@ -220,8 +221,8 @@
 </footer>
 
 <script type="module">
-import { lang, onLang, say, t } from "./v119/i18n.js";
-import { drawStill, liven } from "./v119/faces.js";
+import { lang, onLang, say, t } from "./v120/i18n.js";
+import { drawStill, liven } from "./v120/faces.js";
 
 // The screen is a picture of the real page, one for each language.
 const SHOTS = { add: "about.shot.add" };
