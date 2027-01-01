@@ -188,8 +188,8 @@ for (const [who, role, change] of [["owner", "owner", () => {}], ["a member who 
   await again(role, "c-dev", change);
   $("channel-gear").click(); await wait(150);
   check(`${who}: bots that could join are listed, can't be added, and it says why`, adds().length === 1 && adds()[0].disabled && $(adds()[0].getAttribute("aria-describedby"))?.textContent.includes("已暫停"), $("channel-add").textContent);
-  $("channel-bots").querySelector("[data-row]:not(.rows)").click();
-  check(`${who}: the one that is in stays, and can be taken out`, $("channel-bot").querySelector(".remove-bot") && !$("channel-bot").querySelector(".remove-bot").disabled);
+  $("channel-bots").querySelector("[data-row=rows] > [data-row]").click(); await wait(150); const seat = $("bot-page-state").querySelector('[data-row="c-dev"]');
+  check(`${who}: the one that is in stays, and can be taken out`, seat?.querySelector(".remove-bot")?.disabled === false && seat.querySelector("summary").textContent.includes("已暫停"), $("bot-page-state").textContent); $("bot-sheet").close();
   dev().paused_at = null; await reread();
   check(`${who}: once it goes on they can be added`, adds().length === 1 && !adds()[0].disabled && !$("others-paused"));
 }
@@ -201,7 +201,7 @@ fs.writeFileSync(path.join(tmp, "e2e.mjs"), fs.readFileSync(dir + "secret-rooms.
 const { roomPages } = await import(path.join(tmp, "e2e.mjs"));
 const keys = { e2e_identities: [{ user_id: PAL, enc: "e", sig: "s" }], e2e_bot_keys: [{ agent_id: "a2", device: "d", enc: "e", sig: "s" }] };
 let inRoom = [];
-const candidates = async (paused) => { const r = await roomPages.candidates.call({ sb: { rpc: async () => ({ data: [PAL] }), from: (tb) => { const q = { select: () => q, eq: () => q, is: async () => ({ data: keys[tb] }) }; return q; } }, rooms: { roster: () => inRoom }, byConnector: () => true,
+const candidates = async (paused) => { const r = await roomPages.candidates.call({ sb: { rpc: async () => ({ data: [PAL] }), from: (tb) => { const q = { select: () => q, eq: () => q, is: async () => ({ data: keys[tb] }) }; return q; } }, rooms: { roster: () => inRoom }, notInLocked: () => null,
   around: () => ({ workspace: WS, agents: [{ id: "a2" }], people: [{ user_id: PAL }], paused: () => paused }) }, "c-x"); return [r.can.map((m) => m.id).join(), r.cannot.map(([m, why]) => `${m.id} ${m.enc} ${why}`).join()]; };
 check("a 🔒 channel offers its person and its bot", (await candidates(false)).join("|") === `${PAL},a2|`, await candidates(false));
 check("while it is paused the bot is there with the reason, and can't be added", (await candidates(true)).join("|") === `${PAL}|a2 undefined err.channel.paused`, await candidates(true));

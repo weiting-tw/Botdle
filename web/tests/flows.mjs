@@ -1993,18 +1993,18 @@ async function pro(b) {
   const opens = async () => { await press($("#new-open")); await $("#new-sheet").waitFor(); }, shuts = () => press($("#new-sheet .sheet-close"));
   sql(`delete from private.account_plans where user_id = '${uid}'`); // a new account may be given a plan: here it has none
   await loadAgain(b); await opens(); await $("#new-kind-plan").waitFor(); await $("#new-channel-name").fill("secret"); await press($("#new-kind-locked"));
-  check("pro: free: 🔒 is there with the plan's name, says why, and can't be made", await $("#new-kind-plan").innerText() === "Pro" && (await noted()).includes("Pro 方案的功能") && await $("#new-channel-submit").getAttribute("aria-disabled") === "true", await noted());
+  check("pro: free: the switch is there with the plan's name, stays off and says why", await $("#new-kind-plan").innerText() === "Pro" && await until(async () => (await noted()).includes("Pro 方案的功能")) && !await $("#new-kind-locked").isChecked(), await noted());
   const upload = { h: "x", s: "x", wraps: {} }, asked = [await direct("e2e_create_channel", { p_workspace_id: ws, p_channel_id: crypto.randomUUID(), p_name: "secret", p_upload: upload }), await direct("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} })];
   check("pro: free: the server refuses both a channel and keys when asked directly", asked.every((x) => x.includes("e2e_plan:")) && made() === "0" && sql(`select count(*) from public.e2e_identities where user_id = '${uid}'`) === "0", asked);
   await shuts(); sql(`insert into private.account_plans (user_id, plan_id) values ('${uid}', 'pro')`);
-  await opens(); await $("#new-channel-name").fill("secret"); await press($("#new-kind-keys"));
-  await makesKeys(b);
+  await opens(); await $("#new-channel-name").fill("secret"); await $("#new-kind-plan").waitFor({ state: "hidden" }); await press($("#new-kind-locked"));
+  await makesKeys(b); await until(() => $("#new-kind-locked").isChecked());
   await press($("#new-channel-submit")); await $("#new-sheet").waitFor({ state: "hidden" });
   check("pro: on Pro, without loading the page again: keys and a 🔒 channel", await until(async () => (await $("#channel-title").innerText()).includes("secret")) && made() === "1", await $("#channel-title").innerText());
   // The plan ends while the window is open: the page still offers it, the server doesn't.
-  await opens(); await $("#new-channel-name").fill("another"); await press($("#new-kind-locked"));
+  await opens(); await $("#new-channel-name").fill("another"); await press($("#new-kind-locked")); await until(() => $("#new-kind-locked").isChecked());
   sql(`delete from private.account_plans where user_id = '${uid}'`); b.refusing = true; await press($("#new-channel-submit"));
-  check("pro: the plan ended just before: refused in words, the name still there", await until(async () => (await $("#new-channel-msg").innerText()).includes("方案沒有這個功能")) && made() === "1" && await $("#new-channel-name").inputValue() === "another" && (await noted()).includes("不受影響"), await $("#new-channel-msg").innerText());
+  check("pro: the plan ended just before: refused in words, the name still there, the switch still on", await until(async () => (await $("#new-channel-msg").innerText()).includes("方案沒有這個功能")) && made() === "1" && await $("#new-channel-name").inputValue() === "another" && await $("#new-kind-locked").isChecked() && (await noted()).includes("不受影響"), await $("#new-channel-msg").innerText());
   b.refusing = false; await shuts(); await loadAgain(b); await until(async () => await $("#me-e2e").count());
   if (!(await $("#channel-title").innerText()).includes("secret")) await press($("#channels button", { hasText: "secret" }).first());
   await $("#body").fill("還在這裡說話"); await press($("#send-btn"));
@@ -2023,10 +2023,10 @@ async function pro(b) {
     check("pro: free, in a workspace with a 🔒 channel: nothing about keys in the settings", !await guest.$("#me-e2e button").count());
     const refused = [await asks("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} }), await asks("e2e_joinable", { p_channel_id: room })];
     check("pro: ... the server gives them no keys, and doesn't tell them who could be in the channel", refused[0].includes("e2e_plan:") && /42501|only who manages/.test(refused[1]), refused);
-    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) { await press($("#channel-gear")); if (!await $("#e2e-add").isVisible()) await press($("#room-people")); } await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
+    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) await press($("#channel-gear")); await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
     let says = await lists();
     check("pro: who manages the channel sees that they need Pro, and has no button for them", says.includes("要 Pro 方案") && !await mei.locator("button").count(), says);
-    plan(true); await guest.press(guest.$("#settings-sheet .sheet-close:visible")); await guest.press(guest.$("#new-open")); await guest.press(guest.$("#new-kind-keys")); await makesKeys(guest);
+    plan(true); await guest.press(guest.$("#settings-sheet .sheet-close:visible")); await guest.press(guest.$("#new-open")); await guest.$("#new-kind-plan").waitFor({ state: "hidden" }); await guest.press(guest.$("#new-kind-locked")); await makesKeys(guest);
     says = await lists();
     check("pro: on Pro and with keys: they can be added", await mei.locator("button").count() === 1 && !says.includes("方案"), says);
     await press(mei.locator("button")); const yes = $("#e2e-body .primary"); await until(() => yes.isEnabled()); await press($("#e2e-body input[type=checkbox]"));
@@ -2157,7 +2157,7 @@ async function locked(b) {
   check("locked: the list of passkeys says so", await until(async () => (await rows.first().innerText()).includes("也能打開 🔒 頻道")), await rows.first().innerText());
   await shut();
   const secret = word("只有我們-");
-  await press($("#new-open")); await $("#new-channel-name").fill("vault"); await press($('label:has(#new-kind-locked)')); await press($("#new-channel-submit"));
+  await press($("#new-open")); await $("#new-channel-name").fill("vault"); await press($('label:has(#new-kind-locked)')); await until(() => $("#new-kind-locked").isChecked()); await press($("#new-channel-submit"));
   await until(async () => (await text("#channel-title")).includes("vault"));
   await $("#body").fill(secret); await $("#body").press("Enter");
   check("locked: a message in a 🔒 channel, unreadable in the database", await says(secret, "#messages") && await until(() => sql(`select count(*) from public.messages m join public.channels c on c.id = m.channel_id where c.name = 'vault' and c.created_by = '${uid}'`) === "1") && sql(`select count(*) from public.messages where to_jsonb(messages)::text like '%${secret}%'`) === "0");

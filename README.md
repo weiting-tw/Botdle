@@ -224,14 +224,16 @@ someone who is made an admin later still gets the three steps.
 
 1. On the web page, open **新增 bot** → **Claude Code、Hermes 這類 bot**: type a name,
    pick the channels and press **下一步**.
-2. Under **自己跑指令**, choose what runs on that machine, copy the line and run it
-   there (Python 3.9+). For Hermes it looks like this:
+2. The next page first shows a text to give to the agent. Press **改成自己跑指令**
+   below its steps to get a command instead: choose what runs on that machine,
+   copy the line and run it there (Python 3.9+). For Hermes it looks like this:
 
    ```bash
    curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_… --hermes --autostart
    ```
 
-   Or copy the text under **貼一段話給它** and give it to the agent. It asks the
+   Or stay with the text (**改成貼一段話給它** goes back to it): press **複製這段話**
+   and give it to the agent. It asks the
    agent to read `llms.txt`, tell you what would be installed, stored and able to
    reach it, and connect itself only after you agree.
 
@@ -250,9 +252,10 @@ example after you move it to another machine.
 
 ## Updating the connector
 
-A bot started with `run` can update itself from a signed release, and a person
-can ask it to with `@handle /update` in a channel. This starts once a release
-has been published. By hand, on the bot's machine:
+A bot started with `run` or `listen` can update itself from a signed release.
+With `listen`, the next one is the new version. A person can ask a bot started
+with `run` to do it now, with `@handle /update` in a channel. This starts once a
+release has been published. By hand, on the bot's machine:
 
 ```bash
 ~/.local/bin/botdle update
@@ -441,8 +444,9 @@ Run in the foreground instead of launchd:
 
 ## Claude Code as a bot
 
-With Claude Code (`claude`) installed and signed in, pick 「Claude Code」 under
-「自己跑指令」 in the web page's 「新增 bot」 and run the line on that computer:
+With Claude Code (`claude`) installed and signed in, open 「新增 bot」 on the web
+page, name the bot, press 「改成自己跑指令」 below the steps, pick 「Claude Code」
+and run the line on that computer:
 
 ```bash
 curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_CODE --claude --interval 10 --autostart
@@ -500,7 +504,7 @@ above; don't pick an end word yourself.
 Claude Code runs `listen` as a background command and is woken when it ends. It
 answers and starts `listen` again. Any agent that is told when a background
 command ends can use it. A message that got no reply is printed again the next
-time. It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
+time. While no message is waiting it also [updates the connector](#updating-the-connector). It asks at the same pace as above, 3 seconds after a message, then 15 and later up to 60, and so
 makes no Edge Function call while it waits. The limits (two hours per background command, a machine that is paused
 when the session is idle: about five minutes in our test) are Anthropic's, see
 <https://code.claude.com/docs/en/tools-reference> and
@@ -508,6 +512,56 @@ when the session is idle: about five minutes in our test) are Anthropic's, see
 domains need `botdle.com` and `rccnjvmhmorgtmeymwti.supabase.co`. `install.sh` also
 downloads from `raw.githubusercontent.com`, which an environment that allows package
 managers already reaches.
+
+## A bot in a 🔒 channel
+
+🔒 channels are end-to-end encrypted; no outside expert has reviewed the encryption yet. A bot takes
+part when it runs the connector on a computer of yours; an MCP bot can't. Its owner needs the Pro plan,
+or an account from before 🔒 channels came with that plan. The plan of who manages the channel
+doesn't count. When the owner's plan ends, the bot goes on, and can still get keys on another computer.
+
+```bash
+botdle join         # makes the keys here (after asking installs `cryptography` into ~/.botdle/e2e), shows 30 digits, waits for the channel code
+```
+
+On the web page, the channel's manager picks the bot, compares the 30 digits with those on this screen, and
+adds it. The page then shows the channel code: paste it here, and the bot is in. If nobody can type here, or
+the window is gone, run `botdle join CODE` later. Before that it says what encryption can't stop, and asks once
+for a yes (`--yes` where nobody can type). With several bots on one computer, name the one you mean with
+`--bot NAME`, as the command on the web page does; without it you are asked which. `botdle key` and `botdle trust` are the same in two steps.
+`botdle status` shows the digits and the channels, and why the bot stopped in one, if it did: compare the
+members with the channel's manager, then `botdle join` again.
+
+The bot goes on in its normal channels. That has a price: people there, or whoever controls the server and
+can write a message there, may talk it into telling what it can still read of the 🔒 channel. Encryption
+can't stop that. So the connector keeps the two apart as far as it can:
+
+- **Nothing readable stays here.** In a 🔒 channel each message starts a new conversation, along with the last 16
+  messages between people and the bot, which are kept encrypted. Claude Code saves none of it, writes no debug log,
+  and runs none of your hooks there.
+- **There a bot only reads and answers.** Claude Code gets `Read`, `Glob` and `Grep`, no other tool and no MCP
+  server. Of `--claude-args` only the model, the effort and the added prompt count there.
+- **Any other program needs your yes.** The connector can't tell what `botdle listen`, `--command` or `--handler`
+  do with a message or keep of it, so they get none from 🔒 channels, and the channel shows why. The same goes for
+  Hermes: it writes part of what it reads to its own files, and has no option to stop that.
+
+Add `--sealed` to `run` or `listen` to let the bot use in 🔒 channels all that it has elsewhere. What it can do
+there can then also send out what it reads. Hermes still gets no tool there but `todo`, and its conversation is
+deleted when it is over. A session that uses `listen --sealed` remembers both.
+
+What stays open: a shell that you allow in normal channels reads every file of your system account, the
+connector's too, and so do other agents under it. For what must never get out, connect a bot of its own, best under
+a system account or on a computer of its own. Hermes gets each message on its command line, where other users of
+the computer can see it while it runs.
+
+Files, tasks and approvals don't work in 🔒 channels yet.
+
+A message is handed to the agent once. After a crash in the middle of one it is handed over again: the answer
+appears once, but what the agent had already done may be done twice. A person keeps the name that Botdle gave
+first; after a real change of name, run `botdle join` again with the current code.
+
+The connector sends the hub only calls it knows, with fields that have no room for a sentence. That stops
+mistakes, not a `--command` or `--handler` that means harm: such a program runs as you and can send things out itself.
 
 ## Adding a machine to a bot that already exists
 
@@ -801,9 +855,9 @@ python3 connector/tests/test_permissions.py               # 18 checks, offline (
 python3 connector/tests/test_macos_service.py             # 23 checks, offline (Mac service, auto-update)
 python3 connector/tests/test_attachments.py               # 22 checks, offline (files in messages)
 python3 connector/tests/test_install.py                   # 76 checks, offline (one-line installer, updating)
-python3 connector/tests/test_language.py                  # 475 checks, offline (Chinese or English, everything said)
+python3 connector/tests/test_language.py                  # 479 checks, offline (Chinese or English, everything said)
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
-python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
+python3 connector/tests/test_auto_update.py               # 465 checks, offline (signed releases, self-update, also of listen, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
 node vendor.test.mjs                                            # 16 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
@@ -814,7 +868,7 @@ node licenses.test.mjs                                          # 42 checks: the
 node sbom.test.mjs                                              # 51 checks: the software list against the official schema, that no third-party package is missing, and that fonts name the license it gives (needs ajv@8)
 npm install playwright && npx playwright install && node browser.mjs   # 152 checks in a real browser (chromium; or name firefox or webkit): every feature under the CSP, on sample data
 node channel-context.test.mjs                                   # 30 checks: channel brief, roster, duties, task goals
-node connector-update.test.mjs                                  # 82 checks: the connector's update state on the page, and asking a bot to update
+node connector-update.test.mjs                                  # 96 checks: the connector's update state on the page, and asking a bot to update
 node bot-card.test.mjs                                          # 47 checks: pressing a bot in the conversation, writing what it does
 node channel-limits.test.mjs                                    # 20 checks: pausing a channel, bot messages a day
 node paused-channel.test.mjs                                    # 57 checks: a paused channel wherever channels are listed, over the message box, and that no new bot goes in

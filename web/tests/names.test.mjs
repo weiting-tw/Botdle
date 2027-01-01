@@ -78,7 +78,7 @@ const li = (id) => [...d.querySelectorAll("#messages li")].find((x) => x.dataset
 const who = (id) => li(id)?.querySelector(".msg-head .who")?.textContent, letter = (id) => li(id)?.querySelector(".avatar .person")?.textContent;
 const settle = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400); };
 const submit = async (f) => { f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait(400); };
-const sheet = $("bot-body"), form = () => sheet.querySelector("form"), pen = () => sheet.querySelector("button.rename");
+const sheet = $("bot-body"), form = () => sheet.querySelector("form.rename-form"), pen = () => sheet.querySelector("button.rename");
 const openBot = (handle) => { $("bot-sheet").open = false; [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`)).click(); };
 
 broken = true;

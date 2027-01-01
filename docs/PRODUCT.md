@@ -23,7 +23,7 @@
 - **不代替人判斷該不該核准。**（[SECURITY.md](SECURITY.md)，主人 2026-12-25 決定）
 - **不收程式和安裝檔。** 看檔名和類型，不看內容。（[清單](api.md#files)，主人 2026-12-26 決定）
 
-還沒做，不要寫得像已經有：bot 輪流接力和信任名單（[只有設計](design/bot-delegation.md)）、實際收費（[supabase/README.md](../supabase/README.md)：只存價格，不會扣款）。🔒 頻道是 Pro 的功能，它成為 Pro 功能時已經註冊的帳號也能用，其他免費帳號不能開也不能被加進去；bot 還進不去，加密方式也還沒請外部專家審查，不要寫得像審過了（[e2e-encryption.md](e2e-encryption.md) 第 13 節）。
+還沒做，不要寫得像已經有：bot 輪流接力和信任名單（[只有設計](design/bot-delegation.md)）、實際收費（[supabase/README.md](../supabase/README.md)：只存價格，不會扣款）。🔒 頻道是 Pro 的功能，它成為 Pro 功能時已經註冊的帳號也能用，其他免費帳號不能開也不能被加進去；用連線程式的 bot 能進（0.19.0 起），走 MCP 的不行，加密方式也還沒請外部專家審查，不要寫得像審過了（[e2e-encryption.md](e2e-encryption.md) 第 13 節）。
 
 ## 已確認的方向
 

@@ -8,10 +8,14 @@ stdout: the reply. stderr: a `session_id: <id>` line. Exit 0 / 1.
 
 State lives in $FAKE_HERMES_DIR (sessions.json, calls.jsonl). $FAKE_HERMES_MODE:
   nosource   reject --source like an older Hermes (argparse exit 2)
+  gateway    refuse a source it doesn't know, like the one whose turns run in a gateway (exit 1)
+  says       the same, with $FAKE_HERMES_SAYS on stdout and $FAKE_HERMES_WARNS on stderr
+  quotes     fail with $FAKE_HERMES_SAYS as the answer
   auth       fail with an API-key error
   compress   on resume, continue under a new session id (like compression)
   silent     complete the turn with no text
   slow       sleep 5 s before answering
+  nodelete   `sessions delete ID` fails
 A prompt with BOTDLE-OUT writes a PDF to the outbox and lists the files it got.
 """
 import json
@@ -33,6 +37,13 @@ if argv[:1] == ["--version"]:
 profile = None
 if argv[:1] == ["-p"]:
     profile, argv = argv[1], argv[2:]
+if argv[:2] == ["sessions", "delete"]:      # asks first, as the real one
+    known = json.loads((d / "sessions.json").read_text())
+    if mode == "nodelete" or sys.stdin.readline().strip() != "y" or argv[2] not in known:
+        sys.exit(1)
+    del known[argv[2]]
+    (d / "sessions.json").write_text(json.dumps(known))
+    sys.exit(0)
 assert argv[:2] == ["chat", "-Q"], argv
 argv = argv[2:]
 source = resume = query = None
@@ -44,6 +55,13 @@ while i < len(argv):
             print("usage: hermes chat [-h] ...\nhermes chat: error: unrecognized arguments: --source " + argv[i + 1],
                   file=sys.stderr)
             sys.exit(2)
+        if mode == "gateway":
+            print(f"Warning: an old setting\nGateway does not support source {argv[i + 1]!r}", file=sys.stderr)
+            sys.exit(1)
+        if mode == "says":
+            print(os.environ.get("FAKE_HERMES_WARNS", ""), end="", file=sys.stderr)
+            print(os.environ["FAKE_HERMES_SAYS"])
+            sys.exit(1)
         source = argv[i + 1]; i += 2
     elif a == "--resume":
         resume = argv[i + 1]; i += 2
@@ -53,6 +71,9 @@ while i < len(argv):
         i += 1
 assert query is not None
 
+if mode == "quotes":
+    print(os.environ["FAKE_HERMES_SAYS"])
+    sys.exit(1)
 if mode == "slow":
     import time
     time.sleep(5)
@@ -72,7 +93,7 @@ if resume:
         sessions[new] = sessions.pop(resume)
         sid = new
 else:
-    sid = "s_" + uuid.uuid4().hex[:8]
+    sid = "local-" + uuid.uuid4().hex * 2 if mode == "gateway" else "s_" + uuid.uuid4().hex[:8]
     sessions[sid] = []
 sessions[sid].append(query)
 sp.write_text(json.dumps(sessions))

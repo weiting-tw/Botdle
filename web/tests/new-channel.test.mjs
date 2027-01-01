@@ -70,7 +70,7 @@ app.setLang("en"); await wait();
 check("also in English", named("new-open", "New channel") && named("add-open", "Add a bot"), `${$("new-open").outerHTML} ${$("add-open").outerHTML}`);
 app.setLang("zh-Hant"); await wait();
 $("new-open").click();
-check("the sheet has the same title, and its button still creates", $("new-title").textContent === "新增頻道" && $("new-channel-submit").textContent === "建立頻道");
+check("the sheet and its button say what the button that opened it says", $("new-title").textContent === "新增頻道" && $("new-channel-submit").textContent === "新增頻道");
 $("new-sheet").close?.(); $("new-sheet").open = false;
 
 // --- switching channels has none of it
