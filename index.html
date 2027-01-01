@@ -17,26 +17,26 @@
 <!-- Every file the page needs, asked for at once: found one after the other, each costs a phone another
      round trip. web/tests/loading.test.mjs says when one is missing here. -->
 <link rel="preconnect" href="https://rccnjvmhmorgtmeymwti.supabase.co" crossorigin>
-<link rel="preload" as="script" href="v116/theme.js">
-<link rel="preload" as="script" href="v116/early.js">
-<link rel="modulepreload" href="v116/config.js">
-<link rel="preload" as="style" href="v116/style.css">
-<link rel="preload" as="script" href="v116/boot.js">
-<link rel="modulepreload" href="v116/i18n.js">
-<link rel="modulepreload" href="v116/locales/zh-Hant.js">
-<link rel="modulepreload" href="v116/locales/en.js">
-<link rel="modulepreload" href="v116/phone.js">
-<link rel="modulepreload" href="v116/sound.js">
-<link rel="modulepreload" href="v116/faces.js">
-<link rel="modulepreload" href="v116/supabase.js">
-<link rel="preload" as="script" href="v116/vendor/supabase-js-2.121.0/supabase.js">
-<link rel="modulepreload" href="v116/app.js?v=116">
-<script src="v116/theme.js"></script>
+<link rel="preload" as="script" href="v117/theme.js">
+<link rel="preload" as="script" href="v117/early.js">
+<link rel="modulepreload" href="v117/config.js">
+<link rel="preload" as="style" href="v117/style.css">
+<link rel="preload" as="script" href="v117/boot.js">
+<link rel="modulepreload" href="v117/i18n.js">
+<link rel="modulepreload" href="v117/locales/zh-Hant.js">
+<link rel="modulepreload" href="v117/locales/en.js">
+<link rel="modulepreload" href="v117/phone.js">
+<link rel="modulepreload" href="v117/sound.js">
+<link rel="modulepreload" href="v117/faces.js">
+<link rel="modulepreload" href="v117/supabase.js">
+<link rel="preload" as="script" href="v117/vendor/supabase-js-2.121.0/supabase.js">
+<link rel="modulepreload" href="v117/app.js?v=117">
+<script src="v117/theme.js"></script>
 <!-- Picks the language before anything is drawn. Until i18n.js has put in the words, boot.js says the few that
      are in sight; the rest of the page is hidden. None is written on <html>. -->
-<script src="v116/early.js"></script>
-<link rel="stylesheet" href="v116/style.css">
-<meta name="botdle-news" content="%E6%8E%A5%20MCP%20%E7%9A%84%20bot%20%E5%8F%AF%E4%BB%A5%E8%AB%8B%E4%BD%A0%E5%90%8C%E6%84%8F%E5%BE%8C%E5%BB%BA%E7%AB%8B%E9%A0%BB%E9%81%93"></head>
+<script src="v117/early.js"></script>
+<link rel="stylesheet" href="v117/style.css">
+<meta name="botdle-news" content="%E3%80%8C%E7%9C%8B%E9%87%8D%E9%BB%9E%E3%80%8D%E7%A7%BB%E5%88%B0%E8%A8%8A%E6%81%AF%E4%B8%8B%E9%9D%A2%EF%BC%8C%F0%9F%94%92%20%E9%A0%BB%E9%81%93%E7%9A%84%E6%8F%90%E7%A4%BA%E6%9B%B4%E6%B8%85%E6%A5%9A"></head>
 <body>
 <!-- The first thing to see. With the class "frame" it is the outline of the main page (boot.js, and showLoading in app.js). -->
 <section id="loading" class="center-note">
@@ -48,7 +48,7 @@
     <div class="f-box" aria-hidden="true"></div>
   </div>
 </section>
-<script src="v116/boot.js"></script>
+<script src="v117/boot.js"></script>
 
 <section id="login" hidden>
   <!-- The select lies over the words, unseen: they name the language in use, its options also have "same as this device" -->
@@ -340,6 +340,7 @@
     </div>
 
     <div id="add-mcp" hidden>
+      <p class="help" data-i18n="mcp.locked"></p>
       <ol class="do-steps">
         <li><pre id="mcp-url" class="copyable" data-i18n-title="copy.tap"></pre>
           <button id="mcp-copy" type="button" class="primary copy" data-i18n="mcp.copy"></button></li>
@@ -644,11 +645,11 @@
 
 <div id="undo" role="status" popover="manual" hidden><span id="undo-said"></span><button id="undo-btn" type="button" aria-describedby="undo-said" data-i18n="file.undo"></button></div>
 <div id="toast" role="status" popover="manual" hidden></div>
-<script type="module" src="v116/i18n.js"></script>
-<script type="module" src="v116/phone.js"></script>
-<script type="module" src="v116/sound.js"></script>
+<script type="module" src="v117/i18n.js"></script>
+<script type="module" src="v117/phone.js"></script>
+<script type="module" src="v117/sound.js"></script>
 <!-- No module: it sets the global that supabase.js hands on, so it stands before app.js. -->
-<script defer src="v116/vendor/supabase-js-2.121.0/supabase.js"></script>
-<script type="module" src="v116/app.js?v=116"></script>
+<script defer src="v117/vendor/supabase-js-2.121.0/supabase.js"></script>
+<script type="module" src="v117/app.js?v=117"></script>
 </body>
 </html>
