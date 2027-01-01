@@ -1,28 +1,20 @@
 // Press a bot in the conversation and see what it does in this channel:
 // web/app.js with a mocked Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node bot-card.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-card-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, opening, openWindow, part, supabase, wait, WEB } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9"; let owner = BOSS;
 const agent = (id, handle, x = {}) => ({ id, handle, display_name: handle.toUpperCase(), workspace_id: WS, created_by: BOSS, duty: null, ...x });
-const said = (id, who, body, ago, x = {}) => ({ id, channel_id: "ch1", sender_kind: "agent", sender_agent_id: who, type: "text", body, created_at: iso(ago), hop: 1, ...x });
+const seat = (id, agent_id, channel_id, x = {}) => ({ id, workspace_id: WS, kind: "agent", user_id: null, agent_id, channel_id, permission: "task", duty: null, ...x });
+const said = (id, who, body, ago, x = {}) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: who, type: "text", body, created_at: iso(ago), hop: 1, reply_to_id: null, ...x });
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [agent("a1", "scout", { duty: "查<b>資料</b>" }), agent("a2", "coder"), agent("a3", "away"), agent("a4", "old", { archived_at: iso(9) })],
-  connectors: [{ id: "k1", agent_id: "a1", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.8.0", paired_at: iso(9000), last_poll_at: iso(5), last_heartbeat_at: iso(5), observed_poll_interval_seconds: 10 }], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", duty: null }, { id: "m2", kind: "agent", agent_id: "a2", channel_id: "ch1", duty: null }],
+  connectors: [{ id: "k1", agent_id: "a1", workspace_id: WS, status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.8.0", paired_at: iso(9000), last_poll_at: iso(5), last_heartbeat_at: iso(5), observed_poll_interval_seconds: 10 }], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], channel_briefs: [], workspaces: [], message_reactions: [], bot_permission_blocks: [],
+  channel_members: [seat("m1", "a1", "ch1"), seat("m2", "a2", "ch1")],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member" }],
   messages: [
     said("n1", null, "", 900, { sender_kind: "system", type: "status", meta: { event: "bot_joined", agent_id: "a2", handle: "coder", display_name: "CODER" } }),
@@ -33,60 +25,40 @@ const T = {
 const line = (id, x) => ({ agent_id: id, owner: { user_id: BOSS }, connection: { kind: "connector", replies: "at_once" }, last_seen_at: iso(120), human_only: false, open_task_count: 0, open_tasks: [], duty: null, ...x });
 const roster = [line("a1", { open_task_count: 1, open_tasks: [{ state: "open", title: "找<i>景點</i>" }] }), line("a2", { owner: { user_id: ME } })];
 const tables = {}, rpcs = [], hubCalls = []; let hubError = null, rpcError = null;
-function from(t) {
-  const eq = []; let job = null;
-  const q = { then: (ok, no) => {
-    if (job) { const was = T[t].filter((r) => eq.every(([k, v]) => r[k] === v)), error = job(); return Promise.resolve({ data: error ? null : was.filter((r) => !T[t].includes(r)), error }).then(ok, no); } // what went
-    const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
-  q.insert = (x) => { job = () => tables.insert(x); return q; }; q.delete = () => { job = () => tables.delete(eq[0][1]); return q; }; q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn, args) => { if (["task_list", "waiting_on_me", "task_quota", "channel_threads"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state", "my_workspaces", "workspace_seen"].includes(fn)) return { data: false, error: null }; rpcs.push([fn, args]); return rpcError ? { data: null, error: { message: rpcError } } : { data: structuredClone(roster), error: null }; },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { on: () => sub, subscribe: (cb) => { sub.status = cb; return sub; } }),
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async (url, opts) => {
-  const p = url.split("/functions/v1/api")[1];
-  if (!p) return { ok: false };
-  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: owner } }) };
-  const body = JSON.parse(opts.body);
+const db = supabase(T, {
+  write: ({ table, op, row, rows }) => {
+    const error = op === "insert" ? tables.insert(row) : tables.delete(rows[0]?.id);
+    return { data: error ? null : rows.filter((r) => !T[table].includes(r)), error }; // what went
+  },
+  rpc: (fn, args) => {
+    if (["task_list", "waiting_on_me", "task_quota", "channel_threads"].includes(fn)) return { data: null, error: { code: "PGRST202" } };
+    const own = opening({ id: WS, name: "W", owner_id: owner, role: T.workspace_members[0].role }, ME)[fn];
+    if (own) return own;
+    rpcs.push([fn, args]);
+    return rpcError ? { data: null, error: { message: rpcError } } : { channel_roster: { data: structuredClone(roster) }, channel_usage: { data: { bot_messages_today: 4 } } }[fn];
+  },
+});
+globalThis.fetch = hub({ id: WS, name: "W", get owner_id() { return owner; } }, (p, body) => {
+  if (p === "/owner/bootstrap") return;
   hubCalls.push([p, body]);
-  if (hubError) return { ok: false, status: 403, json: async () => ({ message: hubError }) };
+  if (hubError) return [403, { message: hubError }];
   const m = /bots\/(\w+)\/duty$/.exec(p), duty = body.duty?.trim() || null;
   if (m) T.channel_members.find((x) => x.agent_id === m[1] && p.includes(`/${x.channel_id}/`)).duty = duty;
   else if (p.endsWith("/duty")) T.agents.find((x) => p === `/owner/agents/${x.id}/duty`).duty = duty;
-  return { ok: true, json: async () => ({ duty }) };
-};
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+  return { duty };
+});
+const app = await loadPage(db), sub = { status: (state) => db.channels.at(-1).status(state) };
 
 const d = w.document, $ = (id) => d.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + (info ?? ""))); };
 const card = () => $("bot-sheet") ?? d.createElement("dialog"), first = () => $("bot-page-state"), says = (...x) => x.every((s) => first().textContent.includes(s));
 const li = (id) => [...d.querySelectorAll("#messages li")].find((x) => x.dataset.id === id);
 const shut = () => { card().open = false; card().dispatchEvent(new w.Event("close")); };
 const press = async (n) => { shut(); n?.click(); await wait(); return !!n && card().open; };
 const button = (text) => [...card().querySelectorAll("button")].find((b) => b.textContent === text);
 const row = (id) => first().querySelector(`[data-row="${id}"]`), head = (id) => row(id)?.querySelector(".row-text"), told = (id) => head(id)?.querySelector("b + span")?.textContent;
-const settle = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400); };
+const settle = async () => { app.tick(); sub.status("SUBSCRIBED"); await wait(400); };
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait(); sub.status("SUBSCRIBED"); await wait();
 
 // --- where a bot can be pressed
@@ -109,7 +81,7 @@ check("then what Botdle knows: owner, how fast, last seen (once), tasks", says("
 check("a member gets words only: nothing to write with, to press or to unfold", !first().querySelector("details, textarea, .remove-bot, .add-seat") && !row("add") && $("bot-tab-set").hidden && !$("bot-page-set").children.length, first().innerHTML);
 await press(li("n1").querySelector("button"));
 check("one that is not connected is not said to answer when mentioned", says("2 分鐘前") && !says("被 @ 就會處理"), card().textContent);
-check("nobody wrote anything: it says so in grey, underlined with dashes", told("usual") === "還沒寫負責什麼" && [head("usual"), head("ch1")].every((x) => x.querySelector(".unset")) && /\.unset \{[^}]*var\(--muted\)[^}]*dashed/.test(fs.readFileSync(dir + "style.css", "utf8")), card().textContent);
+check("nobody wrote anything: it says so in grey, underlined with dashes", told("usual") === "還沒寫負責什麼" && [head("usual"), head("ch1")].every((x) => x.querySelector(".unset")) && /\.unset \{[^}]*var\(--muted\)[^}]*dashed/.test(fs.readFileSync(WEB + "style.css", "utf8")), card().textContent);
 await press(li("b4").querySelector(".avatar button"));
 check("a bot that is in no channel: says so, and offers no @", says("還沒加入任何頻道") && !says("目前") && !button("在訊息裡叫它"), card().textContent);
 T.agents[0].audience = "owner"; T.workspace_members.push({ workspace_id: WS, user_id: "u9", role: "owner" }); await settle(); await press(li("b1").querySelector(".avatar button"));
@@ -132,8 +104,8 @@ rpcError = null;
 // --- an admin writes it on the spot, in the row of the channel
 T.workspace_members[0].role = "admin";
 const more = (id, name, x = {}) => ({ id, name, workspace_id: WS, hop_limit: 10, ...x });
-T.channels.push(more("ch2", "trip"), more("ch3", "food"), more("ch4", "asleep", { paused_at: iso(9000) }), more("ch5", "nap", { paused_at: iso(9000) }), more("ch6", "gone", { archived_at: iso(9) }));
-T.channel_members.push({ id: "m5", kind: "agent", agent_id: "a2", channel_id: "ch2", duty: "訂房" }, { id: "m6", kind: "agent", agent_id: "a2", channel_id: "ch4", duty: null });
+T.channels.push(more("ch2", "trip"), more("ch3", "food"), more("ch4", "zzz", { paused_at: iso(9000) }), more("ch5", "nap", { paused_at: iso(9000) }), more("ch6", "gone", { archived_at: iso(9) }));
+T.channel_members.push(seat("m5", "a2", "ch2", { duty: "訂房" }), seat("m6", "a2", "ch4"));
 await settle(); await press(li("n1").querySelector("button"));
 const box = (id) => row(id)?.querySelector("textarea"), submit = async (id) => { row(id)?.querySelector("form")?.dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(400); };
 const duties = () => hubCalls.filter(([p]) => p.endsWith("/duty"));
@@ -181,7 +153,7 @@ T.agents.find((x) => x.id === "a2").created_by = BOSS; await settle();
 
 // --- in and out of a channel
 const seats = [], gone = []; let refuse = null;
-tables.insert = (x) => { seats.push(x); if (refuse) return { message: refuse }; T.channel_members.push({ ...x, id: `new-${x.channel_id}`, duty: null }); return null; };
+tables.insert = (x) => { seats.push(x); if (refuse) return { message: refuse }; T.channel_members.push(seat(`new-${x.channel_id}`, x.agent_id, x.channel_id, x)); return null; };
 tables.delete = (id) => { gone.push(id); if (refuse) return { message: refuse }; T.channel_members = T.channel_members.filter((x) => x.id !== id); return null; };
 await press(li("n1").querySelector("button"));
 const add = (id) => row("add")?.querySelector(`[data-row="${id}"]`), answer = async (id) => { await wait(50); $(id).click(); await wait(500); };
@@ -204,7 +176,7 @@ check("yes: that seat goes, and the channel can be joined again", gone.join() ==
   check("nothing was taken away: it says so and why, and the bot is still listed there", $("toast").textContent === "移出失敗：它可能已經不在這個頻道，或你不能移出它" && !!row("ch4")?.matches("details"), $("toast").textContent);
   T.channel_members = T.channel_members.filter((x) => x.id !== "m6"); row("ch4").querySelector(".remove-bot").click(); await answer("ask-yes");
   check("... and it goes from the list when it was gone already", !row("ch4")?.matches("details") && $("toast").textContent.includes("移出失敗"), first().textContent);
-  T.channel_members.push({ id: "m6", kind: "agent", agent_id: "a2", channel_id: "ch4", duty: null }); tables.delete = real; await settle(); await press(li("n1").querySelector("button"));
+  T.channel_members.push(seat("m6", "a2", "ch4")); tables.delete = real; await settle(); await press(li("n1").querySelector("button"));
 }
 row("ch4").open = true;
 check("it can be taken out of a paused channel", !!row("ch4").querySelector(".remove-bot:not(:disabled)"));
@@ -230,12 +202,12 @@ T.channels.push(more("ch7", "vault", { e2e: true })); await settle();
   await is("paused, a bot that can join", "恢復後才能加入", { ...runs, version: "botdle-py/0.19.0" });
   await is("paused, one that never can", "這種 bot 會讓 Botdle 讀到內容，不能加入 🔒 頻道。用連線程式連的 bot 才可以", { ...runs, version: null, capabilities: ["mcp"] });
   delete T.channels.at(-1).paused_at; T.connectors = real; await settle(); }
-T.channel_members.push({ id: "m7", kind: "agent", agent_id: "a3", channel_id: "ch7", duty: null }); await press(li("b4").querySelector(".avatar button"));
+T.channel_members.push(seat("m7", "a3", "ch7")); await press(li("b4").querySelector(".avatar button"));
 check("a bot in one: it says where it is taken out, without a button", row("ch7")?.matches("details") && !row("ch7").querySelector(".remove-bot") && row("ch7").querySelector(".fold-body").textContent.includes("這個頻道的設定"), first().textContent);
 check("... and ordinary channels are offered to it as well", [...row("add")?.querySelectorAll(".add-seat") ?? []].length > 0, first().textContent);
 T.channels.pop(); T.channel_members = T.channel_members.filter((x) => x.id !== "m7");
 // Someone who manages one channel, and is a plain member otherwise.
-T.workspace_members[0].role = "member"; T.channel_members.push(...["ch1", "ch3"].map((channel_id) => ({ id: `me-${channel_id}`, kind: "human", user_id: ME, agent_id: null, channel_id, permission: "admin" })));
+T.workspace_members[0].role = "member"; T.channel_members.push(...["ch1", "ch3"].map((channel_id) => (seat(`me-${channel_id}`, null, channel_id, { kind: "human", user_id: ME, permission: "admin" }))));
 await settle(); await press(li("n1").querySelector("button"));
 check("who manages a channel can take it out there, but not write what it does", !!row("ch1").querySelector(".remove-bot") && !first().querySelector("textarea"), row("ch1").innerHTML);
 check("in the others there is nothing to press, and only theirs is offered", !row("ch2").matches("details") && [...row("add").querySelectorAll(".member")].map((x) => x.dataset.row).join() === "ch3", first().textContent);
@@ -250,7 +222,7 @@ T.channel_members = T.channel_members.filter((x) => x.kind === "agent"); T.works
   here.archived_at = null; seat.duty = null; await settle(); }
 
 // --- who added it has left: it is the workspace owner's, as the hub has it
-{ const again = async () => { authCb("SIGNED_OUT", null); await wait(); authCb("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(600); };
+{ const again = async () => { db.auth.tell("SIGNED_OUT", null); await wait(); db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: ME, email: "me@example.com" } }); await wait(600); };
   const a = T.agents.find((x) => x.id === "a2"); a.created_by = "u-left"; await settle(); await press(li("n1").querySelector("button"));
   check("who added it has left: an admin still only reads the usual one", !box("usual") && !!head("usual"));
   shut(); owner = ME; T.workspace_members[0].role = "owner"; await again(); await press(li("n1").querySelector("button"));
@@ -278,9 +250,9 @@ $("bot-body").scrollTop = 99; await press(li("b1").querySelector(".avatar button
 check("and so does the window", $("bot-body").scrollTop === 0, $("bot-body").scrollTop);
 
 // --- its face hops when the card opens (jsdom has no layout: this only holds the rules to the numbers in faces.js)
-d.head.append(Object.assign(d.createElement("style"), { textContent: fs.readFileSync(dir + "style.css", "utf8") }));
+d.head.append(Object.assign(d.createElement("style"), { textContent: fs.readFileSync(WEB + "style.css", "utf8") }));
 globalThis.matchMedia = () => ({ matches: false });
-const { hop, drawFace } = await import(path.join(tmp, "faces.js") + "?hop");
+const { hop, drawFace } = await part("faces.js?hop");
 let frames; const jumper = drawFace("scout", 0);
 Object.defineProperty(jumper, "offsetWidth", { value: 64 }); jumper.animate = (f) => { frames = f; }; jumper.querySelector(".fa-top").animate = () => {};
 hop(jumper);
@@ -296,5 +268,4 @@ for (const id of ["bot-sheet", "icon-sheet"]) {
   check(`${id}: that room lies under the title, so nothing moves down`, room - under === 8, `${room} - ${under}`);
   check(`${id}: the title covers what scrolls there, but not the face`, head.position === "relative" && head.zIndex > 0 && !!head.background && above.every((z) => z > head.zIndex), `${head.position} ${head.zIndex}`);
 }
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

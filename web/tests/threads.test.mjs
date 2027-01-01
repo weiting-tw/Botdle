@@ -2,17 +2,10 @@
 // in it, and that nothing of it stands among the messages of the channel. web/app.js with a mocked Supabase client, and as
 // in scroll.test.mjs a simple layout. What only a browser does (sizes, colours, a real history) is in browser.mjs.
 //   cd web/tests && npm install jsdom@25 && node threads.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = process.env.WEB ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/"; // WEB: another copy of web/, to see the checks fail there
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase } from "./page.mjs";
+const { check, done } = checks();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end && !f(); ) await wait(20); return f(); };
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); };
 process.on("uncaughtException", (e) => { check("nothing goes wrong", false, String(e.stack)); process.exit(1); });
 process.on("unhandledRejection", (e) => { check("nothing goes wrong", false, String(e?.stack ?? e)); process.exit(1); });
 const consoleError = console.error;
@@ -25,18 +18,18 @@ const VIEW = 600, TOP = 100;
 // One page of its own, with a database of its own. before: what is different in it, given the tables and what is asked.
 async function page({ before = () => {}, hash = "", wide = true, touch = false, session = {}, local = {} } = {}) {
   let count = 100;
-  const say = (channel_id, minute, body, more = {}) => ({ id: id(count++), workspace_id: WS, channel_id, thread_root_id: null, reply_to_id: null, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body,
+  const say = (channel_id, minute, body, more = {}) => ({ id: id(count++), workspace_id: WS, channel_id, thread_root_id: null, reply_to_id: null, idempotency_key: null, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body,
     mentioned_agent_ids: [], mentioned_people: [], attachments: [], meta: {}, hop: 0, created_at: new Date(start + minute * 60000).toISOString(), ...more });
   const mine = { sender_kind: "human", sender_user_id: U, sender_agent_id: null };
   const root = say(ONE, 10, "the first question", mine), other = say(ONE, 11, "the second question", mine);
   const T = {
     channels: [[ONE, "general"], [TWO, "trips"], [LOCKED, "sealed", { e2e: true }]].map(([id, name, x]) => ({ id, name, workspace_id: WS, hop_limit: 10, archived_at: null, paused_at: null, e2e: false, ...x })),
     agents: [["a1", "echo"], ["a2", "nova"]].map(([id, handle]) => ({ id, handle, display_name: handle, workspace_id: WS, created_by: U })), connectors: [],
-    channel_members: [ONE, TWO].flatMap((ch) => ["a1", "a2"].map((agent_id) => ({ id: `${ch}-${agent_id}`, kind: "agent", agent_id, channel_id: ch, permission: "post" }))),
+    channel_members: [ONE, TWO].flatMap((ch) => ["a1", "a2"].map((agent_id) => ({ id: `${ch}-${agent_id}`, workspace_id: WS, kind: "agent", user_id: null, agent_id, channel_id: ch, permission: "post" }))),
     workspace_members: [{ user_id: U, workspace_id: WS, role: "owner", display_name: "Ann" }, { user_id: "u2", workspace_id: WS, role: "member", display_name: "Ben" }],
     messages: [root, other, say(ONE, 12, "in the channel"), say(TWO, 10, "a trip", mine), say(LOCKED, 10, "a secret", mine),
       say(ONE, 20, "answer one", { thread_root_id: root.id }), say(ONE, 21, "answer two", { thread_root_id: root.id, sender_agent_id: "a2" })],
-    message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
+    workspaces: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
   };
   const D = { T, root, other, say, mine, asked: [], rpcs: [], inserts: [], hub: [], subs: [], states: [], refuse: null, reads: new Map(), rpc: {}, fail: () => null };
   // As the function of that name in 20261230100000_threads.sql.
@@ -54,13 +47,12 @@ async function page({ before = () => {}, hash = "", wide = true, touch = false, 
   };
   before(D);
 
-  const w = new JSDOM(html, { url: `http://localhost:3000/${hash && `#${typeof hash === "function" ? hash(D) : hash}`}`, pretendToBeVisual: true }).window;
-  for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event", "getComputedStyle", "getSelection", "AbortController", "AbortSignal"]) globalThis[k] = w[k];
-  globalThis.window = w; globalThis.innerWidth = w.innerWidth = wide ? 1280 : 390;
+  const w = openWindow({ url: `http://localhost:3000/${hash && `#${typeof hash === "function" ? hash(D) : hash}`}` });
+  for (const k of ["getComputedStyle", "getSelection", "AbortController", "AbortSignal"]) globalThis[k] = w[k];
+  globalThis.innerWidth = w.innerWidth = wide ? 1280 : 390;
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", languages: ["en"], language: "en" } });
   globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") ? true : q.includes("min-width") ? wide : q.includes("max-width") ? !wide : q === "(hover: none)" ? touch : false, addEventListener() {}, addListener() {} });
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-  w.HTMLElement.prototype.scrollIntoView = () => {};
   w.HTMLDialogElement.prototype.show = w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event("close")); };
   const isList = (n) => n?.id === "messages" || n?.dataset?.part === "messages", tops = new WeakMap(), usual = Object.fromEntries(["clientHeight", "scrollHeight"].map((k) => [k, () => 0]));
@@ -78,56 +70,42 @@ async function page({ before = () => {}, hash = "", wide = true, touch = false, 
     return rect(y, tall(this));
   };
 
-  function from(t) {
-    const tests = [], asked = { table: t, by: {} }, order = []; let most = Infinity;
-    const has = (k, how, f) => { asked.by[k] = how; tests.push(f); return q; }, of = (r, k) => r[k] ?? null, known = (k, f) => (r) => !(k in r) || f(r[k]);
-    const q = {
-      select: (what) => { asked.select = what; return q; }, maybeSingle: () => q, limit: (n) => { most = n; return q; },
-      eq: (k, v) => has(k, `eq ${v}`, k === "thread_root_id" ? (r) => of(r, k) === v : known(k, (x) => x === v)), neq: (k, v) => has(k, `neq ${v}`, known(k, (x) => x !== v)),
-      is: (k, v) => has(k, "is null", (r) => of(r, k) === v), not: (k) => has(k, "not null", (r) => of(r, k) !== null),
-      in: (k, vs) => has(k, `in ${vs}`, known(k, (x) => vs.includes(x))),
-      gte: (k, v) => has(`${k} >=`, v, known(k, (x) => x >= v)), gt: (k, v) => has(`${k} >`, v, known(k, (x) => x > v)), lte: (k, v) => has(`${k} <=`, v, known(k, (x) => x <= v)),
-      order: (k, { ascending = true } = {}) => { order.push([k, ascending ? 1 : -1]); return q; },
-      insert: async (row) => {
-        D.inserts.push(structuredClone(row));
-        const error = await D.refuse?.(row);
-        if (error) return { data: null, error };
-        if (t === "messages") T.messages.push(say(row.channel_id, (Date.now() - start) / 60000, row.body, { ...mine, ...row }));
-        return { data: null, error: null };
-      },
-      then: (ok, no) => {
-        D.asked.push(asked);
-        const error = D.fail(asked);
-        const rows = structuredClone(T[t] ?? []).filter((r) => tests.every((f) => f(r)));
-        rows.sort((a, b) => { for (const [k, way] of order) if (a[k] !== b[k]) return (a[k] < b[k] ? -1 : 1) * way; return 0; });
-        return Promise.resolve(error ? { data: null, error } : { data: rows.slice(0, most), error: null }).then(ok, no);
-      },
-    };
-    return q;
-  }
-  let authCb;
-  globalThis.__mock = { createClient: () => ({
-    from, rpc: async (fn, args) => { D.rpcs.push([fn, args]); return D.rpc[fn]?.(args) ?? { data: [], error: null }; },
-    auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }), getUser: async () => ({ data: {}, error: null }) }, realtime: { setAuth: async () => {}, connect() {} },
-    channel: () => { let live = false; const c = { on: (_e, f, cb) => { if (f.table) D.subs.push([f.table, cb]); live ||= f.table === "messages"; return c; }, subscribe: (cb) => { if (live) D.states.push(cb); setTimeout(() => cb?.("SUBSCRIBED")); return c; } }; return c; }, removeChannel: () => {},
+  const workspace = { id: WS, name: "W", owner_id: U };
+  const db = supabase(T, {
+    write: async ({ table, row }) => {
+      D.inserts.push(structuredClone(row));
+      const error = await D.refuse?.(row);
+      if (!error && table === "messages") T.messages.push(say(row.channel_id, (Date.now() - start) / 60000, row.body, { ...mine, ...row }));
+      return { error: error ?? null };
+    },
+    rpc: (fn, args) => { D.rpcs.push([fn, args]); return D.rpc[fn] ? D.rpc[fn](args) : { ...opening(workspace), ...NO_WORK, ...aboutChannel(T, U, args) }[fn]; },
+    auth: { getUser: async () => ({ data: {}, error: null }) }, realtime: { setAuth: async () => {}, connect() {} },
     storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-  }) };
-  globalThis.fetch = async (url, how) => { D.hub.push([String(url), how?.body && JSON.parse(how.body)]); if (String(url).includes("/object/sign/")) return new Response("abc"); return { ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U }, urls: { "x/a.txt": "https://x.supabase.co/storage/v1/object/sign/x/a.txt", "x/a.png": "https://x.supabase.co/storage/v1/object/sign/x/a.png" } }) }; };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-threads-"));
-  fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-  fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-    .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-    .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-    .replace("setInterval(tick, 5000)", "0")
-    // Its own page to the end: a read that ends late would otherwise be drawn into the page of the next test.
-    .replace(/^/, "const { document, window, location, history } = globalThis;\n")
-    + "\nexport { S, panes, openChannel, openThread, goTo, goToNews, redraw, tick, readNow, openAgain, DRAFTS, threadNews, goToChannel };");
+  }), { from, channel } = db;
+  // What is read, and by what; D.fail says which of it goes wrong.
+  db.from = (table) => {
+    const q = from(table), { select, insert, then } = q, asked = { table, by: {} };
+    q.select = (what) => { asked.select = what; return select(what); };
+    for (const how of ["eq", "neq", "in", "is", "not"]) { const f = q[how]; q[how] = (k, ...x) => { asked.by[k] = { is: "is null", not: "not null" }[how] ?? `${how} ${x}`; return f(k, ...x); }; }
+    q.then = (ok, no) => { D.asked.push(asked); const error = D.fail(asked); return error ? Promise.resolve({ data: null, error }).then(ok, no) : then(ok, no); };
+    q.insert = (row) => { q.then = then; return insert(row); };
+    return q;
+  };
+  db.channel = (name) => {
+    const c = channel(name), { on, subscribe } = c;
+    c.on = (event, f, cb) => { if (f.table) D.subs.push([f.table, cb]); return on(event, f, cb); };
+    c.subscribe = (cb) => { if (c.heard.some(([f]) => f.table === "messages")) D.states.push(cb); setTimeout(() => cb?.("SUBSCRIBED")); return subscribe(cb); };
+    return c;
+  };
+  const api = hub(workspace, (at, sent) => ({
+    "/owner/attachments/urls": { urls: { "x/a.txt": "https://x.supabase.co/storage/v1/object/sign/x/a.txt", "x/a.png": "https://x.supabase.co/storage/v1/object/sign/x/a.png" }, expires_in: 3600 },
+    "/owner/approvals/ap1/decide": { approval_id: "ap1", channel_id: ONE, status: sent?.decision, changed: true },
+  })[at]);
+  globalThis.fetch = async (url, how) => { D.hub.push([String(url), how?.body && JSON.parse(how.body)]); return String(url).includes("/object/sign/") ? new Response("abc") : api(url, how); };
   for (const [k, v] of Object.entries({ "botdle.lang": "en", [`botdle.guide.${U}`]: "off", ...local })) w.localStorage.setItem(k, v);
   for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, typeof v === "function" ? v(D) : v);
-  const app = await import(path.join(tmp, "app.mjs")), { S, panes } = app;
-  fs.rmSync(tmp, { recursive: true, force: true });
-  authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+  const app = await loadPage(db, { exports: ["S", "panes", "openChannel", "openThread", "goTo", "goToNews", "redraw", "readNow", "openAgain", "DRAFTS", "threadNews", "goToChannel"] }), { S, panes } = app;
+  db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
   const $ = (x) => w.document.getElementById(x), pane = () => [...panes].find((p) => p.thread), box = (part) => pane()?.$(part);
   const fire = (n, type, more = {}) => { const e = new w.Event(type, { bubbles: true, cancelable: true }); Object.assign(e, more); n.dispatchEvent(e); return e; };
   await until(() => S.shown && !S.filling); await wait(250); // the live connection is there, and what it reads
@@ -1037,5 +1015,4 @@ for (const wide of [true, false]) {
   check("a message in a thread, then one of the channel: only the channel is opened", S.channelId === ONE && !P.pane(), P.pane()?.thread);
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

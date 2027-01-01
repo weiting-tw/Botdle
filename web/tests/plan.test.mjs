@@ -1,49 +1,38 @@
 // The page when limits or invite codes are on, and that nothing shows while they are off.
 //   cd web/tests && npm install jsdom@25 && node plan.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import os from "os";
-import path from "path";
-import { fileURLToPath } from "url";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-plan-"));
-const dom = new JSDOM(fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, ""), { url: "http://localhost:3000/", pretendToBeVisual: true });
-const w = dom.window, d = w.document;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { aboutChannel, checks, loadPage, NO_WORK, opening, openWindow, part, supabase, wait as waitFor, WEB, unforeseen } from "./page.mjs";
+const w = openWindow(), d = w.document, { check, done } = checks();
+const wait = (ms = 60) => waitFor(ms);
 const U = "u1", WS = "ws1", CH = "ch1", at = new Date().toISOString();
 const bot = (id, handle, x) => ({ id, handle, display_name: handle, workspace_id: WS, created_by: U, ...x });
-const system = (id, event) => ({ id, sender_kind: "system", type: "status", body: "from the database", created_at: at, hop: 0, meta: { event, agent_id: "a1", handle: "fast", display_name: "fast" } });
+const system = (id, event) => ({ id, workspace_id: WS, channel_id: CH, sender_kind: "system", sender_user_id: null, sender_agent_id: null, idempotency_key: null, type: "status", body: "from the database", created_at: at, hop: 0, meta: { event, agent_id: "a1", handle: "fast", display_name: "fast" } });
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [bot("a1", "fast", { plan_pause: "rate" }), bot("a2", "spent", { plan_pause: "quota" }), bot("a3", "nounit", { plan_pause: "connections" }), bot("a4", "fine", { plan_pause: null })],
-  connectors: ["a1", "a2", "a3", "a4"].map((a) => ({ id: "c" + a, agent_id: a, mode: "polling", status: "connected", last_poll_at: at, capabilities: [], version: "botdle-py/0.1.0" })),
-  channel_members: [],
+  connectors: ["a1", "a2", "a3", "a4"].map((a) => ({ id: "c" + a, agent_id: a, workspace_id: WS, mode: "polling", status: "connected", last_poll_at: at, capabilities: [], version: "botdle-py/0.1.0" })),
+  workspaces: [], workspace_members: [], channel_members: [], delivery_events: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
   messages: [
-    { id: "m1", sender_kind: "human", sender_user_id: U, type: "task_request", body: "@fast do it", mentioned_agent_ids: ["a1"], created_at: at, hop: 0 },
+    { id: "m1", workspace_id: WS, channel_id: CH, sender_kind: "human", sender_user_id: U, sender_agent_id: null, idempotency_key: null, type: "task_request", body: "@fast do it", mentioned_agent_ids: ["a1"], created_at: at, hop: 0 },
     system("m2", "bot_rate_paused"), system("m3", "bot_quota_reached"),
     { ...system("m4", "plan_choose_bots"), body: "plan from the database", meta: { event: "plan_choose_bots", kept: "@fast @spent", until: at } },
     { ...system("m5", "plan_bots_kept"), body: "plan from the database", meta: { event: "plan_bots_kept", kept: "@fast @spent" } }],
-  message_state_log: [{ id: 1, message_id: "m1", state: "published", at }, { id: 2, message_id: "m1", state: "failed", reason_code: "plan_paused", at, detail: { agent_id: "a1", plan: "rate" } }],
-  task_assignments: [{ id: 1, message_id: "m1", agent_id: "a1", state: "plan_paused" }],
+  message_state_log: [{ id: 1, message_id: "m1", channel_id: CH, state: "published", at }, { id: 2, message_id: "m1", channel_id: CH, state: "failed", reason_code: "plan_paused", at, detail: { agent_id: "a1", plan: "rate" } }],
+  task_assignments: [{ id: 1, message_id: "m1", channel_id: CH, agent_id: "a1", state: "plan_paused" }],
 };
-let authCb, insertError = null, slow = null; // slow: what the messages wait for
-globalThis.__mock = { createClient: () => ({
-  from: (t) => {
-    const q = { then: (res, rej) => Promise.resolve(t === "messages" ? slow : null).then(() => ({ data: structuredClone(tables[t] ?? []), error: null })).then(res, rej) };
-    for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete", "update"]) q[m] = () => q;
-    q.insert = () => { q.then = (res, rej) => Promise.resolve({ data: null, error: insertError }).then(res, rej); return q; };
-    return q;
-  },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; } },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {},
-}) };
+let insertError = null, slow = null; // slow: what the messages wait for
+const db = supabase(tables, {
+  read: async ({ table }) => { if (table === "messages") await slow; },
+  write: () => ({ error: insertError }),
+  rpc: (fn, args) => ({ ...opening({ id: WS, name: "Mine", owner_id: U }), ...NO_WORK, ...aboutChannel(tables, U, args), task_quota: { data: plan?.enforced && plan.tasks?.limit ? { ...plan.tasks, plan: "Free" } : null } })[fn],
+});
 let stale = null, invited = false, refuse = null, plan = { enforced: false };
 const calls = [];
 let trial = null; // what starting one answers
 globalThis.fetch = async (url, opts) => {
   const p = url.split("/functions/v1/api")[1];
-  if (!p) return new Response("");
+  if (url.endsWith("/connector/botdle.py")) return new Response("", { status: 404 }); // the newest version: not known
+  if (!p) throw unforeseen(`this test has no answer for ${url}`);
   const body = JSON.parse(opts.body || "{}");
   calls.push([p, body]);
   if (opts.headers.Authorization === `Bearer ${stale}`) return new Response(JSON.stringify({ message: "expired" }), { status: 401 });
@@ -52,24 +41,14 @@ globalThis.fetch = async (url, opts) => {
   if (p === "/owner/invites/redeem") { if (!body.code) return Response.json({ status: "none" }); if (refuse) return no(409, refuse); invited = true; return Response.json({ status: "ok" }); }
   if (p === "/owner/plan/trial") return trial ? Response.json(trial) : no(409, "plan_trial: this email address already had a trial");
   if (p.startsWith("/owner/plan")) return plan ? Response.json(plan) : no(404, "not found");
-  return Response.json({});
+  if (p === "/owner/invites/mine") return Response.json({ enabled: false });
+  if (p === "/owner/agents/a1/resume") return Response.json({});
+  throw unforeseen(`this test has no answer of the hub for ${p}`);
 };
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })("));
-await import(path.join(tmp, "app.mjs"));
-const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-let ok = 0, n = 0;
-const check = (name, yes, info = "") => { n++; if (yes) ok++; console.log((yes ? "PASS " : "FAIL ") + name + (yes ? "" : "  " + info)); };
+const app = await loadPage(db);
 
 // --- an invite code is needed
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.test" } });
 await wait(200);
 const form = () => d.getElementById("invite-form"), loading = d.getElementById("loading");
 check("a new person is asked for an invite code", !!form() && !loading.hidden && loading.textContent.includes("邀請碼"), loading.textContent);
@@ -86,14 +65,14 @@ for (const [why, says] of [["invalid", "找不到"], ["revoked", "收回"], ["ex
 }
 refuse = null;
 // The person was away to get the code, and the sign-in was renewed meanwhile.
-authCb("TOKEN_REFRESHED", { access_token: "jwt2", user: { id: U, email: "me@example.test" } });
+db.auth.tell("TOKEN_REFRESHED", { access_token: "jwt2", user: { id: U, email: "me@example.test" } });
 stale = "jwt";
 await submit("BBBB-CCCC");
 stale = null;
 check("a good code goes to the hub and lets the person in", calls.some(([p, b]) => p === "/owner/invites/redeem" && b.code === "BBBB-CCCC") && !d.getElementById("app").hidden && loading.hidden);
 
 // --- bots stopped by the plan
-if (!invited || d.getElementById("app").hidden) { invited = true; authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); }
+if (!invited || d.getElementById("app").hidden) { invited = true; db.auth.tell("SIGNED_OUT", null); db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); }
 const row = (h) => [...d.querySelectorAll("#bots li.bot")].find((li) => li.textContent.includes(`@${h}`));
 check("the list marks the stopped bots and no other", ["fast", "spent", "nounit"].every((h) => row(h)?.textContent.includes("到上限，已暫停")) && !row("fine")?.textContent.includes("到上限，已暫停"));
 const sheet = (h) => { row(h).click(); return d.getElementById("bot-body"); };
@@ -114,7 +93,7 @@ box.value = "hi"; box.form.dispatchEvent(new w.Event("submit", { cancelable: tru
 check("sending too fast says so", d.body.textContent.includes("訊息傳得太快"));
 
 // --- what it costs
-const signIn = async (p) => { plan = p; authCb("SIGNED_OUT", null); authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); };
+const signIn = async (p) => { plan = p; db.auth.tell("SIGNED_OUT", null); db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.test" } }); await wait(200); };
 const planSheet = () => d.getElementById("plan-body")?.textContent ?? "";
 const nav = () => d.getElementById("plan-open"), line = () => { if (nav().hidden) return ""; if (!d.getElementById("settings-sheet").open || d.getElementById("set-plan").hidden) nav().click(); return `${d.getElementById("plan-name").textContent} ${planSheet()}`; };
 const free = { id: "free", name: "Free", currency: "USD", price_month: 0, price_year: null, intro_price_month: null, intro_until: null };
@@ -159,7 +138,7 @@ check("which plan the person is on, and no yearly price", line().includes("目�
   await signIn(withTasks(5, 2, null)); check("more than the plan has room for: as it is", line().includes("未完成的任務 5 個，同時最多 2 個"), line());
   await signIn(withTasks(5, null, null)); check("no limit: no number of one's own", !line().includes("未完成的任務") && rows().every((x) => x.includes("任務數量不限")), line());
   await signIn(withTasks(2, 2, null, { enforced: false })); check("while limits are off nothing of it", line() === "", line());
-  const { setLang } = await import(path.join(tmp, "i18n.js"));
+  const { setLang } = await part("i18n.js");
   setLang("en"); await signIn(withTasks(1, 1, null)); check("in English, also of one", line().includes("Unfinished tasks: 1 of 1") && rows()[0].includes("1 unfinished task at a time") && rows()[1].includes("No limit on tasks"), line());
   setLang("zh-Hant");
 }
@@ -170,7 +149,7 @@ check("which plan the person is on, and no yearly price", line().includes("目�
   await signIn(withSpaces(1, 5)); line();
   check("how many workspaces of one's own each plan gives", rows()[0].at(-1) === "最多自己開 1 個工作區" && rows()[1].at(-1) === "最多自己開 5 個工作區", rows());
   await signIn(withSpaces(1, 5, { enforced: false })); check("... nothing while limits are off", line() === "", line());
-  const { setLang } = await import(path.join(tmp, "i18n.js"));
+  const { setLang } = await part("i18n.js");
   setLang("en"); await signIn(withSpaces(1, 5)); line();
   check("... in English, also of one", rows()[0].at(-1) === "1 workspace of your own" && rows()[1].at(-1) === "Up to 5 workspaces of your own", rows());
   setLang("zh-Hant");
@@ -179,7 +158,7 @@ await signIn(on({ intro_until: new Date(Date.now() + 86400000).toISOString() }))
 check("with an end that has not come it is the same", line().includes("試營運 US$3／月（正式 US$5）"), line());
 await signIn(on({ intro_until: new Date(Date.now() + 700).toISOString() }));
 const before = line();
-await wait(800); globalThis.__tick(); // the page's own clock, no answer from the hub yet
+await wait(800); app.tick(); // the page's own clock, no answer from the hub yet
 check("a page left open goes to the regular price when it ends", before.includes("試營運") && line().includes("US$5／月") && !line().includes("試營運"), `${before} -> ${line()}`);
 await signIn(on({ intro_price_month: null }, "pro"));
 check("after it only the regular price", line().includes("目前方案：Pro") && line().includes("US$5／月") && !line().includes("試營運"), line());
@@ -238,7 +217,7 @@ check("the choice goes to the hub, and the question is gone", JSON.stringify(las
 const other = (id) => on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13), made: true, bots: many.map((b) => ({ ...b, kept: b.agent_id !== id })) }) });
 plan = other("a1"); await press(d.getElementById("plan-body"), "就留這些");
 check("another choice of as many shows at once", ticks().map((x) => x.checked).join() === "false,true,true,true", ticks().map((x) => x.checked).join());
-tick(3, false); globalThis.__tick(); await wait();
+tick(3, false); app.tick(); await wait();
 check("and what is ticked after it stays as it is ticked", ticks()[3].checked === false && planSheet().includes("2／3"), planSheet());
 plan = on({}, "pro", { source: "trial", expires_at: days(13), ...choice({ from: days(13) }) });
 await press(d.getElementById("plan-body"), "不指定");
@@ -252,13 +231,13 @@ check("on Free with too many bots it asks too", note().includes("最多 3 個 bo
 tables.agents[3].plan_pause = "choice"; w.dispatchEvent(new w.Event("focus")); await wait(300);
 check("a bot that was not chosen says so", sheet("fine").textContent.includes("放不下全部的 bot"), sheet("fine").textContent);
 const choose = () => [...sheet("fine").querySelectorAll("button")].some((x) => x.textContent === "選要留哪些 bot");
-tables.workspace_members = [{ user_id: U, role: "owner" }, { user_id: "u2", role: "member" }];
+tables.workspace_members = [{ workspace_id: WS, user_id: U, role: "owner" }, { workspace_id: WS, user_id: "u2", role: "member" }];
 tables.agents[3].created_by = "u2"; await signIn(on({}, "free", choice({})));
 const theirs = choose();
 tables.workspace_members.pop(); await signIn(on({}, "free", choice({})));
 check("the bot of someone who left is the workspace owner's to choose, not while they are here", !theirs && choose(), `${theirs} ${choose()}`);
 tables.agents[3].created_by = U;
-check("the page never says 連線單位", !/連線單位/.test(d.documentElement.textContent) && !/連線單位/.test(fs.readFileSync(dir + "locales/zh-Hant.js", "utf8")));
+check("the page never says 連線單位", !/連線單位/.test(d.documentElement.textContent) && !/連線單位/.test(fs.readFileSync(WEB + "locales/zh-Hant.js", "utf8")));
 
 // --- changed in the database while the page is open
 const back = async () => { w.dispatchEvent(new w.Event("focus")); await wait(); };
@@ -266,7 +245,7 @@ await signIn(on({}));
 plan = on({ intro_until: new Date(Date.now() + 500).toISOString() });
 await back();
 const still = line();
-await wait(600); globalThis.__tick();
+await wait(600); app.tick();
 check("an end that is set later is noticed when the reader comes back", still.includes("試營運") && line().includes("US$5／月") && !line().includes("試營運"), `${still} -> ${line()}`);
 plan = on({ price_month: 6, intro_price_month: null }, "pro");
 await back();
@@ -277,22 +256,21 @@ check("no answer changes nothing", line().includes("US$6／月"), line());
 plan = { enforced: false };
 const real = Date.now, asked = () => calls.filter(([p]) => p === "/owner/plan").length;
 let was = asked();
-globalThis.__tick(); await wait();
+app.tick(); await wait();
 check("a page that is only left open does not ask every few seconds", asked() === was && line() !== "", `${asked() - was}`);
 Date.now = () => real() + 6 * 60000;
-authCb("TOKEN_REFRESHED", { access_token: "jwt3", user: { id: U, email: "me@example.test" } });
-globalThis.__tick(); await wait(); Date.now = real;
+db.auth.tell("TOKEN_REFRESHED", { access_token: "jwt3", user: { id: U, email: "me@example.test" } });
+app.tick(); await wait(); Date.now = real;
 check("but within minutes it does: limits switched off, no price", asked() === was + 1 && line() === "", line());
 await signIn(on({}));
-authCb("SIGNED_OUT", null);
+db.auth.tell("SIGNED_OUT", null);
 check("signed out, nothing of it is left", line() === "");
 
 { // signed out while the channel is still being read
   const lost = []; process.on("unhandledRejection", (e) => lost.push(String(e)));
   let go; slow = new Promise((ok) => { go = ok; });
   await signIn(on({})); const read = !d.getElementById("app").hidden;
-  authCb("SIGNED_OUT", null); go(); slow = null; await wait(200);
+  db.auth.tell("SIGNED_OUT", null); go(); slow = null; await wait(200);
   check("signed out while the channel opened: the rest of signing in is not done, and nothing breaks", read && !lost.length && d.getElementById("app").hidden, lost.join());
 }
-console.log(`\n${ok}/${n} passed`);
-process.exit(ok === n ? 0 : 1);
+done();

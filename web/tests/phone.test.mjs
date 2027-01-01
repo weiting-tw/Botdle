@@ -1,15 +1,10 @@
 // Botdle on the home screen: the manifest, who is told how to install it
 // (web/phone.js), and signing in with a pasted link (web/app.js).
 //   cd web/tests && npm install jsdom@25 && node phone.test.mjs
-import { JSDOM } from "jsdom";
 import { createHash } from "crypto";
 import fs from "fs";
-import os from "os";
-import path from "path";
-import { fileURLToPath } from "url";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info}`}`); };
+import { checks, loadPage, openWindow, supabase, WEB, unforeseen } from "./page.mjs";
+const dir = WEB, { check, done } = checks();
 // Every open() is a page of its own, but they all share these globals: a timer of the one before must not reach into the
 // next (its countdown would lock that one's button again).
 const timer = globalThis.setTimeout;
@@ -62,10 +57,6 @@ for (const page of ["index.html", "about/index.html", "oauth/consent/index.html"
 // --- the page, opened anew on some device
 // As published: scripts/publish-web.mjs puts the number on, the source page has none.
 const html = fs.readFileSync(dir + "index.html", "utf8").replace('src="app.js"', 'src="app.js?v=81"');
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replaceAll("setInterval(", "(() => {})(");
 const UA = {
   iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -73,32 +64,27 @@ const UA = {
 };
 const logged = [];
 for (const k of ["log", "error", "warn", "info", "debug"]) { const real = console[k]; console[k] = (...a) => { logged.push(a.map((x) => x?.stack ?? String(x)).join(" ")); if (k === "log") real(...a); }; }
-let w, d, $, verify, served, sent, reloads, asks;
+let w, d, $, answers, verify, served, sent, reloads, asks;
 async function open({ ua = UA.iphone, touch = 5, app = "", kept = {}, blocked = false, page = html, newest = page, moved = null, at = HOME } = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-phone-"));
-  fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  for (const f of ["i18n.js", "faces.js", "phone.js"]) fs.cpSync(dir + f, path.join(tmp, f));
-  fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-  fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-  w = new JSDOM(page, { url: at, pretendToBeVisual: true }).window; d = w.document; $ = (id) => d.getElementById(id);
+  w = openWindow({ url: at }); d = w.document; $ = (id) => d.getElementById(id);
+  d.querySelector('script[src="app.js"]').setAttribute("src", /src="(app\.js[^"]*)"/.exec(page)[1]);
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
-  for (const [k, v] of Object.entries({ "botdle.lang": "zh-Hant", ...kept })) w.localStorage.setItem(k, v);
-  for (const k of ["document", "location", "history", "sessionStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-  pages++; globalThis.window = w; reloads = 0; asks = 0;
+  for (const [k, v] of Object.entries(kept)) w.localStorage.setItem(k, v);
+  pages++; reloads = 0; asks = 0;
   if (moved) w.sessionStorage.setItem("botdle.moved", moved);
-  if (blocked) globalThis.sessionStorage = new Proxy({}, { get() { throw new Error("storage is blocked"); } });
+  if (blocked) globalThis.localStorage = globalThis.sessionStorage = new Proxy({}, { get() { throw new Error("storage is blocked"); } });
   const l = w.location; // its reload() can't be replaced, so the page gets one in front of it
   globalThis.location = new Proxy({}, { get: (_, k) => k === "reload" ? () => { reloads++; } : typeof l[k] === "function" ? l[k].bind(l) : l[k], set: (_, k, v) => { l[k] = v; return true; } });
-  globalThis.localStorage = blocked ? new Proxy({}, { get() { throw new Error("storage is blocked"); } }) : w.localStorage;
   globalThis.matchMedia = (q) => ({ matches: app === "standalone" && q.includes("display-mode: standalone"), addEventListener() {} });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: ua, platform: "", maxTouchPoints: touch, standalone: app === "ios" || undefined, language: "zh-TW", languages: ["zh-TW"] } });
   verify = []; sent = []; served = newest;
-  globalThis.__mock = { answer: { error: null }, createClient: () => ({ auth: {
+  answers = { verify: { error: null }, mail: {} };
+  const client = supabase({}, { auth: {
     onAuthStateChange: (cb) => cb("INITIAL_SESSION", null), initialize: async () => ({ error: null }), signOut: async () => {},
-    signInWithOtp: async (o) => { sent.push(o); return globalThis.__mock.mailAnswer ?? {}; }, verifyOtp: async (o) => { verify.push(o); return globalThis.__mock.answer; } } }) };
-  globalThis.fetch = async (url) => { if (url === "./") asks++; if (url === "./" && served === null) throw new TypeError("Failed to fetch"); return new Response(url === "./" ? served : ""); };
-  await import(path.join(tmp, "phone.js")); await import(path.join(tmp, "app.mjs"));
+    signInWithOtp: async (o) => { sent.push(o); return answers.mail; }, verifyOtp: async (o) => { verify.push(o); return answers.verify; } } });
+  globalThis.fetch = async (url) => { if (url === "./") asks++; if (url === "./" && served === null) throw new TypeError("Failed to fetch"); if (url.endsWith("/connector/botdle.py")) return new Response("", { status: 404 }); if (url !== "./") throw unforeseen(`this test has no answer for ${url}`); return new Response(served); };
+  await loadPage(client, { first: ["phone.js"] });
 }
 const buttons = () => [...d.querySelectorAll(".install")];
 const shown = () => { const n = buttons().filter((b) => !b.hidden).length; return n === 0 ? "no" : n === 2 ? "yes" : `only ${n}`; };
@@ -208,7 +194,7 @@ globalThis.setTimeout = realTimeout; Date.now = realNow;
 const send = async (email = "me@example.com") => { $("email").value = email; $("login-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-msg").textContent; };
 const enter = async (text) => { $("login-digits").value = text; $("login-code").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(5); return $("login-code-msg").textContent; };
 const step = () => ["login-form", "login-code", "login-link"].filter((id) => !$(id).hidden).join();
-const fault = (code, message) => { globalThis.__mock.answer = { error: Object.assign(new Error(message), { code }) }; };
+const fault = (code, message) => { answers.verify = { error: Object.assign(new Error(message), { code }) }; };
 const T = "0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 const LINK = `https://x.supabase.co/auth/v1/verify?token=${T}&type=magiclink&redirect_to=${encodeURIComponent(HOME)}`;
 const OURS = `${HOME}?mail=zh-Hant#token_hash=${T}`;
@@ -279,10 +265,10 @@ await enter("111111"); $("login-again").click(); await wait(5);
 check("which it is, to the same address, and the minute starts", sent.length === 1 && sent[0].email === "me@example.com" && $("login-again").disabled && step() === "login-code" && !$("login-code-msg").textContent);
 await open({ blocked: true }); await send();
 check("blocked storage: the code all the same", step() === "login-code");
-globalThis.__mock.mailAnswer = { error: Object.assign(new Error("For security purposes, you can only request this after 42 seconds."), { code: "over_email_send_rate_limit" }) };
+answers.mail = { error: Object.assign(new Error("For security purposes, you can only request this after 42 seconds."), { code: "over_email_send_rate_limit" }) };
 $("login-other").click(); const soon = await send();
 check("sent again too soon: says 60 seconds, and stays on the address", soon.includes("60 秒") && step() === "login-form", soon);
-globalThis.__mock.mailAnswer = null;
+answers.mail = {};
 await open({ ua: UA.android, app: "standalone" });
 check("on Android too: the app and Chrome share the sign-in", d.body.classList.contains("in-app") && !d.body.classList.contains("ios-app"));
 
@@ -306,5 +292,4 @@ check("back from the mail: its language mark is gone from the address, and nothi
 await open({ app: "standalone", newest: newer, at: OURS }); await wait(20);
 check("a new version does not take the link away", reloads === 0 && step() === "login-link", `${reloads}`);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

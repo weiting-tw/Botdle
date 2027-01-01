@@ -4,39 +4,25 @@
 // The page starts over then, which jsdom can't do. So each page here is a new
 // JSDOM with its own copy of the code, and location.reload() opens the next one,
 // with the storage of the tab and, as some browsers do, with the text that was typed.
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import path from "path";
+import { HUB_API, checks, newWindow, NO_WORK, opening, runPage, supabase, unforeseen } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const read = (f) => fs.readFileSync(dir + f, "utf8");
+const { check, done } = checks();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 
 const person = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
 const ALICE = person("alice"), BOB = person("bob");
 const more = []; // channels everyone has besides their own
+const spaceOf = (who) => ({ id: `ws-${who}`, name: `${who} space`, owner_id: `u-${who}` });
 const rowsOf = (who) => ({
-  channels: [{ id: `ch-${who}`, name: `${who}-plans`, hop_limit: 10 }, ...more],
-  workspace_members: [{ user_id: `u-${who}`, role: "owner", display_name: who }],
-  agents: [{ id: `a-${who}`, handle: `${who}bot`, display_name: `${who} bot` }],
-  channel_members: [{ id: "m", kind: "agent", agent_id: `a-${who}`, channel_id: `ch-${who}` }],
-  messages: [{ id: `msg-${who}`, channel_id: `ch-${who}`, sender_kind: "human", sender_user_id: `u-${who}`, type: "text", body: `from ${who}`, created_at: new Date().toISOString(), hop: 0, attachments: [] }],
+  workspaces: [], channels: [{ id: `ch-${who}`, name: `${who}-plans`, hop_limit: 10 }, ...more].map((c) => ({ ...c, workspace_id: `ws-${who}` })),
+  workspace_members: [{ workspace_id: `ws-${who}`, user_id: `u-${who}`, role: "owner", display_name: who }],
+  agents: [{ id: `a-${who}`, workspace_id: `ws-${who}`, handle: `${who}bot`, display_name: `${who} bot` }],
+  channel_members: [{ id: "m", workspace_id: `ws-${who}`, kind: "agent", user_id: null, agent_id: `a-${who}`, channel_id: `ch-${who}`, permission: "task" }],
+  messages: [{ id: `msg-${who}`, workspace_id: `ws-${who}`, channel_id: `ch-${who}`, sender_kind: "human", sender_user_id: `u-${who}`, type: "text", body: `from ${who}`, created_at: new Date().toISOString(), hop: 0, attachments: [] }],
+  connectors: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
 });
 
-// The files as they are, without import and export, each in its own function.
-const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
-const i18n = read("i18n.js").replace(/^import zhHant.*$/m, `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, `const en = ${words("en")};`).replace(/^export /gm, "");
-const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1];
-const faces = read("faces.js").replace(/^export /gm, ""), faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
-const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
-  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)")
-  .replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
-const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
-
+const SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py"; // what the page asks beside the hub
 let leaving = false; // the page is on its way out
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
 // One tab: its storage and the page in it now.
@@ -44,52 +30,41 @@ function tab({ session = null, stored = {}, typed = {}, query = "", local = {}, 
   const T = { pages: 0, sent: [], errors: [], hold: null, session, asked: 0, ...set };
   T.open = (address, local, tabOnly, values) => {
     T.pages++; leaving = false;
-    const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document;
-    for (const [k, v] of local) w.localStorage.setItem(k, v);
-    for (const [k, v] of tabOnly) w.sessionStorage.setItem(k, v);
+    const w = newWindow(address, { local, tab: tabOnly }), d = w.document;
     for (const [id, v] of values) if (d.getElementById(id)) d.getElementById(id).value = v;
-    w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
-    w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); } };
-    w.Element.prototype.scrollIntoView = () => {};
-    const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
-      reload() {
+    const reload = () => {
         T.stepAtReload = w.history.state; leaving = true;
         setTimeout(() => { // the browser keeps what is there when the page goes
           if (T.w !== w) return;
-          T.open(w.location.href, Object.entries(w.localStorage), Object.entries(w.sessionStorage), [...d.querySelectorAll("input:not([type=file]):not([type=checkbox]), textarea")].filter((n) => n.id).map((n) => [n.id, n.value]));
+          T.open(w.location.href, { ...w.localStorage }, { ...w.sessionStorage }, [...d.querySelectorAll("input:not([type=file]):not([type=checkbox]), textarea")].filter((n) => n.id).map((n) => [n.id, n.value]));
         }, 20);
-      } };
-    const from = (t) => {
-      const who = T.session?.access_token; let insert = null;
-      const q = { then: async (ok, no) => { if (insert) T.sent.push({ who, t, ...insert }); if (T.reads?.table === t) { T.reads.asked = true; const r = T.reads; await r.until; if (r.cut) return ok({ data: null, error: { message: "TypeError: Load failed" } }); } return Promise.resolve({ data: insert ? [] : rowsOf(who)[t] ?? [], error: null }).then(ok, no); } };
-      for (const m of ["select", "order", "limit", "gte", "is", "lte", "gt", "in", "eq"]) q[m] = () => q;
-      q.insert = (x) => { insert = x; return q; };
-      return q;
     };
-    let tell;
-    const createClient = (_url, _key, options) => {
-      T.options = options;
-      const channel = () => { const c = { on: () => c, subscribe: () => c }; return c; };
-      return { from, channel, removeChannel() {}, rpc: async () => ({ data: [], error: null }), storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-        auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => { T.atStart?.(); f("INITIAL_SESSION", T.session); }); }, getUser: async (token) => { if (token) { T.asked++; T.token = token; await T.thinks; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), ...signsOut(async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null }))) } };
-    };
+    const db = supabase(new Proxy({}, { get: (_, t) => rowsOf(T.session?.access_token)[t] }), {
+      read: async ({ table }) => { if (T.reads?.table !== table) return; const r = T.reads; r.asked = true; await r.until; if (r.cut) return { error: { message: "TypeError: Load failed" } }; },
+      write: ({ table, row }) => { T.sent.push({ who: T.session?.access_token, t: table, ...row }); return { data: [] }; },
+      rpc: (fn) => ({ ...opening(spaceOf(T.session?.access_token)), ...NO_WORK })[fn],
+      storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
+      auth: { initialize: async () => ({ error: null }), getUser: async (token) => { if (token) { T.asked++; T.token = token; await T.thinks; } if (T.gone) T.auth("SIGNED_OUT", null); return { data: { user: null }, error: T.gone || T.offline ? { name: "AuthError" } : null }; }, verifyOtp: async () => (T.badLink ? { error: { code: "otp_expired", message: "expired" } } : (T.auth("SIGNED_IN", BOB), { error: null })), ...signsOut(async () => (T.mark = w.localStorage.getItem("botdle.left"), T.failing ? { error: new Error("no network") } : (T.auth("SIGNED_OUT", null), { error: null }))) },
+    });
+    const createClient = (_url, _key, options) => { T.options = options; return db; };
     const fetch = async (address, { headers = {}, body } = {}) => {
       const who = headers.Authorization?.split(" ")[1], p = String(address);
       if (T.hold && p.includes(T.hold.path)) await T.hold.until;
-      if (T.refuses && /\/rest\/v1\/|^\/api\//.test(p)) return new Response(JSON.stringify(T.refuses), { status: 401 });
-      const answer = p.endsWith("/bootstrap") ? { workspace: { id: `ws-${who}`, name: `${who} space`, owner_id: `u-${who}` } }
+      if (T.refuses && (p.includes("/rest/v1/") || p.startsWith(HUB_API))) return new Response(JSON.stringify(T.refuses), { status: 401 });
+      const answer = p.endsWith("/bootstrap") ? { workspace: spaceOf(who) }
         : p.endsWith("/connect") ? { agent: { handle: "alicenew", display_name: "alice new" }, connect_code: "bdd_alice" }
         : p.endsWith("/lookup") ? { requested_name: `pair of ${JSON.parse(body).user_code}`, capabilities: [] }
-        : p.endsWith("/attachments") ? { path: "p", token: "t", attachment: { name: "alice.png", mime: "image/png", size: 3, path: "p" } } : {};
+        : p.endsWith("/attachments") ? { path: "p", token: "t", attachment: { name: "alice.png", mime: "image/png", size: 3, path: "p" } }
+        : p.endsWith("/owner/plan") ? { enforced: false } : p.endsWith("/owner/invites/mine") ? { enabled: false } : p === "/auth/v1/user" ? T.session?.user ?? {} : p === SRC ? {} : null;
+      if (!answer) throw unforeseen(`this test has no answer of the hub for ${p}`);
       return { ok: !T.hubFails, status: 400, json: async () => answer, text: async () => "" };
     };
-    const g = { document: d, window: w, location, history: w.history, localStorage: w.localStorage, sessionStorage: w.sessionStorage, Node: w.Node, navigator: { languages: ["en"], platform: "" },
-      URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:alice", revokeObjectURL() {} }), fetch, createClient, setInterval: () => 0,
-      console: { ...console, error: (...x) => { T.errors.push(x.map(String).join(" ")); if (T.w === w && !leaving) console.error(...x); } } };
-    Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; tell(event, s); } });
-    new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+    Object.assign(T, { w, d, $: (id) => d.getElementById(id), auth: (event, s) => { T.session = s; db.auth.tell(event, s); } });
+    runPage(w, createClient, { reload, fetch, URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:alice", revokeObjectURL() {} }),
+      console: { ...console, error: (...x) => { T.errors.push(x.map(String).join(" ")); if (T.w === w && !leaving) console.error(...x); } } });
+    setTimeout(() => { T.atStart?.(); db.auth.tell("INITIAL_SESSION", T.session); });
   };
-  T.open("http://localhost:3000/" + query, Object.entries({ "botdle.lang": "en", ...local }), Object.entries(stored), Object.entries(typed));
+  T.open("http://localhost:3000/" + query, { "botdle.lang": "en", ...local }, stored, Object.entries(typed));
   return T;
 }
 // The page was loaded again and shows the sign-in page. On a busy computer that takes a while.
@@ -324,5 +299,4 @@ for (const [who, session, last] of [["someone else", BOB, "u-alice"], ["nobody",
   more.length = 0;
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

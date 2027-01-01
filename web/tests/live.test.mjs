@@ -1,7 +1,7 @@
 // What the page does when bots join, connect, go quiet and leave, and when the
 // live connection drops: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node live.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const realNow = Date.now;
 let shift = 0; // seconds the clock was moved forward
@@ -27,7 +27,7 @@ const db = supabase(T, {
     if (broken) return { error: { message: "offline" } };
     if (slow) await wait(slow);
   },
-  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+  rpc: (fn, args) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: U }), ...NO_WORK, ...aboutChannel(T, U, args) }[fn],
 }), { channel } = db;
 // Realtime: every subscription the page makes, with its handlers.
 const subs = [];

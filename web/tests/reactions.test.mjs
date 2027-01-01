@@ -1,7 +1,7 @@
 // Emoji on messages: web/app.js with a mocked Supabase client that keeps the
 // rules of the message_reactions migration.
 //   cd web/tests && npm install jsdom@25 && node reactions.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 
@@ -28,7 +28,11 @@ const T = {
 const writes = [];
 let refuse = null, missing = false, slow = 0;
 const no = () => missing ? Object.assign(new Error("Could not find the table 'public.message_reactions' in the schema cache"), { code: "PGRST205" }) : refuse && Object.assign(new Error(refuse.message), { code: refuse.code });
+// The requests that the owner has not decided yet.
+const waiting = () => T.approvals.filter((a) => a.status === "pending").map((a) => T.messages.find((m) => m.id === a.request_message_id)).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+  .map((m) => ({ kind: "approval", message_id: m.id, channel_id: m.channel_id, created_at: m.created_at, at: m.created_at, body: m.body, files: [], bots: [{ agent_id: m.sender_agent_id }], thread_root_id: null }));
 const db = supabase(T, {
+  rpc: (fn) => ({ ...opening({ id: WS, name: "W", owner_id: owner }), ...NO_WORK, waiting_on_me: { data: waiting() } }[fn]),
   read: ({ table }) => table === "message_reactions" && no() ? { error: no() } : null,
   write: async ({ table, row, rows }) => {
     if (table !== "message_reactions") return;
@@ -40,7 +44,9 @@ const db = supabase(T, {
       T[table].push({ ...given(row.message_id, row.emoji, row.user_id, 0), channel_id: T.messages.find((m) => m.id === row.message_id).channel_id });
     } else { writes.push(["delete"]); T[table] = T[table].filter((r) => !(r.user_id === U && rows.includes(r))); }
   },
-});
+}), { channel } = db;
+const joined = []; // every live connection, also one that the page has left
+db.channel = (name) => { const c = channel(name); joined.push(c); return c; };
 let owner = U, hubRefuses = null, hubSlow = 0; // for approval requests
 const decisions = [];
 globalThis.fetch = hub({ id: WS, name: "W", get owner_id() { return owner; } }, async (at, body) => {
@@ -129,7 +135,7 @@ check("and again leaves theirs", chips("r1")[0] === "👍成員、@orca" && T.me
 // ---- live, and going wrong ----
 const rowQ = li("q1"), rowR = li("r1");
 T.message_reactions.push(given("q1", "🎉", "a2", 0));
-check("nothing subscribes to the new table", !db.channels.some((c) => c.heard.some(([f]) => f.table === "message_reactions")));
+check("nothing subscribes to the new table", joined.length && !joined.some((c) => c.heard.some(([f]) => f.table === "message_reactions")));
 db.tell("messages", { eventType: "UPDATE", new: { id: "q1" } }); await wait(400);
 check("one from elsewhere shows when its message changes", chips("q1").join() === "👀@orca,👌@orca,🎉@muse", chips("q1").join());
 check("only its row is drawn again, the others stay as they are", li("q1") !== rowQ && li("r1") === rowR);

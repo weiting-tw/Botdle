@@ -72,7 +72,6 @@ for (const sql of ["update private.invite_settings set trial_days = 7;", "alter 
 check("so many messages in an hour pause a bot", PLANS.botMessagesPerHour === db.settings.bot_messages_per_hour, db.settings.bot_messages_per_hour);
 check("bots that Free has no room for go on for some days after Pro", db.settings.downgrade_grace_days > 0, db.settings.downgrade_grace_days);
 check("nobody is held to fewer workspaces than the plans give", db.settings.max_owned >= Math.max(PLANS.free.workspaces, PLANS.pro.workspaces), db.settings.max_owned);
-check("the day of the 🔒 channels stays the one that was announced", PLANS.e2eBefore === "2026-12-27", PLANS.e2eBefore);
 for (const [what, sql] of [["price", "update private.plans set price_month = 6 where id = 'pro';"], ["introPrice", "update private.plans\n  set intro_price_month = 4, intro_months = 6\n  where id = 'pro';"], ["introMonths", "update private.plans set intro_months = 3 where id = 'pro';"], ["introUntil", "update private.plans set intro_until = '2027-06-01' where id = 'pro';"], ["workspaces", "update private.plans set workspaces_owned = 2 where id = 'free';"], ["bots", "update private.plans set connection_units = 5 where id = 'free';"], ["everyMinutes", "update private.plans set polling_min_seconds = 120 where id = 'pro';"], ["messages", "update private.plans set bot_messages_per_month = 1;"], ["tasks", "do $$ begin\n  update private.plans set tasks_at_once = 9 where id = 'pro';\nend; $$;"]]) {
   const said = differ(PLANS, plansOf([...files, sql]));
   check(`another ${what} in a later migration is found`, said.length && said.every((s) => s.includes(`.${what}:`)), said.join());
@@ -118,12 +117,15 @@ for (const lang of Object.keys(LOCALES)) {
   says("every file it names is there", !lost.length, lost.join(" "));
   const foot = [...page(front(lang)).querySelectorAll(".ab-foot a[lang]")].map((a) => `${a.lang} ${a.href} ${a.textContent}`).join("|"), wanted = (l) => `${l} ${at(l)} ${LOCALES[l].text["pricing.title"]}`;
   says("the page about Botdle links to it", lang === "en" ? foot.split("|").sort().join("|") === [wanted("en"), wanted("zh-Hant")].join("|") : foot === wanted(lang), foot);
+  const top = [...page(front(lang)).querySelectorAll(".ab-top a[lang]")].map((a) => `${a.lang} ${a.href} ${a.textContent}`).sort().join("|");
+  says("and at its top, before the sign-in", top === (lang === "en" ? [wanted("en"), wanted("zh-Hant")].join("|") : wanted(lang)) && page(front(lang)).querySelector(".ab-more").nextElementSibling.matches(".ab-signin"), top);
   for (const x of d.querySelectorAll(".gu-lang, script")) x.remove();
   const words = d.body.textContent;
   says("that nobody can try Pro yet", words.includes(lang === "en" ? "Trials start together with the limits on numbers, and aren't open yet." : "和數量限制同時開始，現在還不能試用。") && cards[1].textContent.includes(lang === "en" ? "Not open yet: 14-day trial" : "還沒開放：試用 14 天"));
   says("that Pro can't be bought yet, first of all", d.querySelector(".pr-now b")?.textContent.includes(lang === "en" ? "Pro can't be bought yet" : "還買不到 Pro"));
   says("the button for the trial as the app calls it, and that nothing is charged after it", words.includes(T["plan.trial"]) && words.includes(lang === "en" ? "you are not charged" : "不會扣款"));
-  says("the day of the 🔒 channels, and how many messages an hour", words.split(lang === "en" ? "before December 27, 2026" : "2026年12月27日之前").length === 3 && /\b60\b/.test(words));
+  says("how many messages an hour", /\b60\b/.test(words));
+  says("no day of signing up, also not for search engines", !/2026|December 27|12 ?月 ?27 ?日|signed up before|之前註冊|\{date\}/.test(text(www, fileOf(at(lang)))));
   says("nothing is left to fill in, or in the other language", !/\*\*|[{}]|undefined|null|NaN/.test(words) && (lang === "zh-Hant" || !CJK.test(words)));
   says("it says that ordinary channels are not end-to-end encrypted", words.includes(lang === "en" ? "Ordinary channels are not end-to-end encrypted." : "一般頻道不是端對端加密。"));
 }

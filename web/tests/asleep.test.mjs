@@ -2,7 +2,7 @@
 // the list, the channel's title and the bot's sheet: web/app.js and style.css.
 //   cd web/tests && npm install jsdom@25 && node asleep.test.mjs
 import fs from "fs";
-import { checks, hub, loadPage, openWindow, part, supabase, wait as waitFor, WEB } from "./page.mjs";
+import { aboutChannel, checks, hub, loadPage, opening, openWindow, part, supabase, wait as waitFor, WEB } from "./page.mjs";
 const w = openWindow(), d = w.document, { check, done } = checks();
 const wait = (ms = 200) => waitFor(ms);
 const U = "u1", WS = "ws1", CH = "ch1", now = new Date().toISOString(), old = new Date(Date.now() - 86400000).toISOString();
@@ -16,7 +16,7 @@ const T = {
   messages: [{ id: "m1", workspace_id: WS, channel_id: CH, sender_kind: "agent", sender_agent_id: "gone", type: "text", body: "hi", created_at: now, hop: 1, attachments: [], meta: {} }],
   workspaces: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
 };
-const db = supabase(T);
+const db = supabase(T, { rpc: (fn, args) => ({ ...opening({ id: WS, name: "W", owner_id: U }), ...aboutChannel(T, U, args) }[fn]) });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
 const realError = console.error; console.error = () => {};
 const app = await loadPage(db, { exports: ["renderAll"] });

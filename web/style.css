@@ -368,6 +368,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
    In the settings and at the foot of the policy pages the one to the licenses (scripts/licenses.mjs) is a line of its own below them, or alone. */
 .policies { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; font-size: 14px; color: var(--muted); }
 .policies a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: inherit; text-underline-offset: 3px; }
+/* Where the page is in the language picked, it has the links to the short policies (scripts/short-policies.mjs) in every language and shows those of one. */
+html[lang="en"] .policies[lang="zh-Hant"], html[lang="zh-Hant"] .policies[lang="en"] { display: none; }
 #set-help .policies { margin-top: 12px; }
 .ab-end .policies { width: min(1120px, 100% - 40px); margin: 8px auto 0; color: var(--on-ink-2); }
 :is(#set-help, .ab-end) .policies + .policies { margin-top: 0; }

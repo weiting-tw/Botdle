@@ -2,7 +2,7 @@
 // about it, and deleting it. web/app.js with a mocked Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node bot-sheet.test.mjs
 import fs from "fs";
-import { checks, hub, loadPage, openWindow, part, supabase, wait, WEB } from "./page.mjs";
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase, wait, WEB } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 
@@ -22,7 +22,7 @@ const T = {
   messages: [human("h1", ME, 900), human("h2", BOSS, 800), human("h3", ANN, 700), human("h4", LEFT, 600), said("b1", { sender_kind: "agent", sender_agent_id: "a2" }, 500)],
 };
 const hubCalls = []; let hubError = null;
-const db = supabase(T, { rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null });
+const db = supabase(T, { rpc: (fn, args) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: BOSS, role: "admin" }, ME), ...NO_WORK, ...aboutChannel(T, BOSS, args) }[fn] });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (p, body) => {
   if (!body || p === "/owner/bootstrap") return;
   if (p !== "/owner/plan") hubCalls.push([p, body]); // the page asks for the plan by itself

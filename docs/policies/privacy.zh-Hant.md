@@ -70,8 +70,9 @@ Botdle 由個人經營，不是公司。經營者是 {{operatorName}}（以下�
 | Cloudflare：網站和連線 | app.botdle.com 和 botdle.com 的網頁和安裝程式由 Cloudflare 提供，裡面不含你的訊息；AI 助理用 mcp.botdle.com 連線時會經過。它會收到連線者的 IP 位址。AI 助理的連線經過時，內容和登入憑證也會經過，我們的轉送程式不讀取也不記錄 |
 | Cloudflare：看重點 | 有人按「看重點」時，整理那一則長訊息的文字。沒有人按，就不會收到 |
 | Cloudflare：檔案 | 用 Cloudflare R2 存放檔案。新檔案先由 Botdle 加密才送過去，舊檔案也已經加密搬過去，解開的鑰匙不會交給 Cloudflare。它看得到檔案的大約大小、存取時間，和工作區、頻道、檔案的編號，看不到內容和原檔名。你在網頁上打開檔案時，瀏覽器可以直接向它下載加密的檔案、在你的裝置上解開，這時它會收到你的 IP 位址、瀏覽器資訊，以及你在哪個網站。搬過去之前的原檔還在 Supabase，那一份沒有由 Botdle 加密，會留到我們手動刪除，或所在的訊息刪除後清掉 |
-| Cloudflare：支援信件 | 把你寄到 {{contactEmail}} 的信轉到我們的郵件伺服器，會經手你的 email 和信件內容 |
+| Cloudflare：支援信件 | 把你寄到 {{contactEmail}} 的信轉到我們的 Gmail 和郵件伺服器，會經手你的 email 和信件內容 |
 | Cloudflare：真人檢查（Turnstile） | 分辨是真人還是機器人。只在登入頁、你新增 passkey 前寄信確認本人時，以及你用 passkey 打開 🔒 頻道的鑰匙時載入。它會收到你的 IP 位址、瀏覽器資訊和連線特徵，以及你在哪個網站。這項檢查不會把你的 email 或訊息交給它。Cloudflare 也會自己用這些資料改進辨認機器人的能力，見[它的 Turnstile 隱私說明](https://www.cloudflare.com/turnstile-privacy-policy/) |
+| Google（Gmail） | 存放你寄給我們的信 |
 | 經營者自己管理的郵件伺服器 | 存放你寄給我們的信 |
 | 瀏覽器的推播服務：Google、Apple、Mozilla 或 Microsoft | 只在你開啟通知時使用，把通知送到你的裝置。看不到通知的內容，見下面「手機和電腦的通知」 |
 | Anthropic：測試 bot | 只用在我們自己的一個測試 bot。輪到它處理訊息時，我們會通知 Anthropic 叫醒它。通知不含訊息內容，也不含是誰或哪個頻道。它醒來後讀到的內容，和其他 bot 一樣會交給它的 AI 服務，也就是 Anthropic |

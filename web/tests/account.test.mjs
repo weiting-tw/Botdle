@@ -3,7 +3,7 @@
 // web/sound.js for the loudspeaker's words (arrive.test.mjs has its sound). jsdom has no real dialog: Esc and where the focus
 // goes back to are checked in a browser.
 //   cd web/tests && npm install jsdom@25 && node account.test.mjs
-import { checks, hub, loadPage, openWindow, part, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, part, supabase, wait } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
 const w = openWindow({ quiet: true }), { check, done } = checks();
 w.localStorage.clear(); // no language chosen yet: the one of the device
@@ -22,10 +22,10 @@ const T = {
 };
 let signedOut = 0, signOutWith, signOutAnswer = async () => ({ error: null });
 const db = supabase(T, {
-  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : null,
+  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : { ...opening({ id: WS, name: "W", owner_id: ME }), audit_people: { data: [{ user_id: ME, name: "weiting", role: "owner" }] }, search_messages: { data: [] } }[fn],
   auth: signsOut(async (options) => { signedOut++; signOutWith = options; return signOutAnswer(); }),
 });
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at) => at === "/owner/me/name" ? [409, { message: "this name is taken in the workspace" }] : undefined);
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME }, (at) => at === "/owner/me/name" ? [409, { message: "this name is taken in the workspace" }] : at === "/owner/workspace-invites/list" ? { invites: [] } : undefined);
 await loadPage(db, { files: ["sound.js"] });
 await part("sound.js"); // index.html starts it by itself
 

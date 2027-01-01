@@ -3,24 +3,14 @@
 // of it is gone once the channel goes on. For who runs the workspace and for a member.
 // web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node paused-channel.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-paused-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { aboutChannel, beside, checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase, wait as waitFor, WEB } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
+const wait = (ms = 60) => waitFor(ms);
 // As in a browser, a dialog tells when it closes.
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event("close")); };
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
-const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9", PAL = "u2", iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const chan = (id, name, more = {}) => ({ id, name, workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null, created_by: BOSS, archived_at: null, archived_by: null, is_default: false, ...more });
@@ -29,64 +19,44 @@ const start = () => ({
   // The default channel has another name now, so "general" is not what makes it one.
   channels: [chan("c-dev", "dev", { paused_at: iso(300) }), chan("c-home", "lobby", { is_default: true }), chan("c-mine", "mine", { created_by: ME }), chan("c-trip", "trip")],
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS, created_by: ME }, { id: "a2", handle: "finch", display_name: "Finch", workspace_id: WS, created_by: ME }],
-  connectors: [{ id: "k1", agent_id: "a1", status: "connected", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(9000), last_heartbeat_at: iso(), last_poll_at: iso() }],
+  connectors: [{ id: "k1", agent_id: "a1", workspace_id: WS, status: "connected", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(9000), last_heartbeat_at: iso(), last_poll_at: iso() }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member", display_name: "小安" }, { workspace_id: WS, user_id: PAL, role: "admin", display_name: "阿哲" }],
   channel_members: ["c-dev", "c-home", "c-trip"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c, permission: "post" }))
     .concat({ id: "m-me", workspace_id: WS, kind: "human", user_id: ME, channel_id: "c-mine", permission: "admin" }, { id: "m-boss", workspace_id: WS, kind: "human", user_id: BOSS, channel_id: "c-dev", permission: "admin" }),
-  channel_briefs: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [{ channel_id: "c-trip", message_id: "t1", emoji: "👍", user_id: PAL, agent_id: null }], audit_log: [], bot_permission_blocks: [],
+  workspaces: [], channel_briefs: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [{ channel_id: "c-trip", message_id: "t1", emoji: "👍", user_id: PAL, agent_id: null, created_at: iso(500) }], audit_log: [], bot_permission_blocks: [],
   approvals: [{ id: "ap1", request_message_id: "t2", action_summary: "訂車票", payload: {}, status: "pending", approver_ids: [ME], expires_at: null }],
   messages: [said("d1", "c-dev"), said("h1", "c-home"), said("t1", "c-trip"), said("t2", "c-trip", { type: "approval_request" })],
 });
-let T = start(), search = [], taken = null, unsent = null; // the errors of the next new channel and message
-const writes = [];
-function from(t) {
-  const eq = []; let change = null;
-  const q = { then: async (ok, no) => {
-    const rows = (T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    if (change) { writes.push([t, change]); for (const r of rows) Object.assign(r, change); }
-    return Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "gte", "is", "gt", "lte", "lt", "in", "order", "limit", "or", "not"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  q.update = (c) => { change = c; return q; };
-  q.insert = (row) => { const r = { then: (ok, no) => { writes.push([t, "insert", row]); return Promise.resolve({ data: null, error: t === "channels" ? taken : t === "messages" ? unsent : null }).then(ok, no); }, select: () => r }; return r; };
-  q.delete = () => { writes.push([t, "delete"]); return q; };
-  return q;
-}
-let listening, authCb; const heard = {}, calls = [];
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => ({ data: fn === "search_messages" ? search : fn === "channel_usage" ? { bot_messages_today: 1 } : [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; if (f.table === "messages") listening = f.filter; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-}) };
-globalThis.fetch = async (url, o) => {
-  const p = String(url).replace("/api", ""), body = o?.body ? JSON.parse(o.body) : null, yes = (x) => ({ ok: true, json: async () => x });
-  if (p === "/owner/bootstrap") return yes({ workspace: { id: WS, name: "W", owner_id: BOSS } });
+const T = start();
+const writes = [], calls = [];
+const db = supabase(T, {
+  write: ({ table, op, row, rows }) => {
+    writes.push(op === "update" ? [table, row] : [table, op, row]);
+    if (op === "insert") return;
+    if (op === "update") for (const r of rows) Object.assign(r, row);
+    return { data: structuredClone(rows) };
+  },
+  rpc: (fn, args) => ({ ...opening({ id: WS, name: "W", owner_id: BOSS, role: T.workspace_members[0].role }, ME), ...NO_WORK, ...aboutChannel(T, BOSS, args), channel_usage: { data: { bot_messages_today: 1 } }, audit_people: { data: T.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name, role: m.role })) } }[fn]),
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (p, body) => {
+  if (p === "/owner/bootstrap") return;
   calls.push([p, body]);
-  if (p === "/owner/pair/lookup") return yes({ requested_name: "Robin", requested_mode: "polling", capabilities: [], expires_at: iso(-300) });
-  if (p === "/owner/connect") return yes({ connect_code: "bdd_x", agent: { id: "new", handle: body.handle, display_name: body.display_name }, expires_at: iso(-1800) });
-  if (p === "/owner/workspace-invites/list") return yes({ invites: [] });
-  return { ok: false, status: 404, json: async () => ({}) };
-};
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})("));
-localStorage.setItem("botdle.lang", "zh-Hant");
-await import(path.join(tmp, "app.mjs"));
-const { setLang } = await import(path.join(tmp, "i18n.js"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+  if (p === "/owner/pair/lookup") return { requested_name: "Robin", requested_mode: "polling", capabilities: [], expires_at: iso(-300) };
+  if (p === "/owner/connect") return { connect_code: "bdd_x", agent: { id: "new", handle: body.handle, display_name: body.display_name }, expires_at: iso(-1800) };
+  if (p === "/owner/workspace-invites/list") return { invites: [] };
+});
+await loadPage(db);
+const { setLang } = await part("i18n.js");
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait(400);
 
-const d = w.document, $ = (id) => d.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info) ?? ""}`}`); };
-const reread = async () => { heard.channels({}); await wait(300); }; // the live connection says that something changed
+const d = w.document, $ = (id) => d.getElementById(id);
+const reread = async () => { db.tell("channels"); await wait(300); }; // the live connection says that something changed
 const li = (id) => [...$("channels").children].find((x) => x.dataset.id === id);
 const go = async (id) => { li(id).firstChild.click(); await wait(); };
 const again = async (role, open, change = () => {}) => {
   for (const x of d.querySelectorAll("dialog[open]")) x.close();
-  T = start(); T.workspace_members[0].role = role; change(T); say("");
+  Object.assign(T, start()); T.workspace_members[0].role = role; change(T); say("");
   await reread(); await go(open); calls.length = writes.length = 0;
 };
 function say(text) { $("body").value = text; $("body").dispatchEvent(new Event("input", { bubbles: true })); }
@@ -197,8 +167,8 @@ await again("member", "c-dev"); $("channel-gear").click(); await wait(150);
 check("a member who doesn't manage it is offered no bot, as before", !adds().length);
 
 // ---- a 🔒 channel: its bots come by comparing keys ----
-fs.writeFileSync(path.join(tmp, "e2e.mjs"), fs.readFileSync(dir + "secret-rooms.js", "utf8").replace(/^import .*e2e.*$/gm, "").replace(/^/, "const refOf = (m) => m.id, MAY_COMPARE = [], numberOf = null;\n"));
-const { roomPages } = await import(path.join(tmp, "e2e.mjs"));
+fs.writeFileSync(beside("e2e.mjs"), fs.readFileSync(WEB + "secret-rooms.js", "utf8").replace(/^import .*e2e.*$/gm, "").replace(/^/, "const refOf = (m) => m.id, MAY_COMPARE = [], numberOf = null;\n"));
+const { roomPages } = await part("e2e.mjs");
 const keys = { e2e_identities: [{ user_id: PAL, enc: "e", sig: "s" }], e2e_bot_keys: [{ agent_id: "a2", device: "d", enc: "e", sig: "s" }] };
 let inRoom = [];
 const candidates = async (paused) => { const r = await roomPages.candidates.call({ sb: { rpc: async () => ({ data: [PAL] }), from: (tb) => { const q = { select: () => q, eq: () => q, is: async () => ({ data: keys[tb] }) }; return q; } }, rooms: { roster: () => inRoom }, notInLocked: () => null,
@@ -217,5 +187,4 @@ check("another computer of a bot that is in already can come in", (await candida
 $("channel-sheet").close(); setLang("en"); await wait(50); say("@orca hi");
 check("in English", li("c-dev").textContent.includes("Paused") && says("paused-note").startsWith("This channel is paused. Bots get no messages") && says("all-note").startsWith("@orca won't get this message"), [li("c-dev").textContent, says("paused-note"), says("all-note")]);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

@@ -48,6 +48,7 @@ Cloudflare 自己也建議新的靜態網站[用 Workers，不用 Pages](https:/
 | `web/app.js` 的 `SITE`（安裝和更新指令、給 agent 的那段話） | 舊網址 | 發佈到新網址時自動換成 `https://botdle.com/`，原始碼不用改 |
 | `web/about/` 的 `og:url`、`og:image`、登入按鈕 | 舊網址、相對路徑 | 自動換。舊的介紹頁轉到 `botdle.com`，分享預覽還在 |
 | 政策和支援頁（`/privacy/`、`/terms/`、`/acceptable-use/`、`/support/`） | `docs/policies/` 填完才有。舊網址、相對路徑 | 自動換，和介紹頁一起放 `botdle.com`。`app.botdle.com` 和舊站的同名網址會轉過去 |
+| 短版的隱私權政策和服務條款（`/privacy/`、`/terms/` 和 `/zh-Hant/` 下的兩頁） | 沒有 | 只在 `botdle.com`，`docs/policies/values.json` 的 `short` 填完、完整版還沒好時才有。`app.botdle.com` 的連結直接指過去，所以先發佈 `botdle.com` |
 | 第三方授權頁（`/licenses/`）和軟體元件清單（`/licenses/sbom.json`） | 發佈時產生，不用等政策。舊網址、相對路徑 | 和政策頁一樣。`app.botdle.com` 的兩個網址各自轉到 `botdle.com` 的同一個；舊站的頁面會轉過去，清單檔留著 |
 | `web/llms.txt`、`web/install.sh` | 舊網址 | 新站的自動換。**舊站的原封不動** |
 | `web/index.html`、同意頁的 CSP | `'self'` 加 Supabase | 不用改，沒有寫到網址 |
@@ -392,7 +393,7 @@ OpenAI 會讀 `https://mcp.botdle.com/.well-known/openai-apps-challenge`，確�
 
 - `botdle.com/` 是英文，打開後照讀者選的語言或裝置的語言顯示；`botdle.com/zh-Hant/` 固定是中文。文字都直接寫在 HTML 裡，來源只有 `web/locales/`。少了任何一句，發佈會停下來，線上不變。
 - `botdle.com/guides/<名稱>/` 和 `botdle.com/zh-Hant/guides/<名稱>/` 是使用指南，由 `scripts/guides.mjs` 從 `docs/guides/` 產生，介紹頁最下面有連結。
-- `botdle.com/pricing/` 和 `botdle.com/zh-Hant/pricing/` 是價格頁，由 `scripts/pricing.mjs` 產生，數字在 `scripts/pricing/plans.json`，介紹頁最下面有連結。
+- `botdle.com/pricing/` 和 `botdle.com/zh-Hant/pricing/` 是價格頁，由 `scripts/pricing.mjs` 產生，數字在 `scripts/pricing/plans.json`，介紹頁最上面和最下面都有連結。
 - `botdle.com` 有 `robots.txt` 和 `sitemap.xml`。還沒上線的政策頁不會列進去，上線後自動加入。
 - `app.botdle.com` 每個回應都帶 `X-Robots-Tag: noindex`，不出現在搜尋結果。**不要用 `robots.txt` 擋 `app.botdle.com`**，也不要在 Cloudflare 開會擋它的設定：擋了，搜尋引擎就讀不到 noindex。
 - 舊網址的主頁告訴搜尋引擎，正式的頁面是 `botdle.com`。人還是一樣轉到 `app.botdle.com`。

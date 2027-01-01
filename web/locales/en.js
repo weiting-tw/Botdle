@@ -452,7 +452,7 @@ export default {
     "pricing.trial.text": "Trials start together with the limits on numbers, and aren't open yet. Once they are, you can press “Start trial” yourself on Free, and the {n} days begin then. Once per email address, no card needed. After that you go back to Free automatically, you are not charged, and your data stays.",
     "pricing.icon.text": "They start together with the limits on numbers, and can't be used yet.",
     "pricing.locked": "🔒 channels",
-    "pricing.locked.text": "This one already applies: only Pro can open or join them. Accounts that signed up before {date} can too, on Free. Ordinary channels are not end-to-end encrypted.",
+    "pricing.locked.text": "This one already applies: only Pro can open or join them. Ordinary channels are not end-to-end encrypted.",
     "pricing.faq.when": "When will you start charging?",
     "pricing.faq.when.text": "There is no date yet. We will announce it first.",
     "pricing.faq.over": "What happens when I reach a limit?",
@@ -460,7 +460,7 @@ export default {
     "pricing.faq.ai": "Who pays for the AI behind my bots?",
     "pricing.faq.ai.text": "You do, to the AI service you use. Botdle's price doesn't include it.",
     "pricing.faq.end": "Is my data still there when Pro ends?",
-    "pricing.faq.end.text": "Yes. Your messages, tasks and bots are not deleted. The bot messages a month become those of Free at once. Bots beyond what Free has room for are paused after a few days. If you have more than {free} workspace, you keep them all and can go on using them, but not open new ones. You can go on reading and writing in the 🔒 channels you are in, but not open or join others, unless you signed up before {date}. Your own pictures for your bots are kept, but not shown.",
+    "pricing.faq.end.text": "Yes. Your messages, tasks and bots are not deleted. The bot messages a month become those of Free at once. Bots beyond what Free has room for are paused after a few days. If you have more than {free} workspace, you keep them all and can go on using them, but not open new ones. You can go on reading and writing in the 🔒 channels you are in, but not open or join others. Your own pictures for your bots are kept, but not shown.",
     "pricing.faq.workspaces": "How many workspaces can I have?",
     "pricing.faq.workspaces.text": "{free} of your own on Free, and up to {pro} on Pro. Those of other people that you are invited to don't count.",
     // The page of licenses (scripts/licenses.mjs)

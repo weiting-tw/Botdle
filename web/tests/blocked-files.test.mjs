@@ -4,7 +4,7 @@
 //   cd web/tests && npm install jsdom@25 && node blocked-files.test.mjs
 import fs from "fs";
 import path from "path";
-import { checks, hub, loadPage, openWindow, part, supabase, WEB, wait as waitFor } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, part, supabase, wait as waitFor, WEB } from "./page.mjs";
 const { check, done } = checks();
 const wait = (ms = 60) => waitFor(ms);
 
@@ -34,7 +34,7 @@ const T = {
   messages: [{ id: "m1", workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "text", body: "from before", created_at: at, hop: 0, meta: {}, attachments: [old, oldText] }],
   workspaces: [], agents: [], connectors: [], channel_members: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
 };
-const db = supabase(T, { storage: { from: () => ({}) } });
+const db = supabase(T, { rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn], storage: { from: () => ({}) } });
 const asked = [];
 const SIGNED = "https://x.supabase.co/storage/v1/object/sign/attachments/";
 const answer = hub({ id: WS, name: "W", owner_id: U }, (at) => at.endsWith("/urls") ? { urls: { [old.path]: `${SIGNED}old?token=t`, [oldText.path]: `${SIGNED}bat?token=t` }, expires_in: 3600 } : null);

@@ -2,7 +2,7 @@
 // that shows its first rows, and the notice of a paused one. web/app.js with a
 // mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node channel-members.test.mjs
-import { checks, hub, loadPage, openWindow, part, supabase, wait as waitFor } from "./page.mjs";
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase, wait as waitFor } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const wait = (ms = 60) => waitFor(ms);
 let phone = false;
@@ -35,9 +35,9 @@ const db = supabase(T, {
     if (op === "update") for (const r of rows) Object.assign(r, row);
     return { data: structuredClone(rows) };
   },
-  rpc: (fn) => fn === "channel_usage" ? { data: { bot_messages_today: 1 } } : null,
+  rpc: (fn, args) => ({ ...opening({ id: WS, name: "W", owner_id: BOSS, role: T.workspace_members[0].role }, ME), ...NO_WORK, ...aboutChannel(T, BOSS, args), channel_usage: { data: { bot_messages_today: 1 } }, audit_people: { data: T.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name, role: m.role })) } }[fn]),
 });
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (at) => at === "/owner/workspace-invites/list" ? { invites: [] } : undefined);
 await loadPage(db);
 const { setLang } = await part("i18n.js");
 db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });

@@ -2,7 +2,7 @@
 // and the text that must not become one. web/app.js with a mocked Supabase
 // client. How it looks is not checked here: jsdom has no layout.
 //   cd web/tests && npm install jsdom@25 && node tables.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const WS = "ws1", U = "u1";
 
@@ -48,8 +48,8 @@ const T = {
     { id: "mine", workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, type: "text", body: "@scout 好", reply_to_id: "md", hop: 0, attachments: [], meta: {}, created_at: new Date().toISOString() }],
   message_state_log: [], delivery_events: [], task_assignments: [], approvals: [], workspaces: [], message_reactions: [], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
 };
-const db = supabase(T);
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+const db = supabase(T, { rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn] });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at === "/owner/summary" ? { enabled: false } : undefined);
 await loadPage(db);
 // CPU time, not the clock: on a busy computer that also counts the time others had. And not so many ms, but so many times
 // what this computer needs for a known piece of the same work, 40,000 rows of a table, just before and just after.

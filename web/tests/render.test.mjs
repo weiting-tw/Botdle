@@ -1,111 +1,86 @@
 // Render test for web/app.js with a mocked Supabase client and hub API.
 //   cd web/tests && npm install jsdom@25 && node render.test.mjs
-import { JSDOM } from "jsdom";
 import crypto from "crypto";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-web-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const dom = new JSDOM(html, { url: "http://localhost:3000/?pair=BCDF-GHJK", pretendToBeVisual: true });
-const w = dom.window;
-for (const k of ["window", "document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = k === "window" ? w : w[k];
+import { WEB, aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase } from "./page.mjs";
+const w = openWindow({ url: "http://localhost:3000/?pair=BCDF-GHJK" }), { check, done } = checks();
 w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
 const now = Date.now(), iso = (s) => new Date(now - s * 1000).toISOString();
 const U = "u1", WS = "ws1", CH = "ch1", A = "a1", C1 = "c1", C2 = "c2";
+const HERE = { workspace_id: WS, channel_id: CH };
 const tables = {
   channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: [{ id: A, handle: "echo", display_name: "Echo Bot", workspace_id: WS }, { id: "a2", handle: "echo2", display_name: "Echo Bot（內建）", workspace_id: WS }, { id: "a3", handle: "muse", display_name: "Muse", workspace_id: WS, human_only: true }, { id: "a4", handle: "orca", display_name: "Orca", workspace_id: WS },
     { id: "a5", handle: "never-on", display_name: "Never On", workspace_id: WS },
     { id: "a6", handle: "deleted-0123456789ab", deleted_handle: "old-bot", display_name: "Old Bot", workspace_id: WS, archived_at: iso(3000), deleted_at: iso(3000) }],
   connectors: [
-    { id: C1, agent_id: A, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false, version: "botdle-py/0.9.1" },
-    { id: C2, agent_id: A, mode: "polling", status: "revoked", last_poll_at: iso(900) },
-    { id: "c3", agent_id: "a2", mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"], version: "botdle-py/0.1.0" },
-    { id: "c4", agent_id: "a3", mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"], version: "botdle-py/0.1.0" },
-    { id: "c5", agent_id: "a4", mode: "polling", status: "connected", capabilities: [], version: "botdle-py/0.10.0" }],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: A, channel_id: CH }],
+    { id: C1, agent_id: A, workspace_id: WS, mode: "polling", status: "connected", last_poll_at: iso(5), observed_poll_interval_seconds: 25, can_wake_session: false, version: "botdle-py/0.9.1" },
+    { id: C2, agent_id: A, workspace_id: WS, mode: "polling", status: "revoked", last_poll_at: iso(900) },
+    { id: "c3", agent_id: "a2", workspace_id: WS, mode: "polling", status: "connected", last_heartbeat_at: iso(10), capabilities: ["echo", "hosted"], version: "botdle-py/0.1.0" },
+    { id: "c4", agent_id: "a3", workspace_id: WS, mode: "polling", status: "connected", last_poll_at: iso(40), capabilities: ["mcp"], version: "botdle-py/0.1.0" },
+    { id: "c5", agent_id: "a4", workspace_id: WS, mode: "polling", status: "connected", capabilities: [], version: "botdle-py/0.10.0" }],
+  channel_members: [{ id: "m1", ...HERE, kind: "agent", user_id: null, agent_id: A, permission: "task" }],
   messages: [
-    { id: "msg1", sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
-    { id: "msg2", sender_kind: "agent", sender_agent_id: A, body: "echo: hi", created_at: iso(55), hop: 1 },
-    { id: "msg3", sender_kind: "human", sender_user_id: U, body: "@echo still there?", created_at: iso(30), hop: 0 },
-    { id: "msg4", sender_kind: "human", sender_user_id: U, body: "@echo revoked", created_at: iso(20), hop: 0 },
-    { id: "msg5", sender_kind: "agent", sender_agent_id: "a6", body: "from a bot that is gone now", created_at: iso(10), hop: 0 }],
+    { id: "msg1", ...HERE, sender_kind: "human", sender_user_id: U, body: "@echo hi", created_at: iso(60), hop: 0 },
+    { id: "msg2", ...HERE, sender_kind: "agent", sender_agent_id: A, body: "echo: hi", created_at: iso(55), hop: 1 },
+    { id: "msg3", ...HERE, sender_kind: "human", sender_user_id: U, body: "@echo still there?", created_at: iso(30), hop: 0 },
+    { id: "msg4", ...HERE, sender_kind: "human", sender_user_id: U, body: "@echo revoked", created_at: iso(20), hop: 0 },
+    { id: "msg5", ...HERE, sender_kind: "agent", sender_agent_id: "a6", body: "from a bot that is gone now", created_at: iso(10), hop: 0 }],
   message_state_log: [
-    { id: 1, message_id: "msg1", state: "published", at: iso(60) },
-    { id: 2, message_id: "msg1", connector_id: C1, state: "dispatched", at: iso(60), detail: { agent_id: A } },
-    { id: 3, message_id: "msg1", connector_id: C1, state: "delivered", at: iso(58) },
-    { id: 4, message_id: "msg1", connector_id: C1, state: "accepted", at: iso(58) },
-    { id: 5, message_id: "msg1", connector_id: C1, state: "processing", at: iso(57) },
-    { id: 6, message_id: "msg1", connector_id: C1, state: "replied", at: iso(55) },
-    { id: 7, message_id: "msg2", state: "published", at: iso(55) },
-    { id: 8, message_id: "msg3", state: "published", at: iso(30) },
-    { id: 9, message_id: "msg3", connector_id: C1, state: "dispatched", at: iso(30), detail: { agent_id: A } },
-    { id: 10, message_id: "msg4", state: "published", at: iso(20) },
-    { id: 11, message_id: "msg4", connector_id: C2, state: "dispatched", at: iso(20) },
-    { id: 12, message_id: "msg4", connector_id: C2, state: "failed", reason_code: "revoked", at: iso(19) }],
-  delivery_events: [{ id: 9, message_id: "msg3", connector_id: C1, state: "dispatched" }],
+    { id: 1, ...HERE, message_id: "msg1", state: "published", at: iso(60) },
+    { id: 2, ...HERE, message_id: "msg1", connector_id: C1, state: "dispatched", at: iso(60), detail: { agent_id: A } },
+    { id: 3, ...HERE, message_id: "msg1", connector_id: C1, state: "delivered", at: iso(58) },
+    { id: 4, ...HERE, message_id: "msg1", connector_id: C1, state: "accepted", at: iso(58) },
+    { id: 5, ...HERE, message_id: "msg1", connector_id: C1, state: "processing", at: iso(57) },
+    { id: 6, ...HERE, message_id: "msg1", connector_id: C1, state: "replied", at: iso(55) },
+    { id: 7, ...HERE, message_id: "msg2", state: "published", at: iso(55) },
+    { id: 8, ...HERE, message_id: "msg3", state: "published", at: iso(30) },
+    { id: 9, ...HERE, message_id: "msg3", connector_id: C1, state: "dispatched", at: iso(30), detail: { agent_id: A } },
+    { id: 10, ...HERE, message_id: "msg4", state: "published", at: iso(20) },
+    { id: 11, ...HERE, message_id: "msg4", connector_id: C2, state: "dispatched", at: iso(20) },
+    { id: 12, ...HERE, message_id: "msg4", connector_id: C2, state: "failed", reason_code: "revoked", at: iso(19) }],
+  delivery_events: [{ id: 9, ...HERE, message_id: "msg3", connector_id: C1, state: "dispatched" }],
+  workspaces: [], workspace_members: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
 };
 const inserts = [], updates = [], uploads = [];
 let signedUrls = {}, slotMime = null; // slotMime: the type the hub answers with
-function builder(t) {
-  const rows = () => { const r = structuredClone(tables[t] ?? []); return t === "messages" ? r.reverse() : r; };
-  const q = { then: (res, rej) => Promise.resolve({ data: rows(), error: null }).then(res, rej) };
-  for (const m of ["select", "eq", "is", "order", "limit", "gte", "in", "delete"]) q[m] = () => q;
-  q.insert = (row) => { inserts.push([t, row]); return q; };
-  q.update = (row) => { updates.push([t, row]); if (t === "channels") Object.assign(tables.channels[0], row); /* the page reads it again by itself */ q.then = (res, rej) => Promise.resolve({ data: [{ id: CH, ...row }], error: null }).then(res, rej); return q; };
-  return q;
-}
-let authCb, client;
-globalThis.__mock = {
-  createClient: () => (client = {
-    from: builder,
-    auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => authCb("SIGNED_OUT", null), signInWithOtp: async () => ({}) },
-    channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-    removeChannel: () => {},
-    storage: { from: (bucket) => ({ uploadToSignedUrl: async (p, token, file, opts) => { uploads.push({ bucket, p, token, file, opts }); return { data: { path: p }, error: null }; } }) },
-  }),
-};
+const client = supabase(tables, {
+  write: ({ table, op, row, rows }) => {
+    if (op === "insert") inserts.push([table, row]);
+    if (op === "update") { updates.push([table, row]); for (const r of rows) Object.assign(r, row); /* the page reads it again by itself */ }
+    return { data: structuredClone(rows) };
+  },
+  rpc: (name, args) => ({ ...opening(workspace, U), ...NO_WORK, ...aboutChannel(tables, workspace.owner_id, args) })[name],
+  auth: { signOut: async () => client.auth.tell("SIGNED_OUT", null), signInWithOtp: async () => ({}) },
+  storage: { from: (bucket) => ({ uploadToSignedUrl: async (p, token, file, opts) => { uploads.push({ bucket, p, token, file, opts }); return { data: { path: p }, error: null }; } }) },
+});
 const workspace = { id: WS, name: "My Botdle", owner_id: U };
 const hubCalls = [];
 const stored = {}; // signed URL -> bytes "Storage" serves
 let head = () => ({ status: 200 }); // whether a file of this page is still online
+const api = hub(workspace, (path, sent) =>
+  path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
+    : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
+    : path.endsWith("/human-only") ? { human_only: sent.human_only, failed_events: 2 }
+    : path === `/owner/connectors/${C1}/revoke` ? { connector_id: C1, failed_events: 0, cancelled_codes: 0 }
+    : path === "/owner/agents/a5/delete" ? { agent_id: "a5", handle: "never-on", cancelled_codes: 0, left_channels: 0 }
+    : path === "/owner/hosted-echo" ? { created: false }
+    : path === "/owner/attachments/urls" ? { urls: signedUrls, expires_in: 3600 }
+    : path === "/owner/attachments" ? (() => { const b = sent, p = `ws1/ch1/0000-${b.name}`;
+        return { path: p, token: "uptok", attachment: { path: p, name: b.name, mime: slotMime ?? b.mime, size: b.size } }; })()
+    : path === "/owner/connect" ? { connect_code: `bdd_code${hubCalls.length}`, agent: { handle: sent.handle, display_name: "Jobs" }, expires_at: iso(-1800), joins_existing: sent.handle === "echo" } : undefined);
 globalThis.fetch = async (url, opts) => {
   if (opts?.method === "HEAD") return head();
   if (url in stored) return new Response(stored[url]);
   if (url.endsWith("/main/connector/botdle.py")) return new Response('#!/usr/bin/env python3\nVERSION = "botdle-py/0.10.0"\n');
   hubCalls.push([url, JSON.parse(opts.body || "{}")]);
-  const path = url.split("/functions/v1/api")[1];
-  const body = path === "/owner/bootstrap" ? { workspace }
-    : path === "/owner/pair/lookup" ? { requested_name: "Echo Bot", requested_mode: "polling", capabilities: ["echo"], connector_version: "py", expires_at: iso(-200) }
-    : path === "/owner/pair/approve" ? { agent: { handle: "echo-bot" } }
-    : path.endsWith("/human-only") ? { human_only: JSON.parse(opts.body).human_only, failed_events: 2 }
-    : path === "/owner/hosted-echo" ? { created: false }
-    : path === "/owner/attachments/urls" ? { urls: signedUrls, expires_in: 3600 }
-    : path === "/owner/attachments" ? (() => { const b = JSON.parse(opts.body), p = `ws1/ch1/0000-${b.name}`;
-        return { path: p, token: "uptok", attachment: { path: p, name: b.name, mime: slotMime ?? b.mime, size: b.size } }; })()
-    : path === "/owner/connect" ? { connect_code: `bdd_code${hubCalls.length}`, agent: { handle: JSON.parse(opts.body).handle, display_name: "Jobs" }, expires_at: iso(-1800), joins_existing: JSON.parse(opts.body).handle === "echo" } : {};
-  return { ok: true, json: async () => body };
+  return api(url, opts);
 };
-let src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";');
-src = src.replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
 // The words come from the real language files, in Chinese whatever this computer speaks.
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+const { S, tick: everyFiveSeconds } = await loadPage(client, { exports: ["S"] });
+client.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await new Promise((r) => setTimeout(r, 300));
 const d = w.document;
-const results = [];
-const check = (n, ok, info) => { results.push(ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 check("app visible after sign-in", !d.getElementById("app").hidden && d.getElementById("login").hidden);
 check("workspace name shown", d.getElementById("ws-name").textContent === "My Botdle");
 check("channel list", d.getElementById("channels").textContent.includes("# general"));
@@ -194,11 +169,11 @@ const box = humanOnly("orca"); box.checked = true; box.dispatchEvent(new w.Event
 await new Promise((r) => setTimeout(r, 50));
 check("ticking it calls the owner endpoint for that bot", hubCalls.some(([u, b]) => u.endsWith("/owner/agents/a4/human-only") && b.human_only === true));
 check("and says how many waiting messages failed", d.getElementById("toast").textContent.includes("@orca") && d.getElementById("toast").textContent.includes("2 則"), d.getElementById("toast").textContent);
-workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
+S.workspace.owner_id = "someone-else"; tables.agents[3].human_only = true;
 d.dispatchEvent(new w.Event("visibilitychange")); // read again: the read after the tick may have been before this
 await new Promise((r) => setTimeout(r, 400));
 check("someone who is not the owner sees the label but no setting", row("orca").textContent.includes("只聽真人") && !sheet("orca").querySelector("input.human-only"), row("orca").textContent);
-workspace.owner_id = U;
+S.workspace.owner_id = U;
 check("channel settings are closed until their button is pressed", !d.getElementById("channel-sheet").open);
 d.getElementById("channel-gear").click();
 check("the button opens hop limit and the bots in and out of the channel", d.getElementById("channel-sheet").open && d.querySelector("#channel-settings .hop-limit") && d.querySelectorAll("#channel-bots [data-row=rows] > button").length === 2 && d.querySelectorAll("#channel-add .add-bot").length === 4,
@@ -274,7 +249,7 @@ await new Promise((r) => setTimeout(r, 50));
 const cc2 = hubCalls.filter(([u]) => u.endsWith("/owner/connect"));
 check("regenerate asks for a new code for the same bot", cc2.length === 2 && cc2[1][1].handle === "jobs-bot" && d.getElementById("connect-cmd").textContent !== cmd);
 tables.agents.push({ id: "a9", handle: "jobs-bot", display_name: "Jobs Bot", workspace_id: WS });
-tables.connectors.push({ id: "c9", agent_id: "a9", mode: "polling", status: "connected", paired_at: new Date().toISOString(), capabilities: [] });
+tables.connectors.push({ id: "c9", agent_id: "a9", workspace_id: WS, mode: "polling", status: "connected", paired_at: new Date().toISOString(), capabilities: [] });
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("connect status says credential taken but not running, with the command", d.getElementById("connect-status").textContent.includes("接上了，還沒啟動") && d.getElementById("connect-status").textContent.includes("botdle run --profile jobs-bot --claude"), d.getElementById("connect-status").textContent);
@@ -338,8 +313,8 @@ check("closing once it is connected starts over next time", d.getElementById("co
   says("zh-Hant");
 
   // The roster is answered when the test says so.
-  const asked = [];
-  client.rpc = (name, args) => name === "channel_roster" ? new Promise((ok) => { asked.push({ args, ok: (kind, id) => ok({ data: [{ agent_id: A, connection: { kind: "mcp_webhook" } }, { agent_id: id, connection: { kind } }], error: null }), fail: () => ok({ data: null, error: { message: "down" } }) }); }) : Promise.resolve({ data: [], error: null });
+  const asked = [], { rpc } = client;
+  client.rpc = (name, args) => name === "channel_roster" ? new Promise((ok) => { asked.push({ args, ok: (kind, id) => ok({ data: [{ agent_id: A, connection: { kind: "mcp_webhook" } }, { agent_id: id, connection: { kind } }], error: null }), fail: () => ok({ data: null, error: { message: "down" } }) }); }) : rpc(name, args);
   const read = async () => { d.dispatchEvent(new w.Event("visibilitychange")); await tick(400); };
   for (const id of ["bot-sheet", "channel-sheet"]) $(id).open = false; // open, they read the roster too
   const shut = () => { $("add-sheet").close ? $("add-sheet").close() : ($("add-sheet").open = false); $("add-sheet").dispatchEvent(new w.Event("close")); };
@@ -349,7 +324,7 @@ check("closing once it is connected starts over next time", d.getElementById("co
     d.querySelector(`#connect-channels input[value="${CH}"]`).checked = true;
     $("connect-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await tick(50);
     tables.agents.push({ id: `id-${handle}`, handle, display_name: handle, workspace_id: WS });
-    tables.connectors.push({ id: `k-${handle}`, agent_id: `id-${handle}`, mode: "polling", status: "connected", capabilities: ["mcp"], paired_at: new Date(Date.now()).toISOString(), last_poll_at: new Date(Date.now()).toISOString() });
+    tables.connectors.push({ id: `k-${handle}`, agent_id: `id-${handle}`, workspace_id: WS, mode: "polling", status: "connected", capabilities: ["mcp"], paired_at: new Date(Date.now()).toISOString(), last_poll_at: new Date(Date.now()).toISOString() });
     asked.length = 0; await read();
   };
   const status = () => text("connect-status"), shown = () => $("connect-schedule")?.hidden === false && !$("connect-schedule").classList.contains("wait");
@@ -358,7 +333,7 @@ check("closing once it is connected starts over next time", d.getElementById("co
   await add("mia");
   check("connected with MCP: asks once how it is told, in the channel it was added to", asked.length === 1 && asked[0].args.p_channel_id === CH, JSON.stringify(asked));
   check("until that is known it says neither", status().includes("✓ @mia 連上了") && !shown() && !status().includes("馬上回") && !status().includes("可以在頻道裡"), status());
-  await read(); globalThis.__tick();
+  await read(); everyFiveSeconds();
   check("and doesn't ask again while it waits", asked.length === 1, asked.length);
   const face = d.querySelector("#connect-status .face");
   asked[0]?.ok("mcp", "id-mia"); await tick();
@@ -367,20 +342,20 @@ check("closing once it is connected starts over next time", d.getElementById("co
   copied = null; $("connect-schedule-copy")?.click(); await tick();
   check("its button copies exactly the sentence", copied === you("mia"), copied);
   $("connect-schedule-text")?.click(); await tick();
-  await read(); globalThis.__tick();
+  await read(); everyFiveSeconds();
   check("“copied” stays while the page is read again", text("connect-schedule-copy").startsWith("已複製"), text("connect-schedule-copy"));
   check("which is no reason to ask again", asked.length === 1, asked.length);
   says("en");
   check("in English when the page is", text("connect-schedule-text") === `You are @mia on Botdle. ${EN}`, text("connect-schedule-text"));
   says("zh-Hant");
-  later += 16000; globalThis.__tick();
+  later += 16000; everyFiveSeconds();
   check("a while later it asks again", asked.length === 2, asked.length);
   asked[1]?.fail(); await tick();
   check("no answer then changes nothing", shown());
-  later += 16000; globalThis.__tick(); asked[2]?.ok("mcp_webhook", "id-mia"); await tick();
+  later += 16000; everyFiveSeconds(); asked[2]?.ok("mcp_webhook", "id-mia"); await tick();
   check("it subscribed meanwhile: the sentence goes, and it can be mentioned", $("connect-schedule")?.hidden && !status().includes("馬上回") && status().includes("可以在頻道裡 @ 它了"), status());
-  later += 16000; globalThis.__tick(); const old = asked[3]; shut();
-  later += 16000; globalThis.__tick();
+  later += 16000; everyFiveSeconds(); const old = asked[3]; shut();
+  later += 16000; everyFiveSeconds();
   check("closed: nothing is asked any more", asked.length === 4, asked.length);
 
   await add("nora");
@@ -394,7 +369,7 @@ check("closing once it is connected starts over next time", d.getElementById("co
   check("subscribed from the start: never a word about a schedule", asked.length === 1 && $("connect-schedule")?.hidden && status().includes("✓ @omar 連上了") && status().includes("可以在頻道裡 @ 它了"), status());
   shut();
 
-  delete client.rpc; Date.now = realNow; globalThis.navigator.clipboard = clipboard;
+  client.rpc = rpc; Date.now = realNow; globalThis.navigator.clipboard = clipboard;
   for (const t of ["agents", "connectors"]) tables[t] = tables[t].filter((x) => !/^(id|k)-/.test(x.id));
   await read();
 }
@@ -419,12 +394,12 @@ check("closing once it is connected starts over next time", d.getElementById("co
   check("copying works: the step is ticked", ticked("connect-copy-prompt") && $("connect-copy-prompt").textContent === "已複製 ✓");
   $("connect-copy-prompt").focus();
   tables.agents.push({ id: "id-other", handle: "other", display_name: "other", workspace_id: WS });
-  d.dispatchEvent(new w.Event("visibilitychange")); await tick(400); globalThis.__tick();
+  d.dispatchEvent(new w.Event("visibilitychange")); await tick(400); everyFiveSeconds();
   check("the page is read again while it waits: open stays open, ticked stays ticked, the keyboard stays", full("connect-copy-prompt").open && ticked("connect-copy-prompt") && d.activeElement === $("connect-copy-prompt"), d.activeElement.outerHTML);
   $("connect-run").value = "--echo"; $("connect-run").dispatchEvent(new w.Event("change"));
   check("the text changed since it was copied: no longer ticked", !ticked("connect-copy-prompt"));
 
-  Date.now = () => realNow() + 31 * 60 * 1000; globalThis.__tick(); await tick(400);
+  Date.now = () => realNow() + 31 * 60 * 1000; everyFiveSeconds(); await tick(400);
   check("the code is over: nothing left to copy, a new one is the thing to press, and the keyboard is on it",
     $("connect-howto").hidden && $("connect-status").textContent.includes("已過期") && $("connect-again").classList.contains("primary") && d.activeElement === $("connect-again"), `${$("connect-status").textContent} ${d.activeElement.outerHTML}`);
   $("connect-done").click();
@@ -461,7 +436,7 @@ const P1 = "ws1/ch1/11111111-1111-1111-1111-111111111111-shot.png", P2 = "ws1/ch
 const P3 = "ws1/ch1/33333333-3333-3333-3333-333333333333-evil.png", P4 = "ws1/ch1/44444444-4444-4444-4444-444444444444-x.svg";
 const EVIL = '<img src=x onerror="alert(1)">.png';
 signedUrls = { [P1]: `${SIGN}${P1}?token=t1`, [P2]: `${SIGN}${P2}?token=t2`, [P3]: "javascript:alert(1)", [P4]: `${SIGN}${P4}?token=t4` };
-tables.messages.push({ id: "msg5", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(5), hop: 1, attachments: [
+tables.messages.push({ id: "msg5", ...HERE, sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(5), hop: 1, attachments: [
   { path: P1, name: "首頁 shot.png", mime: "image/png", size: 1234 }, { path: P2, name: "clip.mp4", mime: "video/mp4", size: 99999 },
   { path: P3, name: EVIL, mime: "image/png", size: 10 }, { path: P4, name: "x.svg", mime: "image/svg+xml", size: 10 }] });
 d.dispatchEvent(new w.Event("visibilitychange"));
@@ -479,7 +454,7 @@ check("a link that is not this project's signed Storage URL is not used", !d.que
 check("a name with HTML is shown as text", [...last.querySelectorAll(".file-chip")].some((c) => c.textContent.includes(EVIL)) && !d.querySelector("[onerror]"));
 check("SVG is never rendered, only named", [...last.querySelectorAll(".file-chip")].some((c) => c.textContent.includes("x.svg") && c.textContent.includes("不支援")));
 check("a message with only files has no empty text line", !last.querySelector(".text"));
-tables.messages.push({ id: "msg6", sender_kind: "human", sender_user_id: U, body: "next", created_at: iso(1), hop: 0 });
+tables.messages.push({ id: "msg6", ...HERE, sender_kind: "human", sender_user_id: U, body: "next", created_at: iso(1), hop: 0 });
 d.dispatchEvent(new w.Event("visibilitychange"));
 await new Promise((r) => setTimeout(r, 400));
 check("the same <video> element survives a re-render (playback keeps going)",
@@ -528,7 +503,7 @@ stored[signedUrls[files[0].path]] = enc.encode("%PDF-1.7 fake");
 stored[signedUrls[files[1].path]] = enc.encode('<script>alert(1)</script><img src=x onerror="alert(1)">中文');
 stored[signedUrls[files[2].path]] = new Uint8Array([0xa4, 0xa4, 0xa4, 0xe5]);
 stored[signedUrls[files[4].path]] = enc.encode("x".repeat(700 * 1024));
-tables.messages.push({ id: "msg7", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: files });
+tables.messages.push({ id: "msg7", ...HERE, sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0.9), hop: 1, attachments: files });
 d.dispatchEvent(new w.Event("visibilitychange"));
 await wait(400);
 const cards = [...[...d.querySelectorAll("#messages .msg")].pop().querySelectorAll(".file-card")];
@@ -560,7 +535,7 @@ frame.contentWindow.postMessage = (...a) => handed.push(a);
 { const e = new w.Event("message"); Object.defineProperty(e, "source", { value: w }); Object.defineProperty(e, "data", { value: { botdle: "pdf", type: "ready" } }); w.dispatchEvent(e); }
 check("a message from another window gets no file", handed.length === 0);
 fromFrame(frame, { type: "ready" });
-const zh = (await import(path.join(tmp, "locales/zh-Hant.js"))).default.text;
+const zh = (await part("locales/zh-Hant.js")).default.text;
 check("the frame gets the bytes and the words to show, nothing else", handed.length === 1 && Object.keys(handed[0][0]).join() === "bytes,lang,text" && handed[0][0].lang === "zh-Hant"
   && Object.entries(handed[0][0].text).every(([k, v]) => zh[`pdf.${k}`] === v)
   && new TextDecoder().decode(handed[0][0].bytes) === "%PDF-1.7 fake", JSON.stringify(handed));
@@ -577,7 +552,7 @@ viewer.close();
 const shots = [{ path: F(2, "a.png"), name: "a.png", mime: "image/png", size: 2048 }, { path: F(3, "n.pdf"), name: "n.pdf", mime: "application/pdf", size: 9 }, { path: F(4, "b.png"), name: "b.png", mime: "image/png", size: 4096 }];
 signedUrls = Object.fromEntries(shots.map((f) => [f.path, `${SIGN}${f.path}?token=one`]));
 stored[signedUrls[shots[1].path]] = stored[signedUrls[shots[1].path].replace("=one", "=two")] = enc.encode("%PDF");
-tables.messages.push({ id: "msg8", sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: shots });
+tables.messages.push({ id: "msg8", ...HERE, sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0.8), hop: 1, attachments: shots });
 d.dispatchEvent(new w.Event("visibilitychange"));
 await wait(400);
 const photos = () => [...[...d.querySelectorAll("#messages .msg")].pop().querySelectorAll("button.photo")];
@@ -663,26 +638,26 @@ const html = () => [...d.querySelectorAll("#messages .msg")].map((x) => {
 });
 await redraw();
 const plainBefore = html();
-const ask = (id, extra = {}) => ({ id: `id-${id}`, request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, approver_ids: [], expires_at: null, ...extra });
-const req = (id, body, agents, extra = {}) => ({ id, type: "task_request", sender_kind: "human", sender_user_id: U, body, mentioned_agent_ids: agents, created_at: iso(9), hop: 0, ...extra });
-const res = (id, body, extra = {}) => ({ id, type: "task_result", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(8), hop: 1, ...extra });
-const apr = (id, body = `summary ${id}`) => ({ id, type: "approval_request", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(7), hop: 1 });
+const ask = (id, extra = {}) => ({ id: `id-${id}`, ...HERE, request_message_id: id, action_summary: `summary ${id}`, payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, approver_ids: [], expires_at: null, ...extra });
+const req = (id, body, agents, extra = {}) => ({ id, ...HERE, type: "task_request", sender_kind: "human", sender_user_id: U, body, mentioned_agent_ids: agents, created_at: iso(9), hop: 0, ...extra });
+const res = (id, body, extra = {}) => ({ id, ...HERE, type: "task_result", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(8), hop: 1, ...extra });
+const apr = (id, body = `summary ${id}`) => ({ id, ...HERE, type: "approval_request", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(7), hop: 1 });
 tables.agents.push({ id: "a7", handle: "evil", display_name: EVIL, workspace_id: WS, archived_at: iso(1), deleted_at: iso(1) });
-tables.messages = [...old,
+tables.messages = [...old, ...[
   req("t-wait", "@echo wait", [A]), req("t-work", "@echo work", [A]), req("t-fail", "@echo fail", [A]), req("t-time", "@echo time", [A]),
   req("t-reply", "@echo reply", [A]), req("t-done", "@echo done", [A]), req("t-many", "@echo @muse both", [A, "a3"]), req("t-none", "nobody", []),
   req("t-two", "@echo on two machines", [A]), req("t-other", "@echo from someone else", [A], { sender_user_id: "u2" }),
   res("r-done", "all good", { reply_to_id: "t-done" }), res("r-old", "late", { reply_to_id: "not-loaded" }), res("r-free", "on its own"),
   apr("p-wait"), apr("p-yes"), apr("p-no", "why I ask"), apr("p-late"), apr("p-expired"), apr("p-cancel"), apr("p-lost"),
   req("x-req", EVIL, ["a7"]), res("x-res", EVIL, { reply_to_id: "x-req" }), apr("x-apr", EVIL),
-  { id: "s1", type: "status", sender_kind: "agent", sender_agent_id: A, body: "status line", created_at: iso(5), hop: 1 },
-  { id: "p1", type: "text", sender_kind: "human", sender_user_id: U, body: EVIL, created_at: iso(5), hop: 0 }];
+  { id: "s1", ...HERE, type: "status", sender_kind: "agent", sender_agent_id: A, body: "status line", created_at: iso(5), hop: 1 },
+  { id: "p1", ...HERE, type: "text", sender_kind: "human", sender_user_id: U, body: EVIL, created_at: iso(5), hop: 0 }].map((m, i) => ({ ...m, created_at: iso(-1 - i / 10) }))]; // one after the other, and after those there are
 let logId = 1000;
-const logs = (id, ...states) => states.map((state) => ({ id: logId++, message_id: id, connector_id: C1, state, at: iso(5) }));
+const logs = (id, ...states) => states.map((state) => ({ id: logId++, ...HERE, message_id: id, connector_id: C1, state, at: iso(5) }));
 tables.message_state_log.push(...logs("t-wait", "dispatched"), ...logs("t-work", "dispatched", "delivered", "accepted"), ...logs("t-fail", "dispatched", "failed"),
   ...logs("t-time", "dispatched", "processing", "timeout"), ...logs("t-reply", "dispatched", "replied"), ...logs("t-done", "dispatched", "replied"), ...logs("t-many", "dispatched", "replied"),
-  ...logs("t-two", "dispatched", "accepted"), { id: logId++, message_id: "t-two", connector_id: C2, state: "failed", at: iso(5) },
-  { id: logId++, message_id: "t-many", state: "failed", reason_code: "not_in_channel", at: iso(5), detail: { agent_id: "a3" } });
+  ...logs("t-two", "dispatched", "accepted"), { id: logId++, ...HERE, message_id: "t-two", connector_id: C2, state: "failed", at: iso(5) },
+  { id: logId++, ...HERE, message_id: "t-many", state: "failed", reason_code: "not_in_channel", at: iso(5), detail: { agent_id: "a3" } });
 tables.approvals = [ask("p-wait", { expires_at: iso(-3600), payload: { cost: 5 } }), ask("p-yes", { status: "approved", decided_by: U, decided_at: iso(3) }),
   ask("p-no", { status: "rejected", decided_by: "u2", decided_at: iso(3), note: "too much" }), ask("p-late", { expires_at: iso(60) }),
   ask("p-expired", { status: "expired" }), ask("p-cancel", { status: "cancelled" }),
@@ -715,13 +690,13 @@ check("text and status messages look the same as before", [...old.map((x) => x.i
 // Assignments: deadline passed, reassigned, results nobody uses.
 {
 const before = html();
-const row = (id, message_id, agent_id, state, extra = {}) => ({ id, message_id, agent_id, state, reassigned_to: null, ...extra });
+const row = (id, message_id, agent_id, state, extra = {}) => ({ id, ...HERE, message_id, agent_id, state, reassigned_to: null, ...extra });
 tables.task_assignments = [row(1, "t-wait", A, "timeout"), row(2, "t-work", A, "open"), row(3, "t-time", A, "open"), row(4, "t-reply", A, "open"),
   row(5, "t-done", A, "reassigned", { reassigned_to: 6 }), row(6, "t-done", "a3", "done"), row(7, "t-fail", A, "done"), row(8, "x-req", "a7", "reassigned")];
-const text = { id: "late-text", type: "text", sender_kind: "agent", sender_agent_id: A, reply_to_id: "t-done", body: "late words", created_at: iso(4), hop: 1 };
-tables.messages.push(text, { ...text, id: "new-text", sender_agent_id: "a3", body: "used words" }, { ...text, id: "late-status", type: "status" });
-tables.message_state_log.push({ id: logId++, message_id: "t-done", state: "dispatched", at: iso(5), detail: { agent_id: "a3", reassigned_from: A } },
-  { id: logId++, message_id: "t-wait", state: "timeout", reason_code: "task_overdue", at: iso(4), detail: { agent_id: A } });
+const text = { id: "late-text", type: "text", sender_kind: "agent", sender_agent_id: A, reply_to_id: "t-done", body: "late words", created_at: iso(-4), hop: 1 };
+tables.messages.push(text, { ...text, id: "new-text", sender_agent_id: "a3", body: "used words", created_at: iso(-4.1) }, { ...text, id: "late-status", type: "status", created_at: iso(-4.2) });
+tables.message_state_log.push({ id: logId++, ...HERE, message_id: "t-done", state: "dispatched", at: iso(5), detail: { agent_id: "a3", reassigned_from: A } },
+  { id: logId++, ...HERE, message_id: "t-wait", state: "timeout", reason_code: "task_overdue", at: iso(4), detail: { agent_id: A } });
 await refresh();
 check("an overdue task shows 逾時 and why", pills("t-wait") === "逾時" && card("t-wait").querySelector(".chain").textContent.includes("到期限時還沒交回結果"), card("t-wait").textContent);
 check("a reassigned task shows both bots and who has it now", route("t-done") === "你 → @echo、@muse" && pills("t-done") === "@echo 已改派給 @muse|@muse 已交回結果", pills("t-done"));
@@ -742,10 +717,10 @@ check("a changed approval is drawn on the next refresh", pills("p-wait") === "�
 // --- a message a bot read without answering, and one it answered after the time limit
 {
 const old = [tables.messages, tables.message_state_log];
-const chain = (id, ...steps) => steps.map(([state, ago, x], n) => ({ id: 5000 + ago * 10 + n, message_id: id, connector_id: C1, state, at: iso(ago), detail: {}, ...x }));
-const ask = (id, body) => ({ id, type: "text", sender_kind: "human", sender_user_id: U, body, created_at: iso(3000), hop: 0 });
+const chain = (id, ...steps) => steps.map(([state, ago, x], n) => ({ id: 5000 + ago * 10 + n, ...HERE, message_id: id, connector_id: C1, state, at: iso(ago), detail: {}, ...x }));
+const ask = (id, body, ago) => ({ id, ...HERE, type: "text", sender_kind: "human", sender_user_id: U, body, created_at: iso(ago), hop: 0 });
 const late = { reason_code: "processing_timeout" };
-tables.messages = [ask("e-read", "@echo thanks"), ask("e-late", "@echo long"), ask("e-slow", "@echo longer")];
+tables.messages = [ask("e-read", "@echo thanks", 3002), ask("e-late", "@echo long", 3001), ask("e-slow", "@echo longer", 3000)];
 tables.message_state_log = [...chain("e-read", ["dispatched", 900], ["accepted", 899], ["replied", 898, { detail: { no_reply: true } }]).map((l, i) => ({ ...l, id: 6000 + i })),
   ...chain("e-late", ["dispatched", 900], ["accepted", 899], ["timeout", 300, late], ["replied", 200]).map((l, i) => ({ ...l, id: 6010 + i })),
   ...chain("e-slow", ["dispatched", 900], ["accepted", 899], ["timeout", 300, late]).map((l, i) => ({ ...l, id: 6020 + i }))];
@@ -760,7 +735,7 @@ check("past the time limit: it says that it may still be working, not to read a 
 // --- marks in text, days, and one face for several messages in a row
 {
 const old = tables.messages;
-const say = (id, body, ago, x = {}) => ({ id, type: "text", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(ago), hop: 1, ...x });
+const say = (id, body, ago, x = {}) => ({ id, ...HERE, type: "text", sender_kind: "agent", sender_agent_id: A, body, created_at: iso(ago), hop: 1, ...x });
 tables.messages = [say("d1", "yesterday", 86400), say("d2", "# 標題\n**粗體** 和 `code<b>` 找 @muse，不是 a@muse\n```js\nlet x = '<img src=x>';\n```\n看 https://example.com/a?b=1。", 20), say("d3", "javascript:alert(1) ** 不是粗體", 10), say("d4", "mine", 5, { sender_kind: "human", sender_agent_id: undefined, sender_user_id: U })];
 d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
 const list = [...d.querySelectorAll("#messages .msg")], txt = list[1].querySelector(".text");
@@ -773,7 +748,7 @@ check("list lines are drawn as items, with the text around them", [...listed.que
 tables.messages.pop();
 check("nothing in them is read as HTML, and other links stay text", !txt.querySelector("img") && list[2].querySelector(".text").textContent === "javascript:alert(1) ** 不是粗體" && !list[2].querySelector(".text a, .text b"));
 check("each day is named", d.querySelectorAll("#messages .day").length === 2 && [...d.querySelectorAll("#messages .day")].pop().textContent === "今天", [...d.querySelectorAll("#messages .day")].map((n) => n.textContent).join());
-const css = fs.readFileSync(dir + "style.css", "utf8");
+const css = fs.readFileSync(WEB + "style.css", "utf8");
 check("the same sender in a row shows one name; your own are marked", list[1].querySelector(".face") && !list[1].classList.contains("cont") && list[2].classList.contains("cont") && list[3].classList.contains("me") && !list[3].classList.contains("cont"));
 check("beside what is said there is a face to go down with you, and the next one of a run waits behind a cover", list[1].classList.contains("talk") && list[2].classList.contains("talk") && list[2].querySelector(".avatar .face") && !list[3].querySelector(".avatar")
   && /\.msg\.talk > \.avatar > \* \{ position: sticky;/.test(css) && /\.msg\.cont\.talk:not\(\.me\)::before \{ content: "";/.test(css), list[2].outerHTML);
@@ -782,7 +757,7 @@ d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
 }
 
 // --- pdf-view.html: the CSP allows its own script and PDF.js, nothing else
-const pv = fs.readFileSync(dir + "pdf-view.html", "utf8");
+const pv = fs.readFileSync(WEB + "pdf-view.html", "utf8");
 const csp = pv.match(/Content-Security-Policy" content="([^"]*)"/)[1];
 const want = `'sha256-${crypto.createHash("sha256").update(pv.match(/<script>([\s\S]*?)<\/script>/)[1]).digest("base64")}'`;
 const scripts = csp.match(/script-src ([^;]*)/)[1].split(" ");
@@ -794,7 +769,7 @@ check("pdf-view.html can load only PDF.js: before a file is here, its script nar
 // --- video, audio, pictures a browser may not show, and Office files
 const show = async (...list) => {
   signedUrls = { ...signedUrls, ...Object.fromEntries(list.map((f) => [f.path, `${SIGN}${f.path}?token=t1`])) };
-  tables.messages.push({ id: `m-${list[0].path}`, sender_kind: "agent", sender_agent_id: A, body: "", created_at: iso(0), hop: 1, attachments: list });
+  tables.messages.push({ id: `m-${list[0].path}`, ...HERE, sender_kind: "agent", sender_agent_id: A, body: "", created_at: new Date().toISOString(), hop: 1, attachments: list });
   d.dispatchEvent(new w.Event("visibilitychange"));
   await wait(400);
 };
@@ -808,7 +783,7 @@ await show(mov, m4a, heic, word, oldDoc);
 check("a mov gets a player", latest().querySelector("video")?.getAttribute("src").includes("a.mov"));
 const player = latest().querySelector("audio"), audioCard = latest().querySelector(".audio-card");
 check("audio gets a player with its name and a download", player?.hasAttribute("controls") && audioCard.textContent.includes("錄音.m4a") && !!audioCard.querySelector("a.file-dl"), audioCard?.innerHTML);
-tables.messages.push({ id: "msg-next", sender_kind: "human", sender_user_id: U, body: "next", created_at: iso(0), hop: 0 });
+tables.messages.push({ id: "msg-next", ...HERE, sender_kind: "human", sender_user_id: U, body: "next", created_at: new Date().toISOString(), hop: 0 });
 d.dispatchEvent(new w.Event("visibilitychange")); await wait(400);
 check("the same <audio> survives a re-render", d.querySelector("#messages audio") === player && d.contains(player));
 const of = (name) => [...d.querySelectorAll("#messages .file-card")].find((c) => c.textContent.includes(name));
@@ -912,5 +887,4 @@ check("what was being typed stays", d.getElementById("body").value === "half a s
 pickLang("");
 check("following the device again forgets the choice", localStorage.getItem("botdle.lang") === null);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

@@ -3,7 +3,7 @@
 // has only one so far, so the second is put in here, as a copy of #talk whose ids are data-part. web/app.js with a
 // mocked Supabase client, and as in scroll.test.mjs a simple layout: a row is as tall as its text is long.
 //   cd web/tests && npm install jsdom@25 && node two-lists.test.mjs
-import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, supabase } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 for (const k of ["AbortController", "AbortSignal"]) globalThis[k] = w[k];
 const d = w.document;
@@ -76,6 +76,7 @@ const inserts = [];
 let refuse = false;
 let reads = 0;
 const db = supabase(T, {
+  rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn],
   read: ({ table }) => { if (table === "messages") reads++; },
   write: ({ table, row }) => {
     if (refuse) return { error: { code: "42501", message: "no" } };
@@ -84,7 +85,7 @@ const db = supabase(T, {
   storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
 });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at, body) => at === "/owner/attachments"
-  ? { path: "p", token: "t", attachment: { path: `p/${body.name}`, name: body.name, mime: "text/plain", size: 1 } } : undefined);
+  ? { path: "p", token: "t", attachment: { path: `p/${body.name}`, name: body.name, mime: "text/plain", size: 1 } } : at === "/owner/attachments/urls" ? { expires_in: 3600, urls: {} } : undefined);
 localStorage.setItem("botdle.lang", "en");
 const app = await loadPage(db, { exports: ["S", "panes", "addPane", "openChannel", "renderMessages", "redraw", "startWait", "goTo", "DRAFTS", "emojiIn", "msgMenuIn", "removedIn"] });
 const { S, panes, addPane, openChannel, renderMessages, redraw, startWait, goTo, DRAFTS } = app;

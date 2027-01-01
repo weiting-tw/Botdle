@@ -2,7 +2,7 @@
 // in it, and that it stays the same words. web/app.js with a mocked Supabase
 // client. How it looks is not checked here: jsdom has no layout.
 //   cd web/tests && npm install jsdom@25 && node itinerary.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { checks, hub, loadPage, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 globalThis.getSelection = () => w.getSelection();
 const WS = "ws1", U = "u1";
@@ -75,7 +75,7 @@ const T = {
   workspaces: [], connectors: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
 };
 // All the messages, which are more than the page asks for at once.
-const db = supabase(T, { read: ({ table }) => table === "messages" ? { data: structuredClone(messages).reverse() } : null });
+const db = supabase(T, { rpc: (fn) => opening({ id: WS, name: "W", owner_id: U })[fn], read: ({ table }) => table === "messages" ? { data: structuredClone(messages).reverse() } : null });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
 const app = await loadPage(db, { exports: ["S", "renderAll", "tableAt", "tableView", "setLang"] });
 db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });

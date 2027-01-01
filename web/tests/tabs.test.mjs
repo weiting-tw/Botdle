@@ -3,28 +3,14 @@
 //   cd web/tests && npm install jsdom@25 && node tabs.test.mjs
 // localStorage is one for all tabs, sessionStorage is the tab's. A page is a new JSDOM each time. One that goes hears
 // "pagehide"; from then on no answer reaches it, but what it had sent goes on at the server.
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import path from "path";
+import { HUB_API, checks, newWindow, NO_WORK, opening, runPage, supabase, unforeseen } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const read = (f) => fs.readFileSync(dir + f, "utf8");
+const { check, done } = checks();
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 // Up to 6 seconds: a send without an answer is only said to have failed after 3 (MAY_GO in app.js).
 const until = async (ok) => { for (let i = 0; i < 200; i++) { if (ok()) return true; await wait(30); } return false; };
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : "  " + info)); };
 
-const words = (f) => `(() => { ${read(`locales/${f}.js`).replace("export default", "return")} })()`;
-const i18n = read("i18n.js").replace(/^import zhHant.*$/m, () => `const zhHant = ${words("zh-Hant")};`).replace(/^import en .*$/m, () => `const en = ${words("en")};`).replace(/^export /gm, "");
-const names = /^import \{([^}]*)\} from "\.\/i18n\.js/m.exec(read("app.js"))[1];
-const faces = read("faces.js").replace(/^export /gm, ""), faceNames = /^import \{([^}]*)\} from "\.\/faces\.js/m.exec(read("app.js"))[1];
-const app = read("app.js").replace(/^import \{ createClient \}.*$/m, "").replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace(/^import \{[^}]*\} from "\.\/i18n\.js.*$/m, () => `const {${names}} = (() => { ${i18n}; return {${names}}; })();`)
-  .replace(/^import \{[^}]*\} from "\.\/faces\.js.*$/m, () => `const {${faceNames}} = (() => { ${faces}; return {${faceNames}}; })();`).replace(/import\("\.\/home\.js[^)]*\)/, "Promise.resolve(null)")
-  .replaceAll("import.meta.url", '"https://x.example/app.js"'); // it runs as a plain script here
-const html = read("index.html").replace(/<script[^>]*><\/script>/g, "");
+const SRC = "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py", SEEN = "https://x.supabase.co/rest/v1/rpc/workspace_seen"; // what the page asks beside the hub
 process.on("unhandledRejection", () => {}); // a page that was left may fail as it likes
 
 const login = (who) => ({ access_token: who, user: { id: `u-${who}`, email: `${who}@example.com` } });
@@ -35,7 +21,7 @@ const LAST = "botdle.workspace.u-ann", DRAFTS = "botdle.drafts";
 // Ann has two workspaces; Ben has his own, and is in Ann's first.
 function world() {
   const now = new Date(Date.now() - 60000).toISOString();
-  const said = (ws, ch, body) => ({ id: `x-${ch}`, workspace_id: ws, channel_id: ch, sender_kind: "human", sender_user_id: "u-ann", type: "text", body, created_at: now, hop: 0, attachments: [] });
+  const said = (ws, ch, body) => ({ id: `x-${ch}`, workspace_id: ws, channel_id: ch, sender_kind: "human", sender_user_id: "u-ann", type: "text", body, created_at: now, hop: 0, attachments: [], idempotency_key: null, reply_to_id: null });
   const channel = (i, ws, name, more = {}) => ({ id: i, workspace_id: ws, name, hop_limit: 10, ...more });
   return {
     workspaces: [["wa", "Ann's lab", "u-ann", 1], ["wc", "The club", "u-ann", 2], ["wb", "Ben's place", "u-ben", 3]].map(([i, name, owner_id, n]) => ({ id: i, name, owner_id, created_at: new Date(n * 1e9).toISOString() })),
@@ -48,7 +34,7 @@ function world() {
 // What Row Level Security leaves of a table for someone.
 function seen(B, me, t) {
   const into = (ws) => B.workspace_members.some((m) => m.workspace_id === ws && m.user_id === me);
-  return B[t].filter((r) => into(t === "workspaces" ? r.id : r.workspace_id));
+  return B[t]?.filter((r) => into(t === "workspaces" ? r.id : r.workspace_id));
 }
 const never = new Promise(() => {});
 // Its keys are its own properties, as in a browser.
@@ -60,60 +46,51 @@ function tab(W, { session = ANN, at = "", stored = {}, closed = false } = {}) {
   const { B } = W, T = { pages: 0, session, own: closed ? blocked : storage(stored), local: closed ? blocked : W.local, reads: [], hub: {} };
   T.open = (address) => {
     T.pages++; T.reads.length = 0;
-    const w = new JSDOM(html, { url: address, pretendToBeVisual: true }).window, d = w.document, P = { w, gone: false };
-    w.HTMLDialogElement.prototype.showModal = w.HTMLDialogElement.prototype.show = function () { this.open = true; };
-    w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; setTimeout(() => this.dispatchEvent(new w.Event("close"))); } };
-    w.Element.prototype.scrollIntoView = () => {};
-    const location = { get href() { return w.location.href; }, get hash() { return w.location.hash; }, get search() { return w.location.search; }, get pathname() { return w.location.pathname; }, get origin() { return w.location.origin; },
-      reload() { setTimeout(() => { if (T.P === P) T.reload(); }); } };
+    const w = newWindow(address), d = w.document, P = { w, gone: false };
+    const reload = () => { setTimeout(() => { if (T.P === P) T.reload(); }); };
     const heard = (p) => p.then((x) => P.gone ? never : x, (e) => { if (P.gone) return never; throw e; }); // a page that is gone hears nothing
-    const from = (t) => {
-      const tests = []; let columns = "", row = null;
-      const run = async () => {
-        const me = T.session?.user.id;
-        if (row) {
-          W.inserts.push(row);
-          const { before, store = true, answer } = W.next?.shift() ?? {};
-          await before;
-          const twice = B[t].some((m) => m.idempotency_key && m.idempotency_key === row.idempotency_key);
-          if (store && !twice && row.workspace_id !== B.channels.find((c) => c.id === row.channel_id)?.workspace_id) return { data: null, error: { code: "23503", message: "the channel is of another workspace" } };
-          if (store && !twice) B[t].push({ id: `real-${B[t].length}`, type: "text", hop: 0, reply_to_id: null, attachments: [], created_at: new Date().toISOString(), ...row });
-          const error = await answer;
-          return { data: null, error: error ?? (twice ? { code: "23505", message: "duplicate key" } : null) };
-        }
+    const rows = new Proxy({}, { get: (_, t) => seen(B, T.session?.user.id, t) });
+    const db = supabase(rows, {
+      read: async ({ table, columns, rows: found }) => {
         await T.slow;
-        if (T.down) return { data: null, error: { message: "Failed to fetch" } };
-        const rows = structuredClone(seen(B, me, t).filter((r) => tests.every((f) => f(r))));
-        if (t === "workspaces" || t === "workspace_members") T.reads.push(rows.map((r) => t === "workspaces" ? r.id : r.workspace_id).join());
-        if (columns.includes("channels(*)")) for (const r of rows) { // what is in a workspace comes along with it
-          const x = t === "workspaces" ? r : r.workspace = structuredClone(B.workspaces.find((y) => y.id === r.workspace_id));
-          Object.assign(x, { channels: seen(B, me, "channels").filter((c) => c.workspace_id === x.id), agents: [], people: seen(B, me, "workspace_members").filter((m) => m.workspace_id === x.id) });
+        if (T.down) return { error: { message: "Failed to fetch" } };
+        if (table !== "workspaces" && table !== "workspace_members") return;
+        T.reads.push(found.map((r) => table === "workspaces" ? r.id : r.workspace_id).join());
+        if (!columns.includes("channels(*)")) return;
+        for (const r of found) { // what is in a workspace comes along with it
+          const x = table === "workspaces" ? r : r.workspace = structuredClone(B.workspaces.find((y) => y.id === r.workspace_id));
+          Object.assign(x, { channels: rows.channels.filter((c) => c.workspace_id === x.id), agents: [], people: rows.workspace_members.filter((m) => m.workspace_id === x.id) });
         }
-        return { data: rows, error: null };
-      };
-      const q = { then: (ok, no) => heard(Promise.resolve().then(run)).then(ok, no) };
-      q.select = (c) => { columns = c; return q; };
-      for (const m of ["order", "limit", "gte", "is", "lte", "gt"]) q[m] = () => q;
-      q.insert = (x) => { row = x; return q; };
-      q.eq = (k, v) => { tests.push((r) => !(k in r) || r[k] === v); return q; };
-      q.in = (k, v) => { tests.push((r) => v.includes(r[k])); return q; };
-      return q;
-    };
-    let tell;
+        return { data: found };
+      },
+      write: async ({ table, row }) => {
+        W.inserts.push(row);
+        const { before, store = true, answer } = W.next?.shift() ?? {};
+        await before;
+        const twice = B[table].some((m) => m.idempotency_key && m.idempotency_key === row.idempotency_key);
+        if (store && !twice && row.workspace_id !== B.channels.find((c) => c.id === row.channel_id)?.workspace_id) return { error: { code: "23503", message: "the channel is of another workspace" } };
+        if (store && !twice) B[table].push({ id: `real-${B[table].length}`, type: "text", hop: 0, reply_to_id: null, attachments: [], created_at: new Date().toISOString(), ...row });
+        const error = await answer;
+        return { error: error ?? (twice ? { code: "23505", message: "duplicate key" } : null) };
+      },
+      rpc: (fn) => ({ ...opening(B.workspaces[0]), ...NO_WORK, my_workspaces: { data: list() }, task_list: { error: { code: "PGRST202" } } })[fn],
+      storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
+      auth: { initialize: async () => ({ error: null }), ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) },
+    }), { from } = db;
+    db.from = (t) => { const q = from(t), { then } = q; q.then = (ok, no) => heard(new Promise(then)).then(ok, no); return q; };
     const list = () => { const me = T.session?.user.id, all = seen(B, me, "workspaces").map((w) => ({ id: w.id, name: w.name, mine: w.owner_id === me, news: false })); return { max_owned: 5, owned: all.filter((w) => w.mine).length, workspaces: all }; };
-    const createClient = () => ({ from, removeChannel() {}, storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) }, rpc: async (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : ({ data: fn === "my_workspaces" ? list() : [], error: null }),
-      channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, realtime: { setAuth: async () => {} },
-      auth: { initialize: async () => ({ error: null }), onAuthStateChange: (f) => { tell = f; setTimeout(() => f("INITIAL_SESSION", T.session)); }, ...signsOut(async () => (T.auth("SIGNED_OUT", null), { error: null })) } });
     const fetch = async (address, { body } = {}) => {
-      const p = String(address).replace(/^\/api/, ""), me = T.session?.user.id, b = body ? JSON.parse(body) : {};
-      const usual = { "/owner/bootstrap": () => ({ workspace: seen(B, me, "workspaces")[0] }), "/owner/attachments": () => ({ path: "p", token: "t", attachment: { name: b.name, mime: b.mime, size: b.size, path: `up/${b.name}` } }) };
-      const got = await heard((async () => await (T.hub[p] ?? usual[p])?.(b) ?? {})());
-      return { ok: true, status: 200, headers: new Headers(), json: async () => structuredClone(got), text: async () => "" };
+      const p = String(address).replace(HUB_API, ""), me = T.session?.user.id, b = body ? JSON.parse(body) : {};
+      const urls = () => Object.fromEntries(B.messages.filter((m) => b.message_ids.includes(m.id)).flatMap((m) => m.attachments).map(({ path }) => [path, `https://x.supabase.co/storage/v1/object/sign/attachments/${path}?token=t`]));
+      const usual = { "/owner/plan": () => ({ enforced: false }), "/owner/invites/mine": () => ({ enabled: false }), [SEEN]: () => null, [SRC]: () => new Response("", { status: 404 }), "/owner/attachments/urls": () => ({ expires_in: 3600, urls: urls() }),
+        "/owner/bootstrap": () => ({ workspace: seen(B, me, "workspaces")[0] }), "/owner/attachments": () => ({ path: "p", token: "t", attachment: { name: b.name, mime: b.mime, size: b.size, path: `up/${b.name}` } }) };
+      const got = await heard((async () => await (T.hub[p] ?? usual[p])?.(b))());
+      if (got === undefined) throw unforeseen(`this test has no answer of the hub for ${p}`);
+      return got instanceof Response ? got : Response.json(got);
     };
-    const g = { document: d, window: w, location, history: w.history, localStorage: T.local, sessionStorage: T.own, Node: w.Node, navigator: { languages: ["en"], platform: "" },
-      URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:x", revokeObjectURL() {} }), fetch, createClient, setInterval: () => 0, console: { ...console, error() {}, warn() {} } };
-    Object.assign(T, { P, w, d, $: (n) => d.getElementById(n), auth: (event, s) => { T.session = s; tell(event, s); } });
-    new Function(...Object.keys(g), `"use strict"; ${app}`)(...Object.values(g));
+    Object.assign(T, { P, w, d, $: (n) => d.getElementById(n), auth: (event, s) => { T.session = s; db.auth.tell(event, s); } });
+    runPage(w, db, { reload, fetch, localStorage: T.local, sessionStorage: T.own, URL: Object.assign(class extends URL {}, { createObjectURL: () => "blob:x", revokeObjectURL() {} }), console: { ...console, error() {}, warn() {} } });
+    setTimeout(() => db.auth.tell("INITIAL_SESSION", T.session));
   };
   const event = (name, persisted) => Object.assign(new T.w.Event(name), { persisted });
   T.leave = (persisted = false) => { T.w.dispatchEvent(event("pagehide", persisted)); if (!persisted) T.P.gone = true; return T.P; };
@@ -344,7 +321,7 @@ for (const locked of [false, true]) {
   const row = () => one.d.querySelector(`#channels [data-id="${GENERAL}"]`)?.innerHTML, open = row();
   if (locked) { W.B.channels.find((c) => c.id === GENERAL).e2e = true; one.w.dispatchEvent(new one.w.Event("online")); } // as if written there: without keys nothing can be sent in one
   const going = !locked || await until(() => row() !== open);
-  let code = false; one.hub["/owner/invites/redeem"] = (b) => { if (b.code) code = true; return {}; };
+  let code = false; one.hub["/owner/invites/redeem"] = (b) => { if (b.code) code = true; return b.code ? { status: "ok", kind: "free" } : { status: "none" }; };
   one.hub["/owner/workspaces/create"] = () => { if (!code) throw new Error("invite_required: enter an invite code"); return { workspace: { id: "wc", name: "The club" } }; };
   const submit = (n) => one.$(n).dispatchEvent(new one.w.Event("submit", { cancelable: true }));
   one.$("ws-name").click(); one.$("ws-menu").querySelector('[data-key="add"]').click(); one.$("ws-new-name").value = "New"; submit("ws-new");
@@ -371,9 +348,9 @@ for (const locked of [false, true]) {
 const settles = async (ok) => { const end = Date.now() + 10000; while (!ok() && Date.now() < end) await wait(30); return ok(); }; // the page may take a few seconds to say that one failed
 // Sent after the switch was pressed, while the hub is still being told that this workspace was looked at.
 {
-  const [W, one] = await two(), SEEN = "https://x.supabase.co/rest/v1/rpc/workspace_seen", log = [], gates = [held(), held()], up = held();
+  const [W, one] = await two(), log = [], gates = [held(), held()], up = held();
   let said = 0; new one.w.MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (/still being sent/.test(n.textContent)) said++; }).observe(one.$("toast"), { childList: true });
-  one.hub[SEEN] = async () => { const gate = gates[log.filter((x) => x === "seen").length]; log.push("seen"); await gate?.until; return {}; };
+  one.hub[SEEN] = async () => { const gate = gates[log.filter((x) => x === "seen").length]; log.push("seen"); await gate?.until; return null; };
   one.hub["/owner/attachments"] = async (b) => { await up.until; log.push("up"); return { path: "p", token: "t", attachment: { name: b.name, path: `up/${b.name}` } }; };
   one.link(TALK); await until(() => log.length);
   one.file("late.txt"); await one.send("sent late"); gates[0].go(); await until(() => said); await wait(100);
@@ -498,5 +475,4 @@ const settles = async (ok) => { const end = Date.now() + 10000; while (!ok() && 
   check("and a pairing link asks in its tab, in that tab's workspace", one.$("add-sheet").open && one.$("pair-code").value === "LAB-1" && one.in() === "Ann's lab" && !other.$("add-sheet").open, one.info());
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

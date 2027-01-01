@@ -2,7 +2,7 @@
 // roster with its duties, and a task's goal. web/app.js with a mocked Supabase
 // client and hub API.
 //   cd web/tests && npm install jsdom@25 && node channel-context.test.mjs
-import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+import { aboutChannel, checks, hub, loadPage, opening, openWindow, supabase, wait } from "./page.mjs";
 const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 
@@ -27,7 +27,13 @@ let roster = [
 const selects = [], rpcs = [], hubCalls = []; let hubError = null;
 const db = supabase(T, {
   read: ({ table, columns }) => { selects.push([table, columns]); },
-  rpc: (fn, args) => { if (["task_list", "waiting_on_me", "task_quota", "channel_threads"].includes(fn)) return { data: null, error: { code: "PGRST202" } }; if (["e2e_access", "push_state", "my_workspaces", "workspace_seen"].includes(fn)) return { data: false }; rpcs.push([fn, args]); return { data: args.p_channel_id === "ch1" ? structuredClone(roster) : [] }; },
+  rpc: (fn, args) => {
+    if (["task_list", "waiting_on_me", "task_quota", "channel_threads"].includes(fn)) return { data: null, error: { code: "PGRST202" } };
+    const said = opening({ id: WS, name: "W", owner_id: BOSS, role: T.workspace_members[0].role }, ME)[fn];
+    if (said) return said;
+    rpcs.push([fn, args]);
+    return { ...aboutChannel(T, BOSS, args), channel_roster: { data: args?.p_channel_id === "ch1" ? structuredClone(roster) : [] } }[fn];
+  },
 });
 globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, (p, body) => {
   if (p === "/owner/bootstrap") return;

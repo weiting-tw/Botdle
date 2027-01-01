@@ -2,19 +2,8 @@
 // what, what is asked first, what is sent, and that an archived one is only read.
 // web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node channel-archive.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-archive-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { aboutChannel, checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 // As in a browser, a dialog tells when it closes.
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event("close")); };
@@ -23,73 +12,58 @@ const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", ME = "u1", BOSS = "u9", PAL = "u2", iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const chan = (id, name, more = {}) => ({ id, name, workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null, created_by: BOSS, archived_at: null, archived_by: null, is_default: false, ...more });
-const said = (id, ch, more = {}) => ({ id, workspace_id: WS, channel_id: ch, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: `${id} 說的話`, created_at: iso(600), hop: 1, reply_to_id: null, attachments: [], meta: {}, ...more });
+const said = (id, ch, more = {}) => ({ id, workspace_id: WS, channel_id: ch, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: `${id} 說的話`, created_at: iso(600), hop: 1, idempotency_key: null, reply_to_id: null, attachments: [], meta: {}, ...more });
 const start = () => ({
   // The default channel has another name now, so "general" is not what makes it one.
   channels: [chan("c-dev", "dev"), chan("c-home", "lobby", { is_default: true }), chan("c-mine", "mine", { created_by: ME }), chan("c-trip", "trip")],
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS, created_by: ME }, { id: "a2", handle: "finch", display_name: "Finch", workspace_id: WS, created_by: ME }],
-  connectors: [{ id: "k1", agent_id: "a1", status: "connected", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(9000), last_heartbeat_at: iso(), last_poll_at: iso() }],
+  connectors: [{ id: "k1", workspace_id: WS, agent_id: "a1", status: "connected", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(9000), last_heartbeat_at: iso(), last_poll_at: iso() }],
   workspace_members: [{ workspace_id: WS, user_id: ME, role: "member", display_name: "小安" }, { workspace_id: WS, user_id: PAL, role: "admin", display_name: "阿哲" }],
-  channel_members: ["c-dev", "c-home", "c-trip"].map((c) => ({ id: `m-${c}`, kind: "agent", agent_id: "a1", channel_id: c, permission: "post" }))
-    .concat({ id: "m-me", workspace_id: WS, kind: "human", user_id: ME, channel_id: "c-mine", permission: "admin" }, { id: "m-boss", workspace_id: WS, kind: "human", user_id: BOSS, channel_id: "c-dev", permission: "admin" }),
-  channel_briefs: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [{ channel_id: "c-trip", message_id: "t1", emoji: "👍", user_id: PAL, agent_id: null }], audit_log: [], bot_permission_blocks: [],
+  channel_members: ["c-dev", "c-home", "c-trip"].map((c) => ({ id: `m-${c}`, workspace_id: WS, kind: "agent", user_id: null, agent_id: "a1", channel_id: c, permission: "post" }))
+    .concat({ id: "m-me", workspace_id: WS, kind: "human", user_id: ME, agent_id: null, channel_id: "c-mine", permission: "admin" }, { id: "m-boss", workspace_id: WS, kind: "human", user_id: BOSS, agent_id: null, channel_id: "c-dev", permission: "admin" }),
+  workspaces: [], channel_briefs: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [{ workspace_id: WS, channel_id: "c-trip", message_id: "t1", emoji: "👍", user_id: PAL, agent_id: null, created_at: iso(580) }], audit_log: [], bot_permission_blocks: [],
   approvals: [{ id: "ap1", request_message_id: "t2", action_summary: "訂車票", payload: {}, status: "pending", approver_ids: [ME], expires_at: null }],
   messages: [said("d1", "c-dev"), said("h1", "c-home"), said("t1", "c-trip"), said("t2", "c-trip", { type: "approval_request" })],
 });
-let T = start(), search = [], taken = null, unsent = null; // the errors of the next new channel and message
+const T = start(); // filled anew by again()
+let search = [], taken = null, unsent = null; // the errors of the next new channel and message
 const writes = [];
-function from(t) {
-  const eq = []; let change = null;
-  const q = { then: async (ok, no) => {
-    const rows = (T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    if (change) { writes.push([t, change]); for (const r of rows) Object.assign(r, change); }
-    return Promise.resolve({ data: structuredClone(rows), error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "gte", "is", "gt", "lte", "lt", "in", "order", "limit", "or", "not"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  q.update = (c) => { change = c; return q; };
-  q.insert = (row) => { const r = { then: (ok, no) => { writes.push([t, "insert", row]); return Promise.resolve({ data: null, error: t === "channels" ? taken : t === "messages" ? unsent : null }).then(ok, no); }, select: () => r }; return r; };
-  q.delete = () => { writes.push([t, "delete"]); return q; };
-  return q;
-}
-let listening, authCb; const heard = {}, calls = [];
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (fn) => ({ data: fn === "search_messages" ? search : fn === "channel_usage" ? { bot_messages_today: 1 } : [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; if (f.table === "messages") listening = f.filter; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
-}) };
+const db = supabase(T, {
+  write: ({ table, op, row, rows }) => {
+    writes.push(op === "update" ? [table, row] : op === "insert" ? [table, op, row] : [table, op]);
+    if (op === "insert") return { error: table === "channels" ? taken : table === "messages" ? unsent : null };
+    if (op === "update") for (const r of rows) Object.assign(r, row);
+    return { data: structuredClone(rows) };
+  },
+  rpc: (fn, args) => ({ ...opening({ id: WS, name: "W", owner_id: BOSS, role: T.workspace_members[0].role }, ME), ...NO_WORK, ...aboutChannel(T, BOSS, args), channel_usage: { data: { bot_messages_today: 1 } }, search_messages: { data: search },
+    audit_people: { data: T.workspace_members.map((m) => ({ user_id: m.user_id, name: m.display_name, role: m.role })) } }[fn]),
+});
+let listening; const calls = []; // listening: whose messages arrive live
+const { channel } = db;
+db.channel = (name) => { const c = channel(name), { on } = c; c.on = (event, f, cb) => { if (f.table === "messages") listening = f.filter; return on(event, f, cb); }; return c; };
 let refuse = null, hold = null; // the hub's next no, and what it waits for
-globalThis.fetch = async (url, o) => {
-  const p = String(url).replace("/api", ""), body = o?.body ? JSON.parse(o.body) : null;
-  if (p === "/owner/bootstrap") return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: BOSS } }) };
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: BOSS }, async (p, body) => {
   const [, id, what] = /^\/owner\/channels\/([\w-]+)\/(archive|delete)$/.exec(p) ?? [];
-  if (!id) return { ok: false, status: 404, json: async () => ({}) };
+  if (!id) return;
   calls.push([p, body]);
   if (hold) await hold;
-  if (refuse) return { ok: false, status: 409, json: async () => ({ message: refuse }) };
+  if (refuse) return [409, { message: refuse }];
   const c = T.channels.find((x) => x.id === id);
   if (what === "archive") Object.assign(c, { archived_at: body.archived ? iso() : null, archived_by: body.archived ? ME : null });
   else { T.channels = T.channels.filter((x) => x !== c); T.messages = T.messages.filter((m) => m.channel_id !== id); }
-  return { ok: true, json: async () => ({ channel_id: id, archived: body.archived, changed: true, messages: 2, files: 0 }) };
-};
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})("));
-localStorage.setItem("botdle.lang", "zh-Hant");
-await import(path.join(tmp, "app.mjs"));
-const { setLang } = await import(path.join(tmp, "i18n.js"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+  return { channel_id: id, archived: body.archived, changed: true, messages: 2, files: 0 };
+});
+await loadPage(db);
+const { setLang } = await part("i18n.js");
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait(400);
 
-const d = w.document, $ = (id) => d.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info) ?? ""}`}`); };
-const reread = async () => { heard.channels({}); await wait(300); }; // the live connection says that something changed
+const d = w.document, $ = (id) => d.getElementById(id);
+const reread = async () => { db.tell("channels"); await wait(300); }; // the live connection says that something changed
 // Starts over: this data, me in this role, this channel open.
 const again = async (role = "member", open = "c-home", change = () => {}) => {
   for (const x of d.querySelectorAll("dialog[open]")) x.close();
-  T = start(); T.workspace_members[0].role = role; change(T); refuse = hold = taken = null; $("body").value = "";
+  Object.assign(T, start()); T.workspace_members[0].role = role; change(T); refuse = hold = taken = null; $("body").value = "";
   await reread(); await go(open); calls.length = writes.length = 0;
 };
 const li = (id) => [...$("channels").children].find((x) => x.dataset.id === id);
@@ -259,7 +233,7 @@ T.channels[0].archived_at = null; await reread();
 check("also when someone else restores the last one: it says that there are none", $("settings-sheet").open && !rows().length && !$("archived-none").hidden && $("archived-open").hidden, rows());
 
 // ---- reading an archived one ----
-await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = [{ id: 1, message_id: "t2", connector_id: "k1", state: "failed", reason_code: "channel_archived", detail: { agent_id: "a1" }, at: iso(500) }, { id: 2, message_id: "t1", connector_id: null, state: "replied", detail: { agent_id: "a1", no_reply: true }, at: iso(490) }]; });
+await again("admin", "c-home", (t) => { old("c-trip")(t); t.message_state_log = [{ id: 1, channel_id: "c-trip", message_id: "t2", connector_id: "k1", state: "failed", reason_code: "channel_archived", detail: { agent_id: "a1" }, at: iso(500) }, { id: 2, channel_id: "c-trip", message_id: "t1", connector_id: null, state: "replied", detail: { agent_id: "a1", no_reply: true }, at: iso(490) }]; });
 await openArchived(); $("archived-list").querySelector("button").click(); await wait(100);
 check("pressing its name opens it", title() === "# trip" && !$("settings-sheet").open && $("messages").textContent.includes("t1 說的話"), title());
 check("it says that it can only be read, in place of the message box", $("composer").hidden && !$("archived-note").hidden && $("archived-note").textContent.includes("這個頻道已封存，只能看") && $("channel-sub").textContent === "已封存", $("archived-note").textContent);
@@ -411,10 +385,10 @@ check("the name of one in use is only taken", why.includes("已經有人用了")
 
 // ---- the audit log ----
 await again("admin", "c-home", (t) => { old("c-trip")(t); t.audit_log = [
-  { id: 3, at: iso(10), actor_kind: "human", actor_user_id: ME, action: "channel.deleted", target_type: "channel", target_id: "gone", detail: { name: "secret-plan", visibility: "workspace", messages: 12, files: 3, was_archived: true } },
-  { id: 2, at: iso(20), actor_kind: "human", actor_user_id: ME, action: "channel.restored", target_type: "channel", target_id: "c-dev", detail: { name: "dev" } },
-  { id: 1, at: iso(30), actor_kind: "human", actor_user_id: ME, action: "channel.archived", target_type: "channel", target_id: "c-trip", detail: { name: "trip", failed_events: 2 } },
-  { id: 0, at: iso(40), actor_kind: "human", actor_user_id: ME, action: "channel.paused", target_type: "channel", target_id: "c-trip", detail: {} }]; });
+  { id: 3, workspace_id: WS, at: iso(10), actor_kind: "human", actor_user_id: ME, action: "channel.deleted", target_type: "channel", target_id: "gone", detail: { name: "secret-plan", visibility: "workspace", messages: 12, files: 3, was_archived: true } },
+  { id: 2, workspace_id: WS, at: iso(20), actor_kind: "human", actor_user_id: ME, action: "channel.restored", target_type: "channel", target_id: "c-dev", detail: { name: "dev" } },
+  { id: 1, workspace_id: WS, at: iso(30), actor_kind: "human", actor_user_id: ME, action: "channel.archived", target_type: "channel", target_id: "c-trip", detail: { name: "trip", failed_events: 2 } },
+  { id: 0, workspace_id: WS, at: iso(40), actor_kind: "human", actor_user_id: ME, action: "channel.paused", target_type: "channel", target_id: "c-trip", detail: {} }]; });
 $("audit-open").click(); await wait(150);
 const lines = [...$("audit-list").querySelectorAll(".audit-what")].map((n) => n.textContent);
 check("the audit log tells of all three, by name", lines[0] === "你 永久刪除了 #secret-plan（12 則訊息、3 個檔案）" && lines[1] === "你 還原了 #dev" && lines[2] === "你 封存了 #trip", lines);
@@ -457,5 +431,4 @@ await after(); of("c-trip").name = "journey"; await reread(); $("channel-delete"
 check("renamed meanwhile, deleting it asks for the new name", $("delete-title").textContent.includes("#journey"), $("delete-title").textContent);
 $("delete-no").click();
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

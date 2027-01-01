@@ -1,29 +1,19 @@
 // Replying to a message, searching or jumping, and @all: web/app.js with a mocked Supabase
 // client that filters, sorts and limits like the real one.
 //   cd web/tests && npm install jsdom@25 && node reply-search.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
+import { WEB, aboutChannel, checks, hub, loadPage, opening, openWindow, part, supabase, wait } from "./page.mjs";
 import { signsOut } from "./signs-out.mjs";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-reply-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } }); // Ctrl-K, on whatever computer this runs
+const w = openWindow(), { check, done } = checks();
 w.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new w.Event("submit", { cancelable: true })); };
 const scrolledTo = [];
 w.HTMLElement.prototype.scrollIntoView = function () { scrolledTo.push(this.dataset.id); };
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 // A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
 const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < end; await wait(20)) if (ok()) return true; return false; };
 
 const WS = "ws1", U = "u1";
-const human = (id, body, ago, x = {}) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, sender_agent_id: null, type: "text", body, created_at: iso(ago), hop: 0, reply_to_id: null, attachments: [], meta: {}, ...x });
+const human = (id, body, ago, x = {}) => ({ id, workspace_id: WS, channel_id: "ch1", sender_kind: "human", sender_user_id: U, sender_agent_id: null, type: "text", body, created_at: iso(ago), hop: 0, idempotency_key: null, reply_to_id: null, attachments: [], meta: {}, ...x });
 const bot = (id, agent, body, ago, x = {}) => human(id, body, ago, { sender_kind: "agent", sender_user_id: null, sender_agent_id: agent, hop: 1, ...x });
 const EVIL = `<img src=x onerror="boom()">`;
 const T = {
@@ -31,7 +21,7 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }, { id: "ch2", name: "dev", workspace_id: WS, hop_limit: 10 }],
   agents: [["a1", "orca", "Orca"], ["a2", "muse", "Muse"], ["a3", "boss", "Boss", { human_only: true }], ["a4", "away", "Away"], ["a5", "old", "Olga", { archived_at: iso(50) }]].map(([id, handle, display_name, x]) => ({ id, handle, display_name, workspace_id: WS, ...x })),
   connectors: [],
-  workspace_members: [], channel_members: ["a1", "a2", "a3"].map((a, i) => ({ id: `m${i}`, kind: "agent", agent_id: a, channel_id: "ch1" })),
+  workspace_members: [], channel_members: ["a1", "a2", "a3"].map((a, i) => ({ id: `m${i}`, workspace_id: WS, kind: "agent", user_id: null, agent_id: a, channel_id: "ch1", permission: "task" })),
   messages: [
     human("old-plan", "部署計畫：週五上線 100% 完成", 90000),
     human("dev-1", "dev 這邊也要部署", 80000, { channel_id: "ch2" }),
@@ -48,37 +38,15 @@ const T = {
     bot("marks", "a2", "結論：**先改登入頁**", 415),
     { ...human("sys", "Orca joined 部署", 410), sender_kind: "system", sender_user_id: null, type: "system", meta: { event: "bot_joined", agent_id: "a1", handle: "orca", display_name: "Orca" } },
   ],
-  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
+  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
 };
 const inserts = [], searches = [], selected = [], askedFor = []; // askedFor: ids of messages that were read one by one
 let refuse = null, delays = [], signedOut = 0;
 let reads = null, answersOnly = false; // what the next reads of messages wait for, or fail with; only of those that others answer
-function from(t) {
-  let test = [], sort = [], max = Infinity;
-  const q = { then: async (ok, no) => {
-    if (t === "messages" && reads && (q.asked || !answersOnly)) try { await reads; } catch (error) { return Promise.resolve({ data: null, error }).then(ok, no); }
-    let rows = structuredClone(T[t]).filter((r) => test.every((f) => f(r)));
-    rows.sort((a, b) => sort.reduce((so, [k, up]) => so || (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * (up ? 1 : -1), 0));
-    return Promise.resolve({ data: rows.slice(0, max), error: null }).then(ok, no);
-  } };
-  const has = (k, f) => (r) => !(k in r) || f(r[k]);
-  q.select = (columns) => { if (t === "messages") selected.push(columns); return q; };
-  q.eq = (k, v) => { test.push(has(k, (x) => x === v)); return q; };
-  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
-  q.neq = (k, v) => { test.push(has(k, (x) => x !== v)); return q; };
-  q.in = (k, v) => { if (t === "messages") { askedFor.push(...v); q.asked = true; } test.push(has(k, (x) => v.includes(x))); return q; };
-  q.gte = (k, v) => { test.push(has(k, (x) => x >= v)); return q; };
-  q.gt = (k, v) => { test.push(has(k, (x) => x > v)); return q; };
-  q.lte = (k, v) => { test.push(has(k, (x) => x <= v)); return q; };
-  q.order = (k, { ascending = true } = {}) => { sort.push([k, ascending]); return q; };
-  q.limit = (n) => { max = n; return q; };
-  q.insert = (row) => { q.then = async (ok, no) => { const no_ = refuse; await wait(30); if (no_) return Promise.resolve({ data: null, error: new Error(no_) }).then(ok, no); inserts.push(row); return Promise.resolve({ data: null, error: null }).then(ok, no); }; return q; };
-  return q;
-}
 // public.search_messages: every word in the text, any case, newest first.
-async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
+async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit } = {}) {
   if (["task_list", "waiting_on_me", "task_quota"].includes(name)) return { data: null, error: { code: "PGRST202" } };
-  if (name !== "search_messages") throw new Error(name);
+  if (name !== "search_messages") return { ...opening({ id: WS, name: "W", owner_id: U }), ...aboutChannel(T, U, { p_channel_id }) }[name];
   const late = delays.shift();
   searches.push(p_words);
   if (late) await wait(late);
@@ -87,31 +55,24 @@ async function rpc(name, { p_workspace_id, p_words, p_channel_id, p_limit }) {
     && p_words.every((word) => m.body.toLowerCase().includes(word.toLowerCase())));
   return { data: structuredClone(rows).map(({ meta, ...m }) => m).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, p_limit), error: null };
 }
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from, rpc,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { signedOut++; }) },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), `${src}\nexport { S, renderAll, loadChannel };\n`);
-const app = await import(path.join(tmp, "app.mjs"));
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+const db = supabase(T, {
+  read: async ({ table, columns, by }) => {
+    if (table !== "messages") return;
+    selected.push(columns);
+    const ids = by.id?.in;
+    askedFor.push(...ids ?? []);
+    if (reads && (ids || !answersOnly)) try { await reads; } catch (error) { return { error }; }
+  },
+  write: async ({ row }) => { const no = refuse; await wait(30); if (no) return { error: new Error(no) }; inserts.push(row); },
+  rpc,
+  auth: signsOut(async () => { signedOut++; }),
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => ({ "/owner/summary": { enabled: false }, "/owner/attachments/urls": { expires_in: 3600, urls: {} } })[at]);
+const app = await loadPage(db, { exports: ["S", "renderAll", "loadChannel"] });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(400);
 
 const $ = (id) => w.document.getElementById(id);
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const li = (id) => $("messages").querySelector(`[data-id="${id}"]`);
 const reply = (id) => li(id).querySelector(".reply-btn").click();
 const submit = async () => { $("composer").dispatchEvent(new w.Event("submit", { cancelable: true })); await wait(90); };
@@ -267,7 +228,7 @@ check("a message that is gone by now: that is said too", !$("toast").hidden && $
 Date.now = clock; T.messages = fixed; await go("dev"); await go("general");
 
 // Heights and colours need a browser; the rules they come from are here.
-const css = fs.readFileSync(dir + "style.css", "utf8"), rule = (s) => css.split("\n").find((l) => l.startsWith(`${s} {`)) ?? "";
+const css = fs.readFileSync(WEB + "style.css", "utf8"), rule = (s) => css.split("\n").find((l) => l.startsWith(`${s} {`)) ?? "";
 const colour = (s, name) => { const v = new RegExp(`[; {]${name}: ([^;]+);`).exec(s)?.[1] ?? ""; return /^var\((--[\w-]+)\)$/.test(v) ? new RegExp(`${v.slice(4, -1)}: (#\\w+)`).exec(css)[1] : v; };
 const light = (hex) => { const h = hex.length === 4 ? hex.replace(/\w/g, "$&$&") : hex; return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((n, c, i) => n + c * [.2126, .7152, .0722][i], 0); };
 const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
@@ -485,7 +446,7 @@ check("elsewhere it keeps its @", li("q3").querySelector(".quote b").textContent
 // ---- signing out ----
 // What the database wrote in Chinese is told in the language of the page; the same words from a person stay.
 T.messages.push(human("ok", "已核准\nbudget is fine", 5, { type: "status", meta: { event: "approval_decided", status: "approved" } }), human("typed", "已核准\nbudget typed", 4), human("lost", "（這則訊息無法解密）", 3));
-const { setLang } = await import(path.join(tmp, "i18n.js"));
+const { setLang } = await part("i18n.js");
 setLang("en"); await app.loadChannel(); app.renderAll();
 if ($("search-here").getAttribute("aria-pressed") === "true") $("search-here").click();
 await find("budget");
@@ -494,10 +455,9 @@ check("English: a found decision is in English, what a person typed is as typed"
 check("English: a message that can't be read says so in English", li("lost").querySelector(".text").textContent === "(This can't be read)", li("lost").textContent);
 setLang("zh-Hant");
 delays = [300]; $("search-here").click(); await wait(20);
-authCb("SIGNED_OUT", null); await wait(500);
+db.auth.tell("SIGNED_OUT", null); await wait(500);
 check("signing out leaves nothing that was searched or found, also when an answer comes later", $("search-text").value === "" && !$("search-jumps").textContent && !$("search-results").textContent && !$("search-none").textContent && !$("search-note").textContent, $("search-list").textContent);
 press("k", { ctrlKey: true }, w.document.body);
 check("and the shortcut does nothing then", !$("search-sheet").open);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

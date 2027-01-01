@@ -5,14 +5,12 @@
 import { JSDOM } from "jsdom";
 import fs from "fs";
 import { fileURLToPath } from "url";
-import os from "os";
 import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/", hubDir = dir + "../supabase/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-errors-"));
+import { WEB, aboutChannel, beside, checks, hub, loadPage, NO_WORK, opening, openWindow, part, supabase } from "./page.mjs";
+const hubDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../supabase") + "/";
 const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const until = async (f) => { for (let i = 0; i < 200; i++) { if (f()) return true; await wait(5); } return false; };
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
+const { check, done } = checks();
 const list = (name, bad) => check(name, !bad.length, `${bad.length}:\n    ${bad.join("\n    ")}`);
 
 // ---------------------------------------------------------------------------
@@ -55,44 +53,30 @@ const UNKNOWN = ["boom", "something nobody has seen: \"x\" {why} $&", "HTTP 418"
 // ---------------------------------------------------------------------------
 // the page
 // ---------------------------------------------------------------------------
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-const GLOBALS = ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"];
-for (const k of GLOBALS) globalThis[k] = w[k];
-globalThis.window = w;
-w.HTMLElement.prototype.scrollIntoView = () => {};
+const w = openWindow();
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 const WS = "ws1", U = "u1";
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }], agents: [{ id: "a1", workspace_id: WS, handle: "orca", display_name: "Orca", created_by: U, capabilities: [] }],
-  channel_members: [{ id: "m1", workspace_id: WS, channel_id: "ch1", kind: "agent", agent_id: "a1", permission: "post" }], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner", display_name: "weiting" }],
+  channel_members: [{ id: "m1", workspace_id: WS, channel_id: "ch1", kind: "agent", user_id: null, agent_id: "a1", permission: "post" }], workspace_members: [{ workspace_id: WS, user_id: U, role: "owner", display_name: "weiting" }],
   messages: [{ id: "x1", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_agent_id: "a1", type: "text", body: "hi", hop: 0, attachments: [], created_at: new Date().toISOString() }],
+  workspaces: [], connectors: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [], bot_permission_blocks: [], channel_briefs: [],
 };
-let guardError = null, rosterError = null, otpError = "", hubError = null, authCb;
-function from(t) {
-  const q = { then: (ok, no) => Promise.resolve(guardError && t === "bot_permission_blocks" ? { data: null, error: guardError } : { data: structuredClone(T[t] ?? []), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "gt", "lt", "lte", "order", "limit", "eq", "in", "is", "not"]) q[k] = () => q;
-  q.update = () => { q.then = (ok, no) => Promise.resolve({ data: [], error: null }).then(ok, no); return q; }; // it reaches no row
-  return q;
-}
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async (name) => name === "task_list" ? { data: null, error: { code: "PGRST202" } } : name === "channel_roster" && rosterError ? { data: null, error: rosterError } : { data: name === "e2e_access" ? { open: false, keys: false, plan: "Pro" } : [], error: null },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }), signInWithOtp: async () => ({ error: new Error(otpError) }) },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-}) };
-globalThis.fetch = async (url) => String(url).endsWith("/owner/me/name") && hubError !== null
-  ? { ok: false, status: 418, json: async () => ({ message: hubError }) } : { ok: true, status: 200, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) };
-const plain = (s) => s.replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";');
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), plain(fs.readFileSync(dir + "app.js", "utf8")).replace("setInterval(", "(() => {})("));
+let guardError = null, rosterError = null, otpError = "", hubError = null;
+const HERE = { id: WS, name: "W", owner_id: U };
+const db = supabase(T, {
+  read: ({ table }) => guardError && table === "bot_permission_blocks" ? { data: null, error: guardError } : null,
+  write: () => ({ data: [] }), // it reaches no row
+  rpc: (name, args) => name === "task_list" ? { data: null, error: { code: "PGRST202" } } : name === "channel_roster" && rosterError ? { data: null, error: rosterError } : { ...opening(HERE), ...NO_WORK, ...aboutChannel(T, U, args) }[name],
+  auth: { signInWithOtp: async () => ({ error: new Error(otpError) }) },
+});
+globalThis.fetch = hub(HERE, (at) => at === "/owner/me/name" && hubError !== null ? [418, { message: hubError }] : undefined);
 const log = [], realError = console.error;
 console.error = (...x) => { log.push(x.map(String).join(" ")); };
-localStorage.setItem("botdle.lang", "zh-Hant");
-await import(path.join(tmp, "app.mjs"));
-const { LOCALES, setLang } = await import(path.join(tmp, "i18n.js"));
+let client = db;
+await loadPage(() => client);
+const { LOCALES, setLang } = await part("i18n.js");
 const $ = (id) => w.document.getElementById(id);
 const session = { access_token: "jwt", user: { id: U, email: "me@example.com" } };
 const submit = (id) => $(id).dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
@@ -121,7 +105,7 @@ for (const lang of LANGS) {
 
 // --- everything the servers say, where a name is saved: the text there follows the language
 setLang("zh-Hant");
-authCb("SIGNED_IN", session);
+db.auth.tell("SIGNED_IN", session);
 await until(() => !$("app").hidden); await wait(100);
 const bad = { "zh-Hant": [], en: [] }, vague = [];
 for (const raw of [...known, ...UNKNOWN]) {
@@ -198,9 +182,9 @@ for (const lang of LANGS) {
 const getItem = w.Storage.prototype.getItem;
 for (const lang of LANGS) {
   setLang(lang);
-  authCb("SIGNED_OUT", null); await wait(50); $("toast").textContent = "";
+  db.auth.tell("SIGNED_OUT", null); await wait(50); $("toast").textContent = "";
   w.Storage.prototype.getItem = function (k) { if (k === "botdle.oauth") throw new Error("The operation is insecure."); return getItem.call(this, k); };
-  authCb("SIGNED_IN", session); await until(() => $("toast").textContent);
+  db.auth.tell("SIGNED_IN", session); await until(() => $("toast").textContent);
   w.Storage.prototype.getItem = getItem;
   check(`${lang}: an error while the page opens is not shown as it came`, why(lang, "load.failed", $("toast").textContent) === general(lang), $("toast").textContent);
 }
@@ -208,27 +192,25 @@ for (const lang of LANGS) {
 // ---------------------------------------------------------------------------
 // the consent page
 // ---------------------------------------------------------------------------
-fs.mkdirSync(path.join(tmp, "consent"));
-fs.writeFileSync(path.join(tmp, "consent/consent.mjs"), plain(fs.readFileSync(dir + "oauth/consent/consent.js", "utf8")).replace("../../i18n.js", "./i18n.js"));
-for (const f of ["i18n.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, "consent", f), { recursive: true });
-const consentHtml = fs.readFileSync(dir + "oauth/consent/index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
+const consentJs = fs.readFileSync(WEB + "oauth/consent/consent.js", "utf8");
+const consentHtml = fs.readFileSync(WEB + "oauth/consent/index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
 const OPEN = [200, { authorization_id: "auth1", client: { name: "Sample" }, redirect_uri: "https://agent.example/cb" }];
 const answered = ([status, data]) => { if (!status) throw new TypeError("Failed to fetch"); return { ok: status < 300, status, json: async () => data }; };
 let run = 0;
 // What the page says to these answers, in each language: to the request, or to Allow.
 async function consent(first, then, getSession = async () => ({ data: { session } })) {
   const page = new JSDOM(consentHtml, { url: "http://localhost:3000/oauth/consent/?authorization_id=auth1&lang=zh-Hant" }).window, at = (id) => page.document.getElementById(id);
-  for (const k of GLOBALS) globalThis[k] = page[k];
+  for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = page[k];
   globalThis.window = page;
-  globalThis.__mock = { createClient: () => ({ auth: { getSession } }) };
+  client = { auth: { getSession } };
   globalThis.fetch = async (url, o) => url.includes("/owner/mcp/") ? { ok: true, status: 200, json: async () => ({ client: { id: "c1", name: "Sample" }, workspaces: [{ id: "w1", name: "Home", mine: true }], chosen: null, connected: null, problem: null }) }
     : answered(o.method === "POST" ? then : first);
   // i18n.js takes the page as it is when it is loaded, so each gets its own.
-  const name = `i18n${++run}.js`, own = path.join(tmp, "consent");
-  fs.copyFileSync(path.join(own, "i18n.js"), path.join(own, name));
-  fs.writeFileSync(path.join(own, `consent${run}.mjs`), fs.readFileSync(path.join(own, "consent.mjs"), "utf8").replace("./i18n.js", `./${name}`));
-  await import(path.join(own, `consent${run}.mjs`));
-  const speak = (await import(path.join(own, name))).setLang;
+  const own = `i18n${++run}.js`;
+  fs.copyFileSync(beside("i18n.js"), beside(own));
+  fs.writeFileSync(beside(`consent${run}.js`), consentJs.replace("../../i18n.js", `./${own}`).replaceAll("../../", "./"));
+  await part(`consent${run}.js`);
+  const speak = (await part(own)).setLang;
   if (then) { await until(() => !at("details").hidden); await wait(5); at("approve").click(); }
   await until(() => at("msg").textContent);
   const said = {};
@@ -257,5 +239,4 @@ const broken = await consent(OPEN, null, async () => { throw new Error("The oper
 for (const lang of LANGS) check(`consent, ${lang}: an error nobody knows is said in general words`, broken[lang] === LOCALES[lang].text["oauth.notdone"].replace("{why}", general(lang)), broken[lang]);
 
 console.error = realError;
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

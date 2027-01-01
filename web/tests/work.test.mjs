@@ -1,18 +1,8 @@
 // "任務": what waits for this person and the tasks by goal, as task_list() and waiting_on_me() give them, how a message
 // becomes a task, and what can be done with one. web/app.js with a mocked Supabase client and hub.
 //   cd web/tests && npm install jsdom@25 && node work.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = process.env.WEB ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/"; // WEB: another copy of web/, to see the checks fail there
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-work-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
+import { checks, hub as api, loadPage, opening, openWindow, part, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 let hidden = false; Object.defineProperty(w.document, "hidden", { configurable: true, get: () => hidden });
 const into = []; w.HTMLElement.prototype.scrollIntoView = function () { into.push(this.dataset.id); };
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -29,10 +19,10 @@ const T = {
   channels: [["ch1", "general"], ["ch2", "dev"], ["ch4", "secret", { e2e: true }], ["ch5", "old", { archived_at: iso(900) }]].map(([id, name, x]) => ({ id, name, workspace_id: WS, hop_limit: 10, archived_at: null, paused_at: null, e2e: false, ...x })),
   agents: HANDLES.map((handle, i) => ({ id: `a${i + 1}`, handle, display_name: handle, workspace_id: WS, created_by: U })),
   connectors: [...[1, 2, 3, 4].map((i) => conn(i)), conn(5, { last_heartbeat_at: iso(9000), last_poll_at: iso(9000) })], // lost has none
-  channel_members: [1, 2, 3, 5, 6].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: `a${i}`, channel_id: "ch1", permission: "post" })), // coder is not in it
+  channel_members: [1, 2, 3, 5, 6].map((i) => ({ id: `m${i}`, workspace_id: WS, kind: "agent", user_id: null, agent_id: `a${i}`, channel_id: "ch1", permission: "post" })), // coder is not in it
   workspace_members: [{ user_id: U, workspace_id: WS, role: "member", display_name: "小安" }, { user_id: "u2", workspace_id: WS, role: "owner", display_name: "阿明" }],
   messages: [msg("here", "ch1", 700, "@orca 修好登入"), msg("there", "ch2", 600, "@orca 寫文件"), msg("plain", "ch1", 500, "@orca @muse, ## 整理旅館\n第二行"), msg("sealed", "ch4", 400, "祕密的事")],
-  message_state_log: [], delivery_events: [],
+  workspaces: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
 };
 const far = Array.from({ length: 160 }, (_, i) => msg(`dev${i}`, "ch2", 90000 - i, `dev ${i}`)); // "old1" is not among the latest 100
 T.messages.push(msg("old1", "ch2", 90000.5, "@orca 很久以前"), ...far);
@@ -45,53 +35,42 @@ let TASKS = [], WAITS = [], LOG = [], QUOTA = null, early = null;
 const says = { task_list: () => ({ data: structuredClone(TASKS), error: null }), waiting_on_me: () => ({ data: structuredClone(WAITS), error: null }), task_history: () => ({ data: structuredClone(LOG), error: null }), task_quota: () => ({ data: structuredClone(QUOTA), error: null }) };
 const asked = { task_list: [], waiting_on_me: [], task_history: [], task_quota: [] }, hub = [];
 let hubSays = () => ({});
-const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-function from(t) {
-  const test = [], keys = []; let most = Infinity, one = false;
-  const q = { then: async (ok, no) => {
-    if (t === "messages" && one) await slow;
-    if (t === "messages" && /task_listed/.test(what)) wanted++;
-    if (t === "messages" && columnless && /task_listed/.test(what)) { refused++; return Promise.resolve({ data: null, error: { code: "42703", message: "column messages.task_listed does not exist" } }).then(ok, no); }
-    const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r)));
-    rows.sort((a, b) => keys.reduce((so, [k, way]) => so || way * less(a[k], b[k]), 0));
-    return Promise.resolve({ data: rows.slice(0, most), error: null }).then(ok, no);
-  } };
-  let what = ""; q.select = (x) => { what = x; return q; }; q.limit = (n) => { most = n; return q; };
-  for (const [m, ok] of [["gte", (x) => x >= 0], ["gt", (x) => x > 0], ["lte", (x) => x <= 0]]) q[m] = (k, v) => { test.push((r) => !(k in r) || ok(less(r[k], v))); return q; };
-  q.order = (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; };
-  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
-  q.eq = (k, v) => { one ||= k === "id"; test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { test.push((r) => v.includes(r[k])); return q; };
-  return q;
-}
 let PLAN = { enforced: false }, wanted = 0; // wanted: how often messages.task_listed was asked for
 let columnless = false, refused = 0; // columnless: a database without messages.task_listed
 let slow = null; // while it is there, one message that is asked for by its id waits for it
-let authCb; const subs = [], gone = [], timers = [];
-globalThis.__mock = { every: (f, ms) => timers.push(ms), createClient: () => ({
-  from, rpc: async (fn, args) => { if (!says[fn]) return { data: [], error: null }; asked[fn].push(args); return says[fn](); }, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
-  channel: (name) => { const c = { name, heard: {}, filters: {}, on: (_e, f, cb) => { if (f.table) { const as = f.filter === "component=eq.owner" ? "owner" : f.table; c.heard[as] = cb; c.filters[as] = f.filter; } else c.system = cb; return c; }, subscribe: (cb) => { c.status = cb; setTimeout(() => cb("SUBSCRIBED")); return c; } }; subs.push(c); return c; }, removeChannel: (c) => gone.push(c),
-}) };
-globalThis.fetch = async (url, { body, method } = {}) => {
-  const at = String(url).replace("/api", ""), sent = body ? JSON.parse(body) : {};
-  if (at === "/owner/plan") return { ok: true, status: 200, json: async () => structuredClone(PLAN) };
-  if (!/^\/owner\/(tasks|goals)/.test(at)) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: "u2" } }) };
+const HERE = { id: WS, name: "W", owner_id: "u2" };
+const db = supabase(T, {
+  read: async ({ table, columns, by }) => {
+    if (table !== "messages") return;
+    if (by.id?.eq) await slow;
+    if (!/task_listed/.test(columns)) return;
+    wanted++;
+    if (columnless) { refused++; return { error: { code: "42703", message: "column messages.task_listed does not exist" } }; }
+  },
+  rpc: (fn, args) => { if (!says[fn]) return opening(HERE, U)[fn]; asked[fn].push(args); return says[fn](); },
+});
+const subs = [], gone = [], { channel, removeChannel } = db; // every live connection there was, with what it hears; those let go
+db.channel = (name) => {
+  const c = Object.assign(channel(name), { heard: {}, filters: {} }), { on } = c;
+  c.on = (event, f, cb) => { if (f.table) { const as = f.filter === "component=eq.owner" ? "owner" : f.table; c.heard[as] = cb; c.filters[as] = f.filter; } return on(event, f, cb); };
+  subs.push(c); setTimeout(() => c.status("SUBSCRIBED")); return c;
+};
+db.removeChannel = (c) => { gone.push(c); removeChannel(c); };
+const timers = [5000], { setInterval } = globalThis; // 5000: the clock that loadPage() takes out
+globalThis.setInterval = (f, ms) => { timers.push(ms); return setInterval(f, ms); };
+globalThis.fetch = api(HERE, async (at, sent = {}, method) => {
+  if (at === "/owner/plan") return PLAN;
+  if (at === "/owner/summary") return { enabled: false };
+  if (!/^\/owner\/(tasks|goals)/.test(at)) return;
   hub.push([at, sent, method]);
   const got = await hubSays(at, sent);
-  return got.error ? { ok: false, status: got.status ?? 409, json: async () => ({ ...got, message: got.error }) } : { ok: true, status: 200, json: async () => structuredClone(got) };
-};
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replaceAll("setInterval(", "globalThis.__mock.every(") + "\nexport { S, tick, unsealed };");
-localStorage.setItem("botdle.lang", "zh-Hant"); localStorage.setItem(`botdle.guide.${U}`, "off");
-const { S, tick, unsealed } = await import(path.join(tmp, "app.mjs"));
-const { setLang } = await import(path.join(tmp, "i18n.js"));
+  return got.error ? [got.status ?? 409, { ...got, message: got.error }] : got;
+});
+localStorage.setItem(`botdle.guide.${U}`, "off");
+const { S, tick, unsealed } = await loadPage(db, { exports: ["S", "unsealed"] });
+const { setLang } = await part("i18n.js");
 
-const $ = (id) => w.document.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${typeof info === "string" ? info : JSON.stringify(info)}`}`); };
+const $ = (id) => w.document.getElementById(id);
 const tidy = (n) => (n?.textContent ?? "").replace(/\s+/g, " ").trim();
 const groups = () => [...$("work-groups")?.children ?? []];
 const heads = () => groups().map((g) => tidy(g.querySelector("h2"))).join();
@@ -121,7 +100,7 @@ process.on("unhandledRejection", (e) => { check("nothing goes wrong", false, Str
 
 // --- reading it holds up nothing: at first the function never answers
 const real = says.task_list; says.task_list = () => new Promise((ok) => { early = ok; });
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await until(() => asked.task_list.length);
 check("both are asked for once the page is there, for this workspace alone", asked.task_list.length === 1 && asked.waiting_on_me.length === 1 && [...asked.task_list, ...asked.waiting_on_me].every((a) => a.p_workspace_id === WS) && $("messages").textContent.includes("修好登入"), { asked, page: tidy($("messages")) });
 click("dev"); await until(() => $("messages").querySelector('[data-id="there"]'));
@@ -339,7 +318,7 @@ check("what happened to it: who, what, why, and the word that was added", asked.
 check("whom it was given to as well, and one press to give it to the one that answered", /也派給了@muse .*改交給 @muse.*@scout/.test(tidy($("task-also"))) && $("task-also").querySelectorAll("button").length === 1, tidy($("task-also")));
 await until(() => $("task-bot").options.length > 1);
 check("it can be given to another bot of this channel, not to the one that has it", !options("task-bot").includes("orca") && options("task-bot").includes("@scout") && $("task-give-go").disabled, options("task-bot"));
-const readOnly = { id: "m4", kind: "agent", agent_id: "a4", channel_id: "ch1", permission: "read" }; T.channel_members.push(readOnly);
+const readOnly = { id: "m4", workspace_id: WS, kind: "agent", user_id: null, agent_id: "a4", channel_id: "ch1", permission: "read" }; T.channel_members.push(readOnly);
 $("task-sheet").close(); press("full", "more"); await until(() => $("task-bot").options.length > 1);
 check("nor to one that may only read here", options("task-bot").includes("@scout") && !options("task-bot").includes("coder"), options("task-bot"));
 T.channel_members.splice(T.channel_members.indexOf(readOnly), 1);
@@ -610,9 +589,7 @@ await quietly(async () => { again(); await until(() => $("work-open").hidden); }
 check("a database without it: no way to it, no number, no menu at a message, and the rest as it was", $("work-open").hidden && count() === "" && !$("menu").classList.contains("waits") && !$("messages").querySelector(".more-btn") && !!$("messages").querySelector(".reply-btn") && $("messages").textContent.includes("修好登入"));
 const last = asked.task_list.length; S.refreshedAt = 0; tick(); await wait(300);
 check("and it is not asked for again", asked.task_list.length === last);
-const { warn } = console; console.warn = () => {}; authCb("SIGNED_OUT", null); await wait(60); console.warn = warn;
+const { warn } = console; console.warn = () => {}; db.auth.tell("SIGNED_OUT", null); await wait(60); console.warn = warn;
 check("signed out: nothing of it is left", S.work === null && !$("work-groups").children.length && !listed() && gone.includes(live()));
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
