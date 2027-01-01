@@ -1210,6 +1210,12 @@ function menuKey(e, close) {
 // known: the last answer. news, max_owned and owned are missing when only the table could be read.
 const wsMenu = { open: false, known: null, failed: false, drawn: "", run: 0 };
 const wsFull = () => wsMenu.known?.owned >= wsMenu.known?.max_owned;
+// Why there can be no more than n: because of the plan, if n is what it gives and another one gives more.
+function wsFullText(n) {
+  const all = planNow()?.plans ?? [], own = all.find((x) => x.id === S.plan.plan);
+  const more = all.reduce((a, x) => x.workspaces > (a?.workspaces ?? n) ? x : a, null);
+  return own?.workspaces === n && more ? t("ws.full.plan", { n, plan: own.name, more: more.name, most: more.workspaces }) : t("ws.full", { n });
+}
 function openWsMenu() {
   closeChannelMenu(); closeAccountMenu();
   wsMenu.open = true;
@@ -1231,7 +1237,7 @@ async function readWorkspaces() {
   if (wsMenu.open) drawWsMenu();
 }
 function drawWsMenu() {
-  const { id, name, owner_id } = S.workspace, box = $("ws-menu"), owner = isOwner(), known = wsMenu.known?.workspaces ?? [], full = wsFull();
+  const { id, name, owner_id } = S.workspace, box = $("ws-menu"), owner = isOwner(), known = wsMenu.known?.workspaces ?? [], full = wsFull() && wsFullText(wsMenu.known.max_owned);
   const all = known.some((w) => w.id === id) ? known : [{ id, mine: owner_id === S.session.user.id }, ...known];
   const says = JSON.stringify([lang, id, name, owner, all, full, wsMenu.failed]);
   if (says !== wsMenu.drawn || box.hidden) {
@@ -1244,7 +1250,7 @@ function drawWsMenu() {
       n.setAttribute("role", "menuitemradio"); n.setAttribute("aria-checked", String(here));
       return n;
     };
-    const add = item("add", "plus", full ? null : openNewWs, el("b", {}, t("ws.new")), full && el("small", {}, t("ws.full", { n: wsMenu.known.max_owned })));
+    const add = item("add", "plus", full ? null : openNewWs, el("b", {}, t("ws.new")), full && el("small", {}, full));
     if (full) add.setAttribute("aria-disabled", "true");
     box.replaceChildren(el("div", { role: "group", "aria-label": t("ws.yours") }, all.map(row)),
       ...(wsMenu.failed && !known.length ? [el("p", { class: "help", role: "status" }, t("ws.unread"))] : []),
@@ -1326,7 +1332,8 @@ async function createWs(e) {
       }, () => { backToApp(); showNewWs(); });
       return;
     }
-    const max = /^workspace_limit/.test(err.message) && wsMenu.known?.max_owned, why = max ? t("ws.full", { n: max }) : t(now.unclear ? "ws.new.unclear" : "ws.own.failed", { why: friendly(err) });
+    const limit = /^workspace_limit\D*(\d*)/.exec(err.message), max = limit && (Number(limit[1]) || wsMenu.known?.max_owned); // the menu's number may be older than a change of plan
+    const why = max ? wsFullText(max) : t(now.unclear ? "ws.new.unclear" : "ws.own.failed", { why: friendly(err) });
     msg.textContent = why;
     if (!$("ws-new-sheet").open) toast(why, 6000);
   }
@@ -1567,6 +1574,7 @@ const countsTasks = () => !!planNow()?.tasks;
 function setPlan(plan) {
   const was = countsTasks();
   Object.assign(S, { plan });
+  if (wsMenu.open) drawWsMenu();
   if (countsTasks() !== was) { readWork(); refreshSoon(); } // which hand-offs are not in the list comes with the messages
 }
 const planName = (id) => S.plan.plans.find((x) => x.id === id)?.name ?? id;
@@ -1635,6 +1643,7 @@ function renderPlanSheet() {
   box.push(...p.plans.map((x) => el("div", { class: "plan" }, x.price_month > 0 ? planPrice(x) : el("div", {}, x.name),
     el("div", { class: "muted small" }, t("plan.gives", { n: x.bots, messages: x.bot_messages_per_month })),
     x.tasks !== undefined ? el("div", { class: "muted small" }, x.tasks === null ? t("plan.gives.tasks.all") : t("plan.gives.tasks", { n: x.tasks })) : null,
+    x.workspaces !== undefined ? el("div", { class: "muted small" }, t("plan.gives.workspaces", { n: x.workspaces })) : null,
     x.own_icon ? el("div", { class: "muted small" }, t("plan.gives.icon")) : null,
     x.e2e_channels ? el("div", { class: "muted small" }, t("plan.gives.e2e")) : null)),
   el("p", { class: "help" }, t("plan.light", { n: p.light_per_bot })), learnMore(el("p", { class: "help" }, parts("plan.light.more"))));

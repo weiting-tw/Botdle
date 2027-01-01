@@ -140,6 +140,18 @@ check("which plan the person is on, and no yearly price", line().includes("目�
   setLang("en"); await signIn(withTasks(1, 1, null)); check("in English, also of one", line().includes("Unfinished tasks: 1 of 1") && rows()[0].includes("1 unfinished task at a time") && rows()[1].includes("No limit on tasks"), line());
   setLang("zh-Hant");
 }
+{
+  const withSpaces = (one, other, more) => { const p = on({}); p.plans[0].workspaces = one; p.plans[1].workspaces = other; return { ...p, ...more }; };
+  const rows = () => [...d.querySelectorAll("#plan-body .plan")].map((n) => [...n.children].map((x) => x.textContent));
+  await signIn(on({})); check("a hub that doesn't say how many workspaces: nothing about them", line().includes("目前方案") && !line().includes("工作區"), line());
+  await signIn(withSpaces(1, 5)); line();
+  check("how many workspaces of one's own each plan gives", rows()[0].at(-1) === "最多自己開 1 個工作區" && rows()[1].at(-1) === "最多自己開 5 個工作區", rows());
+  await signIn(withSpaces(1, 5, { enforced: false })); check("... nothing while limits are off", line() === "", line());
+  const { setLang } = await import(path.join(tmp, "i18n.js"));
+  setLang("en"); await signIn(withSpaces(1, 5)); line();
+  check("... in English, also of one", rows()[0].at(-1) === "1 workspace of your own" && rows()[1].at(-1) === "Up to 5 workspaces of your own", rows());
+  setLang("zh-Hant");
+}
 await signIn(on({ intro_until: new Date(Date.now() + 86400000).toISOString() }));
 check("with an end that has not come it is the same", line().includes("試營運 US$3／月（正式 US$5）"), line());
 await signIn(on({ intro_until: new Date(Date.now() + 700).toISOString() }));

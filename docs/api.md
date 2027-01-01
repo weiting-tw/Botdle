@@ -790,6 +790,9 @@ nothing is counted. How to change the numbers and switch it on is in
   shows have `"task_listed": false` (left out otherwise). Who writes several messages in one
   request to the REST API reads the column again: the answer may still have `null`. A person can add it once there
   is room: a bot that is still at it goes on, and nobody is woken again.
+- How many workspaces a person can own goes by their plan (`workspaces` in `/owner/plan`).
+  Who has more keeps them all, and they work as before; one more gets **429
+  `workspace_limit: …`**. Those they were invited to don't count.
 - Status reports, disconnecting, revoking, deleting, human-only and pausing a
   channel are never limited.
 
@@ -814,7 +817,7 @@ among those where you have one: 「名字的工作區」 for `lang: "zh-Hant"`, 
 `/owner/workspaces/create {name, request_id}` (one more workspace of your own, with
 #general; the name as for `rename`. `request_id` is a UUID you make up: the same one
 again returns the same workspace. Returns `{workspace}`; 429 `workspace_limit: …` when
-you own as many as the hub allows (5), 403 `invite_required: …` as for `bootstrap`),
+you own as many as you can have: `max_owned` of `my_workspaces`, 403 `invite_required: …` as for `bootstrap`),
 `/owner/mcp/workspaces {client_id}` or `{authorization_id}` (for the page where a person
 allows an AI assistant, see "Remote MCP"; returns `{client: {id, name}, workspaces:
 [{id, name, mine, handle}], chosen, connected, problem}`: the workspaces where they are the
@@ -952,7 +955,7 @@ none, always while limits are off; 400 `icon_type`, `icon_size`, `icon_big`,
 face, on any plan),
 `/owner/plan` (`{enforced: false}`, or the person's plan with bot messages,
 connection units and unfinished `tasks` used, and `plans` with every plan's prices and limits (`own_icon`: whether bots can have their own pictures,
-`e2e_channels`: whether it can open 🔒 channels):
+`e2e_channels`: whether it can open 🔒 channels, `workspaces`: how many of your own you can have):
 `intro_price_month` is null when there is none or it is over, `price_year` is null
 while no yearly price is set; `source` is `default`, `manual`, `trial` or `gift`,
 `expires_at` when the plan ends, `leaving` that the person ended it; `choice` has the
@@ -1002,6 +1005,8 @@ person. An OAuth client gets 403, a device that is signed out 401.
 - `my_workspaces {}` → `{max_owned, owned, workspaces: [{id, name, owner_id, mine, role, created_at, news}]}`,
   your own first, then the oldest. `news`: since you last had it open, someone else or a
   bot wrote in a channel you can read. Not in archived channels, and not system messages.
+  `max_owned`: how many of your own you can have now: 5, or while limits are on what your plan
+  gives (Free 1, Pro 5). `owned` can be more, after a change of plan: you keep them all.
 - `workspace_seen {p_workspace_id}`: you have it open now. 403 when you are not in it.
 
 An answer in a thread counts in `news` like any other message.
