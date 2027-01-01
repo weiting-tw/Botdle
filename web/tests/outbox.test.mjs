@@ -1,18 +1,7 @@
 // Your own message is on the page at once, and is there once, whatever comes first or gets lost: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node outbox.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-outbox-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { checks, hub, loadPage, openWindow, part, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 // A send without an answer is only said to have failed after 3 seconds (MAY_GO in app.js); up to 6, for a slow machine.
@@ -21,8 +10,8 @@ const until = async (ok) => { for (const end = Date.now() + 6000; Date.now() < e
 const WS = "ws1", U = "u1";
 const T = {
   channels: ["general", "dev"].map((name, i) => ({ id: `ch${i + 1}`, name, workspace_id: WS, hop_limit: 10 })),
-  agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }], connectors: [], workspace_members: [],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }],
+  agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }], connectors: [], workspace_members: [], workspaces: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", user_id: null, permission: "task" }],
   messages: [{ id: "first", workspace_id: WS, channel_id: "ch1", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: "hi", created_at: new Date(Date.now() - 60000).toISOString(), hop: 1, reply_to_id: null, attachments: [], meta: {}, idempotency_key: null }],
 };
 const inserts = [], slots = [];
@@ -30,51 +19,37 @@ let uploadError = null, offline = false, stuckUpload = false, stuckSlot = false,
 // How the next message goes. store: does it reach the database; answer: what the page is told, and when.
 let next = [];
 const lost = () => new Error("Failed to fetch"); // supabase-js gives no code when there was no answer
-function from(t) {
-  const test = [];
-  const q = { then: async (ok, no) => Promise.resolve(offline ? { data: null, error: lost() } : { data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
-  for (const m of ["select", "gte", "is", "gt", "lte", "in", "limit"]) q[m] = () => q;
-  q.order = (_k, { ascending = true } = {}) => { if (t === "messages" && !ascending) { const then = q.then; q.then = (ok, no) => then((r) => ({ ...r, data: r.data?.reverse() ?? null })).then(ok, no); } return q; };
-  q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.insert = (row) => { q.then = async (ok, no) => {
+const db = supabase(T, {
+  read: () => offline ? { error: lost() } : null,
+  write: async ({ row }) => {
     inserts.push(row);
     const { store = true, answer = null } = next.shift() ?? {};
     const twice = store && T.messages.some((m) => m.idempotency_key === row.idempotency_key);
     if (store && !twice) { T.messages.push({ id: `real-${inserts.length}`, type: "text", hop: 0, reply_to_id: null, attachments: [], meta: {}, sender_agent_id: null, created_at: new Date().toISOString(), ...row }); heard.messages?.({}); }
     const error = await answer;
-    return Promise.resolve({ data: null, error: error ?? (twice ? Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" }) : null) }).then(ok, no);
-  }; return q; };
-  return q;
-}
-let authCb; const heard = {};
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) },
-  channel: () => { const c = { on: (_e, f, cb) => { heard[f.table] = cb; return c; }, subscribe: () => c }; return c; }, removeChannel: () => {},
+    return { error: error ?? (twice ? Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" }) : null) };
+  },
   storage: { from: () => ({ uploadToSignedUrl: async () => { if (stuckUpload) await new Promise(() => {}); return { error: uploadError }; } }) },
-}) };
+});
+const heard = { messages: (x) => db.tell("messages", x) }; // null: the page is told of nothing
 let toHub = null; // why the hub refuses a file that it is to encrypt itself; "": it takes it
-globalThis.fetch = async (url, { body }) => {
-  if (url === "hub-file") return { ok: !toHub, status: toHub ? 422 : 200, json: async () => ({ message: toHub }) };
-  if (!url.endsWith("/attachments")) return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) };
+const server = hub({ id: WS, name: "W", owner_id: U }, async (at, f) => {
+  if (at !== "/owner/attachments") return;
   if (stuckSlot) await new Promise(() => {});
-  const f = JSON.parse(body); slots.push(f.name);
-  if (noSlot) return { ok: false, status: 400, json: async () => ({ message: noSlot }) };
-  return { ok: true, json: async () => ({ path: `p${slots.length}`, ...(toHub === null ? { token: "t" } : { upload_url: "hub-file", method: "PUT", headers: {} }), attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } }) };
-};
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replaceAll("within(30000,", "within(700,").replace("60000 + f.size", "700 + f.size").replace("setInterval(", "(() => {})("));
-localStorage.setItem("botdle.lang", "zh-Hant");
-await import(path.join(tmp, "app.mjs"));
+  slots.push(f.name);
+  if (noSlot) return [400, { message: noSlot }];
+  return { path: `p${slots.length}`, ...(toHub === null ? { token: "t" } : { upload_url: "hub-file", method: "PUT", headers: {} }), attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } };
+});
+globalThis.fetch = async (url, o) => url === "hub-file" ? new Response(JSON.stringify({ message: toHub }), { status: toHub ? 422 : 200 }) : server(url, o);
+// The page waits 30 s for an answer, and for a file 60 and longer the bigger it is: here 0.7 s, and longer by as much.
+const { setTimeout: later } = globalThis;
+globalThis.setTimeout = (f, ms, ...x) => later(f, ms === 30000 ? 700 : ms >= 60000 ? ms - 59300 : ms, ...x);
+await loadPage(db);
 const ME = { access_token: "jwt", user: { id: U, email: "me@example.com" } };
-authCb("INITIAL_SESSION", ME);
+db.auth.tell("INITIAL_SESSION", ME);
 await wait(400);
 
-const $ = (id) => w.document.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
+const $ = (id) => w.document.getElementById(id);
 const click = (name) => [...w.document.querySelectorAll("#channels button")].find((n) => n.textContent.includes(name)).click();
 const go = async (name) => { click(name); await wait(); };
 const type = (text) => { $("body").value = text; $("body").dispatchEvent(new Event("input", { bubbles: true })); };
@@ -205,7 +180,7 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
   check("a failure is said there, with the channel's name", $("toast").textContent.includes("#general") && !$("toast").hidden && !rows("在 general 送").length, $("toast").textContent);
   await go("general");
   check("and it waits in its own channel", one("在 general 送")?.classList.contains("failed"), show("在 general 送"));
-  const { setLang } = await import(path.join(tmp, "i18n.js"));
+  const { setLang } = await part("i18n.js");
   await setLang("en"); await wait();
   check("in English", /Not sent/.test(one("在 general 送").textContent) && one("在 general 送").textContent.includes("Send again") && one("在 general 送").textContent.includes("Back to the box"), show("在 general 送"));
   await setLang("zh-Hant"); await wait();
@@ -237,11 +212,10 @@ check("nothing was written twice", new Set(T.messages.map((m) => m.idempotency_k
   await say("還沒送出", { store: false, answer: lost() }); await failed("還沒送出");
   const a = held(); await say("在路上", { store: false, answer: a.answer }); await say("在排隊");
   const before = inserts.length;
-  authCb("SIGNED_OUT", null); await wait();
-  authCb("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "next@example.com" } }); await wait(400);
+  db.auth.tell("SIGNED_OUT", null); await wait();
+  db.auth.tell("SIGNED_IN", { access_token: "jwt2", user: { id: "u2", email: "next@example.com" } }); await wait(400);
   a.go(lost()); await wait(3400); // past the 3 seconds before a failure is said
   check("the next person sees nothing of it, and nothing goes out in their name", !$("app").hidden && !rows("還沒送出").length && !rows("在路上").length && !rows("在排隊").length && inserts.length === before, `${inserts.length - before} ${show("在")}`);
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

@@ -1,22 +1,13 @@
 // What the page needs of supabase-js beyond its documented calls, and what app.js does itself because the library does
 // it in another way: web/app.js with the real file from web/vendor, over a server made up here.
 //   cd web/tests && npm install jsdom@25 && node supabase-js.test.mjs
-import { JSDOM, VirtualConsole } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-supabase-js-"));
-const page = fs.readFileSync(dir + "index.html", "utf8"), file = /<script defer src="(vendor\/supabase-js-[^"]+)"/.exec(page)[1];
-const w = new JSDOM(page.replace(/<script[^>]*><\/script>/g, ""), { url: "http://localhost:3000/", pretendToBeVisual: true, virtualConsole: new VirtualConsole() }).window; // it can't load a page again, and says so
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
+import { checks, loadPage, openWindow, WEB } from "./page.mjs";
+const file = /<script defer src="(vendor\/supabase-js-[^"]+)"/.exec(fs.readFileSync(WEB + "index.html", "utf8"))[1];
+const w = openWindow({ quiet: true }), { check, done } = checks();
 let hidden = false;
 Object.defineProperty(w.document, "hidden", { configurable: true, get: () => hidden });
 Object.defineProperty(w.document, "visibilityState", { configurable: true, get: () => hidden ? "hidden" : "visible" });
-w.HTMLElement.prototype.scrollIntoView = () => {};
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end && !f(); await wait(20)); return f(); };
@@ -58,19 +49,11 @@ globalThis.WebSocket = class {
   drop() { this.readyState = 3; this.onclose?.({ code: 1006, reason: "", wasClean: false }); }
 };
 
-const lib = new Function(`${fs.readFileSync(dir + file, "utf8")}\nreturn supabase;`)();
+const lib = new Function(`${fs.readFileSync(WEB + file, "utf8")}\nreturn supabase;`)();
 localStorage.setItem(STORE, JSON.stringify(session(1)));
-localStorage.setItem("botdle.lang", "zh-Hant");
 const events = [];
-globalThis.__mock = { createClient: (...x) => { const c = lib.createClient(...x); c.auth.onAuthStateChange((e) => { events.push(e); if (e === "SIGNED_OUT") asked.push({ what: e }); }); return c; } };
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, `const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "${KEY}", HUB_API = "/api";`)
-  .replace("setInterval(", "(() => {})(") + "\nexport { S, sb, tick, markGuide, signOut };");
-const { S, sb, tick, markGuide, signOut } = await import(path.join(tmp, "app.mjs"));
-const results = [], check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${JSON.stringify(info) ?? ""}`}`); };
+const client = (...x) => { const c = lib.createClient(...x); c.auth.onAuthStateChange((e) => { events.push(e); if (e === "SIGNED_OUT") asked.push({ what: e }); }); return c; };
+const { S, sb, tick, markGuide, signOut } = await loadPage(client, { exports: ["S", "sb", "markGuide", "signOut"] });
 const $ = (id) => w.document.getElementById(id);
 
 check("the page opens with the login that was kept", await until(() => S.channelId === "ch1" && !$("app").hidden && !S.downSince), events);
@@ -148,5 +131,4 @@ answers = { "/auth/v1/logout": () => json({ code: 403, error_code: "session_not_
 await signOut(); await wait(100);
 check("already ended on the server: signed out here too, with no word of a failure", !kept() && events.includes("SIGNED_OUT") && !/登出失敗/.test(toast()), [!!kept(), events, toast()]);
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

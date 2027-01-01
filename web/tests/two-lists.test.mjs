@@ -3,17 +3,9 @@
 // has only one so far, so the second is put in here, as a copy of #talk whose ids are data-part. web/app.js with a
 // mocked Supabase client, and as in scroll.test.mjs a simple layout: a row is as tall as its text is long.
 //   cd web/tests && npm install jsdom@25 && node two-lists.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-two-lists-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event", "AbortController", "AbortSignal"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
+for (const k of ["AbortController", "AbortSignal"]) globalThis[k] = w[k];
 const d = w.document;
 const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
 URL.createObjectURL = (f) => `blob:${f.name}`; URL.revokeObjectURL = () => {};
@@ -62,7 +54,6 @@ w.HTMLElement.prototype.getBoundingClientRect = function () {
   for (const li of this.parentNode.children) { if (li === this) break; y += tall(li); }
   return rect(y, tall(this));
 };
-w.HTMLElement.prototype.scrollIntoView = () => {};
 layout(d.getElementById("messages"));
 
 // --- the backend: three channels, with a bot in the first two
@@ -70,75 +61,35 @@ const WS = "ws1", U = "u1", start = Date.now() - 3 * 3600e3;
 let count = 0;
 const says = (channel_id, more) => {
   const i = count++;
-  return { id: `m${i}`, channel_id, sender_kind: "agent", sender_agent_id: channel_id === "ch1" ? "a1" : "a2", type: "text", body: `${i} ${"long text ".repeat(5 + (i * 7) % 40)}`, hop: 0,
+  return { id: `m${i}`, channel_id, sender_kind: "agent", sender_user_id: null, idempotency_key: null, sender_agent_id: channel_id === "ch1" ? "a1" : "a2", type: "text", body: `${i} ${"long text ".repeat(5 + (i * 7) % 40)}`, hop: 0,
     attachments: [], mentioned_agent_ids: [], created_at: new Date(start + i * 1000).toISOString(), ...more };
 };
 const bot = (id, handle) => ({ id, handle, display_name: handle, workspace_id: WS });
 const T = {
   channels: ["ch1", "ch2", "ch3"].map((id) => ({ id, name: `name-${id}`, workspace_id: WS, hop_limit: 10 })),
   agents: [bot("a1", "echo"), bot("a2", "nova")], connectors: [],
-  channel_members: [{ id: "cm1", kind: "agent", agent_id: "a1", channel_id: "ch1" }, { id: "cm2", kind: "agent", agent_id: "a2", channel_id: "ch2" }],
+  channel_members: [1, 2].map((i) => ({ id: `cm${i}`, kind: "agent", agent_id: `a${i}`, channel_id: `ch${i}`, user_id: null, permission: "task" })),
   messages: ["ch1", "ch2", "ch3"].flatMap((ch) => Array.from({ length: 30 }, () => says(ch))),
-  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], tasks: [], goals: [],
+  message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [], tasks: [], goals: [], workspace_members: [], workspaces: [],
 };
 const inserts = [];
 let refuse = false;
 let reads = 0;
-function from(t) {
-  if (t === "messages") reads++;
-  const has = [];
-  let down = false, most = Infinity;
-  const q = {
-    select: () => q,
-    is: (k, v) => { has.push((r) => (r[k] ?? null) === v); return q; },
-    eq: (k, v) => { has.push((r) => !(k in r) || r[k] === v); return q; },
-    in: (k, vs) => { has.push((r) => vs.includes(r[k])); return q; },
-    lte: (k, v) => { has.push((r) => r[k] <= v); return q; },
-    gt: (k, v) => { has.push((r) => r[k] > v); return q; },
-    gte: (k, v) => { has.push((r) => r[k] >= v); return q; },
-    order: (_, o) => { down = o?.ascending === false; return q; },
-    limit: (n) => { most = n; return q; },
-    maybeSingle: () => q,
-    insert: async (row) => {
-      if (refuse) return { data: null, error: { code: "42501", message: "no" } };
-      inserts.push([t, row]);
-      return { data: null, error: null };
-    },
-    then: (ok, no) => {
-      const rows = structuredClone(T[t] ?? []).filter((r) => has.every((f) => f(r)));
-      return Promise.resolve({ data: (down ? rows.reverse() : rows).slice(0, most), error: null }).then(ok, no);
-    },
-  };
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({
-  from,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
-  removeChannel: () => {},
-  realtime: { setAuth: async () => {} },
+const db = supabase(T, {
+  read: ({ table }) => { if (table === "messages") reads++; },
+  write: ({ table, row }) => {
+    if (refuse) return { error: { code: "42501", message: "no" } };
+    inserts.push([table, row]);
+  },
   storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) },
-}) };
-globalThis.fetch = async (url, how) => ({ ok: true, json: async () => String(url).endsWith("/owner/attachments")
-  ? { path: "p", token: "t", attachment: { path: `p/${JSON.parse(how.body).name}`, name: JSON.parse(how.body).name, mime: "text/plain", size: 1 } }
-  : { workspace: { id: WS, name: "W", owner_id: U } } });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(")
-  + "\nglobalThis.__held = () => [emojiIn, msgMenuIn, removedIn];\nglobalThis.__page = { S, panes, addPane, openChannel, renderMessages, redraw, startWait, goTo, DRAFTS };";
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js"]) fs.cpSync(dir + f, path.join(tmp, f));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
+});
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at, body) => at === "/owner/attachments"
+  ? { path: "p", token: "t", attachment: { path: `p/${body.name}`, name: body.name, mime: "text/plain", size: 1 } } : undefined);
 localStorage.setItem("botdle.lang", "en");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
-const { S, panes, addPane, openChannel, renderMessages, redraw, startWait, goTo, DRAFTS } = globalThis.__page;
+const app = await loadPage(db, { exports: ["S", "panes", "addPane", "openChannel", "renderMessages", "redraw", "startWait", "goTo", "DRAFTS", "emojiIn", "msgMenuIn", "removedIn"] });
+const { S, panes, addPane, openChannel, renderMessages, redraw, startWait, goTo, DRAFTS } = app;
 
-const results = [];
-const check = (n, ok, info = "") => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info}`)); };
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait();
 check("the page opens with one list", S.channelId === "ch1" && S.messages.length === 30 && panes.size === 1, `${S.channelId} ${S.messages.length} ${panes.size}`);
 
@@ -311,7 +262,7 @@ check("no part of it listens any more", parts.every((n) => !listens(n).length), 
 check("nor does the page for it", outside() === before, `${before} -> ${outside()}`);
 check("nothing watches it", ![...observers].some((o) => [...o.on].some((n) => root.contains(n))));
 check("no timer waits for it", !timers.has(waits));
-check("and nothing that was open for it keeps hold of it", globalThis.__held().every((x) => x === S));
+check("and nothing that was open for it keeps hold of it", [app.emojiIn, app.msgMenuIn, app.removedIn].every((x) => x === S));
 check("the box is empty for the next channel", main.$("body").value === "" && !S.files.length && !S.replyTo && main.$("attach-list").hidden && main.$("mention-list").hidden && main.$("to-latest").hidden && !S.unread.on);
 const draft = (ch) => { const x = S.drafts.get(ch); return x && `${x.body}|${x.files.map((f) => f.name).join()}`; };
 check("each text is a draft of its own channel", draft("ch1") === "left in one|", `${draft("ch1")}`);
@@ -322,6 +273,4 @@ check("what still happens to the old one does nothing", inserts.length === 3 && 
 await openChannel("ch2"); await wait();
 check("and its channel brings its draft back", main.$("body").value === "left in two" && names(main) === "kept.txt", `${main.$("body").value} | ${names(main)}`);
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

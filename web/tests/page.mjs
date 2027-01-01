@@ -51,19 +51,21 @@ export function openWindow({ url = "http://localhost:3000/", quiet = false } = {
 // In place of supabase-js. T has the rows by table; filters, order and limit work on them as in the database, except
 // that a row without the column is kept by a filter (only `is` and `not` take it for null). A table that T doesn't have, or
 // a column that none of its rows has, is an error.
-//   read({ table, columns }): called before a read is answered. An answer from it, { data, error }, is given instead.
+//   read({ table, columns, by }): called before a read is answered; by: what eq and in ask for, by column. An answer
+//     from it, { data, error }, is given instead. It may take its time: the rows are those of when it was asked.
 //   write({ table, op, row, rows }): what comes of an insert, update or delete; rows: the ones it reaches. Without an
 //     answer from it there was no error. It changes T itself if the change is to be seen.
 //     A test without write() fails when the page writes.
 //   rpc(name, args): { data, error }; without an answer, no rows.
 //   auth, more: put over what is here.
 // auth.tell(event, session) is what supabase-js says about signing in. tell(table, payload) is a change that every live
-// connection hears of; channels has the connections, each with its name and status(state) for what happens to it.
+// connection hears of; channels has the connections, each with its name, status(state) for what happens to it, and heard:
+// what it listens to, as [filter, f].
 export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
   const channels = [];
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   function from(table) {
-    const filters = [], keys = [];
+    const filters = [], keys = [], by = {};
     let columns = null, most = Infinity, job = null;
     async function answer() {
       const reached = () => (T[table] ?? []).filter((r) => filters.every((f) => f(r)));
@@ -72,10 +74,9 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
         return { data: null, error: null, ...await write({ table, ...job, rows: reached() }) };
       }
       if (!T[table]) throw unforeseen(`this test has no table ${table}`);
-      const said = await read?.({ table, columns });
-      if (said) return { data: null, error: null, ...said };
       const rows = reached().sort((a, b) => keys.reduce((so, [k, way]) => so || way * compare(a[k], b[k]), 0));
-      return { data: structuredClone(rows.slice(0, most)), error: null };
+      const data = structuredClone(rows.slice(0, most)), said = await read?.({ table, columns, by });
+      return said ? { data: null, error: null, ...said } : { data, error: null };
     }
     const q = { then: (ok, no) => answer().then(ok, no) };
     const keep = (f) => { filters.push(f); return q; };
@@ -85,7 +86,7 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
     };
     return Object.assign(q, {
       select: (what) => { columns = what; return q; },
-      eq: (k, v) => where(k, (x) => x === v), neq: (k, v) => where(k, (x) => x !== v), in: (k, vs) => where(k, (x) => vs.includes(x)),
+      eq: (k, v) => { by[k] = v; return where(k, (x) => x === v); }, neq: (k, v) => where(k, (x) => x !== v), in: (k, vs) => { by[k] = vs; return where(k, (x) => vs.includes(x)); },
       gt: (k, v) => where(k, (x) => x > v), gte: (k, v) => where(k, (x) => x >= v), lt: (k, v) => where(k, (x) => x < v), lte: (k, v) => where(k, (x) => x <= v),
       is: (k, v) => keep((r) => (r[k] ?? null) === v), not: (k, _is, v) => keep((r) => (r[k] ?? null) !== v),
       order: (k, { ascending = true } = {}) => { keys.push([k, ascending ? 1 : -1]); return q; },
@@ -98,7 +99,7 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
   function channel(name) {
     const heard = [];
     const c = {
-      name, status: () => {},
+      name, heard, status: () => {},
       on: (_event, filter, f) => { heard.push([filter, f]); return c; },
       subscribe: (f) => { if (f) c.status = f; return c; },
       hears: (table) => heard.some(([filter]) => filter.table === table),
@@ -133,6 +134,7 @@ export const hub = (workspace, answer) => async (url, { body } = {}) => {
 
 // Runs app.js as it is, next to a supabase.js that gives `client` and a config.js with the addresses above. What it
 // imports at its start is there by itself. tick() of the page is not called every 5 s: the test does it, with app.tick.
+//   client: or a function, called in place of createClient with what that gets.
 //   exports: names in app.js that the test wants to have.
 //   files: parts that app.js only loads when they are needed, such as "push.js", with what they import. One that is not
 //     named can't be loaded, as without a network.
@@ -152,9 +154,9 @@ export async function loadPage(client, { exports = [], files = [] } = {}) {
   copyImports("app.js"); files.forEach(copy);
   write("package.json", '{"type":"module"}');
   globalThis.__supabase = client;
-  write("supabase.js", "const client = globalThis.__supabase;\nexport const createClient = () => client;\n");
+  write("supabase.js", "const client = globalThis.__supabase;\nexport const createClient = (...x) => typeof client === \"function\" ? client(...x) : client;\n");
   fs.copyFileSync(WEB + "config.js", path.join(at, "config-real.js"));
-  write("config.js", `export * from "./config-real.js";\nexport const SUPABASE_URL = "${SUPABASE_URL}", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "${HUB_API}", R2_FILES = "";\n`);
+  write("config.js", `export * from "./config-real.js";\nexport const SUPABASE_URL = "${SUPABASE_URL}", SUPABASE_PUBLISHABLE_KEY = "sb_publishable_page", HUB_API = "${HUB_API}", R2_FILES = "";\n`);
   const src = fs.readFileSync(WEB + "app.js", "utf8"), timer = "setInterval(tick, 5000);";
   if (src.split(timer).length !== 2) throw new Error(`app.js no longer has "${timer}" once: change it in page.mjs too`);
   write("app.js", `${src.replace(timer, "")}\nexport { ${["tick", ...exports].join(", ")} };\n`);

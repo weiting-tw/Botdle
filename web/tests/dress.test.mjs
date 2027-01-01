@@ -32,7 +32,7 @@ const app = await loadPage(db);
 
 const d = w.document, $ = (id) => d.getElementById(id);
 const li = (id) => [...d.querySelectorAll("#messages li")].find((x) => x.dataset.id === id);
-const who = (id) => li(id)?.querySelector(".msg-head .who")?.textContent, letter = (id) => li(id)?.querySelector(".avatar .person")?.textContent;
+const who = (id) => li(id)?.querySelector(".msg-head .who")?.textContent;
 const settle = async () => { app.tick(); db.channels.at(-1).status("SUBSCRIBED"); await wait(400); };
 const submit = async (f) => { f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait(400); };
 const sheet = $("bot-body"), form = () => sheet.querySelector("form.dress"), pen = () => sheet.querySelector("button.dress-open");
