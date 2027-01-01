@@ -1,19 +1,11 @@
 // The three moving dots at the bottom left while a bot works on an answer:
 // web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node typing.test.mjs
-import { JSDOM } from "jsdom";
 import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-typing-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase, WEB, wait as waitFor } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 const iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
-const wait = (ms = 230) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms = 230) => waitFor(ms);
 
 const WS = "ws1", ME = "u1";
 const conn = (id, agent_id, x = {}) => ({ id, agent_id, workspace_id: WS, status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.6.2", paired_at: iso(90000),
@@ -22,54 +14,26 @@ const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }],
   agents: ["coder", "scout", "keeper", "editor"].map((h, i) => ({ id: `a${i + 1}`, handle: h, display_name: h[0].toUpperCase() + h.slice(1), workspace_id: WS })),
   connectors: [conn("k1", "a1"), conn("k2", "a2", { capabilities: ["mcp"], version: "botdle-mcp/1" }), conn("k3", "a3"), conn("k4", "a4")],
-  channel_members: [1, 2, 3, 4].map((n) => ({ id: `cm${n}`, kind: "agent", agent_id: `a${n}`, channel_id: "ch1" })),
-  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [],
+  channel_members: [1, 2, 3, 4].map((n) => ({ id: `cm${n}`, kind: "agent", agent_id: `a${n}`, channel_id: "ch1", user_id: null, permission: "task" })),
+  messages: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], workspaces: [], workspace_members: [], message_reactions: [],
 };
 let queries = 0;
-function from(t) {
-  queries++;
-  const eq = [];
-  const q = { then: (ok, no) => {
-    const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
-    return Promise.resolve({ data: ["messages", "message_state_log"].includes(t) ? rows.reverse() : rows, error: null }).then(ok, no);
-  } };
-  for (const m of ["select", "order", "limit", "gte", "is", "gt", "lte", "in"]) q[m] = () => q;
-  q.eq = (k, v) => { eq.push([k, v]); return q; };
-  return q;
-}
-let authCb, sub;
-globalThis.__mock = { createClient: () => ({
-  from,
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => (sub = { h: [], on: (_, f, fn) => { sub.h.push([f, fn]); return sub; }, subscribe: () => sub }),
-  removeChannel: () => {},
-}) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "((f) => { globalThis.__tick = f; })(");
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-fs.cpSync(dir + "i18n.js", path.join(tmp, "i18n.js"));
-fs.cpSync(dir + "faces.js", path.join(tmp, "faces.js"));
-fs.cpSync(dir + "locales", path.join(tmp, "locales"), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-await import(path.join(tmp, "app.mjs"));
+const asks = () => { queries++; };
+const db = supabase(T, { read: asks, write: asks, rpc: asks });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: ME });
+const app = await loadPage(db);
 
 const d = w.document, ol = d.getElementById("messages");
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : `  ${info ?? ol.textContent.slice(-160)}`)); };
 const row = () => d.querySelector("#messages .typing"), who = () => row()?.querySelector(".typing-who").textContent;
 let n = 0;
-const push = async (table) => { for (const [f, fn] of sub.h) if (f.table === table) fn({ eventType: "INSERT", new: {}, old: {} }); await wait(); };
+const push = async (table) => { db.tell(table, { eventType: "INSERT", new: {}, old: {} }); await wait(); };
 const ask = async (body) => { const id = `m${++n}`; T.messages.push({ id, channel_id: "ch1", sender_kind: "human", sender_user_id: ME, type: "text", body, hop: 0, created_at: iso() }); await push("messages"); return id; };
 const answer = async (agent, body, reply_to_id) => { T.messages.push({ id: `m${++n}`, channel_id: "ch1", sender_kind: "agent", sender_agent_id: agent, type: "text", body, reply_to_id, hop: 1, created_at: iso() }); };
 const goes = async (message_id, bot, state, x = {}) => { T.message_state_log.push({ id: T.message_state_log.length + 1, message_id, channel_id: "ch1", connector_id: `k${bot}`, state, detail: { agent_id: `a${bot}` }, at: iso(), ...x }); await push("message_state_log"); };
 const heard = (bot, ago, x = {}) => Object.assign(T.connectors.find((c) => c.id === `k${bot}`), { last_poll_at: iso(ago), last_heartbeat_at: iso(ago), ...x });
 const readAll = async () => { w.dispatchEvent(new w.Event("focus")); await wait(); };
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: ME, email: "me@example.com" } });
 await wait();
 check("nothing asked: no dots", !row());
 
@@ -89,8 +53,8 @@ await ask("還有一件事");
 check("a newer message goes above them", row() === same && ol.lastElementChild === same);
 await readAll();
 const before = queries;
-globalThis.__tick(); await wait();
-check("they ask the database for nothing", queries === before, `${queries - before} reads`);
+app.tick(); await wait();
+check("they ask the database for nothing", queries === before, `asked ${queries - before} times`);
 await answer("a1", "做好了", q); await goes(q, 1, "replied");
 check("the answer is there: the dots are gone", !row() && ol.lastElementChild.textContent.includes("做好了"));
 
@@ -122,7 +86,7 @@ check("then it goes", !row());
 
 // --- a bot that stopped without a word
 q = await ask("@coder 當掉"); await goes(q, 1, "processing");
-T.message_state_log.at(-1).at = iso(400); heard(1, 100); await readAll();
+Object.assign(T.messages.at(-1), { created_at: iso(401) }); T.message_state_log.at(-1).at = iso(400); heard(1, 100); await readAll();
 check("a long job, and it still checks in: dots", !!row());
 heard(1, 200); await readAll();
 check("not heard from for three minutes: no dots, its status stays", !row() && ol.textContent.includes("處理中"));
@@ -149,10 +113,8 @@ T.agents[1].archived_at = iso(); await readAll();
 check("a deleted bot: none", !row());
 
 // --- the look
-const css = fs.readFileSync(dir + "style.css", "utf8");
+const css = fs.readFileSync(WEB + "style.css", "utf8");
 check("the dots move", /\.typing \.dots i \{[^}]*animation: typing/.test(css) && css.includes("@keyframes typing"));
 check("and stand still for who asked for less motion", /prefers-reduced-motion: reduce\) \{ \*, ::before, ::after \{ animation: none !important/.test(css));
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+done();

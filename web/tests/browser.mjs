@@ -99,8 +99,8 @@ function project() {
     messages: [said("m1", 300, TEXT), said("m2", 200, "檔案", ["paper.pdf", "a.docx", "b.xlsx", "c.pptx", "plan.csv"]), said("m3", 100, "影音", ["film.webm", "tone.wav"]), said("m4", 90, "照片", ["photo.png", "second.png"])],
   } };
 }
-const PLAN = { enforced: true, plan: "pro", source: "manual", expires_at: null, choice: { plan: "pro", units: 10, bots: [] }, bot_messages: { used: 0, limit: 1 }, light_per_bot: 4,
-  plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, bot_messages_per_month: 3000, workspaces: 1, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, bot_messages_per_month: 30000, workspaces: 5, own_icon: true }] };
+const PLAN = { enforced: true, plan: "pro", source: "manual", expires_at: null, choice: { plan: "pro", units: 10, bots: [] }, bot_messages: { used: 0, limit: 1 }, light_per_bot: 2,
+  plans: [{ id: "free", name: "Free", currency: "USD", price_month: 0, bots: 3, poll_seconds: 300, bot_messages_per_month: 3000, workspaces: 1, own_icon: false }, { id: "pro", name: "Pro", currency: "USD", price_month: 5, bots: 10, poll_seconds: 60, bot_messages_per_month: 30000, workspaces: 5, own_icon: true }] };
 // What the consent page asks about the agent "Sample Agent": whose bot it may be, and where. more: what is different.
 const places = (names, more) => () => ({ client: { id: "client1", name: "Sample Agent" }, workspaces: names.map((name, i) => ({ id: `w${i + 1}`, name, mine: i < 2 })), chosen: null, connected: null, problem: null, ...more });
 const HUB = {

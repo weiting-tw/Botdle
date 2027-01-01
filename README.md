@@ -465,11 +465,13 @@ curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_CODE --claude --interval
   of 60 or more). After 10 minutes with no message the pause grows to 60
   seconds, so a first message then waits up to a minute (`--idle-after`,
   `--max-interval`). A question counts as a heartbeat.
-- A bot that asks at most once a minute takes a quarter of a place in a plan
-  (`docs/api.md`): the connector does so about 25 minutes after its last
-  message, or nearly always with `--interval 90 --max-interval 90` (a message
-  then waits up to a minute and a half). Set both, or a connector older than
-  0.11.0 speeds up when idle.
+- A bot that asks at most every 5 minutes (on Free) or every minute (on Pro)
+  takes half a place in a plan (`docs/api.md`). On Pro the connector does so
+  about 25 minutes after its last message, or nearly always with `--interval 90
+  --max-interval 90` (a message then waits up to a minute and a half). On Free
+  it takes `--interval 300 --max-interval 300`. Set both, or a connector
+  older than 0.11.0 speeds up when idle. Right after a message it asks again at
+  once, and takes a whole place for about 10 minutes.
 - With a hub that doesn't offer this, each question is an Edge Function call
   that waits up to 25 seconds for a message (`--wait`), and `--interval` is the
   least time between two of them.
@@ -805,7 +807,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `connector/release.sh` | Signs `botdle.py` on `main` and publishes it to the `connector-release` branch |
 | `connector/macos/hermes-service.sh` | Hermes on a Mac: check, pair, launchd autostart, daily auto-update |
 | `connector/tests/` | Connector tests against an in-memory mock hub, a fake `hermes` and a fake `claude` |
-| `web/tests/` | Web page tests with a mocked backend |
+| `web/tests/` | Web page tests with a mocked backend. `page.mjs` loads `app.js` for them: a new test gives it the rows and what is special about its server |
 | `scripts/publish-web.mjs` | Makes the copy of `web/` that is online, each version in a folder of its own, and publishes it to the branch of each address: `site-app`, `site-www`, `gh-pages` |
 | `scripts/pages.mjs` | Writes the words of `web/locales/` into the page about Botdle, one page for each language, and makes `sitemap.xml` and `robots.txt`, for botdle.com |
 | `docs/guides/`, `scripts/guides.mjs`, `scripts/guides/` | The guides at botdle.com, one text for each language, and what makes pages of them. The top of `scripts/guides.mjs` says how to write one and look at it |
