@@ -7459,10 +7459,26 @@ await part("refusals", { realSocket: true, fine: /websocket|can.t establish a co
     await $(".ab-guides a").click(); await page.waitForURL(ZH); await ready(b);
     await $(".ab-foot a:visible", { hasText: zhHant.text["pricing.title"] }).click(); await page.waitForURL(prices("zh-Hant"));
     await page.goto(home); await ready(b); // in English
-    const links = () => page.evaluate(() => [...document.querySelectorAll(".ab-foot a[lang]")].filter((n) => n.checkVisibility()).map((n) => n.href).join());
-    check("pricing: the page about Botdle links to it in its language", await links() === prices("en"), await links());
+    const links = () => page.evaluate(() => [...document.querySelectorAll(".ab-top a[lang], .ab-foot a[lang]")].filter((n) => n.checkVisibility()).map((n) => n.href).join());
+    check("pricing: the page about Botdle links to it in its language, at the top and at the foot", await links() === `${prices("en")},${prices("en")}`, await links());
     await $("[data-lang]").selectOption("zh-Hant");
-    check("pricing: and in another one that is picked there", await links() === prices("zh-Hant"), await links());
+    check("pricing: and in another one that is picked there", await links() === `${prices("zh-Hant")},${prices("zh-Hant")}`, await links());
+    for (const [lang, url] of [["en", home], ["zh-Hant", ZH]]) {
+      await page.evaluate(() => localStorage.clear()); await page.goto(url); await ready(b);
+      for (const width of [320, 355, 381, 390, 1280]) { // 381: the first without the rules for small phones
+        await page.setViewportSize({ width, height: 800 });
+        const at = await page.evaluate(() => {
+          const row = document.querySelector(".ab-top .ab-in"), box = row.getBoundingClientRect(), all = [...row.querySelectorAll(".ab-brand, .lang, .ab-more a, .ab-signin")].filter((n) => n.checkVisibility()), r = all.map((n) => n.getBoundingClientRect());
+          const lines = (n) => { const x = document.createRange(); x.selectNodeContents(n); return x.getClientRects().length; };
+          return { n: all.length, apart: r.every((x, i) => !i || x.left >= r[i - 1].right), inside: r.every((x) => x.left >= box.left - .5 && x.right <= box.right + .5), lines: [all[2], all[3]].map(lines).join(), large: r.slice(1).every((x) => x.width >= 43.5 && x.height >= 43.5), still: document.documentElement.scrollWidth <= innerWidth };
+        });
+        check(`pricing: ${lang}, ${width} wide: the link at the top is on one line beside the sign-in, large enough, and nothing is pushed out`, at.n === 4 && at.apart && at.inside && at.lines === "1,1" && at.large && at.still, at);
+      }
+      await $(".ab-brand").focus(); await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+      const seen = await page.evaluate(() => { const n = document.activeElement; return n.matches(".ab-top .ab-more a") && getComputedStyle(n).outlineStyle === "solid"; });
+      await page.keyboard.press("Enter"); await page.waitForURL(prices(lang));
+      check(`pricing: ${lang}: the keyboard gets to the link at the top, it is seen where that is, and it opens the prices`, seen);
+    }
   });
   await part("touch, pricing", { ...PHONE, signedIn: false }, async (b) => {
     for (const lang of ["en", "zh-Hant"]) { await b.page.goto(prices(lang)); await fits(b, `the prices, ${lang}`, "body", ".ab-brand", ".gu-lang", ".ab-signin", "summary", ".ab-guides a"); }
