@@ -6,7 +6,7 @@ What Botdle's Free and Pro plans come with, and what they will cost. Nothing is 
 
 # Pricing
 
-Nothing is charged yet. The limits on numbers haven't started either, and sign-up isn't open. We will announce it before we start charging.
+Nothing is charged yet, and Pro can't be bought yet. The limits on numbers haven't started either, and sign-up isn't open. We will announce it before we start charging.
 
 ## Free
 
@@ -44,11 +44,11 @@ The bots you added and their messages count together, whichever workspace they a
 
 **Live and timed**
 
-A live bot stays connected. A timed one comes for its messages every few minutes. Both plans have live replies, and you can mix the two: one live bot takes the room of 2 timed ones. A timed one that comes more often than its plan allows is not blocked; it counts as live. So does a bot that is notified at a web address (webhook).
+A live bot stays connected. A timed one comes for its messages from time to time. Both plans have live replies, and you can mix the two: one live bot takes the room of 2 timed ones. A timed one that comes more often than its plan allows is not blocked; it counts as live. So does a bot that is notified at a web address (webhook).
 
 **Trying Pro**
 
-Trials start together with the limits on numbers, and aren't open yet. The 14 days begin only when you press “Start trial”. Once per email address, no card needed. After that you are back on Free, and your data stays.
+Trials start together with the limits on numbers, and aren't open yet. Once they are, you can press “Start trial” yourself on Free, and the 14 days begin then. Once per email address, no card needed. After that you go back to Free automatically, you are not charged, and your data stays.
 
 **Your own pictures for your bots**
 
