@@ -1,58 +1,40 @@
 // Another channel is there at once, at the first message that was not read yet, else at its newest one, and the last one
 // picked counts: web/app.js with a mocked Supabase client.
 //   cd web/tests && npm install jsdom@25 && node switch.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-switch-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+import { checks, hub, loadPage, openWindow, supabase } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 const WS = "ws1", U = "u1", iso = (ago = 0) => new Date(Date.now() - ago * 1000).toISOString();
 const msg = (id, channel_id, ago, x = {}) => ({ id, workspace_id: WS, channel_id, reply_to_id: null, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body: `text of ${id}`, mentioned_agent_ids: [], attachments: [], meta: {}, hop: 1, created_at: iso(ago), idempotency_key: null, ...x });
 const T = {
-  channels: ["general", "dev", "ops"].map((name, i) => ({ id: `ch${i + 1}`, name, workspace_id: WS, hop_limit: 10 })),
+  channels: ["general", "lab", "ops"].map((name, i) => ({ id: `ch${i + 1}`, name, workspace_id: WS, hop_limit: 10 })),
   agents: [{ id: "a1", handle: "orca", display_name: "Orca", workspace_id: WS }],
-  channel_members: [1, 2, 3].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: "a1", channel_id: `ch${i}` })),
+  channel_members: [1, 2, 3].map((i) => ({ id: `m${i}`, kind: "agent", agent_id: "a1", channel_id: `ch${i}`, user_id: null, permission: "task" })),
   messages: [msg("g1", "ch1", 90), msg("g2", "ch1", 80), msg("d1", "ch2", 70), msg("task", "ch2", 60, { type: "task_request", sender_kind: "human", sender_user_id: U, sender_agent_id: null, mentioned_agent_ids: ["a1"] }),
     msg("ap", "ch2", 50, { type: "approval_request" }), msg("o1", "ch3", 40)],
   message_state_log: [{ id: 1, channel_id: "ch2", message_id: "task", connector_id: null, state: "processing", attempt: 1, detail: { agent_id: "a1" }, at: iso(50) }],
   approvals: [{ id: "x", request_message_id: "ap", action_summary: "s", payload: {}, status: "approved", decided_by: U, decided_at: iso(20), approver_ids: [] }],
+  workspaces: [], workspace_members: [], connectors: [], delivery_events: [], task_assignments: [], message_reactions: [],
 };
 // slow(table, channel): how long this read takes.
 let slow = () => 0, failing = false, asked = 0; // asked: how many reads there were
-function from(t) {
-  const test = []; let down = false, ch = null, most = Infinity;
-  const q = { then: async (ok, no) => {
+const db = supabase(T, {
+  read: async ({ table, by }) => {
     asked++;
-    const rows = structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), fail = typeof failing === "function" ? failing(t) : failing;
-    const ms = slow(t, ch); if (ms) await wait(ms);
-    return Promise.resolve(fail ? { data: null, error: new Error("Failed to fetch") } : { data: (down ? rows.reverse() : rows).slice(0, most), error: null }).then(ok, no);
-  } };
-  q.insert = async (row) => { T[t].push(msg(`sent${T[t].length}`, row.channel_id, -1, { sender_kind: "human", sender_user_id: U, sender_agent_id: null, ...row })); return { data: null, error: null }; };
-  q.select = () => q; q.limit = (n) => { most = n; return q; };
-  for (const [m, ok] of [["gte", (a, b) => a >= b], ["gt", (a, b) => a > b], ["lte", (a, b) => a <= b]]) q[m] = (k, v) => { test.push((r) => ok(r[k], v)); return q; };
-  q.order = (_k, { ascending = true } = {}) => { down = !ascending; return q; };
-  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
-  q.eq = (k, v) => { if (k === "channel_id") ch = v; test.push((r) => !(k in r) || r[k] === v); return q; };
-  q.in = (k, v) => { test.push((r) => v.includes(r[k])); return q; };
-  return q;
-}
+    const fail = typeof failing === "function" ? failing(table) : failing, ms = slow(table, by.channel_id);
+    if (ms) await wait(ms);
+    return fail ? { error: new Error("Failed to fetch") } : null;
+  },
+  write: ({ table, row }) => { T[table].push(msg(`sent${T[table].length}`, row.channel_id, -1, { sender_kind: "human", sender_user_id: U, sender_agent_id: null, ...row })); },
+}), { channel } = db;
 // The test DOM has no layout: #messages is 500 px high, with 4000 px of room and then rows of 100 px each. The last one is
 // higher once its pictures are here.
 const box = w.document.getElementById("messages"), VIEW = 500, ROOM = 4000, ROW = 100; let top = 0, late = 0;
 const newest = () => ROOM + box.children.length * ROW + late - VIEW; // scrolled down to the newest message
 Object.defineProperties(box, { scrollHeight: { get: () => newest() + VIEW }, clientHeight: { get: () => VIEW }, scrollTop: { get: () => top, set: (v) => { top = Math.max(0, Math.min(v, newest())); } } });
-let authCb, still = false; const subs = [], moves = [], grown = [], sized = [];
+let still = false; const subs = [], moves = [], grown = [], sized = [];
 w.Element.prototype.animate = function (frames, options) { moves.push({ node: this, frames, options }); return { cancel() {} }; };
 w.matchMedia = globalThis.matchMedia = (q) => ({ matches: still && q.includes("reduce"), addEventListener() {}, removeEventListener() {} });
 globalThis.ResizeObserver = w.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(node, o) { if (!o) grown.push([node, this.cb]); else if (node === box) sized.push(this.cb); } unobserve() {} disconnect() {} };
@@ -62,22 +44,12 @@ w.HTMLElement.prototype.getBoundingClientRect = function () {
   if (this.parentNode === box) { const i = [...box.children].indexOf(this); return rect(ROOM + i * ROW - box.scrollTop, ROW + (this === box.lastElementChild ? late : 0)); }
   const i = [...w.document.querySelectorAll("#channels li > :first-child")].indexOf(this); return i < 0 ? rect(0, 0) : rect(100 + i * 44, 44);
 };
-globalThis.__mock = { createClient: () => ({
-  from, rpc: async () => ({ data: [], error: null }), auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => ({ error: null }) }, realtime: { setAuth: async () => {} },
-  channel: (name) => { const c = { name, heard: {}, on: (_e, f, cb) => { if (f.table) c.heard[f.table] = cb; return c; }, subscribe: (cb) => { c.status = cb; return c; } }; if (!name.startsWith("botdle-work-")) subs.push(c); return c; }, removeChannel: (c) => { c.removed = true; },
-}) };
-globalThis.fetch = async (url) => ({ ok: true, json: async () => url.endsWith("/urls") ? { urls: { "p/pic.png": "https://x.supabase.co/storage/v1/object/sign/p/pic.png?token=t" }, expires_in: 3600 } : { workspace: { id: WS, name: "W", owner_id: U } } });
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { S, tick, signedOut, kept, goTo };\nexport const seen = () => typeof seenTo === 'undefined' ? null : seenTo.size;");
-localStorage.setItem("botdle.lang", "zh-Hant");
-const { S, tick, signedOut, kept, goTo, seen } = await import(path.join(tmp, "app.mjs"));
+db.channel = (name) => { const c = channel(name); if (!name.startsWith("botdle-work-")) subs.push(c); return c; };
+db.removeChannel = (c) => { c.removed = true; };
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at.endsWith("/urls") ? { urls: { "p/pic.png": "https://x.supabase.co/storage/v1/object/sign/p/pic.png?token=t" }, expires_in: 3600 } : undefined);
+const { S, tick, signedOut, kept, goTo, seenTo } = await loadPage(db, { exports: ["S", "signedOut", "kept", "goTo", "seenTo"] });
 sized.forEach((f) => f()); // a browser tells of the size at the start
-const $ = (id) => w.document.getElementById(id), results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
+const $ = (id) => w.document.getElementById(id);
 const click = (name) => [...w.document.querySelectorAll("#channels button")].find((b) => b.textContent.includes(name)).click();
 const on = () => [...$("messages").querySelectorAll("li[data-id]")].map((x) => x.dataset.id).join();
 const li = (id) => $("messages").querySelector(`[data-id="${id}"]`);
@@ -85,15 +57,15 @@ const scroll = (v) => { box.dispatchEvent(new Event("wheel")); box.scrollTop = v
 const line = () => box.querySelector(".unread"), y = (n) => n?.getBoundingClientRect().top;
 const turns = () => moves.filter((m) => m.node === box), marks = () => moves.filter((m) => m.options.pseudoElement === "::before");
 
-authCb("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(300); subs.at(-1).status("SUBSCRIBED"); await wait(400);
 check("it listens once from the start", subs.length === 1, subs.length);
 check("the page starts without the movement of a change of channel", on() === "g1,g2" && !turns().length, on());
 
 // --- opened for the first time
 slow = (t) => ({ messages: 60, channel_members: 0 })[t] ?? 150;
-click("dev"); await wait(10);
-check("nothing of the channel before is left while it is read", !on() && $("channel-title").textContent === "# dev" && $("messages").textContent.includes("載入中"), $("messages").textContent);
+click("lab"); await wait(10);
+check("nothing of the channel before is left while it is read", !on() && $("channel-title").textContent === "# lab" && $("messages").textContent.includes("載入中"), $("messages").textContent);
 check("nor is it called empty, or said to have no bots", !$("messages").querySelector(".empty") && !$("channel-sub").textContent.trim(), $("channel-sub").textContent);
 await wait(100);
 check("the messages are there before how far they are", on() === "d1,task,ap" && S.filling, on());
@@ -115,18 +87,18 @@ await wait(450);
 check("what was written meanwhile is read, still at the newest", on() === "g1,g2,g3" && top === newest(), on());
 check("the list keeps its elements, so the mark isn't cut short", mark.isConnected && node.isConnected && turns().length === 1);
 subs.at(-1).status("SUBSCRIBED"); await wait(900);
-scroll(1000); click("dev"); await wait(700); click("general");
+scroll(1000); click("lab"); await wait(700); click("general");
 check("left further up, it is at the newest again", top === newest(), top);
 await wait(20); scroll(2000); await wait(500);
 check("who scrolls up while it is read again stays there", top === 2000, top);
 
 // --- less motion
-still = true; moves.length = 0; click("dev"); await wait(600); click("general"); await wait(600);
+still = true; moves.length = 0; click("lab"); await wait(600); click("general"); await wait(600);
 check("with less motion nothing moves", !turns().length && !marks().length, moves.length); still = false;
 
 // --- quickly one after the other, the answers in another order
 subs.length = 0; slow = (_t, ch) => ({ ch1: 300, ch2: 40, ch3: 120 })[ch] ?? 40; moves.length = 0;
-for (const x of ["dev", "general", "ops", "dev", "general", "ops"]) { click(x); await wait(15); }
+for (const x of ["lab", "general", "ops", "lab", "general", "ops"]) { click(x); await wait(15); }
 await wait(900);
 check("the last one counts", on() === "o1" && $("channel-title").textContent === "# ops" && $("channels").querySelector(".active").textContent.includes("ops"), on());
 check("only it is listened to", subs.filter((c) => !c.removed).length === 1 && subs.length === 1 && subs[0].name.startsWith("botdle-ch3-"), subs.map((c) => c.name.slice(0, 11)).join());
@@ -236,7 +208,7 @@ const own = { sender_kind: "human", sender_user_id: U, sender_agent_id: null }, 
 const says = (n = 1, x = {}) => Array.from({ length: n }, () => { const m = msg(`t${++said10}`, "ch10", 0, { created_at: new Date(Date.now() + said10).toISOString(), ...x }); T.messages.push(m); return m.id; });
 const come = async (name = "talk") => { click(name); await wait(20); await settle(); }, away = () => come("ops");
 const allRead = async () => { scroll(newest()); await away(); }; // all of it was seen, and they leave
-const live = async (n = 1) => { const ids = says(n); for (const m of T.messages.slice(-n)) subs.at(-1).heard.messages({ eventType: "INSERT", new: m, old: {} }); await wait(150); return ids[0]; }; // they come while the channel is open
+const live = async (n = 1) => { const ids = says(n); for (const m of T.messages.slice(-n)) subs.at(-1).tell("messages", { eventType: "INSERT", new: m, old: {} }); await wait(150); return ids[0]; }; // they come while the channel is open
 const during = async (act) => { slow = (x) => x === "messages" ? 150 : 0; click("talk"); await wait(20); await act(); await wait(300); slow = () => 0; }; // while it is still being read
 const lowest = () => [...box.children].findLast((n) => n.dataset.id && y(n) < VIEW - 40).dataset.id, after = (ids, id) => ids[ids.indexOf(id) + 1]; // the last one in sight, and the one after it
 const middle = () => { w.HTMLElement.prototype.scrollIntoView = function () { if (this.parentNode === box) box.scrollTop += y(this) - 200; }; };
@@ -316,7 +288,6 @@ check("left while the way back from an old part is still being read: that part's
 const at10 = new Date(Date.now() + 5000).toISOString(); says(1, { created_at: at10, id: "u-a" }); await come(); await allRead(); T.messages.push(msg("u-b", "ch10", 0, { created_at: at10 })); await come();
 check("of two with the same time the second is new when only the first was seen", li("u-a") && over("u-b") && top === newest(), stands()); await allRead();
 
-const seen1 = seen(); signedOut();
-check("signing out forgets all of them, and how far they were read", seen1 > 0 && !seen() && !kept.size && !S.messages.length && S.shown === null);
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+const seen1 = seenTo.size; signedOut();
+check("signing out forgets all of them, and how far they were read", seen1 > 0 && !seenTo.size && !kept.size && !S.messages.length && S.shown === null);
+done();
