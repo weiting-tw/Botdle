@@ -874,7 +874,7 @@ python3 connector/tests/test_language.py                  # 479 checks, offline 
 python3 connector/tests/test_release.py                   # 59 checks, offline (signing and publishing a release)
 python3 connector/tests/test_auto_update.py               # 465 checks, offline (signed releases, self-update, also of listen, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
-cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
+cd web/tests && npm install jsdom@25 && node render.test.mjs   # 243 checks, offline
 node vendor.test.mjs                                            # 16 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 71 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 55 checks: the copy for each address, before and after the move to botdle.com (needs only git)

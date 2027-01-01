@@ -1813,6 +1813,9 @@ const openFirst = (list) => [...list].sort((x, y) => (y.id === S.channelId) - (x
 const byConnector = (a) => { const c = liveConnector(a.id); return !!c && !isHosted(c) && !isMcp(c); };
 const canLock = (a) => { const c = liveConnector(a.id); return !!versionOf(c?.version) && !older(c, [0, 19, 0]); }; // before 0.19.0 none can; none said is no yes
 const notInLocked = (a) => !liveConnector(a.id) ? "e2e.add.noconnection" : !byConnector(a) ? "e2e.add.mcp" : canLock(a) ? null : "e2e.add.oldconnector";
+// Hermes, and programs of their own, answer in a 🔒 channel only when started with --sealed. The connector doesn't say
+// whether it was, and install.sh tells no kind: see KINDS.
+const askSealed = (a) => { const c = a && liveConnector(a.id); return !c ? null : hasCap(c, "hermes") ? "e2e.sealed.hermes" : knowsKind(c) ? null : "e2e.sealed.maybe"; };
 const channelTitle = (c) => [hashName(c), pausedPill(c), c.archived_at && [" ", el("span", { class: "pill paused" }, t("archived.pill"))], c.id === S.channelId && [" ", el("span", { class: "pill you" }, t("seats.here"))]].flat().filter(Boolean);
 const managesThe = (c) => !onlyMember() || S.manages.has(c.id); // as private.is_channel_manager
 // What it usually does, then the channels it is in and what it does in each. Only who may change a thing has something to press.
@@ -8823,7 +8826,7 @@ async function loadSecret(session) {
       changed: () => { if (!keysLocked()) $("locked-tip").hidden = true; if (S.secret?.vault.state === "ready") toldLocked(); if (gone() || !S.sig) return; S.sig = ""; redraw(); refreshSoon(); },
       faceOf: (m) => { const a = m.kind === "bot" && S.agents.find((x) => x.id === m.id); return a ? face(a.handle, botHealth(a)) : el("span", { class: "person", "aria-hidden": "true" }, m.kind === "bot" ? "?" : personLetter(m.id)); },
       shortList, needsLook: (id, m) => { const a = S.agents.find((x) => x.id === m.id), ch = channelById(id); return !!a && !!ch && needsLook(ch, a); }, stateOf: (m) => { const a = S.agents.find((x) => x.id === m.id); return a && stateText(botHealth(a)); },
-      notInLocked,
+      notInLocked, askSealed,
       byMcp: (a) => { const c = liveConnector(a.id); return !!c && isMcp(c); },
       writer: (m, handle = false) => m.sender_kind === "agent" ? (handle ? `@${S.agents.find((a) => a.id === m.sender_agent_id)?.handle ?? "bot"}` : senderName(m)) : handle ? person(m.sender_user_id)?.display_name ?? t("member") : senderName(m),
       when: (m) => fmtTime(m.created_at), isLocked, within, goTo, goChannel: (id) => openChannel(id).catch((e) => toast(t("load.failed", { why: friendly(e) }))),
