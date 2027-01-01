@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # shows that a test notices a fault, and is green when it does (README.md, Tests)
     inputs:
       break:
-        description: A name from BREAKS in web/tests/flows.mjs; empty when the branch itself has the fault
+        description: A name from BREAKS in web/tests/breaks.mjs; empty when the branch itself has the fault
       expect_text:
         description: Words of the check that must fail
         required: true

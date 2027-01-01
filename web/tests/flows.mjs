@@ -14,73 +14,8 @@ import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { CHECK_HOSTS, standIn } from "./turnstile.mjs";
+import { BREAKS, PARTS, breakIt, once } from "./breaks.mjs";
 import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
-
-// name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
-const BREAKS = {
-  "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
-  "other-tab-too-soon": ["mail", "app.js", "S.session?.expires_at > Date.now() / 1000 ? S.session : null", "null"],
-  "link-without-press": ["mail", "app.js", "\ntakeMailLink();\n", '\nif (takeMailLink()) setTimeout(() => $("login-link-go").click());\n'],
-  "draft-not-kept": ["drafts", "app.js", "S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });", ";"],
-  "tab-forgets": ["tabs", "app.js", "const KEEPERS = [() => sessionStorage, () => localStorage];", "const KEEPERS = [() => localStorage];"],
-  "new-key-after-reload": ["tabs", "app.js", "      S.outbox.push(o);", "      o.key = crypto.randomUUID(); S.outbox.push(o);"],
-  "sent-to-open-workspace": ["tabs", "app.js", "insert({ workspace_id: out.workspace_id,", "insert({ workspace_id: S.workspace.id,"],
-  "draft-follows": ["drafts", "app.js", 'fillBox("", undefined, pane); pane.replyTo = null; pane.files = [];', ""],
-  "draft-stored": ["drafts", "app.js", "S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo });", '{ S.drafts.set(pane.channelId, { body, people: pane.inBox.people, files, replyTo }); sessionStorage.setItem("botdle.draft", body); }'],
-  // Signing out loads the page again, which hides what is only in memory: what stays on the device is what can be seen ...
-  "signout-stores-draft": ["drafts", "app.js", "S.drafts.clear();", 'if (S.drafts.size) localStorage.setItem("botdle.left", $("body").value + JSON.stringify([...S.drafts])); S.drafts.clear();'],
-  // ... and without that reload, what was not cleared.
-  "signout-no-clear": ["drafts", "app.js", "S.drafts.clear();", "", 'renderFiles(); forgetRemoved(); fillBox("");', "renderFiles(); forgetRemoved();", "location.reload();\n    return true;", "return false;"],
-  "tap-does-not-open": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { closeMenu(); Promise.resolve()"],
-  "drawer-stays": ["phone", "app.js", "onclick: () => { closeMenu(); openChannel(c.id)", "onclick: () => { openChannel(c.id)"],
-  "file-not-attached": ["phone", "app.js", "? { attachments", "&& 0 ? { attachments"],
-  "no-live": ["phone", "app.js", "S.realtime = sub;", "S.realtime = sub; return;"],
-  "search-not-full": ["phone", "style.css", "#search-sheet { width: 100vw;", "#search-sheet { width: 90vw;"],
-  "search-wrong-channel": ["phone", "app.js", "await openChannel(channel_id, created_at)", "await 0"],
-  "name-not-saved": ["phone", "app.js", '{ display_name } = await hub("/owner/me/name", ', '{ display_name } = ((path, b) => ({ display_name: b.name }))("", '],
-  "language-not-kept": ["phone", "i18n.js", "localStorage.setItem(STORE, choice)", "0"],
-  "seen-read-again": ["switch", "app.js", "const had = S.at ? null : kept.get(S.channelId);", "const had = null;"],
-  "first-waits-for-all": ["switch", "app.js", "if (S.shown !== ch) { // opened for the first time", "if (false) { // opened for the first time"],
-  "picture-not-followed": ["switch", "app.js", "else if (atEnd) toBottom();", ";"],
-  "place-remembered": ["switch", "app.js", "keepChannel(); }", '(openChannel.left ??= {})[S.channelId] = $("messages").scrollTop; keepChannel(); }',
-    "if (S.shown && !at) { toBottom(); ensureUrls(); }", 'if (S.shown && !at) { toBottom(); ensureUrls(); $("messages").scrollTop = openChannel.left?.[id] ?? $("messages").scrollTop; }'],
-  "turn-slow": ["switch", "app.js", "const TURN = 200;", "const TURN = 600;"],
-  "turn-gone": ["switch", "app.js", "comeIn.now = calm() ? null :", "comeIn.now = true ? null :"],
-  "motion-not-reduced": ["switch", "app.js", "comeIn.now = calm() ? null :", "comeIn.now = false ? null :"],
-  "older-read-wins": ["switch", "app.js", "const gone = () => S.channelId !== ch || S.at !== wanted || turn < (readChannel.done ?? 0);", "const gone = () => false;"],
-  "nothing-folds": ["bots", "app.js", "? folded(said) : null", "? null : null"],
-  "person-folded": ["bots", "app.js", 'm.sender_kind === "agent" && m.type === "text" ? folded(said)', 'm.type === "text" ? folded(said)'],
-  "last-paragraph-folded": ["bots", "app.js", "last = all.findLastIndex((p) => !p.whole)", "last = -1"],
-  "short-gets-button": ["bots", "app.js", 'cut ? el("button"', 'cut || m.sender_kind === "agent" ? el("button"'],
-  "button-dead": ["bots", "app.js", "if (open) opened.add(key); else opened.delete(key);", ""],
-  "no-refold": ["bots", "app.js", "if (open) opened.add(key); else opened.delete(key);", "opened.add(key);"],
-  // With an id of its own: the page keeps one element for each id, and would drop a copy at the next drawing.
-  "reply-twice": ["bots", "app.js", "li.append(chain);\n    rows.push(li);", 'li.append(chain);\n    rows.push(li); if (m.sender_kind === "agent") { const two = li.cloneNode(true); two.dataset.id += "-2"; rows.push(two); }'],
-  "no-summary": ["bots", "app.js", "if (quiet.length < 2)", "if (true)"],
-  "counts-wrong": ["bots", "app.js", "counts.set(b.state, (counts.get(b.state) ?? 0) + 1)", "counts.set(b.state, 1)"],
-  "no-names": ["bots", "app.js", 'el("b", {}, who)', 'el("b", {}, "bot")'],
-  "no-steps": ["bots", "app.js", "if (hit) steps.append(", "if (0) steps.append("],
-  "failed-hidden": ["bots", "app.js", "const quiet = bots.filter((b) => !b.stuck);", "const quiet = bots;", "all, bots.filter((b) => b.stuck).map((b) => b.line));", "all);"],
-  "no-reason": ["bots", "app.js", "why: t(`why.${code}`) }", 'why: "" }'],
-  "out-not-noticed": ["devices", "app.js", "sb.auth.getUser(S.session.access_token)", "0"],
-  "out-without-reason": ["devices", "app.js", 'if (out && !mailLink', "if (false && !mailLink"],
-  "passkey-no-code": ["passkeys", "passkeys.js", "if (!proof && await needed(sb)) await first();", ""],
-  "passkey-start-over": ["passkeys", "passkeys.js", "if (await check()) { ok = true;", "if (await check()) { ok = false;"],
-  "passkey-stray-sign-in": ["passkeys", "passkeys.js", "const was = proof; proof = null;", "const was = null; proof = null;"],
-  "passkey-silent": ["passkeys", "app.js", "passkeyLogin?.picked();", ";"],
-  "passkey-lost-code": ["passkeys", "passkeys.js", "if (!error) mailed = { email, at: Date.now() };", ""],
-  "passkey-not-suggested": ["passkeys", "app.js", "passkeyLogin.show();", '$("login-passkey").hidden = false;'],
-  "locked-prf-sent": ["locked", "e2e/prf.js", "const prf = await keyOf(credential), {", "const all = credential.toJSON().clientExtensionResults, prf = await keyOf(credential), {", "clientExtensionResults: {} }", "clientExtensionResults: all }"],
-  "locked-prf-stored": ["locked", "e2e/prf.js", "copy = Uint8Array.from(there);", 'copy = Uint8Array.from(there); localStorage.setItem("botdle.prf", base64url(copy));'],
-  "locked-prf-logged": ["locked", "e2e/prf.js", "copy = Uint8Array.from(there);", "copy = Uint8Array.from(there); console.debug(Array.from(copy).join());"],
-  "locked-no-finger": ["locked", "e2e/prf.js", 'allowCredentials: known(options.allowCredentials), userVerification: "required" }', "allowCredentials: known(options.allowCredentials) }"],
-  "locked-not-opened": ["locked", "app.js", "held = await withPasskey;", "held = null;"],
-  "locked-stuck": ["locked", "e2e/prf.js", "held: prf && { passkey: id, prf } };", 'held: prf ? { passkey: id, prf } : (() => { throw new Error("no prf"); })() };'],
-  "locked-keys-stay": ["locked", "secret.js", 'try { await Vault.leave(user); } catch (e) { app.toast(', "try { await 0; } catch (e) { app.toast("],
-  "login-lost": ["update", "app.js", "const hadLogin = hasLogin();", 'for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token$/.test(k)) localStorage.removeItem(k); const hadLogin = hasLogin();'],
-  "out-not-told": ["update", "app.js", 'await sb.auth.admin.signOut(data.session.access_token, "local")', "{}"],
-  "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
-};
 
 const engine = process.argv[2] ?? "chromium";
 const broken = process.env.BREAK;
@@ -89,7 +24,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !["mail", "channel", "drafts", "tabs", "menu", "switch", "threads", "phone", "bots", "rename", "password", "devices", "passkeys", "locked", "update", "limit", "pro"].includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, tabs, menu, switch, threads, phone, bots, rename, password, devices, passkeys, locked, update, limit or pro)`);
+if (only && !PARTS.includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, tabs, menu, switch, threads, phone, bots, rename, password, devices, passkeys, locked, update, limit or pro)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -105,23 +40,18 @@ const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // ---- the page, pointed at the local stack ----
-function once(text, find, replace, what) {
-  const n = text.split(find).length - 1;
-  if (n !== 1) throw new Error(`${what}: ${JSON.stringify(find)} is there ${n} times, not once`);
-  return text.replace(find, () => replace);
-}
 function all(text, find, replace, what) {
   if (!text.includes(find)) throw new Error(`${what}: ${JSON.stringify(find)} is not there`);
   return text.replaceAll(find, () => replace);
 }
 site.change = (path, body) => {
-  const [, file, ...edits] = BREAKS[broken] ?? [];
+  const file = BREAKS[broken]?.[1];
   if (!["index.html", "oauth/consent/index.html", "config.js", file].includes(path)) return body;
   let text = String(body);
   if (path === "index.html") text = all(all(text, HOSTED, stack, path), HOSTED.replace("https:", "wss:"), stack.replace("http:", "ws:"), path);
   if (path === "oauth/consent/index.html") text = all(text, HOSTED, stack, path);
   if (path === "config.js") text = all(all(text, HOSTED, stack, path), HOSTED_KEY, KEY, path);
-  if (path === file) for (let i = 0; i < edits.length; i += 2) text = once(text, edits[i], edits[i + 1], `BREAK=${broken}, ${path}`);
+  if (path === file) text = breakIt(broken, text);
   return text;
 };
 // Here, so that a swap that finds nothing stops the run instead of becoming a 404.
@@ -193,9 +123,9 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   context.setDefaultTimeout(15000);
   const b = { context, log, strays, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
-  // read under way while signing out is refused: the session is gone before the page is.
+  // read under way while signing out is refused, with 401 or 403: the session is gone before the page is.
   // where: for the reader of the log, without the query: that can have a token in it.
-  const note = (text, where) => { if (!NOISE.test(text) && !(captcha && /status of 400/.test(text)) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 401|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text)) && !(b.cut && /ERR_INTERNET_DISCONNECTED|Failed to load resource|Load failed|Failed to fetch|access control checks|websocket/i.test(text)) && !(b.gone && /status of 400/.test(text))) log.push(where ? `${text} (${where.split(/[?#]/)[0]})` : text); };
+  const note = (text, where) => { if (!NOISE.test(text) && !(captcha && /status of 400/.test(text)) && !(b.leaving && /Load failed|Failed to fetch|NetworkError|access control checks|websocket/i.test(text)) && !(b.signingOut && /status of 40[13]|\b42501\b/.test(text)) && !(b.refusing && /status of 403/.test(text)) && !(b.wrongCodes && /status of 40[03]/.test(text)) && !((b.twice || b.full) && /status of 409/.test(text)) && !(b.cut && /ERR_INTERNET_DISCONNECTED|Failed to load resource|Load failed|Failed to fetch|access control checks|websocket/i.test(text)) && !(b.gone && /status of 400/.test(text))) log.push(where ? `${text} (${where.split(/[?#]/)[0]})` : text); };
   // The record of a task that is gone: the database says so with P0002, which comes here as a 500, and the page tells it.
   context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`, m.location().url); });
   context.on("response", (r) => { if (r.status() >= 500) broke.push(`${new Date().toISOString()} ${r.request().method()} ${r.url().split(/[?#]/)[0]}: ${r.status()}`); });
@@ -1982,18 +1912,18 @@ async function pro(b) {
   const opens = async () => { await press($("#new-open")); await $("#new-sheet").waitFor(); }, shuts = () => press($("#new-sheet .sheet-close"));
   sql(`delete from private.account_plans where user_id = '${uid}'`); // a new account may be given a plan: here it has none
   await loadAgain(b); await opens(); await $("#new-kind-plan").waitFor(); await $("#new-channel-name").fill("secret"); await press($("#new-kind-locked"));
-  check("pro: free: 🔒 is there with the plan's name, says why, and can't be made", await $("#new-kind-plan").innerText() === "Pro" && (await noted()).includes("Pro 方案的功能") && await $("#new-channel-submit").getAttribute("aria-disabled") === "true", await noted());
+  check("pro: free: the switch is there with the plan's name, stays off and says why", await $("#new-kind-plan").innerText() === "Pro" && await until(async () => (await noted()).includes("Pro 方案的功能")) && !await $("#new-kind-locked").isChecked(), await noted());
   const upload = { h: "x", s: "x", wraps: {} }, asked = [await direct("e2e_create_channel", { p_workspace_id: ws, p_channel_id: crypto.randomUUID(), p_name: "secret", p_upload: upload }), await direct("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} })];
   check("pro: free: the server refuses both a channel and keys when asked directly", asked.every((x) => x.includes("e2e_plan:")) && made() === "0" && sql(`select count(*) from public.e2e_identities where user_id = '${uid}'`) === "0", asked);
   await shuts(); sql(`insert into private.account_plans (user_id, plan_id) values ('${uid}', 'pro')`);
-  await opens(); await $("#new-channel-name").fill("secret"); await press($("#new-kind-keys"));
-  await makesKeys(b);
+  await opens(); await $("#new-channel-name").fill("secret"); await $("#new-kind-plan").waitFor({ state: "hidden" }); await press($("#new-kind-locked"));
+  await makesKeys(b); await until(() => $("#new-kind-locked").isChecked());
   await press($("#new-channel-submit")); await $("#new-sheet").waitFor({ state: "hidden" });
   check("pro: on Pro, without loading the page again: keys and a 🔒 channel", await until(async () => (await $("#channel-title").innerText()).includes("secret")) && made() === "1", await $("#channel-title").innerText());
   // The plan ends while the window is open: the page still offers it, the server doesn't.
-  await opens(); await $("#new-channel-name").fill("another"); await press($("#new-kind-locked"));
+  await opens(); await $("#new-channel-name").fill("another"); await press($("#new-kind-locked")); await until(() => $("#new-kind-locked").isChecked());
   sql(`delete from private.account_plans where user_id = '${uid}'`); b.refusing = true; await press($("#new-channel-submit"));
-  check("pro: the plan ended just before: refused in words, the name still there", await until(async () => (await $("#new-channel-msg").innerText()).includes("方案沒有這個功能")) && made() === "1" && await $("#new-channel-name").inputValue() === "another" && (await noted()).includes("不受影響"), await $("#new-channel-msg").innerText());
+  check("pro: the plan ended just before: refused in words, the name still there, the switch still on", await until(async () => (await $("#new-channel-msg").innerText()).includes("方案沒有這個功能")) && made() === "1" && await $("#new-channel-name").inputValue() === "another" && await $("#new-kind-locked").isChecked() && (await noted()).includes("不受影響"), await $("#new-channel-msg").innerText());
   b.refusing = false; await shuts(); await loadAgain(b); await until(async () => await $("#me-e2e").count());
   if (!(await $("#channel-title").innerText()).includes("secret")) await press($("#channels button", { hasText: "secret" }).first());
   await $("#body").fill("還在這裡說話"); await press($("#send-btn"));
@@ -2012,10 +1942,10 @@ async function pro(b) {
     check("pro: free, in a workspace with a 🔒 channel: nothing about keys in the settings", !await guest.$("#me-e2e button").count());
     const refused = [await asks("e2e_set_identity", { p_enc: "x", p_sig: "x", p_backup: {} }), await asks("e2e_joinable", { p_channel_id: room })];
     check("pro: ... the server gives them no keys, and doesn't tell them who could be in the channel", refused[0].includes("e2e_plan:") && /42501|only who manages/.test(refused[1]), refused);
-    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) { await press($("#channel-gear")); if (!await $("#e2e-add").isVisible()) await press($("#room-people")); } await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
+    const mei = $(".e2e-pick .member", { hasText: "Mei Flow" }), lists = async () => { if (await $("#e2e-sheet").isVisible()) await press($("#e2e-sheet .sheet-close")); if (!await $("#e2e-add").isVisible()) await press($("#channel-gear")); await press($("#e2e-add")); await mei.waitFor(); return await mei.innerText(); };
     let says = await lists();
     check("pro: who manages the channel sees that they need Pro, and has no button for them", says.includes("要 Pro 方案") && !await mei.locator("button").count(), says);
-    plan(true); await guest.press(guest.$("#settings-sheet .sheet-close:visible")); await guest.press(guest.$("#new-open")); await guest.press(guest.$("#new-kind-keys")); await makesKeys(guest);
+    plan(true); await guest.press(guest.$("#settings-sheet .sheet-close:visible")); await guest.press(guest.$("#new-open")); await guest.$("#new-kind-plan").waitFor({ state: "hidden" }); await guest.press(guest.$("#new-kind-locked")); await makesKeys(guest);
     says = await lists();
     check("pro: on Pro and with keys: they can be added", await mei.locator("button").count() === 1 && !says.includes("方案"), says);
     await press(mei.locator("button")); const yes = $("#e2e-body .primary"); await until(() => yes.isEnabled()); await press($("#e2e-body input[type=checkbox]"));
@@ -2146,7 +2076,7 @@ async function locked(b) {
   check("locked: the list of passkeys says so", await until(async () => (await rows.first().innerText()).includes("也能打開 🔒 頻道")), await rows.first().innerText());
   await shut();
   const secret = word("只有我們-");
-  await press($("#new-open")); await $("#new-channel-name").fill("vault"); await press($('label:has(#new-kind-locked)')); await press($("#new-channel-submit"));
+  await press($("#new-open")); await $("#new-channel-name").fill("vault"); await press($('label:has(#new-kind-locked)')); await until(() => $("#new-kind-locked").isChecked()); await press($("#new-channel-submit"));
   await until(async () => (await text("#channel-title")).includes("vault"));
   await $("#body").fill(secret); await $("#body").press("Enter");
   check("locked: a message in a 🔒 channel, unreadable in the database", await says(secret, "#messages") && await until(() => sql(`select count(*) from public.messages m join public.channels c on c.id = m.channel_id where c.name = 'vault' and c.created_by = '${uid}'`) === "1") && sql(`select count(*) from public.messages where to_jsonb(messages)::text like '%${secret}%'`) === "0");

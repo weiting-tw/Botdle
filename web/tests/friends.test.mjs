@@ -235,7 +235,9 @@ const opens = async (T) => { T.$("set-open").click(); T.$("friends-open").click(
   check("how many are left, and what became of each", /Invites left: 1/.test(text()) && /Your friend joined, no bot connected yet/.test(text()) && /Your friend connected a bot/.test(text()), text());
   check("what the friend is told is said here too, and nothing of a reward or trial", /not their email or messages/.test(text()) && !/reward|trial|Pro\b|bonus/i.test(text()), text());
   T.hub[`${MINE}/create`] = () => (mine = { enabled: true, left: 0, ready: true, invites: [it("i3", "open"), ...mine.invites] }, { ...mine, code: "WXYZ-9", expires_at: "2027-01-19T04:00:00Z" });
+  check("the button says what the link is for: an account of their own", T.$("friend-make").textContent === "Create a link for a friend's own account", T.$("friend-make").textContent);
   T.$("friend-make").click(); await wait();
+  check("... and the button to copy it says the same kind", T.$("friend-copy").textContent === "Copy sign-up link", T.$("friend-copy")?.textContent);
   check("a new link: shown to copy, with the code after #", T.$("friend-url").textContent === "http://localhost:3000/#code=WXYZ-9" && /only once/.test(T.$("friend-made").textContent), text());
   T.$("friend-copy").dataset.same = "1"; await speak(T, "en"); T.auth("TOKEN_REFRESHED", ANN); T.tick?.(); await wait(200);
   check("the page reads again: the link and its button stay as they are", T.$("friend-copy").dataset.same === "1");

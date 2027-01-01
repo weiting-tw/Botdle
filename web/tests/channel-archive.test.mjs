@@ -186,7 +186,7 @@ check("it closes when its channel is gone", $("channel-menu").hidden && !li("c-d
 // ---- a paused one ----
 for (const role of ["admin", "member"]) {
   await again(role, "c-dev", (t) => { t.channels[0].paused_at = iso(60); }); await settings();
-  const top = [...$("channel-side-body").children].find((x) => x.children.length);
+  const top = $("channel-main").querySelector(".sheet-head").nextElementSibling;
   check(`${role}: that it is paused stands on top of the settings, not among what can be done with it`, top.id === "channel-state" && top.textContent.includes("已暫停") && !$("channel-options").querySelector("#channel-paused"), top.id);
 }
 
@@ -205,13 +205,37 @@ check("in the settings it asks as well", $("ask").open && !writes.length);
 // ---- archiving ----
 await again("admin");
 await more("c-dev"); await pick("archive");
-check("archiving asks first, and says where it goes and that nobody can post", $("ask").open && !calls.length && $("ask-text").textContent.includes(ARCHIVE) && $("ask-text").textContent.includes("不能發言") && $("ask-text").textContent.includes("「已封存」") && $("ask-yes").textContent === "封存", $("ask-text").textContent);
+check("archiving asks first, and says where it goes and that nobody can post", $("ask").open && !calls.length && $("ask-text").textContent.includes(ARCHIVE) && $("ask-text").textContent.includes("不能發言") && $("ask-text").textContent.includes("到「設定」的「封存頻道」") && !$("ask-text").querySelector("button") && $("ask-yes").textContent === "封存", $("ask-text").textContent);
 $("ask-no").click(); await wait();
 check("cancel sends nothing", !calls.length && li("c-dev"));
 await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(300);
 check("yes sends exactly that", JSON.stringify(calls) === '[["/owner/channels/c-dev/archive",{"archived":true}]]', calls);
 check("it leaves the list, the open channel stays, and the page says so", listed() === "c-home,c-mine,c-trip" && title() === "# lobby" && toast().includes("#dev 已封存"), [listed(), title(), toast()]);
 check("the row of the archived ones comes, with how many", !$("archived-open").hidden && $("archived-count").textContent === "1", $("archived-open").textContent);
+const toArchived = $("toast").querySelector("button");
+check("the toast has a button to where it is restored, by that page's name", toArchived?.textContent === "打開「封存頻道」" && toArchived.type === "button" && $("toast").getAttribute("role") === "status", $("toast").innerHTML);
+toArchived.click(); await wait(10);
+check("pressing it opens the archived channels with that one in the list, and the toast goes", $("settings-sheet").open && !$("set-archived").hidden && $("set-heading").textContent === "封存頻道" && $("archived-list").textContent.includes("# dev") && $("toast").hidden, $("set-body").textContent);
+$("settings-sheet").close();
+// The time is run by hand: the keyboard on the button keeps the toast.
+await again("admin");
+const timers = [], real = globalThis.setTimeout;
+await more("c-dev"); await pick("archive");
+globalThis.setTimeout = (f, ms, ...x) => ms === 8000 && f.name === "hide" ? timers.push(f) : real(f, ms, ...x);
+$("ask-yes").click(); await wait(300);
+globalThis.setTimeout = real;
+$("toast").querySelector("button").focus(); timers.at(-1)?.();
+check("the toast stays 8 seconds, and longer while the keyboard is in it", timers.length >= 1 && !$("toast").hidden, [timers.length, $("toast").hidden]);
+d.activeElement.blur(); await wait(10);
+await again("admin");
+await more("c-dev"); await pick("archive");
+globalThis.setTimeout = (f, ms, ...x) => ms === 8000 && f.name === "hide" ? timers.push(f) : real(f, ms, ...x);
+$("ask-yes").click(); await wait(300);
+globalThis.setTimeout = real;
+timers.at(-1)();
+check("without it, it goes when its time is over", $("toast").hidden);
+await again("admin");
+await more("c-dev"); await pick("archive"); $("ask-yes").click(); await wait(300);
 await go("c-trip"); await settings(); $("channel-archive").click(); await wait(); $("ask-yes").click(); await wait(300);
 check("archiving the open one leads to the default channel, whatever it is called", title() === "# lobby" && !$("channel-sheet").open && !$("composer").hidden && $("archived-count").textContent === "2", title());
 await again("admin", "c-dev"); refuse = "last_channel: the workspace's last channel";
@@ -249,9 +273,13 @@ const drop = new w.Event("drop", { bubbles: true, cancelable: true }); drop.data
 $("messages").dispatchEvent(drop); await wait();
 check("a file dropped on it is not taken", drop.defaultPrevented && !$("attach-list").children.length);
 await settings();
-check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && $("channel-panel").querySelectorAll("button").length === 3, offered());
+check("its settings: restore and delete, the brief and the bots to read, nothing to change", offered() === "channel-restore,channel-delete" && $("channel-bots").textContent.includes("Orca") && !$("channel-panel").querySelector("input, .add-bot, [data-row=add]") && !$("channel-settings").children.length && !$("room-limits") && !$("brief-edit") && [...$("channel-panel").querySelectorAll("button")].map((x) => x.id).filter((x) => x !== "channel-manage-people").length === 3, offered());
 $("channel-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100);
-check("the card of a bot there can't mention it or change its duty", $("bot-sheet").open && !$("bot-page-state").querySelector(".primary, .small-btn"), $("bot-page-state").textContent);
+const there = [...$("bot-page-state").querySelectorAll("[data-row=rows] > *")].filter((x) => x.textContent.includes("# trip"));
+check("the window of a bot there can't mention it, and lists the channel once, archived, to read only", $("bot-sheet").open && !$("bot-page-state").querySelector(".mention-bot") && !!$("bot-page-state").querySelector("[data-row=usual]") && there.length === 1 && there[0].textContent.includes("已封存") && !there[0].matches("details") && !there[0].querySelector("button, summary, textarea") && !$("bot-page-state").textContent.includes("還沒加入任何頻道"), $("bot-page-state").innerHTML);
+{ const seats = T.channel_members; T.channel_members = seats.filter((x) => x.agent_id && x.channel_id === "c-trip"); $("bot-sheet").close(); $("messages").querySelector(".name-btn").click(); await wait(100); $("bot-tab-rights").click(); await wait();
+  check("... nor does what it may do there say that it is in no channel, where that is its only one", !!$("bot-page-rights").querySelector(".guard") && !$("bot-page-rights").textContent.includes("還沒加入任何頻道"), $("bot-page-rights").textContent);
+  $("bot-tab-state").click(); T.channel_members = seats; }
 $("bot-sheet").close(); $("body").value = "";
 $("archived-note").querySelector("button").click(); await wait(300);
 check("restoring from there brings the message box back", JSON.stringify(calls) === '[["/owner/channels/c-trip/archive",{"archived":false}]]' && title() === "# trip" && !$("composer").hidden && $("archived-note").hidden && $("messages").querySelector(".reply-btn") && $("messages").querySelector(".card-decide"), calls);
@@ -374,9 +402,12 @@ await again("member", "c-home", old("c-trip"));
 const create = async (name) => { $("new-open").click(); $("new-channel-name").value = name; $("new-channel").dispatchEvent(new Event("submit", { cancelable: true })); await wait(100); return $("new-channel-msg").textContent; };
 taken = Object.assign(new Error('duplicate key value violates unique constraint "channels_workspace_id_name_key"'), { code: "23505" });
 let why = await create("trip");
-check("a new channel with the name of an archived one: says so, and what to do", why.includes("有一個封存的頻道叫 #trip") && why.includes("還原") && why.includes("永久刪除") && why.includes("換一個名字"), why);
+check("a new channel with the name of an archived one: says so, and what to do", why.includes("有一個封存的頻道叫 #trip") && why.includes("「設定」的「封存頻道」") && why.includes("還原") && why.includes("永久刪除") && why.includes("換一個名字"), why);
+$("new-channel-msg").querySelector("button")?.click(); await wait(10);
+check("its button closes the sheet and opens the archived channels", !$("new-sheet").open && $("settings-sheet").open && !$("set-archived").hidden && $("archived-list").textContent.includes("# trip"), [$("new-sheet").open, $("settings-sheet").open]);
+$("settings-sheet").close();
 why = await create("dev");
-check("the name of one in use is only taken", why.includes("已經有人用了") && !why.includes("封存"), why);
+check("the name of one in use is only taken", why.includes("已經有人用了") && !why.includes("封存") && !$("new-channel-msg").querySelector("button"), why);
 
 // ---- the audit log ----
 await again("admin", "c-home", (t) => { old("c-trip")(t); t.audit_log = [

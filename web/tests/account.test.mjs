@@ -107,12 +107,15 @@ const kinds = () => [...$("set-nav").querySelectorAll("button")].filter((b) => !
 const shows = () => [...$("set-body").children].filter((n) => !n.hidden).map((n) => n.id).join(), marked = () => [...$("set-nav").querySelectorAll("[aria-current]")].map((b) => b.id).join();
 check("each kind has an icon and a short name, in three groups", kinds().every((b) => b.querySelector(".i") && b.textContent.replace(/[\d\s]+人?/g, "").length <= 5) && $("set-nav").children.length === 3, kinds().map((b) => b.textContent));
 check("only the picked kind shows, and it is marked", shows() === "set-me" && marked() === "me-open", `${shows()} ${marked()}`);
+const groups = () => [...$("set-nav").children].map((g) => [g.getAttribute("role"), $(g.getAttribute("aria-labelledby"))?.textContent, [...g.querySelectorAll("button")].map((b) => b.dataset.set).join()].join("|"));
+const GROUPS = ["group|個人與這台裝置|me,look,push,plan,friends", "group|這個工作區|ws,people,archived,audit", "group|說明|help"];
+check("the three groups have their titles, shown, and these kinds", groups().join(" / ") === GROUPS.join(" / ") && [...$("set-nav").children].every((g) => g.querySelector("h3").id === g.getAttribute("aria-labelledby") && !g.querySelector("h3").hidden), groups().join(" / "));
 for (const b of kinds()) { b.click(); check(`${b.id}: opens its own page with its name on top`, shows() === `set-${b.dataset.set}` && marked() === b.id && b.textContent.startsWith($("set-heading").textContent), `${shows()} ${marked()} ${$("set-heading").textContent}`); }
 $("look-open").click();
 check("the look and the sound are on one page, pressed right there", $("set-heading").textContent === "一般與外觀" && $("set-look").querySelectorAll("input[name=mode]").length === 3 && $("set-look").querySelectorAll("input[name=theme]").length === 5 && $("set-look").contains($("sound")), $("set-look").textContent);
 check("the three modes have an icon and a word", [...$("set-look").querySelectorAll(".seg label")].map((l) => l.textContent).join() === "系統,淺色,深色" && [...$("set-look").querySelectorAll(".seg label")].every((l) => l.querySelector(".i") && !l.querySelector(".sr")), $("set-look").querySelector(".seg")?.textContent);
 check("the five colours have their names, for a mouse and a screen reader", [...$("set-look").querySelectorAll(".hues label")].map((l) => l.title === l.textContent && l.title).join() === "藍,綠,粉,紫,暖橘", $("set-look").querySelector(".hues")?.outerHTML);
-check("and it says where the language is", $("set-look").textContent.includes("要換語言，按左下角你的名字。") && $("set-look").querySelector("button.to-account")?.textContent === "打開帳號選單", $("set-look").textContent);
+check("and it says where the language is", $("set-look").textContent.includes("語言在帳號選單裡。") && $("set-look").querySelector("button.to-account")?.textContent === "打開帳號選單", $("set-look").textContent);
 $("settings-sheet").querySelector(".sheet-close").click();
 check("the close button closes it", !$("settings-sheet").open);
 

@@ -68,7 +68,7 @@ const button = (row) => row.querySelector("button"); const said = (i) => asked[0
 const files = () => { const last = asked[0].parts.at(-1); return last.localName === "details" && !last.open && last.textContent === "了解更多已經打開過的檔案連結，最多還能用 1 小時。"; };
 await list.load();
 check("this device comes first, by name, marked, with when it signed in", box.querySelector("li") === me() && /^Windows · Chrome這台裝置\d+月\d+日 .*\d\d:\d\d登入 · 使用中/.test(me().textContent) && box.querySelectorAll(".pill").length === 1, me()?.textContent);
-check("nothing there signs it out: it says where that is", [...me().querySelectorAll("button")].map((b) => b.className).join() === "link-btn to-account" && me().textContent.includes("要登出這台，按左下角你的名字。"), me().innerHTML);
+check("nothing there signs it out: it says where that is", [...me().querySelectorAll("button")].map((b) => b.className).join() === "link-btn to-account" && me().textContent.includes("要登出這台，請用帳號選單。"), me().innerHTML);
 check("and not once more in the list", rows().length === 2 && box.textContent.split("Windows").length === 2, box.textContent);
 check("each other one: its name, when it signed in and when it was used", /^iPhone · Safari\d+月\d+日 [^登]*\d\d:\d\d登入 · 最近使用：2h/.test(rows()[0].textContent), rows()[0].textContent);
 check("one that says nothing of itself", rows()[1].textContent.startsWith("不明裝置"), rows()[1].textContent);
