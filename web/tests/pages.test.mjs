@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
+import { GUIDES, readGuides } from "../../scripts/guides.mjs";
 import { addPages } from "../../scripts/pages.mjs";
 import { NAMES, sample } from "../../scripts/policies.mjs";
 import { prepare, readSites } from "../../scripts/sites.mjs";
@@ -60,6 +61,7 @@ for (const lang of ["en", "zh-Hant"]) {
   check(`${lang}: the picker has every language`, options === `:${T["lang.auto"]},zh-Hant:${zh.name},en:${en.name}` && picker.value === (lang === "en" ? "" : lang), options);
   picker.remove();
   for (const x of d.querySelectorAll("script:not([type='application/ld+json']), style")) x.remove();
+  for (const x of d.body.querySelectorAll(`[lang]:not([lang="${lang}"])`)) x.remove(); // the links to the guides in the other language, shown only in that one: guides.test.mjs
   const all = `${d.body.textContent}\n${[...d.querySelectorAll("title, meta, [alt], [aria-label]")].map((x) => [x.textContent, x.content, x.getAttribute("alt"), x.getAttribute("aria-label")].join(" ")).join("\n")}`;
   const mixed = lang === "en" ? all.match(new RegExp(`.{0,20}${CJK.source}+`, "g")) : marked.map((x) => x.textContent).filter((s) => !CJK.test(s) && s === plain(en.text[marked.find((x) => x.textContent === s).dataset.i18n]));
   check(`${lang}: nothing is in the other language`, !mixed?.length, mixed?.join(" | "));
@@ -102,9 +104,10 @@ const map = (dir) => {
   return [...d.getElementsByTagName("url")].map((u) => ({ at: u.getElementsByTagName("loc")[0].textContent, links: [...u.getElementsByTagName("xhtml:link")].map((l) => `${l.getAttribute("hreflang")} ${l.getAttribute("href")}`).sort().join() }));
 };
 const online = (dir) => map(dir).every(({ at }) => text(dir, fileOf(at)) !== null && new JSDOM(text(dir, fileOf(at))).window.document.querySelector("link[rel=canonical]").href === at);
-const places = (dir) => map(dir).map((u) => u.at).sort().join();
+const places = (dir) => map(dir).map((u) => u.at).filter((u) => !/\/guides\//.test(u)).sort().join();
 check("sitemap.xml has the pages that are online, by their main address, and no policy page while something is open", places(www) === [WWW, `${WWW}licenses/`, AT["zh-Hant"]].join() && online(www), places(www));
-check("and which two are one page in two languages, as the pages say it", map(www).filter((u) => u.links).length === 2 && map(www).filter((u) => u.links).every((u) => u.links === [`en ${WWW}`, `x-default ${WWW}`, `zh-Hant ${AT["zh-Hant"]}`].join()));
+const pairs = map(www).filter((u) => u.links), asSaid = (u) => [...new JSDOM(text(www, fileOf(u.at))).window.document.querySelectorAll("link[rel=alternate][hreflang]")].map((l) => `${l.hreflang} ${l.href}`).sort().join();
+check("and which two are one page in two languages, as the pages say it", pairs.length === 2 + (readGuides(root) ? 2 * GUIDES.length : 0) && pairs.every((u) => u.links === asSaid(u)) && pairs.filter((u) => u.links === [`en ${WWW}`, `x-default ${WWW}`, `zh-Hant ${AT["zh-Hant"]}`].join()).length === 2);
 const filled = build("www", { values: FULL });
 check("once the policy pages are online they are in it", places(filled) === [WWW, `${WWW}licenses/`, AT["zh-Hant"], ...NAMES.map((p) => `${WWW}${p}/`)].sort().join() && online(filled), places(filled));
 const nav = page(filled, "zh-Hant").querySelector("footer nav.policies");
@@ -149,6 +152,7 @@ check("as it is, it goes through", await tried("index.html", (s) => `${s}\n`) ==
 for (const [what, file, change, says] of [
   ["a text that one language lacks", "locales/zh-Hant.js", (s) => s.replace(/^ {4}"about\.end\.title".*\n/m, ""), /in zh-Hant: there is no text "about\.end\.title"/],
   ["a text that no language has", "index.html", (s) => s.replace('data-i18n="about.end.title"', 'data-i18n="about.nowhere"'), /no text "about\.nowhere"/],
+  ["an empty text", "locales/en.js", (s) => s.replace(/^( {4}"about\.end\.title": )".*?"/m, '$1" "'), /in en: there is no text "about\.end\.title"/],
   ["a label without a text", "index.html", (s) => s.replace('data-i18n-label="lang.label"', 'data-i18n-label="lang.nowhere"'), /no text "lang\.nowhere"/],
   ["a text with a value that nobody gives", "locales/en.js", (s) => s.replace('"about.end.title": "', '"about.end.title": "{n} '), /"about\.end\.title" has no value for \{n\}/],
   ["an element that has more than text in it", "index.html", (s) => s.replace('data-i18n="about.end.title">', 'data-i18n="about.end.title"><br>'), /can't be filled/],
@@ -160,27 +164,50 @@ for (const [what, file, change, says] of [
 ]) { const said = await tried(file, change); check(`it stops at ${what}`, says.test(said), said || "it went through"); }
 check("and at a language that it does not know", /knows .* has .*fr/.test(await thrown(async () => { const dir = path.join(tmp, "french"); fs.cpSync(ready, dir, { recursive: true }); put(dir, { "locales/fr.js": "export default {}" }); await addPages(dir, SITES); })));
 
+// ---- a text may have any sign in it, and stays a text ----
+{
+  const ODD = '</script><script>odd()</script><img src="odd"> "two" \'one\' a < b & c &lt; $& $1 $$', KEYS = ["about.meta", "about.hero.lead", "about.faq.new", "about.faq.new.text", "about.end.title", "about.shot.add", "lang.label", "lang.auto", "fix.offline"];
+  const made = async (name, texts) => {
+    const dir = path.join(tmp, name);
+    fs.cpSync(ready, dir, { recursive: true });
+    for (const lang of ["zh-Hant", "en"]) put(dir, { [`locales/${lang}.js`]: `${text(dir, `locales/${lang}.js`).replace("export default", "const it =")}\nObject.assign(it.text, ${JSON.stringify(texts)});\nexport default it;\n` });
+    await addPages(dir, SITES);
+    return dir;
+  };
+  const was = await made("plain", {}), odd = await made("odd", Object.fromEntries(KEYS.map((k) => [k, ODD])));
+  for (const lang of ["en", "zh-Hant"]) {
+    const [a, b] = [was, odd].map((dir) => page(dir, lang)), many = (d) => ["script", "img", "*"].map((s) => d.querySelectorAll(s).length).join();
+    check(`${lang}: a text with tags in it adds no script, no picture, nothing`, many(a) === many(b) && !b.querySelector('[src="odd"]'), `${many(a)} ${many(b)}`);
+    const said = { title: b.title, description: meta(b, "description"), "og:title": meta(b, "og:title"), "og:description": meta(b, "og:description"), text: b.querySelector('[data-i18n="about.end.title"]').textContent, label: b.querySelector("[data-i18n-label]").getAttribute("aria-label"), picture: b.querySelector("[data-shot]").alt, picker: b.querySelector("select[data-lang]").options[0].textContent };
+    const other = Object.entries(said).filter(([, s]) => s !== ODD);
+    check(`${lang}: and is read as it was written, in attributes too`, !other.length && b.getElementById("stuck").textContent.includes(ODD), JSON.stringify(other));
+    let it; try { it = JSON.parse(b.querySelector('script[type="application/ld+json"]').textContent)["@graph"][1]; } catch (e) { it = { name: e.message }; }
+    check(`${lang}: also by programs`, [it.name, it.description, it.mainEntity?.[0].name, it.mainEntity?.[0].acceptedAnswer.text].every((s) => s === ODD), JSON.stringify(it).slice(0, 300));
+  }
+}
+
 // ---- publishing: what Cloudflare puts before robots.txt, and what goes when it is switched off ----
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.com" };
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { env, encoding: "utf8", stdio: "pipe" }).trim();
 const bare = path.join(tmp, "remote.git"), clone = path.join(tmp, "clone");
-const show = (f) => { try { return execFileSync("git", ["-C", bare, "show", `site-www:${f}`], { env, stdio: "pipe" }); } catch { return null; } };
+const show = (f, branch = "site-www") => { try { return execFileSync("git", ["-C", bare, "show", `${branch}:${f}`], { env, stdio: "pipe" }); } catch { return null; } };
 let robots = (ours) => Buffer.concat([Buffer.from("# Content signals\nUser-agent: *\nContent-Signal: search=yes\n\n"), ours]);
+const tags = { app: "noindex", www: "" }; // what the two say to search engines
 const server = http.createServer((req, res) => {
-  const file = decodeURIComponent(new URL(req.url, "http://x").pathname.slice(5)) || "index.html", body = show(file);
-  res.writeHead(body ? 200 : 404).end(body ? (file === "robots.txt" ? robots(body) : body) : undefined);
+  const [, kind, name] = /^\/(app|www)\/(.*)$/.exec(decodeURIComponent(new URL(req.url, "http://x").pathname)) ?? [], file = name || "index.html", body = kind && show(file, `site-${kind}`);
+  res.writeHead(body ? 200 : 404, tags[kind] ? { "X-Robots-Tag": tags[kind] } : {}).end(body ? (file === "robots.txt" ? robots(body) : body) : undefined);
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const site = `http://127.0.0.1:${server.address().port}/www/`;
+const site = `http://127.0.0.1:${server.address().port}/www/`, appSite = site.replace("/www/", "/app/");
 git(tmp, "init", "-q", "--bare", bare); git(tmp, "init", "-q", clone); git(clone, "remote", "add", "origin", bare);
 fs.cpSync(path.join(root, "scripts"), path.join(clone, "scripts"), { recursive: true, filter: (f) => f !== path.join(root, "scripts/components") }); // without the page of licenses: licenses.test.mjs
 fs.cpSync(ready, path.join(clone, "web"), { recursive: true, filter: (f) => !f.startsWith(path.join(ready, "human-check")) });
 fs.rmSync(path.join(clone, "web/index.html"));
-put(clone, { "web/about/index.html": text(web, "about/index.html"), ...Object.fromEntries(["theme.js", "early.js", "i18n.js", "faces.js", "style.css"].map((f) => [`web/${f}`, ""])), "web/oauth/consent/index.html": "consent" });
-const here = (search) => put(clone, { "scripts/sites.json": JSON.stringify({ moved: true, old: { url: "https://old.example/", branch: "gh-pages" }, app: { url: "https://app.example/", branch: "site-app", worker: "a" }, www: { url: site, branch: "site-www", worker: "w", search } }) });
+put(clone, { "web/about/index.html": text(web, "about/index.html"), ...Object.fromEntries(["theme.js", "early.js", "i18n.js", "faces.js", "style.css"].map((f) => [`web/${f}`, ""])), "web/oauth/consent/index.html": "consent", "web/index.html": "<html><head></head>the app</html>" });
+const here = (search) => put(clone, { "scripts/sites.json": JSON.stringify({ moved: true, old: { url: "https://old.example/", branch: "gh-pages" }, app: { url: appSite, branch: "site-app", worker: "a" }, www: { url: site, branch: "site-www", worker: "w", search } }) });
 const commit = () => { git(clone, "add", "-A"); git(clone, "commit", "-qm", "x"); git(clone, "push", "-q", "origin", "HEAD:refs/heads/main"); };
-const publish = (seconds = 20) => new Promise((done) => {
-  const p = spawn(process.execPath, [path.join(clone, "scripts/publish-web.mjs"), "publish", site], { env: { ...env, PUBLISH_WAIT_SECONDS: String(seconds) } });
+const publish = (seconds = 20, to = site) => new Promise((done) => {
+  const p = spawn(process.execPath, [path.join(clone, "scripts/publish-web.mjs"), "publish", to], { env: { ...env, PUBLISH_WAIT_SECONDS: String(seconds) } });
   let said = "";
   for (const out of [p.stdout, p.stderr]) out.on("data", (d) => { said += d; });
   p.on("close", (status) => done({ status, said }));
@@ -189,10 +216,27 @@ here(true); commit();
 await publish(); // makes the branch
 let r = await publish();
 check("publishing goes through with lines of Cloudflare before ours in robots.txt", r.status === 0 && /Published version 82/.test(r.said) && show("robots.txt")?.includes(`Sitemap: ${site}sitemap.xml`) && show("zh-Hant/index.html")?.includes("../v82/i18n.js") && show("sitemap.xml"), r.said);
-robots = () => Buffer.from("User-agent: *\nDisallow: /\n");
-r = await publish(1);
-check("but not with others in place of ours", r.status > 0 && /such as robots\.txt/.test(r.said), r.said);
+const AI = "User-agent: GPTBot\nUser-agent: Google-Extended\nDisallow: /\n\nUser-agent: *\nDisallow: /private/\nAllow: /\n\n";
+robots = (ours) => Buffer.concat([Buffer.from(AI), ours]);
+r = await publish();
+check("nor do lines that keep only AI crawlers away stop it", r.status === 0, r.said);
+for (const [what, change] of [["others in place of ours", () => Buffer.from("User-agent: *\nDisallow: /\n")], ["ours behind something in the same line", (ours) => Buffer.concat([Buffer.from("# "), ours])], ["lines after ours", (ours) => Buffer.concat([ours, Buffer.from("User-agent: *\nDisallow: /\n")])]]) {
+  robots = change; r = await publish(1);
+  check(`but not with ${what}`, r.status > 0 && /such as robots\.txt/.test(r.said), r.said);
+}
+for (const lines of ["User-agent: *\nDisallow: /\n\n", "user-agent: GPTBot\r\nUser-Agent: Googlebot # search\r\nCrawl-delay: 1\r\ndisallow: /*\r\n"]) {
+  robots = (ours) => Buffer.concat([Buffer.from(lines), ours]); r = await publish();
+  check(`lines before ours that keep search engines away stop it, and are shown: ${JSON.stringify(lines)}`, r.status > 0 && /keeps search engines away/.test(r.said) && r.said.includes(lines.trim()), r.said);
+}
 robots = (ours) => ours;
+tags.www = "noindex"; r = await publish(1);
+check("botdle.com must not tell search engines to leave it out", r.status > 0 && /must not tell search engines to leave it out, and does: "noindex"/.test(r.said), r.said);
+tags.www = "";
+await publish(20, appSite); // makes the branch
+r = await publish(20, appSite);
+check("the app must, and does", r.status === 0 && /Published version 82/.test(r.said), r.said);
+tags.app = ""; r = await publish(1, appSite);
+check("and when it doesn't, publishing says so", r.status > 0 && /must tell search engines to leave it out .* and doesn't/.test(r.said), r.said);
 const locale = text(clone, "web/locales/en.js"), before = git(bare, "rev-parse", "site-www");
 put(clone, { "web/locales/en.js": locale.replace(/^ {4}"about\.meta".*\n/m, "") }); commit();
 r = await publish();
