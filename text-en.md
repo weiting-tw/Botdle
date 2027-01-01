@@ -26,7 +26,7 @@ US$5 a month
 
 US$3 a month for the first 6 months after charging starts
 
-14-day trial later, no card needed
+Not open yet: 14-day trial, no card needed
 
 - Bots online at the same time: 10 live, or 20 timed
 - Fastest a timed bot gets messages: Every 1 min
