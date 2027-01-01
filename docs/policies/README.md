@@ -28,6 +28,7 @@
 - 網址：`botdle.com/privacy/`、`/terms/`（英文），`/zh-Hant/privacy/`、`/zh-Hant/terms/`（中文）。由 `scripts/short-policies.mjs` 用使用指南的版型產生。
 - 發佈條件只有 [values.json](values.json) 裡 `short` 的三個值：`operatorName`、`contactEmail`、`effectiveDate`。**少一個就沒有頁面，也沒有連結。** 還缺什麼用 `node scripts/short-policies.mjs` 看。
 - 前兩個已經決定：經營者只寫專案名稱和「由個人經營」，聯絡信箱是 support@botdle.com。`effectiveDate` 留到決定公開時才填；沒填之前，合併和發佈都不會讓頁面上線。
+- **填了 `effectiveDate`，下一次發佈就會上線，填未來的日期也一樣。** 程式不會等到那一天；不想提早上線，就到那時再填。
 - 完整版準備好時會取代短版，兩個版本不會同時出現。到時 `/zh-Hant/privacy/` 和 `/zh-Hant/terms/` 會消失，要先決定要不要轉址。
 - 連結在登入頁、「設定」的「教學與條款」、介紹頁的頁尾。App 的連結指到 `botdle.com`，所以要先發佈 `botdle.com`，再發佈 `app.botdle.com`。
 - 兩份都寫「重大變更人工寄 email 通知」「人工處理刪除」，發佈前要確定有人做得到。
@@ -68,7 +69,7 @@ node scripts/policies.mjs
 | 最低年齡 | 13 歲以上，未成年人要有法定代理人同意（L6） | `minAge` |
 | 重大變更和停止服務 | 提前 30 天用 email 通知 | `noticeDays` |
 | 代寄登入信和支援回信 | SMTP2GO | `mailService` |
-| 收支援信件 | Cloudflare Email Routing 收下，再轉到經營者自己管理的郵件伺服器 | |
+| 收支援信件 | Cloudflare Email Routing 收下，再轉到經營者的 Gmail 和自己管理的郵件伺服器 | |
 | 檢舉回覆 | 3 個工作天內 | `reportDays` |
 | 申訴 | 14 天內 | `appealDays` |
 | 資料庫備份 | 最多 7 天。Supabase Pro 每天備份，檔案不在裡面 | `backupDays` |

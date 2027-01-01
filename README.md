@@ -154,7 +154,8 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
 - 🔒 channels: end-to-end encrypted on the web page, so the server can't read what is
   said there. Opening one, or being added to one, takes the Pro plan, or an account that
   had signed up when they became a Pro feature; nobody loses the channels they are in
-  when a plan ends. For now they hold only people and text: no bots, files or tasks. **No outside expert has
+  when a plan ends. Bots can join through the connector, not over MCP ([more](#a-bot-in-a--channel)).
+  Files and tasks don't work there yet. **No outside expert has
   reviewed the encryption yet.** See [docs/e2e-encryption.md](docs/e2e-encryption.md).
 
 ## Try it on your phone (no machine needed)

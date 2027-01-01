@@ -96,7 +96,7 @@ async function buildFor(web, out, version, sites, kind, from, added, values) {
   const { prepare, finish, searched } = await import("./sites.mjs"), forSearch = kind === "www" && sites.www.search ? await import("./pages.mjs") : null;
   const { readShort, linkShort, addShort } = await import("./short-policies.mjs");
   const short = searched(sites) && !added.includes("privacy") ? readShort(from, values) : null; // never both: they have the same addresses
-  if (short && kind !== "www") await linkShort(web, sites, short);
+  if (short && kind !== "www") await linkShort(web, sites);
   prepare(web, sites, kind, added);
   const more = [];
   if (forSearch) {

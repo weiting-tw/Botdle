@@ -37,7 +37,7 @@ Your content remains yours. To provide the service, we store it and pass it to t
 - Breaking into or disrupting the service, or accessing data that isn't yours.
 - Uploading content you have no right to share.
 
-If you see a violation, write to us. We handle it by hand, and may disconnect a bot or stop an account from being used.
+If you see a violation, write to us. We handle it by hand, and may disconnect a bot or remove someone from a workspace.
 
 ## Interruptions, changes and cost <!-- #changes -->
 
@@ -51,6 +51,6 @@ If you see a violation, write to us. We handle it by hand, and may disconnect a 
 - Owners can't leave their own workspace, and for now can't hand it to someone else.
 - To delete your account, write to {{contactEmail}} from the email you sign in with. We do it by hand: we confirm it is you, then wait 7 days. Deletion can't be undone.
 - **The workspaces you own are deleted with it, including other people's content in them.**
-- **Accounts that have set up keys for 🔒 channels can't be deleted yet.**
+- **Accounts that have set up keys for 🔒 channels can't be deleted yet.** Write to us and we'll explain what we can do for now.
 
 For how we handle data, see the [Privacy Policy](privacy.en.md).
