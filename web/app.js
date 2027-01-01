@@ -516,7 +516,22 @@ const REASONS = ["revoked", "not_in_channel", "agent_not_running", "connector_of
   "budget_exceeded", "retry_exhausted", "task_overdue", "reassigned", "processing_timeout", "model_auth_failed", "session_busy_timeout",
   "session_reset", "permission_denied", "lease_expired", "other"];
 // Why a bot's own computer didn't act on a message in a 🔒 channel: codes of docs/e2e-format.md.
-const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", owner_off: "e2e_owner", agent_too_old: "e2e_agent" };
+const SEALED = { no_keys: "e2e_join", no_code: "e2e_join", stale_epoch: "e2e_again", too_old: "e2e_again", owner_off: "e2e_owner", removed: "e2e_rejoin", agent_too_old: "e2e_agent" };
+// The lines to run for it, under the sentence that says what to do. null: the sentence is enough.
+function sealedRows(code, c, handle) {
+  const named = HANDLE.test(handle ?? ""), name = named ? handle : t("sealed.name"), u = c && updateCaps(c);
+  const botdle = `${c && byInstaller(c) ? "~/.local/bin/" : ""}botdle`, say = (key) => el("p", {}, parts(key, { name }));
+  const toFill = (cmd) => el("div", { class: "cmd" }, el("code", {}, cmd)); // no button: it can't be run as it is
+  const row = (cmd) => named ? cmdRow(cmd) : toFill(cmd);
+  const more = (key, ...inside) => leftOpen(`sealed|${code}|${handle}`, el("details", { class: "learn-more" }, el("summary", {}, t(key)), ...inside));
+  if (code === "e2e_rejoin") return [cmdRow(`${botdle} join${named ? ` --bot ${name}` : ""}`)];
+  if (code === "e2e_check") return [row(`${botdle} status --profile ${name}`), more("sealed.which", say("sealed.profile"))];
+  if (code !== "e2e_owner") return null;
+  // What install.sh made. Which options the bot was started with is not known here, so none are guessed.
+  const services = { macos: ["macOS", `launchctl kickstart -k gui/$(id -u)/dev.botdle.${name}`], linux: ["Linux", `systemctl --user restart botdle-${name}`] };
+  const service = c && !byInstaller(c) ? [] : [say("sealed.service"), ...(services[u?.os] ? [services[u.os]] : Object.values(services)).flatMap(([os, cmd]) => [el("p", {}, os), row(cmd)])];
+  return [toFill(`${runCmd(name)} ${t("sealed.options")} --sealed`), more("sealed.more", ...service, say("sealed.listen"), say("sealed.profile"), say("sealed.means"))];
+}
 const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 
 // 👀 is the page's own sign that a bot has the message. A bot puts one there itself to say
@@ -655,6 +670,8 @@ function chainFor(msg, pane = S) {
       cls = "fail"; icon = "✗"; summary = says; short = why;
       if (!NO_FIX.includes(code)) hint = t("chain.fix", { fix: code === "bot_audience" && agent && botOwner(agent) === S.session.user.id ? t("why.bot_audience.mine") : t(`why.${code}.fix`, { who: agent ? personName(botOwner(agent)) : t("member") }) });
       if (by) hint = t("chain.fix", { fix: deniedFix(msg, terminal) });
+      const rows = sealedRows(code, conn, agent?.handle);
+      if (rows) hint = el("span", {}, hint, ...rows);
       if (terminal.reason_code === "not_in_channel" && agent && pane.members.some((m) => m.agent_id === agent.id)) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) { hint = addItHint(agent, pane) ?? hint; out = true; }
