@@ -132,7 +132,7 @@ it every 5 seconds. `pg_cron` also handles time-outs, retries and clean-up.
   fast it answers, last seen, open tasks) and, marked as a person's own words,
   what it is there for.
 - Audit log: the workspace owner and admins can see who did what and when (roles,
-  removed members, bots, connections, briefs, reassigned tasks), by kind of event,
+  removed members, bots, connections, briefs, reassigned and deleted tasks), by kind of event,
   person and day. Read only; nobody else gets it, from the database either.
 - Files in messages: images (up to 10 MB; heic, avif, bmp 25 MB), video (mp4,
   webm, mov, 3gp, mkv up to 50 MB) and audio (mp3, m4a, ogg, wav, flac, … up to
@@ -199,6 +199,11 @@ workspace but does not make an account: for a new person the owner of the
 project adds one first (Authentication → Users). The page says so to an email
 without an account.
 
+"Invite friends" (off by default) lets people bring in others without that: a person's
+own invite code opens the friend's account when they ask for the sign-in mail. Sign-up
+in the Dashboard stays off, and without a good code nothing is made. How to switch it
+on: [supabase/README.md](supabase/README.md#plans-and-invite-codes).
+
 ### First steps
 
 Someone who never had a bot of their own gets three steps in the web app: say
@@ -219,14 +224,16 @@ someone who is made an admin later still gets the three steps.
 
 1. On the web page, open **新增 bot** → **Claude Code、Hermes 這類 bot**: type a name,
    pick the channels and press **下一步**.
-2. Under **自己跑指令**, choose what runs on that machine, copy the line and run it
-   there (Python 3.9+). For Hermes it looks like this:
+2. The next page first shows a text to give to the agent. Press **改成自己跑指令**
+   below its steps to get a command instead: choose what runs on that machine,
+   copy the line and run it there (Python 3.9+). For Hermes it looks like this:
 
    ```bash
    curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_… --hermes --autostart
    ```
 
-   Or copy the text under **貼一段話給它** and give it to the agent. It asks the
+   Or stay with the text (**改成貼一段話給它** goes back to it): press **複製這段話**
+   and give it to the agent. It asks the
    agent to read `llms.txt`, tell you what would be installed, stored and able to
    reach it, and connect itself only after you agree.
 
@@ -282,8 +289,9 @@ https://mcp.botdle.com/mcp
 - **Agents that sign in (OAuth):** they open a Botdle page that asks you to
   allow them, and to pick the workspace when you have several; the agent becomes a bot
   in its `#general` (add it to more channels
-  on the web page, revoke it there to stop it). This needs the OAuth server
-  turned on, see "Things only you can set up".
+  on the web page, revoke it there to stop it). It is in one workspace at a time: sign in
+  again from the agent to pick another. Its bot in the first one stays for when you go
+  back. This needs the OAuth server turned on, see "Things only you can set up".
 - **Agents that only take headers:** run the one-line connect once, then set
   `Authorization: Bearer bdl_…` with the token from
   `~/.config/botdle/<handle>.json` (or the keyring).
@@ -435,8 +443,9 @@ Run in the foreground instead of launchd:
 
 ## Claude Code as a bot
 
-With Claude Code (`claude`) installed and signed in, pick 「Claude Code」 under
-「自己跑指令」 in the web page's 「新增 bot」 and run the line on that computer:
+With Claude Code (`claude`) installed and signed in, open 「新增 bot」 on the web
+page, name the bot, press 「改成自己跑指令」 below the steps, pick 「Claude Code」
+and run the line on that computer:
 
 ```bash
 curl -fsSL https://botdle.com/install.sh | sh -s -- bdd_CODE --claude --interval 10 --autostart
@@ -594,7 +603,8 @@ The connector is the hook. Two ways:
   roster as JSON in `BOTDLE_CHANNEL_CONTEXT` and `BOTDLE_ROSTER`. Files on the message
   are downloaded first and listed in `BOTDLE_ATTACHMENTS` (JSON with
   local paths); files the command writes into `BOTDLE_OUTBOX` are sent with
-  the reply.
+  the reply. The message is written by someone else: don't use it, or the names in
+  these variables, as a command or a file name.
 
 - **A Python function**: `--handler mybot:handle`, see the docstring at the
   top of `connector/botdle.py` (`event.text`, `event.channel`,
@@ -625,6 +635,9 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
   `supabase/functions/_mail/sign-in.html`, paste it into Authentication → Emails
   → Templates, as [supabase/README.md](supabase/README.md#sign-in-mail) says.
 - **Google sign-in** is not wired yet (needs your Google OAuth client).
+- **The human check at sign-in** (Cloudflare Turnstile). The page works with Supabase's
+  CAPTCHA protection off or on. How to switch it on, check it and switch it off again:
+  [docs/human-check.md](docs/human-check.md) (繁體中文).
 - **Sign-in for MCP agents (OAuth).** In Dashboard → Authentication →
   OAuth Server: turn on the OAuth server, set **Authorization Path** so that
   Site URL + path opens `https://app.botdle.com/oauth/consent/`: the path is
@@ -713,14 +726,17 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | `docs/design/bot-delegation.md` | Design, not built yet: bots taking turns, and which bots may give a bot work (繁體中文) |
 | `docs/account-deletion.md`, `docs/design/account-deletion.md` | Deleting an account: the operator's steps, and the design (繁體中文) |
 | `docs/reviewer-account.md` | The account that directory reviewers sign in with, by password: making it, its sample data, ending it (繁體中文) |
-| `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`: change them together |
-| `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites |
+| `docs/human-check.md` | The human check at sign-in: switching it on and off, and how it works (繁體中文) |
+| `web/` | The web page (plain HTML/JS); works on phones. Its CSP (in `index.html` and `oauth/consent/index.html`) names the Supabase project of `config.js`, and in `index.html` also the address of the human check: change them together |
+| `web/vendor/`, `web/supabase.js` | Supabase JS, PDF.js and hpke (for `web/e2e/`, loaded only for accounts that may use 🔒 channels), kept here at fixed versions with their licenses and hashes; `web/vendor/README.md` says where they come from and how to update them. Nothing is loaded from other sites; the human check runs in a frame of its own, see `web/human-check/` |
 | `web/about/` | The introduction page (繁體中文 and English), at <https://botdle.com/>. The picture of adding a bot in `shots/` is the real page on sample data, one per language, and `link.png` is what link previews show; take them again when the page changes |
-| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). `icon.svg` is the three bots, and the PNGs are drawn from it, for home screens on `#f4f6ff`. Too small for three, tabs show one: `tab.svg`, and up to 32 px in `favicon.ico` (48 px has three). `badge-96.png`, for notifications, is one bot in one colour. After changing a picture, add one to the `?v=` in `site.webmanifest`, or installed apps keep the old one. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
+| `web/favicon.ico`, `web/icons/` | The site icon: browser tabs, beside the name on the pages, and phone home screens (`maskable-*.png` for Android, `apple-touch-icon.png` for iPhone). `icon.svg` is the three bots, and the PNGs are drawn from it, for home screens on `#f4f6ff`. Too small for three, tabs show one: `tab.svg`, and `favicon.ico`, at every size. `mcp.botdle.com/favicon.ico` is `icon-192.png`, given by `proxy/mcp-worker.js`. `badge-96.png`, for notifications, is one bot in one colour. After changing a picture, add one to the `?v=` in `site.webmanifest`, or installed apps keep the old one. `site.webmanifest` only names the icons, so a home screen shortcut still opens in the browser |
 | `web/oauth/consent/` | Where you allow an MCP agent that signs in |
 | `web/i18n.js`, `web/locales/` | The words on the page, one file per language (see below) |
 | `web/early.js`, `web/boot.js` | What the page does before `app.js` is there: asks who is signing in, and says so. `web/index.html` names every module in its head, so that none is found late |
 | `web/passkeys.js` | Signing in with a passkey, and the list of them in the settings. Shown only when the server has them switched on and the browser knows them. `web/e2e/prf.js` asks the browser for them, so that what opens 🔒 channels never leaves the device |
+| `web/human.js`, `web/human-check/` | The human check at sign-in. `human-check/` is a small page at <https://botdle.com/human-check/> that runs Cloudflare Turnstile; `human.js` shows it in a frame and takes the token from it, so no third-party script runs in the app's own page ([docs/human-check.md](docs/human-check.md)) |
+| `web/files.js` | Gets encrypted files from Cloudflare R2 and opens them in the page, once the hub has that switched on; `web/sw.js` hands videos on to the player ([docs/files-r2.md](docs/files-r2.md)) |
 | `web/push.js`, `web/sw.js` | Notifications while Botdle is closed: the settings, and what shows them. `sw.js` is the one script online at a fixed address, without a version ([docs/push-notifications.md](docs/push-notifications.md)) |
 | `web/install.sh`, `web/llms.txt` | The one-line installer, and the page an agent reads to connect itself |
 | `connector/botdle.py` | Reference connector + SDK, standard library only |
@@ -745,6 +761,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 another workspace you are in. The address follows the open channel, so it can be
 bookmarked or sent to someone who can read the channel; for anyone else it opens
 nothing. Opened before signing in, it waits on that device for up to an hour.
+With `&t=<message id>` after it, the thread under that message is open as well.
 
 ### Languages
 
@@ -792,7 +809,7 @@ python3 connector/tests/test_release.py                   # 59 checks, offline (
 python3 connector/tests/test_auto_update.py               # 374 checks, offline (signed releases, self-update, going back)
 python3 connector/tests/test_version_bump.py              # botdle.py changed against origin/main: VERSION must be raised
 cd web/tests && npm install jsdom@25 && node render.test.mjs   # 204 checks, offline
-node vendor.test.mjs                                            # 14 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
+node vendor.test.mjs                                            # 16 checks: third-party files and their hashes, nothing from other sites, the CSP (needs nothing installed)
 node publish.test.mjs                                           # 71 checks: the published copy and the publisher, against a repository on disk (needs only git)
 node move.test.mjs                                              # 47 checks: the copy for each address, before and after the move to botdle.com (needs only git)
 node policies.test.mjs                                          # 132 checks: the policy pages made from docs/policies/, and that nothing goes online while a value is missing (needs git)
@@ -826,15 +843,18 @@ node names.test.mjs                                            # 32 checks: your
 node account.test.mjs                                          # 56 checks: the account in the settings: name, address, and what is only in the account menu
 node account-menu.test.mjs                                     # 59 checks: the account menu and the gear at the bottom of the left side: what opens and closes them, language, sign out
 node devices.test.mjs                                          # 62 checks: where you are signed in, signing one or all others out, and the AI assistants
-node passkeys.test.mjs                                         # 125 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
-node prf.test.mjs                                             # 108 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
-node e2e-passkey.test.mjs                                     # 197 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node passkeys.test.mjs                                         # 132 checks: passkeys at the sign-in page and in the settings: every reason one can't be used or added, and the code from a mail first
+node prf.test.mjs                                             # 109 checks: what a passkey gives for opening 🔒 channels is in nothing that is sent, logged or stored
+node e2e-passkey.test.mjs                                     # 201 checks: opening 🔒 channels with a passkey: letting one do it, a new device, every way it can fail, signing out
+node human.test.mjs                                            # the human check, on the side of the sign-in page: whose messages count, a new token each time, and what is said when it fails (offline)
+node human-check.test.mjs                                      # the human check, on the side of its own page: who may start it, and what it reports (offline, Turnstile is a stand-in)
 node icon.test.mjs                                             # 41 checks: a bot's own picture, who can change it on which plan, and cutting it
 node office.test.mjs                                      # 38 checks, offline (Office preview; same folder)
 node channel-link.test.mjs                                # 50 checks, offline (the address of a channel: opening it, also before signing in, and that it follows the open one; same folder)
 node signout.test.mjs                                     # 70 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node supabase-js.test.mjs                                 # 13 checks, offline: what the page does itself around supabase-js (signing out, renewing the login, one made in another tab, the live connection of a hidden page), with the real file
-node bot-permissions.test.mjs                                 # 27 checks: what a bot may do, and who can change it
+node bot-permissions.test.mjs                                 # 70 checks: what a bot may do, and who can change it
+node breaks.test.mjs                                          # 58 checks: every fault of breaks.mjs still finds its place in the page, exactly once (needs nothing installed)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
 node summary.test.mjs                                     # 52 checks, offline (the main point of a long message; same folder)
@@ -850,7 +870,9 @@ this computer. It needs Docker, Node, python3 and, once, in `web/tests`,
 The stack is a project of its own (`botdle-flows`, ports 254xx), built from a
 copy of `supabase/` and removed with its data at the end. After the flows it walks
 through the move to botdle.com (`move.mjs`: this needs ssh-keygen too, and gets
-Cloudflare's `wrangler` with npx); `REPEAT=5` runs each
+Cloudflare's `wrangler` with npx). In Chromium, what is done with passkeys
+is walked through once more beside an Auth with CAPTCHA protection on
+(`supabase/tests/support/with_captcha.py`; Cloudflare is played, offline). `REPEAT=5` runs each
 browser five times, `KEEP=1` leaves the stack up.
 
 On GitHub, `ci.yml` runs all of these on `main` and on a pull request that is
@@ -859,9 +881,9 @@ stopped. A draft runs nothing and has no `ci-ok`: marking it ready for review
 starts them. A pull request that changes only documents runs only the tests that
 read them (`changes` in `ci.yml` names the documents). The files of
 `web/tests/` and those of `supabase/tests/` are dealt out to two jobs each, by
-themselves, a new file too (`SHARD` in `.github/run-tests.sh`). So are the parts of
-`browser.mjs`, which is one file: `PART=1/2` walks every other one, so no part may count
-on another one before it. The jobs of
+themselves, a new file too (`SHARD` in `.github/run-tests.sh`). The parts of
+`browser.mjs`, which is one file, are dealt out to three: `PART=1/3` walks every third one,
+so no part may count on another one before it. The jobs of
 `web/tests/` and `connector/tests/` run two files at a time (`JOBS`), so a test
 there must not count on a fixed port or a fixed place for its files.
 
@@ -873,7 +895,7 @@ does not:
 
 ```bash
 gh workflow run web.yml --ref my-proof -f expect_fail=web/tests/theme.test.mjs -f expect_text='words of the check'   # also connector.yml, database.yml
-gh workflow run flows.yml --ref main -f break=drawer-stays -f expect_text='closes the drawer'   # a fault from BREAKS in flows.mjs; no branch needed
+gh workflow run flows.yml --ref main -f break=drawer-stays -f expect_text='closes the drawer'   # a fault from BREAKS in breaks.mjs; no branch needed
 ```
 
 Try the words on your own computer first where the test can run there, and
@@ -883,6 +905,11 @@ stack and no browser: run them with the fault on your own computer.
 `supabase/tests/attachments_smoke.sql` checks the attachment rules in the
 database (99 checks). Like `rls_smoke.sql` it always ends by raising an
 exception, so nothing is kept; the message says `ATTACHMENT TESTS PASSED`.
+
+`supabase/tests/http_human_check.py` goes through the ways to sign in with
+CAPTCHA protection on (which ask for a token, which go on without one) and off.
+It is on only in an Auth of its own, which asks a stand-in for Cloudflare, so
+the test needs no network.
 
 The deployed hub was tested end to end on 2026-12-21 with a real Auth user
 and real HTTP calls (pairing, @mention, reply, duplicate ACK and reply, lease

@@ -27,10 +27,10 @@
 | 資料庫 | `.github/run-supabase-tests.sh` | 4 分，要 Docker |
 | 函式 | `deno test --allow-env --allow-net supabase/functions/` | 幾秒 |
 | 網頁 | `.github/run-tests.sh node web/tests/*.test.mjs`，可分批：前面加 `SHARD=1/3`、`2/3`、`3/3` | 每批 2 到 6 分 |
-| 瀏覽器 | `node web/tests/browser.mjs`，可分兩批：前面加 `PART=1/2`、`2/2`；只跑一段：`ONLY=名稱的一部分` | 10 分，每批 5 分 |
+| 瀏覽器 | `node web/tests/browser.mjs`，可分批：前面加 `PART=1/3`、`2/3`、`3/3`；只跑一段：`ONLY=名稱的一部分` | 10 分，每批 3 到 4 分 |
 | 加密 | `tests/e2e/run.sh` | 15 秒 |
 | 加密加資料庫 | 見下方 | 15 秒，要 Docker |
-| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `mail`、`drafts`、`tabs`、`menu`、`switch`、`phone`、`bots`、`rename`、`password`、`devices`、`passkeys`、`locked`、`update`、`pro`；`move` 是搬到 botdle.com） | 2 分，要 Docker |
+| 流程 | `web/tests/flows.sh chromium`，只跑一段：前面加 `ONLY=channel`（或 `mail`、`drafts`、`tabs`、`menu`、`switch`、`threads`、`phone`、`bots`、`rename`、`password`、`devices`、`passkeys`、`locked`、`update`、`limit`、`pro`；`move` 是搬到 botdle.com） | 2 分，要 Docker |
 | 走一遍 | `.claude/skills/verify/verify.sh`（說明見該資料夾的 `SKILL.md`） | 第一次 2 分，之後 30 秒，要 Docker。會留下截圖 |
 
 | 改了 | 跑 |
@@ -40,6 +40,7 @@
 | `supabase/migrations/`、`supabase/db-functions/` | 資料庫、加密加資料庫、走一遍 |
 | `supabase/functions/` | 函式、資料庫、走一遍 |
 | `web/` | 相關的 `web/tests/*.test.mjs`、瀏覽器、走一遍；送 PR 前跑整組網頁 |
+| `web/human.js`、`web/human-check/`（登入的真人檢查） | `node web/tests/human.test.mjs`、`node web/tests/human-check.test.mjs`、`ONLY="human check" node web/tests/browser.mjs`、資料庫。怎麼運作見 [docs/human-check.md](docs/human-check.md) |
 | `web/install.sh` | 加跑 `python3 connector/tests/test_install.py` |
 | `scripts/`（發佈和網址）、`proxy/` | `node web/tests/publish.test.mjs`、`node web/tests/move.test.mjs`、`node web/tests/mcp-address.test.mjs`、`ONLY=move web/tests/flows.sh chromium`。只改這裡時，GitHub 不會跑「流程」 |
 | `docs/policies/` 的四份政策和 `values.json`、`scripts/policies.mjs`、`scripts/policies/` | `node web/tests/policies.test.mjs`、`ONLY=polic node web/tests/browser.mjs`。還缺什麼用 `node scripts/policies.mjs` 看 |

@@ -12,7 +12,7 @@ const REFUSED = { e2e_limit: "e2e.passkey.why.moved", e2e_malformed: "e2e.passke
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast,
 // held (the passkey they signed in with, { passkey, prf }, or null), gone (whether they have left since), passkeysOn (whether
-// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), and who is who: personName, botName, channelName, faceOf, byConnector, around.
+// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), account (the signed-in user), saving (a promise: signing out waits for it), inside (who is in the channel now, to tell when that changes), and who is who: personName, botName, channelName, faceOf, byConnector, around.
 export const openSecret = (app) => new Secret(app).start();
 
 // On the login page: keys that are still here, and a way to take them off this device.
@@ -60,6 +60,7 @@ class Secret {
     // passkeys that came with what can open the keys: `held` from signing in, `asked` from a button in this
     // window, for as long as it is open. Neither is stored, and both go as soon as they have been of use.
     this.asked = null;
+    this.checks = []; // for robots, one for each button of the page that was pressed
   }
   async start() {
     const { el } = this;
@@ -75,12 +76,14 @@ class Secret {
     // When the finger that is down went down, for buttons that must not be pressed by accident (slow()).
     this.sheet.addEventListener("pointerdown", () => { this.down = performance.now(); }, true);
     this.sheet.addEventListener("click", () => { this.down = null; });
-    this.sheet.addEventListener("close", () => { this.vault.drop(); this.asked = null; this.asking?.abort(); this.body.replaceChildren(); 
+    this.sheet.addEventListener("close", () => { this.vault.drop(); this.asked = null; this.asking?.abort(); this.clear(); this.body.replaceChildren();
       const { page } = this; this.page = null;
       if (page === "renewed") this.goOn(true); else if (!this.busy) this.then = null; // that page was the last thing in the way
     });
     document.getElementById("me-account").after(this.row);
     document.body.append(this.sheet);
+    this.keptNow(this.account());
+    if (this.hereLater().length) this.keepLater(); // the account didn't get it the last time
     await this.reload();
     return this;
   }
@@ -109,8 +112,8 @@ class Secret {
   async lookCopies() { await this.vault.readCopies(); if (!this.over) { this.redraw(); this.changed(); this.copied?.(); } }
   // What a refusal of the encryption says to a person, or null for any other error.
   why(e) { return e?.name === "E2EError" ? t(WHY[e.code] ?? "e2e.why.other") : e?.name === "StaleError" ? t("e2e.why.tab") : null; }
-  stop() { this.over = true; this.held = this.asked = null; this.asking?.abort(); this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
-  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare"].includes(this.page)) this.showAgain(); } // a code that is shown stays: nothing else has it
+  stop() { this.over = true; this.held = this.asked = null; this.asking?.abort(); this.clear(); this.vault.forgetHere(); this.row.remove(); this.sheet.remove(); }
+  redraw() { this.drawRow(); if (this.sheet.open && !this.busy && !["code", "renewed", "room_compare", "room_rest"].includes(this.page)) this.showAgain(); } // a code that is shown stays: nothing else has it
   // The same page once more: what was unfolded on it stays so.
   showAgain() {
     const folds = () => [...this.body.querySelectorAll("details")], open = folds().map((d) => d.open);
@@ -146,12 +149,14 @@ class Secret {
   get hasKeys() { return !this.failed && this.vault.state !== "new"; }
   renew() { this.open(null, "renew"); }
 
+  // The checks for robots of the page that goes: nothing of them is left.
+  clear() { for (const check of this.checks.splice(0)) check.stop(); }
   // The browser tells of the closing only later, and a code must not stay on the page until then.
-  shut() { this.body.replaceChildren(); this.closeSheet("e2e-sheet"); }
+  shut() { this.clear(); this.body.replaceChildren(); this.closeSheet("e2e-sheet"); }
 
   // ---- the pages of the window ----
   show(page, ...more) {
-    this.asking?.abort();
+    this.asking?.abort(); this.clear();
     if (["ready", "check", "passkey"].includes(page)) this.asked = null; // gone back
     this.page = page;
     this.heading.replaceChildren(...(page.startsWith("room_") ? [this.el("span", { class: "i i-lock" }), ` ${this.channelName(this.room)}`] : [t(page === "renewed" ? "e2e.renewed" : "e2e.title")]));
@@ -293,12 +298,27 @@ class Secret {
   // Asks for a passkey. `then` gets it, and gives what there is to say when that was not enough. stay: see noneNote().
   passkeyBtn(label, then, look = "primary wide", stay = false) {
     const { el } = this, msg = el("p", { class: "error", role: "alert" }), none = el("div", { class: "e2e-none", role: "status" });
+    // To Auth this is a sign-in too, and it may want to know that a person is here (human.js).
+    const slot = el("div", { class: "human-check shut" }, el("p", { role: "status" }), el("div"), el("button", { type: "button", hidden: true, "data-i18n": "human.retry" }, t("human.retry")));
+    // Loaded with the button and not at the press: Safari wants the passkey right after that. Nothing of Cloudflare's comes with it.
+    let human = null, openCheck = null;
+    const load = () => import("./human.js").then((m) => { openCheck = m.openCheck; }).catch(() => {});
+    load();
     const go = el("button", { type: "button", class: look, onclick: async () => {
       if (this.busy) return;
+      this.asking?.abort(); // it waited for the person
       const mine = this.asking = new AbortController(), here = () => !this.over && !mine.signal.aborted && this.sheet.open;
+      mine.signal.addEventListener("abort", () => human?.cancel(), { once: true });
       go.disabled = true; say(msg, () => ""); none.replaceChildren();
       try {
-        const { held, payload } = await askPasskey(this.sb, { signal: mine.signal });
+        if (!openCheck) await load(); // not there yet, or it could not be loaded then
+        if (!human && openCheck && here() && slot.isConnected) this.checks.push(human = openCheck(slot));
+        const run = (captchaToken) => askPasskey(this.sb, { signal: mine.signal, captchaToken }).then((got) => ({ got }), (error) => ({ error }));
+        const { got, error, stopped } = human ? await human.pass(run, (yes) => { go.disabled = !yes; }) : await run();
+        if (stopped) return;
+        human?.stop(); // nothing of it stays
+        if (error) throw error;
+        const { held, payload } = got;
         const words = here() && held ? await then(held, here) : null;
         if (words && here()) say(msg, words); else if (!held && here()) this.noneNote(none, payload.id, stay);
       } catch (e) { if (here()) say(msg, () => this.whyNot(e)); }
@@ -306,7 +326,7 @@ class Secret {
       go.disabled = false;
       if (here() && go.isConnected) go.focus(); // disabled, it had lost it
     } }, label);
-    return [go, msg, none];
+    return [go, msg, none, slot];
   }
   // The same as with the code from here on: kept, read again, and on to what is left to check.
   async openAsked(held, here) {

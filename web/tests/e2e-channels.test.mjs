@@ -95,7 +95,7 @@ const sha = async (h) => Buffer.from(await crypto.subtle.digest("SHA-256", Buffe
 async function grant(id, upload) {
   const h = parse(upload), now = T.e2e_channels.find((c) => c.channel_id === id), hash = await sha(upload.h);
   if (now?.grant_hash === hash) return { data: { epoch: h.epoch, grant: hash, duplicate: true }, error: null };
-  if (h.epoch !== (now?.epoch ?? 0) + 1) return refuse("e2e_epoch: someone else changed the roster first");
+  if (h.epoch !== (now?.epoch ?? 0) + 1 || h.prev !== (now?.grant_hash ?? null)) return refuse("e2e_epoch: someone else changed the roster first");
   const old = h.roster.find((m) => !stillIn(m));
   if (old) return refuse(`e2e_member: ${e2e.refOf(old)} is not in the workspace with these keys`);
   await put(id, upload, h, hash);
@@ -138,7 +138,10 @@ async function rpc(name, a) {
     if (a.p_version <= Math.max(0, ...T.e2e_states.map((s) => s.version))) return refuse("e2e_state_behind: a newer state is stored", "23505");
     T.e2e_states.push({ version: a.p_version, state: a.p_state });
   }
-  if (name === "e2e_add_history") { // one for each person and epoch: the newest
+  if (name === "e2e_add_history") { // one for each person and epoch: the newest. From who manages it, to who is in it, for the list of that epoch.
+    const now = T.e2e_channels.find((c) => c.channel_id === a.p_channel_id), { roster } = parse(T.e2e_grants.find((g) => g.channel_id === a.p_channel_id && g.epoch === now.epoch)), of = (id) => roster.find((m) => m.kind === "person" && m.id === id);
+    if (!of(a.p_history.issuer)?.manage) return refuse("only who manages this channel gives out its older keys", "42501");
+    if (!of(a.p_history.to) || !T.e2e_grants.some((g) => g.channel_id === a.p_channel_id && g.epoch === a.p_epoch && g.hash === a.p_history.grant)) return refuse("e2e_malformed: history", "22023");
     const is = (h) => h.channel_id === a.p_channel_id && h.epoch === a.p_epoch && h.to === a.p_history.to;
     T.e2e_history = [...T.e2e_history.filter((h) => !is(h)), { channel_id: a.p_channel_id, epoch: a.p_epoch, to: a.p_history.to, history: a.p_history }];
   }
@@ -148,9 +151,15 @@ async function rpc(name, a) {
   return { data: null, error: null };
 }
 let authCb;
+// What goes with the account, as Auth keeps it: each key by itself, and null takes one away.
+const account = {}, mine = () => ({ ...session.user, user_metadata: structuredClone(account) });
+const auth = { getUser: async () => { wire.push(["getUser"]); return server.noAuth ? { data: { user: null }, error: { message: "Failed to fetch" } } : { data: { user: mine() }, error: null }; },
+  updateUser: async ({ data }) => { wire.push(["updateUser", structuredClone(data)]); if (server.noAuth) return { data: {}, error: { message: "Failed to fetch" } };
+    for (const [k, v] of Object.entries(data)) if (v === null) delete account[k]; else account[k] = structuredClone(v);
+    authCb("USER_UPDATED", { ...session, user: mine() }); return { data: {}, error: null }; } };
 globalThis.indexedDB = { databases: async () => [] };
 globalThis.__mock = { createClient: () => ({ from, rpc, removeChannel: () => {}, realtime: { setAuth: async () => {} },
-  auth: { onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { authCb("SIGNED_OUT", null); }) },
+  auth: { ...auth, onAuthStateChange: (cb) => { authCb = cb; }, ...signsOut(async () => { authCb("SIGNED_OUT", null); }) },
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c; } }) };
 globalThis.fetch = async (url, o) => { wire.push([String(url), o?.body]); return { ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: ME } }) }; };
 fs.writeFileSync(path.join(tmp, "app.mjs"), fs.readFileSync(dir + "app.js", "utf8")
@@ -177,7 +186,7 @@ check("the page found the keys on this device", S.secret?.vault.state === "ready
 
 // --- making one
 $("new-open").click(); await wait();
-check("a new channel can be of two kinds, and a normal one is the default", !$("new-channel-kind").hidden && !$("new-kind-locked").disabled && !$("new-kind-locked").checked && !$("new-channel-pick").hidden);
+check("a new channel is a normal one by default, with a switch for 🔒 and no word of its limits yet", !$("new-channel-kind").hidden && $("new-kind-locked").getAttribute("role") === "switch" && !$("new-kind-locked").checked && !$("new-kind-note").textContent && !$("new-channel-pick").hidden);
 $("new-kind-locked").checked = true; $("new-channel-kind").dispatchEvent(new w.Event("change", { bubbles: true }));
 check("bots aren't picked for a 🔒 one here: their keys are compared first", $("new-channel-pick").hidden);
 $("new-channel-name").value = "plans"; submit($("new-channel")); await until(() => S.channels.length === 2 && S.channelId !== "ch1"); await wait(400);
@@ -241,7 +250,8 @@ for (const table of ["e2e_identities", "e2e_states"]) {
   check(`${table} can't be read: the channel says so and offers nothing to set up`, bar.includes("現在讀不到") && !bar.includes("要先設定") && bar.includes("再試一次") && !$("e2e-sheet").open && $("toast").textContent.includes("還是讀不到"), `${bar} / ${$("toast").textContent}`);
   await read(true);
   check("... the keyboard is still on the button, which was drawn anew", goes() !== pressed && d.activeElement === goes(), d.activeElement.outerHTML.slice(0, 160));
-  $("new-open").click(); await wait(); check("... a new channel can't be a 🔒 one meanwhile", $("new-kind-locked").disabled); $("new-sheet").close();
+  $("new-open").click(); await wait(); $("new-kind-locked").click(); await wait();
+  check("... a new channel can't be a 🔒 one meanwhile: the switch stays off", !$("new-kind-locked").checked); $("e2e-sheet").close(); $("new-sheet").close();
   server.down = null; $("e2e-note").querySelector("button").click();
   check("... tried again when it can: straight to what is left to do", await until(() => $("e2e-sheet").open && $("e2e-body").textContent.includes("只有你一個人")), $("e2e-body").textContent); $("e2e-sheet").close();
 }
@@ -256,6 +266,7 @@ check("alone: after that it works", S.secret.status(ROOM).state === "ready" && $
 $("channel-gear").click(); await wait(200);
 const sole = () => $("e2e-sole")?.textContent ?? "", SOLE = ["只有你一位管理者", "弄丟救援碼或離開後，沒有人能加人、移除成員或換鑰匙", "勾「讓他也能加人和移除成員」"];
 check("alone in it: what happens if they are gone, and what to do; no word about bots or others", SOLE.every((x) => sole().includes(x)) && !/bot|已經在這裡/.test(sole()) && !$("e2e-sheet").open, sole());
+check("... no bot has the key: nothing about where a bot passes the text on to", $("channel-people").textContent.includes("端對端加密，只有下面這些成員有鑰匙。") && $("channel-people").textContent.includes("還沒有 bot") && !$("channel-people").textContent.includes("AI 公司"), $("channel-people").textContent);
 await press("加入成員", $("channel-people")); await until(() => $("e2e-body").textContent.includes("@google"));
 const google = [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("@google"));
 check("a bot without the connector is listed with the reason, and no button", google && google.textContent.includes("不能加入") && !google.querySelector("button"), google?.textContent);
@@ -326,8 +337,9 @@ check("restored: one can write again", !$("composer").hidden && $("archived-note
 // --- who has the key, in the settings
 $("channel-gear").click(); await wait(200);
 const keyRow = (who) => [...$("channel-people").querySelectorAll(".rows > *")].find((x) => x.textContent.includes(who));
-check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1, $("channel-people").innerHTML.slice(0, 400));
-check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("channel-guard").children.length && !$("channel-brief").children.length);
+check("each who can be taken out is a row that opens to it; oneself is not", keyRow("helper")?.tagName === "DETAILS" && !keyRow("helper").querySelector("summary button") && !!keyRow("helper").querySelector(".remove-bot") && [...$("channel-people").querySelectorAll(".rows > :not(details)")].length === 1 && $("channel-people").querySelector(".help").textContent === "端對端加密，只有下面這些成員有鑰匙。" && $("channel-people").textContent.includes("bot 在自己的電腦上解密，內容會交給它的 AI 公司。") && [...$("channel-people").querySelectorAll("h3")].map((x) => x.textContent).join() === "人,Bot" && !$("channel-manage-people"), $("channel-people").innerHTML.slice(0, 400));
+check("no list of bots and no permissions besides, and the brief is not there", !$("channel-bots").children.length && !$("room-bots") && !$("room-brief") && !$("channel-brief").children.length);
+check("who can open it is the first row and the page that is open", $("channel-nav").querySelector("button").id === "room-people" && !$("channel-people").hidden && $("channel-heading").textContent === "成員", $("channel-nav").textContent);
 check("with only a bot besides: still the only manager, and a bot can't be one", SOLE.every((x) => sole().includes(x)) && sole().includes("bot 不能當管理者") && !sole().includes("已經在這裡"), sole());
 keyRow("helper").querySelector(".remove-bot").click(); await wait();
 check("taking one out asks first", $("ask").open && $("ask-title").textContent.includes("helper"), $("ask-title").textContent); $("ask-no").click(); await wait();
@@ -384,6 +396,16 @@ check("with it she reads what was said before", hist && (await annChannel.open(r
   T.e2e_identities = keysOf.map((i) => i.user_id === ANN ? { ...i, enc: helper.contact.enc, sig: helper.contact.sig } : i);
   const { can } = await S.secret.candidates(ROOM); T.e2e_identities = keysOf; S.secret.outdated = was;
   check("in it, with new keys since: she can be compared and added again", can.some((m) => m.id === ANN && m.enc === helper.contact.enc), JSON.stringify(can));
+  // The first page of the settings says that someone in the list needs a look, before their page is opened.
+  $("channel-sheet").close(); S.secret.outdated = null; T.e2e_identities = keysOf.map((i) => i.user_id === ANN ? { ...i, enc: helper.contact.enc, sig: helper.contact.sig } : i); $("channel-gear").click();
+  const needs = () => $("channel-nav").textContent;
+  await until(() => needs().includes("有 1 位成員要處理")); check("she has other keys: the first page of the settings says that one member needs a look", needs().includes("有 1 位成員要處理"), needs());
+  const listed = S.secret.rooms.roster(ROOM), people = listed.filter((m) => m.kind === "person").length;
+  T.channel_members.push({ id: "no-key", kind: "human", user_id: "u-no-key", channel_id: ROOM, workspace_id: T.channel_members[0].workspace_id }); globalThis.__page.refreshSoon(); await until(() => S.members.some((m) => m.id === "no-key"));
+  check("someone in the channel without the key is not counted: the page behind it lists who has it", S.members.some((m) => m.id === "no-key") && needs().includes(`${people} 人・${listed.length - people} 個 bot`) && $("channel-sub").textContent === `${people} 人・${listed.length - people} 個 bot`, needs());
+  T.channel_members.pop(); globalThis.__page.refreshSoon(); await until(() => !S.members.some((m) => m.id === "no-key"));
+  $("channel-sheet").close(); S.secret.outdated = null; T.e2e_identities = keysOf; $("channel-gear").click(); await wait(300);
+  check("... and nothing when all is well", !needs().includes("要處理"), needs()); $("channel-sheet").close(); S.secret.outdated = was;
 }
 
 // --- late: an old key, and a message that wasn't there when it changed
@@ -504,7 +526,7 @@ $("e2e-sheet").close(); await openChannel(ROOM); await wait(200);
   setLang("zh-Hant");
   check("nothing in the list tells anyone to update", !seen.some((x) => /更新|updat/i.test(x)), seen.find((x) => /更新|updat/i.test(x)));
   const says = (k) => Object.values(LOCALES).map((l) => l.text[k]);
-  check("a new 🔒 channel and the keys say which bots can't join, in both languages", ["new.kind.locked.help", "e2e.new.lead"].every((k) => { const [zh, en] = says(k); return /用網址連的 bot（MCP），和連線程式版本還不支援的 bot，都不能加入/.test(zh) && /Bots connected with an address \(MCP\), or with a connector version that doesn't support .*yet, can't join/.test(en); }));
+  check("a new 🔒 channel and the keys say that no bot can join yet, in both languages", ["new.lock.bots", "e2e.new.lead"].every((k) => { const [zh, en] = says(k); return /(^|。)bot 還不能加入/.test(zh) && /(^|\. )Bots can't join yet/.test(en); }) && says("e2e.does.bots").join("|") === "bot 還都**進不來**。|Bots **can't get in** yet.");
   check("alone on a new device: they are told not to start when the code differs or can't be compared", says("e2e.confirm.alone.no").every((x) => /\*\*對不上或沒辦法比對，就先不要開始。\*\*|\*\*If it differs or you can't compare it, don't start yet\.\*\*/.test(x)));
   check("adding is about members, and doesn't promise a bot", ["e2e.add", "e2e.add.lead", "e2e.add.nobody", "e2e.empty.go", "e2e.empty.help", "e2e.empty.help.member"].flatMap(says).every((x) => !/\bbots?\b/i.test(x)));
   check("a member is told of @ only if there are bots", says("guide.member.sealed").every((x) => /有 bot 的話|If there are bots/.test(x)));
@@ -516,9 +538,22 @@ const kindTo = (id) => { $(id).checked = true; $(id).dispatchEvent(new w.Event("
 await openChannel(TWO); await wait(200);
 $("new-open").click(); await wait(); kindTo("new-kind-locked"); $("new-channel-name").value = "third"; server.noPlan = true; // over since the page asked
 const channelsNow = T.channels.length; submit($("new-channel")); await until(() => $("new-channel-msg").textContent);
-check("refused at the last moment: why, in words, the name kept, and the button off", T.channels.length === channelsNow && $("new-channel-msg").textContent.includes("你現在的方案沒有這個功能") && $("new-sheet").open && $("new-channel-name").value === "third" && $("new-channel-submit").getAttribute("aria-disabled") === "true" && $("new-kind-note").textContent.includes("你已經在的 🔒 頻道不受影響"), $("new-channel-msg").textContent);
-kindTo("new-kind-open");
-check("... and a normal one can be made with that name", !$("new-channel-msg").textContent && $("new-channel-submit").getAttribute("aria-disabled") === "false" && $("new-channel-name").value === "third");
+const sealedAsks = () => wire.filter(([n]) => n === "e2e_create_channel").length, plain = () => wire.filter(([t]) => t === "channels").length, on = () => $("new-kind-locked").checked && $("new-sheet").open;
+check("refused at the last moment: why, in words, the name kept, and the switch still on", T.channels.length === channelsNow && $("new-channel-msg").textContent.includes("你現在的方案沒有這個功能") && on() && $("new-channel-name").value === "third" && $("new-kind-note").textContent.includes("Pro 方案的功能") && $("new-kind-note").textContent.includes("你已經在的 🔒 頻道不受影響") && $("new-channel-pick").hidden && $("new-channel-submit").textContent === "新增頻道" && !$("new-channel-submit").disabled, `${$("new-channel-submit").textContent} / ${$("new-channel-msg").textContent} / ${$("new-kind-note").textContent}`);
+const again = async () => { submit($("new-channel")); await wait(200); await until(() => !$("new-channel-submit").disabled); };
+wire.length = 0; await again(); await again();
+check("... sent twice more, it still asks for a 🔒 one, and never for a normal one", sealedAsks() === 2 && !plain() && T.channels.length === channelsNow && on(), `${sealedAsks()} ${plain()} ${on()}`);
+(await import(path.join(tmp, "i18n.js"))).setLang("en"); await wait(); (await import(path.join(tmp, "i18n.js"))).setLang("zh-Hant"); await wait();
+wire.length = 0; S.lock = { ...S.lock, open: false, plan: null }; (await import(path.join(tmp, "i18n.js"))).setLang("en"); await wait(); (await import(path.join(tmp, "i18n.js"))).setLang("zh-Hant"); await wait();
+check("... the page learning more and drawing it anew leaves the switch on, in sight", on() && !$("new-channel-kind").hidden, `${on()} ${$("new-channel-kind").hidden}`);
+server.noPlan = false; server.down = "e2e_create_channel"; await again();
+check("another failure: the switch stays on, and no normal channel is asked for", on() && $("new-channel-msg").textContent.includes("沒有建成") && !plain() && T.channels.length === channelsNow, `${$("new-channel-msg").textContent} ${plain()}`);
+server.down = null; wire.length = 0; { const rooms = S.secret.vault.rooms; S.secret.vault.rooms = null; await again(); S.secret.vault.rooms = rooms; }
+check("the keys gone since it was turned on: nothing is asked for, the switch stays on", on() && !sealedAsks() && !plain() && T.channels.length === channelsNow, `${sealedAsks()} ${plain()} ${on()}`);
+$("e2e-sheet").close(); $("new-kind-locked").click(); await wait();
+check("... only the person turns it off, and the name is still there", !$("new-kind-locked").checked && !$("new-channel-msg").textContent && $("new-channel-name").value === "third");
+S.lock = { ...S.lock, open: false, plan: "Pro" }; $("new-kind-locked").click(); await wait();
+check("... and without the plan it doesn't go on again", !$("new-kind-locked").checked && $("new-kind-note").textContent.includes("Pro 方案的功能") && !$("new-kind-note").querySelector("ul"), $("new-kind-note").textContent);
 $("new-sheet").close(); authCb("SIGNED_OUT", null); await wait(200); server.access = { open: false, keys: true, plan: "Pro" }; await signIn();
 await openChannel(ROOM); await wait(300);
 check("plan over: what was written is read", screen().includes("friday") && S.secret.status(ROOM).state === "ready", S.secret.status(ROOM).state);
@@ -569,7 +604,7 @@ $("e2e-sheet").close();
   await letIn(await comes(BO), true); await letIn(await comes(CY)); await letIn(await comes(DI), true); await open();
 
   await leaves(BO, CY); await takesOut("成員");
-  check("two have left: whoever is taken out, the question names both", asked().includes("已離開的 2 位成員"), asked());
+  check("two have left: whoever is taken out, the question counts both, and says how many of them manage it", asked().includes("已離開的 2 位成員（管理者 1 位）"), asked());
   $("ask-no").click(); await wait(150); check("... and a no changes nothing", !changes() && list() === "Bo,Cy,Di,me", list());
   await takesOut("成員"); await yes(() => changes()); await wait(200);
   check("... yes: both are out, with one new key", list() === "Di,me" && changes() === 1, `${list()} ${$("toast").textContent}`);
@@ -577,7 +612,7 @@ $("e2e-sheet").close();
   await letIn(await comes(BO)); await letIn(await comes(CY)); await leaves(BO); const ed = await comes(ED); await read(true);
   await press("加入成員", $("channel-people")); await until(() => page().includes("Ed")); wire.length = 0;
   [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Ed")).querySelector("button").click(); await numberIs(ed);
-  check("adding someone after another one left: it says that they go with it", page().includes("已離開的 1 位成員") && page().includes("一起移除"), page());
+  check("adding someone after another one left: it says that they go with it", page().includes("已離開的 1 位成員會一起移除") && page().includes("一起移除"), page());
   await press("一樣，加入頻道"); await until(() => changes()); await wait(200);
   check("... and it works, in one change", list() === "Cy,Di,Ed,me" && changes() === 1, `${list()} ${page().slice(-80)}`); $("e2e-sheet").close();
 
@@ -603,11 +638,113 @@ $("e2e-sheet").close();
   // Someone leaves while the numbers are compared.
   const di4 = await make(DI, "person"); has(di4); T.workspace_members.push({ workspace_id: WS, user_id: DI, role: "member", display_name: "Di" }); await open(); await press("加入成員", $("channel-people")); await until(() => page().includes("Di"));
   [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Di")).querySelector("button").click(); await numberIs(di4); await until(() => !button("一樣", $("e2e-body")).disabled); wire.length = 0;
-  T.workspace_members = T.workspace_members.filter((m) => m.user_id !== CY); T.channel_members = T.channel_members.filter((m) => m.user_id !== CY);
-  await press("一樣"); await until(() => page().includes("一起移除"));
-  check("someone left while the numbers were compared: refused, and now it says that they go too", list() === "Cy,me" && page().includes("Cy 會一起移除"), page());
+  const quietly = (id) => { for (const t of ["workspace_members", "channel_members"]) T[t] = T[t].filter((m) => m.user_id !== id); }; // the page hasn't heard of it
+  quietly(CY); await press("一樣"); await until(() => page().includes("一起移除"));
+  check("someone left while the numbers were compared: nothing is sent, and now it says that they go too", !changes() && list() === "Cy,me" && page().includes("名單剛剛變了") && page().includes("Cy 會一起移除"), page());
   await press("一樣"); await until(() => list() === "Di,me"); await wait(200);
   check("... and once more it works", list() === "Di,me", `${list()} ${page().slice(-80)}`); $("e2e-sheet").close();
+
+  // The same page, for someone who is in already: another one leaves, or whoever is compared is taken out by someone else.
+  {
+    const { Rooms } = await import(path.join(tmp, "e2e/rooms.js")), bo = await comes(BO);
+    await letIn(bo, true); await letIn(await comes(CY)); await letIn(await comes(ED));
+    kept.keys.set(BO, bo); const bos = await new Rooms({ from: (t) => from(t, t === "e2e_states" ? [] : T[t]), rpc: async (n, a) => n === "e2e_save_state" ? { data: null, error: null } : rpc(n, a) }, bo).load(); await bos.join(HOUSE, await rooms.code(HOUSE));
+    const pick = async (name) => { await press("加入成員", $("channel-people")); const row = () => [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes(name) && x.querySelector("button")); await until(row); row().querySelector("button").click(); };
+    const ready = () => until(() => { const x = button("一樣", $("e2e-body")); return x && !x.disabled; }), anew = () => until(() => page().includes("名單剛剛變了"));
+    const theirs = async (what) => { await bos.sync(HOUSE); await bos.alter(HOUSE, what); wire.length = 0; };
+
+    let di5 = await otherKeys(DI); await open(); await takesOut("Cy"); await yes(() => $("e2e-sheet").open); await numberIs(di5); await ready(); wire.length = 0;
+    quietly(ED); await press("一樣"); await anew();
+    check("stopped at the numbers of new keys, and another member leaves: nothing is sent, and it is worked out again", !changes() && list() === "Bo,Cy,Di,Ed,me" && await numberIs(di5) && page().includes("Cy、Ed 會一起移除"), `${changes()} ${list()} ${page()}`);
+    await ready(); await press("一樣"); await until(() => changes()); await wait(200);
+    check("... and once more it goes through, all of it at once", changes() === 1 && list() === "Bo,Di,me" && rooms.roster(HOUSE).find((m) => m.id === DI).enc === di5.contact.enc, `${changes()} ${list()} ${page()}`); $("e2e-sheet").close();
+
+    // Taken out instead of compared: that question is about a list as well.
+    await letIn(await comes(CY)); await letIn(await comes(ED)); di5 = await otherKeys(DI); await open(); await takesOut("Cy"); await yes(() => $("e2e-sheet").open); await numberIs(di5); await ready(); wire.length = 0;
+    quietly(ED); await press("先移出"); await until(() => $("ask").open); $("ask-yes").click(); await anew();
+    check("... the same for who is taken out as they can't be compared now", !changes() && list() === "Bo,Cy,Di,Ed,me" && page().includes("Cy、Di、Ed 會移除") && page().includes("名單剛剛變了"), `${changes()} ${list()} ${page()}`);
+    // Meanwhile someone else takes out Di, who is on the page, and Ed. Cy still is to go.
+    $("e2e-sheet").close(); await open(); await takesOut("Cy"); await yes(() => $("e2e-sheet").open); await numberIs(di5); await ready(); await theirs({ out: [DI, ED] }); await press("一樣"); await until(() => page().includes("已經不在名單裡"));
+    check("whoever is compared is taken out by someone else: nothing is sent, they don't come back, and what is left is said", !changes() && list() === "Bo,Cy,me" && !$("e2e-body").querySelector(".e2e-number") && page().includes("Di 已經不在名單裡") && page().includes("Cy 會移除"), `${changes()} ${list()} ${page()}`);
+    await press("換新鑰匙"); await until(() => changes()); await wait(200);
+    check("... and that can be done, and the window closes", changes() === 1 && list() === "Bo,me" && !$("e2e-sheet").open, `${changes()} ${list()} ${page()}`); $("e2e-sheet").close();
+
+    // The same with nothing else to do: they are picked again, or not.
+    T.e2e_identities.find((i) => i.user_id === DI && !i.retired_at).retired_at = "2026-12-02T00:00:00Z"; await letIn(await comes(DI)); di5 = await otherKeys(DI); await open(); await pick("Di"); await numberIs(di5); await ready();
+    await theirs({ out: [DI] }); await press("一樣"); await until(() => page().includes("已經不在名單裡"));
+    check("nothing else to do: it is said, and to have them back they are picked again", !changes() && list() === "Bo,me" && S.secret.page === "room_add", `${changes()} ${list()} ${page()}`);
+    const again = () => [...$("e2e-body").querySelectorAll(".member")].find((x) => x.textContent.includes("Di") && x.querySelector("button")); await until(again); again().querySelector("button").click(); await numberIs(di5); await ready(); await press("一樣，加入頻道"); await until(() => changes()); await wait(200);
+    check("... and then they are in", changes() === 1 && list() === "Bo,Di,me", `${changes()} ${list()} ${page()}`); $("e2e-sheet").close();
+
+    // Whoever is compared leaves the workspace.
+    di5 = await otherKeys(DI); await open(); await pick("Di"); await numberIs(di5); await ready(); wire.length = 0; quietly(DI); await press("一樣"); await until(() => S.secret.page === "room_rest");
+    check("whoever is compared leaves the workspace: nothing is sent, and it says that they are removed", !changes() && list() === "Bo,Di,me" && page().includes("Di 會移除"), `${changes()} ${list()} ${page()}`);
+    await press("換新鑰匙"); await until(() => changes()); await wait(200); check("... and that can be done", list() === "Bo,me", list());
+    // Someone else takes out another member, and nobody else is out of date.
+    const ed6 = await comes(ED); await letIn(await comes(CY)); await open(); await pick("Ed"); await numberIs(ed6); await ready(); await theirs({ out: [CY] }); await press("一樣"); await anew();
+    check("someone else changes the list while the numbers are compared: nothing is sent, and it is shown anew", !changes() && list() === "Bo,me" && await numberIs(ed6) && !!button("返回", $("e2e-body")), `${changes()} ${list()} ${page()}`);
+    await ready(); await press("一樣"); await until(() => changes()); await wait(200); check("... and once more it goes through, without bringing anyone back", list() === "Bo,Ed,me", list()); $("e2e-sheet").close(); await rooms.remove(HOUSE, [ED]);
+    // Who was compared before is kept when the next one is taken out.
+    const cy5 = await comes(CY); await letIn(await comes(DI)); await letIn(cy5); const cy6 = await otherKeys(CY); await otherKeys(DI); await open(); await pick("Cy"); await numberIs(cy6); await ready(); await press("一樣，下一位"); await until(() => page().includes("Di 換過鑰匙")); await ready();
+    T.e2e_identities = T.e2e_identities.map((i) => i.user_id === CY && i.enc === cy6.contact.enc ? { ...i, retired_at: "x" } : i.user_id === CY && i.enc === cy5.contact.enc ? { ...i, retired_at: null } : i); // so that the server takes a list without Di
+    await theirs({ out: [DI] }); T.e2e_identities = T.e2e_identities.map((i) => i.user_id === CY ? { ...i, retired_at: i.enc === cy6.contact.enc ? null : "x" } : i);
+    await press("一樣"); await until(() => S.secret.page === "room_rest"); check("who was compared before isn't compared again", !changes() && page().includes("Di 已經不在名單裡") && page().includes("Cy") && !page().includes("會一起移除"), page());
+    await press("換新鑰匙"); await until(() => changes()); await wait(200); check("... and gets in with the new keys", list() === "Bo,Cy,me" && rooms.roster(HOUSE).find((m) => m.id === CY).enc === cy6.contact.enc, list()); $("e2e-sheet").close();
+    // The next one is out before their page is there, and this tab knows.
+    await letIn(await comes(DI)); const cy7 = await otherKeys(CY); await otherKeys(DI); await open(); await pick("Cy"); await numberIs(cy7); await ready();
+    const cyHas = (k) => { T.e2e_identities = T.e2e_identities.map((i) => i.user_id === CY ? { ...i, retired_at: i.enc === k.contact.enc ? null : "x" } : i); };
+    cyHas(cy6); await theirs({ out: [DI] }); cyHas(cy7); await rooms.sync(HOUSE); wire.length = 0; await press("一樣，下一位"); await until(() => page().includes("Di 換過鑰匙")); await ready(); await press("一樣"); await anew();
+    check("the next one was taken out before their page came: they don't come back either", !changes() && S.secret.page === "room_rest" && page().includes("Di 已經不在名單裡"), `${changes()} ${S.secret.page} ${page()}`); $("e2e-sheet").close(); await letIn(cy7);
+
+    // The question is open, and the list changes under it: after the yes it is asked again, by what is true then.
+    const atTitle = () => document.activeElement === $("e2e-title"), answers = async () => { $("ask-yes").click(); await wait(); await until(() => $("ask").open || changes() || !$("toast").hidden); await wait(); };
+    const fresh = async () => { $("e2e-sheet").close(); await rooms.sync(HOUSE); const old = [CY, DI, ED].filter((id) => rooms.roster(HOUSE).some((m) => m.id === id)); if (old.length) await rooms.alter(HOUSE, { out: old }); for (const id of [CY, DI, ED]) { quietly(id); await letIn(await comes(id), id === DI); } $("toast").hidden = true; await open(); };
+    await rooms.alter(HOUSE, { out: [CY] }); await fresh(); await takesOut("Cy"); quietly(ED); await answers();
+    check("someone leaves while the question is open: nothing is sent, and it is asked again with them in it", !changes() && $("ask").open && asked().includes("Cy、Ed 移出頻道") && asked().includes("名單剛剛變了"), `${changes()} ${asked()}`);
+    await answers(); await wait(200); check("... and after that yes both are out, in one change", changes() === 1 && list() === "Bo,Di,me", `${changes()} ${list()}`);
+    await fresh(); await takesOut("Cy"); await theirs({ out: [ED] }); await answers();
+    check("another manager changes the list while the question is open: nothing is sent, and it is asked again", !changes() && $("ask").open && asked().includes("Cy") && asked().includes("名單剛剛變了") && list() === "Bo,Cy,Di,me", `${changes()} ${list()} ${asked()}`);
+    $("ask-no").click(); await wait(150); check("... and a no then changes nothing", !changes() && list() === "Bo,Cy,Di,me", list());
+    // Their change comes while it is looked at after the yes: the list that is sent is the one the question was about, or none.
+    await fresh(); await takesOut("Cy"); { let go; server.slow.e2e_outdated = new Promise((ok) => { go = ok; }); wire.length = 0; $("ask-yes").click(); await until(() => wire.some(([n]) => n === "e2e_outdated"));
+      await bos.sync(HOUSE); await bos.alter(HOUSE, { out: [ED] }); await rooms.sync(HOUSE); wire.length = 0; server.slow = {}; go(); await until(() => !$("toast").hidden || changes()); await wait(200); }
+    check("... also when it comes while the list is looked at: nothing is sent", !changes() && list() === "Bo,Cy,Di,me" && $("toast").textContent.includes("名單剛剛變了"), `${changes()} ${list()} ${$("toast").textContent}`);
+    await fresh(); await takesOut("Cy"); await theirs({ out: [CY] }); await answers();
+    check("someone else takes out the same one: it is said, and nothing is asked or sent", !changes() && !$("ask").open && $("toast").textContent.includes("名單剛剛變了"), `${changes()} ${$("toast").textContent}`);
+
+    // Picked, and then they have other keys once more, before it is known who goes with it.
+    await fresh(); await otherKeys(DI); await open(); { let go; server.slow.e2e_outdated = new Promise((ok) => { go = ok; }); wire.length = 0; await pick("Di"); await until(() => wire.some(([n]) => n === "e2e_outdated")); const last = await make(DI, "person"); has(last); server.slow = {}; go();
+      check("picked, and they have other keys once more: the numbers are those of the newest keys", await numberIs(last) && page().includes("名單剛剛變了") && atTitle() && !changes(), page());
+      await ready(); wire.length = 0; button("一樣，換新鑰匙", $("e2e-body")).focus(); await press("一樣，換新鑰匙"); await until(() => S.secret.page === "room_code_show");
+      check("... and with these it goes through", changes() === 1 && rooms.roster(HOUSE).find((m) => m.id === DI)?.enc === last.contact.enc, `${changes()} ${page()}`);
+      check("... then the code is there, and the keyboard is at its title", S.secret.page === "room_code_show" && atTitle(), S.secret.page);
+      // Someone who was compared twice is in the list once, with the later keys.
+      const [one, two] = [await otherKeys(DI), await otherKeys(DI)], digits = e2e.safetyNumber(await e2e.fingerprint(one.contact)), job = await S.secret.along(HOUSE, {});
+      wire.length = 0; S.secret.show("room_compare", two.contact, { ...job, next: [], put: [{ contact: one.contact, manage: true, digits, was: true }], manage: true, again: true }); await numberIs(two); await ready(); await press("一樣"); await until(() => changes() || page().includes("沒有加入")); await wait(200);
+      check("compared twice: the later keys take the place of the earlier ones", changes() === 1 && rooms.roster(HOUSE).filter((m) => m.id === DI).map((m) => m.enc).join() === two.contact.enc, `${changes()} ${page()}`); }
+
+    // On to the next one: the keyboard goes to the top of the new page.
+    await fresh(); await otherKeys(CY); await otherKeys(DI); await open(); await pick("Cy"); await ready(); button("一樣，下一位", $("e2e-body")).focus(); await press("一樣，下一位"); await until(() => page().includes("Di 換過鑰匙"));
+    check("on to the next one: the keyboard is at the title", atTitle(), document.activeElement?.outerHTML.slice(0, 80));
+
+    // A manager was compared, and then someone else takes them out and they leave: no name is left, but that they managed is said.
+    await fresh(); const di7 = await otherKeys(DI); await open(); await pick("Di"); await numberIs(di7); await ready(); await theirs({ out: [DI] }); quietly(DI); await read(true); await press("一樣"); await until(() => page().includes("已經不在名單裡"));
+    check("who was compared was a manager and has no name any more: they are counted as one", page().includes("已離開的 1 位成員（管理者 1 位）已經不在名單裡"), page());
+
+    // The list was changed a moment earlier, and this page hears of it only from the server's refusal.
+    await fresh(); await rooms.alter(HOUSE, { out: [ED] }); quietly(ED); const ed8 = await comes(ED); await open(); await pick("Ed"); await numberIs(ed8); await ready(); wire.length = 0;
+    { let go; server.slow.e2e_grant = new Promise((ok) => { go = ok; }); await press("一樣"); await until(() => changes()); server.slow = {}; await bos.sync(HOUSE); await bos.alter(HOUSE, { out: [CY] }); go(); await anew(); }
+    check("the server says that someone else was first: the page is shown anew, by the new list", page().includes("名單剛剛變了") && await numberIs(ed8) && list() === "Bo,Di,me", `${list()} ${page()}`);
+    await ready(); await press("一樣"); await until(() => list() === "Bo,Di,Ed,me"); check("... and once more it goes through", list() === "Bo,Di,Ed,me", list());
+
+    // What is left to do stays on the page while the rest is drawn again.
+    await fresh(); const di8 = await otherKeys(DI); await open(); await pick("Di"); await numberIs(di8); quietly(DI); $("toast").textContent = "before"; $("toast").hidden = false; await press("一樣"); await until(() => S.secret.page === "room_rest"); const kept_ = $("e2e-body").firstElementChild, said = page(); let threw = ""; try { S.secret.redraw(); } catch (e) { threw = e.message; }
+    check("what is left to do stays when the page is drawn again", !threw && S.secret.page === "room_rest" && $("e2e-body").firstElementChild === kept_ && page() === said && said.includes("Di 會移除"), `${threw} ${page()}`);
+    check("... and nothing about the step before is over it", $("toast").hidden, $("toast").textContent); $("e2e-sheet").close();
+
+    await rooms.alter(HOUSE, { out: rooms.roster(HOUSE).filter((m) => m.id !== ME).map((m) => m.id) }); await letIn(await comes(DI)); kept.keys.delete(BO); for (const k of [...kept.rooms.keys()]) if (k.startsWith(BO)) kept.rooms.delete(k);
+    T.workspace_members = T.workspace_members.filter((m) => ![BO, CY, ED].includes(m.user_id)); S.secret.outdated = null; await open();
+  }
 
   // A bot whose computer is cut off is still in the channel; someone whose account is deleted is nowhere any more.
   const botKeys = T.e2e_bot_keys, cut = async (keys) => {
@@ -639,12 +776,29 @@ $("e2e-sheet").close();
   check("... and nothing more is said about being the only one, and he has no such button", !sole() && !up("Bo") && !!up("Cy"), sole()); server.joinable = null;
   $("channel-sheet").close(); await letIn(bo); const bo2 = await otherKeys(BO); await open(); wire.length = 0; up("Bo").click();
   check("he has new keys by now: those are the ones to compare", await numberIs(bo2), page());
-  await press("一樣，讓他管理"); await until(() => changes()); await wait(200);
+  check("... and it stays that he will manage it", $("e2e-body").querySelector("input[type=checkbox]")?.checked && page().includes("Bo 換過鑰匙"), page());
+  await press("一樣，換新鑰匙"); await until(() => page().includes("把這組代碼給 Bo"));
   check("... and he manages it with them, and gets the channel's code", entry(BO).manage && entry(BO).enc === bo2.contact.enc && page().includes("把這組代碼給 Bo"), page()); $("e2e-sheet").close(); $("channel-sheet").close();
+
+  const joins = async (identity) => { const c = await e2e.Channel.join(identity, { code: await rooms.code(HOUSE) }), g = T.e2e_grants.findLast((x) => x.channel_id === HOUSE); await c.accept({ h: g.h, s: g.s, w: T.e2e_roster.find((x) => x.channel_id === HOUSE && x.epoch === g.epoch && x.ref === identity.ref).w }); return c; };
+  // The list changes while the numbers are compared. Who is to manage it has to be in it still, with the same keys.
+  {
+    const ed = await comes(ED), now = () => until(() => !$("e2e-body").querySelector(".primary")?.disabled), raise = async (who) => { await open(); S.secret.changed(); await until(() => up("Ed")); wire.length = 0; up("Ed").click(); return await numberIs(who) && await now(); };
+    const elsewhere = async (change) => { const c = await joins(bo2); return put(HOUSE, await c.prepareGrant(change(c.roster))); }, out = async () => { await rooms.sync(HOUSE); await rooms.remove(HOUSE, [ED]); };
+    await letIn(ed); let went = await raise(ed); await elsewhere((all) => all.filter((m) => m.id !== ED)); await press("一樣，讓他管理"); await until(() => page().includes("名單剛剛變了"));
+    check("taken out by another manager while they are compared: nothing is sent, they don't come back, and it says so", went && !changes() && !entry(ED) && page().includes("Ed 已經不在名單裡"), `${changes()} ${list()} ${page()}`); $("e2e-sheet").close();
+    await letIn(ed); went = await raise(ed); const ed2 = await make(ED, "person"); has(ed2); await press("一樣，讓他管理");
+    check("other keys by then: nothing is sent, and the new ones are to be compared", went && await numberIs(ed2) && !changes() && !entry(ED).manage && page().includes("Ed 換過鑰匙"), page());
+    await press("一樣，換新鑰匙"); await until(() => page().includes("把這組代碼給 Ed")); check("... then he manages it, with those", entry(ED).manage && entry(ED).enc === ed2.contact.enc, list()); $("e2e-sheet").close();
+    await out(); await letIn(ed2); went = await raise(ed2); await elsewhere((all) => all.map((m) => m.id === ED ? { ...m, manage: true } : m)); await press("一樣，讓他管理"); await until(() => !$("e2e-sheet").open);
+    check("another manager did it meanwhile: nothing is sent, and it says that he manages it", went && !changes() && entry(ED).manage && $("toast").textContent === "Ed 現在也能管理這個頻道", $("toast").textContent);
+    await out(); await letIn(ed2); went = await raise(ed2); for (const t of ["workspace_members", "channel_members"]) T[t] = T[t].filter((m) => m.user_id !== ED); await press("一樣，讓他管理"); await until(() => page().includes("名單剛剛變了"));
+    check("he leaves meanwhile: nothing is sent, and what is left is to take him out", went && !changes() && !entry(ED).manage && page().includes("會移除"), page());
+    await press("換新鑰匙"); await until(() => !$("e2e-sheet").open); check("... which can be done", !entry(ED), list()); $("e2e-sheet").close(); $("channel-sheet").close();
+  }
 
   // --- messages of someone whose account is deleted: nobody is named in the row any more, but the signature is still theirs
   const cyNow = await otherKeys(CY); await letIn(cyNow); await wait(200);
-  const joins = async (identity) => { const c = await e2e.Channel.join(identity, { code: await rooms.code(HOUSE) }), g = T.e2e_grants.findLast((x) => x.channel_id === HOUSE); await c.accept({ h: g.h, s: g.s, w: T.e2e_roster.find((x) => x.channel_id === HOUSE && x.epoch === g.epoch && x.ref === identity.ref).w }); return c; };
   const writes = async (channel, text, from, reply_to = null) => { const id = crypto.randomUUID(); return store({ id, channel_id: HOUSE, body: "", e2e: await channel.seal({ id, type: "text", mentions: [], reply_to }, { text }) }, from); };
   const at = (m) => [...$("messages").children].find((li) => li.dataset.id === m.id), named = (m) => at(m)?.querySelector(".who")?.textContent, bodyOf = (m) => at(m)?.textContent ?? "";
   const [cys, bos, helps] = [await joins(cyNow), await joins(bo2), await joins(helper)];
@@ -671,19 +825,19 @@ $("e2e-sheet").close();
   // --- who manages it sees in the channel that someone left with the key, and can write all the same
   const outs = () => wire.filter(([n]) => n === "e2e_outdated").length;
   await until(() => !note.hidden);
-  check("someone left with the key: said in the channel, to who manages it, and not as a stop", note.textContent === "有人離開了，但還留著這個頻道的鑰匙。換一把新的" && note.classList.contains("quiet") && S.secret.status(HOUSE).state === "ready", note.textContent);
+  check("someone left with the key: said in the channel, to who manages it, and not as a stop", note.textContent === "有人離開了，換一把新鑰匙比較安全。換一把新的先不用" && note.classList.contains("quiet") && S.secret.status(HOUSE).state === "ready", note.textContent);
   wire.length = 0; await say("still writing"); check("... writing goes on", sentHere().length === 1 && !!sentHere()[0].e2e && !note.hidden); await read(true); await read(true);
   check("... and reading again and again doesn't ask the server for it each time", !outs(), outs());
   const still = S.people; S.people = [...still, { user_id: CY, role: "member", display_name: null }];
-  check("... who had no name is counted too, while this page still has them among the people", S.secret.whoAll([entry(CY)]) === "已離開的 1 位成員", S.secret.whoAll([entry(CY)])); S.people = still;
+  check("... who had no name is counted too, while this page still has them among the people", S.secret.whoAll([entry(CY)]).replaceAll("\u2060", "") === "已離開的 1 位成員", S.secret.whoAll([entry(CY)])); S.people = still;
   rooms.manages = () => false; S.sig = ""; await read(true); const others = note.hidden; delete rooms.manages; S.sig = ""; await read(true);
   check("... who doesn't manage it sees nothing of it", others && !note.hidden);
   $("channel-gear").click(); await wait(200);
-  check("... in the settings it is said with their number, there is the same button, and their row says so", $("channel-people").textContent.includes("1 位成員已經離開") && !!button("換一把新的", $("channel-people")) && rowsOf("成員")[0].textContent.includes("已經離開，還留著鑰匙") && !up("成員"), $("channel-people").textContent); $("channel-sheet").close();
+  check("... in the settings it is said with their number, there is the same button, and their row says so", $("channel-people").textContent.includes("有 1 位離開的人還留著舊鑰匙") && !!button("換一把新的", $("channel-people")) && rowsOf("成員")[0].textContent.includes("已經離開，還留著鑰匙") && !up("成員"), $("channel-people").textContent); $("channel-sheet").close();
   server.down = "e2e_outdated"; $("toast").replaceChildren(); await press("換一把新的", note); await wait(100); server.down = null;
   check("... who left can't be read just now: it says that the key wasn't changed", $("toast").textContent.includes("鑰匙沒有換成") && !$("ask").open, $("toast").textContent);
   wire.length = 0; await press("換一把新的", note); await until(() => $("ask").open);
-  check("... the question names whom it takes out", asked().includes("移除 已離開的 1 位成員，換一把新鑰匙？") && asked().includes("以前讀過的內容收不回來") && $("ask-yes").textContent === "換一把新的", asked());
+  check("... the question names whom it takes out", asked().includes("移除已離開的 1 位成員，換一把新鑰匙？") && asked().includes("可能還留著舊鑰匙。換了以後，舊鑰匙打不開之後的訊息。之前讀過的內容收不回來。") && $("ask-text").children.length === 1 && $("ask-yes").textContent === "換一把新的", asked());
   $("ask-no").click(); await wait(100); check("... nothing by itself, and nothing after a no", !changes() && !note.hidden);
   await press("換一把新的", note); await yes(() => changes()); await until(() => note.hidden);
   check("... yes: a new key, it says so, the line is gone, and what they wrote is still read", $("toast").textContent === "換好新鑰匙了" && changes() === 1 && !entry(CY) && note.hidden && bodyOf(old).includes("boat"), `${changes()} ${note.textContent}`);
@@ -694,6 +848,50 @@ $("e2e-sheet").close();
   await letIn(await comes(ED)); await read(true); await leaves(ED); await until(() => !note.hidden); const again = note.querySelector("button"), theirs = await joins(bo2), faster = await theirs.prepareGrant(theirs.roster.filter((m) => m.id !== ED));
   await put(HOUSE, faster); wire.length = 0; $("toast").replaceChildren(); again.click(); await until(() => $("toast").textContent); await read(true); await until(() => note.hidden && !entry(ED));
   check("another manager was faster: it says so, and changes nothing", $("toast").textContent === "鑰匙已經換過了" && !changes() && note.hidden && !entry(ED), `${$("toast").textContent} ${list()}`);
+  // Someone leaves while the question is open.
+  const di5 = await comes(DI); await letIn(await comes(ED)); await letIn(di5); await read(true); await leaves(ED); await until(() => !note.hidden); wire.length = 0; await press("換一把新的", note); await until(() => $("ask").open);
+  for (const t of ["workspace_members", "channel_members"]) T[t] = T[t].filter((m) => m.user_id !== DI); $("ask-yes").click(); await until(() => asked().includes("名單剛剛變了"));
+  check("someone else leaves while the question is open: nothing is sent, and it is asked again with them in it", !changes() && $("ask").open && /移除.*Di|2 位成員/.test(asked()), asked());
+  await yes(() => changes()); await until(() => note.hidden); check("... yes: both are out with one key", changes() === 1 && !entry(ED) && !entry(DI), list());
+
+  // --- "Not now": the line goes for who pressed it, and comes back when somebody else leaves. The settings go on saying it.
+  {
+    const KEY = `botdle.rekey-later.${ME}`, here = () => w.localStorage.getItem(KEY), sent = () => wire.filter(([n]) => n === "updateUser").length, settings = () => $("channel-people").textContent, both = (n) => settings().includes(`有 ${n} 位離開的人還留著舊鑰匙`) && !!button("換一把新的", $("channel-people"));
+    const look = async () => { $("channel-gear").click(); await wait(200); }, shut = () => $("channel-sheet").close();
+    // The page loaded anew. as: what the session kept there says of the account. shown: whether the line was there at any moment.
+    const again = async (as) => { let shown = false; const eye = new w.MutationObserver(() => { shown ||= !note.hidden && note.textContent.includes("比較安全"); }); authCb("SIGNED_OUT", null); await wait(200); session.user.user_metadata = structuredClone(as);
+      eye.observe(note, { attributes: true, childList: true }); await signIn(); rooms = S.secret.vault.rooms; await openChannel(HOUSE); await read(true); await until(() => S.secret.left(HOUSE).length); await wait(200); eye.disconnect(); return shown; };
+    await letIn(await comes(CY)); await letIn(await comes(DI)); await letIn(await comes(ED)); await read(true); await leaves(CY); await until(() => !note.hidden);
+    const no = button("先不用", note); no.focus(); wire.length = 0; $("toast").replaceChildren(); no.click(); await wait(200);
+    check("not now: the line goes, the focus is where one writes, nothing else is said, and the key stays", note.hidden && d.activeElement === $("body") && !$("toast").textContent && !changes() && !!entry(CY), `${note.textContent} ${d.activeElement?.id}`);
+    check("... the account keeps it, without a name or an id, and this device nothing more", account.rekey_later?.length === 1 && JSON.stringify(account).length < 80 && ![CY, HOUSE, "Cy"].some((x) => JSON.stringify(account).includes(x.slice(0, 8))) && here() === null, `${JSON.stringify(account)} ${here()}`);
+    await look(); check("... in the settings it still says so, with the button, and the row and the first page too", both(1) && !!rowsOf("成員").some((x) => x.textContent.includes("還留著鑰匙")) && $("channel-sheet").textContent.includes("有 1 位成員要處理"), $("channel-sheet").textContent); shut();
+    check("loaded again: it stays away", !await again(account) && note.hidden);
+    check("another device, which knows of it only when it asks: not even for a moment", !await again({}) && note.hidden); session.user.user_metadata = {};
+    // Another person, and another tab.
+    S.secret.kept = []; S.secret.changed(); await until(() => !note.hidden); S.secret.keptNow({ id: BO, user_metadata: account }); S.secret.changed(); await wait(100);
+    check("what somebody else put away counts for them only", !note.hidden);
+    authCb("USER_UPDATED", { ...session, user: mine() }); check("... and put away in another tab: gone here too", note.hidden);
+    // Someone else leaves.
+    await leaves(ED); await until(() => !note.hidden); check("somebody else leaves: it says so again", !note.hidden && note.textContent.includes("比較安全"));
+    server.noAuth = true; $("toast").replaceChildren(); await press("先不用", note); await wait(200);
+    check("it can't be saved: gone all the same, without a word, and this device keeps it", note.hidden && !$("toast").textContent && !!here() && JSON.parse(here())[0].length === 4, `${$("toast").textContent} ${here()}`);
+    await again({}); check("... also when the page is loaded again", note.hidden && !!here(), here());
+    server.noAuth = false; await again({}); await until(() => here() === null);
+    check("... and then the account gets it: one entry for the channel, for both of them", note.hidden && here() === null && account.rekey_later.length === 1 && account.rekey_later[0].length === 4, JSON.stringify(account));
+    await look(); check("... the settings count both", both(2), settings());
+    // The key is changed, from the settings.
+    wire.length = 0; await press("換一把新的", $("channel-people")); await until(() => $("ask").open); await yes(() => changes()); await until(() => !S.secret.left(HOUSE).length); await until(() => !account.rekey_later);
+    check("the key is changed: nothing says it any more, and the account forgets it", changes() === 1 && note.hidden && !settings().includes("舊鑰匙") && !$("channel-sheet").textContent.includes("要處理") && !("rekey_later" in account), `${settings()} ${JSON.stringify(account)}`); shut();
+    // The same one comes back and leaves again: another key, so another reminder. And storage that is blocked, with no answer from Auth.
+    await letIn(await comes(CY)); await read(true); await leaves(CY); check("the same one leaves again after that: it is a new one", await until(() => !note.hidden));
+    const { setItem } = w.Storage.prototype; w.Storage.prototype.setItem = function (k, v) { if (k === KEY) throw new Error("blocked"); return setItem.call(this, k, v); }; server.noAuth = true;
+    await press("先不用", note); await wait(200); await read(true); check("storage is blocked and it can't be saved: away until the page closes", note.hidden && here() === null); w.Storage.prototype.setItem = setItem; server.noAuth = false;
+    // Kept short.
+    account.rekey_later = Array.from({ length: 300 }, (_, i) => [`c${i}`, 3, "aaaaaaa"]); S.secret.keepLater(); await S.secret.keeping;
+    check("of very many channels the account keeps the newest, and is never more than 2000 characters", JSON.stringify(account.rekey_later).length <= 2000 && account.rekey_later.length > 50 && account.rekey_later[0][2] !== "aaaaaaa", JSON.stringify(account).slice(0, 200));
+    delete account.rekey_later; S.secret.kept = []; S.secret.outdated = null; await rooms.remove(HOUSE, [CY]); await read(true);
+  }
   T.channels.find((c) => c.id === HOUSE).archived_at = new Date().toISOString(); await letIn(await comes(ED)); await read(true); await leaves(ED);
   check("in an archived channel it says nothing", note.hidden, note.textContent); delete T.channels.find((c) => c.id === HOUSE).archived_at; await read(true);
 
@@ -703,7 +901,7 @@ $("e2e-sheet").close();
 
 // --- a slow connection: what is still loading isn't called a failure
 {
-  const held = () => { let go; const p = new Promise((ok) => { go = ok; }); return Object.assign(p, { go }); }, says = () => $("channel-people").textContent, keys = $("new-kind-keys");
+  const held = () => { let go; const p = new Promise((ok) => { go = ok; }); return Object.assign(p, { go }); }, says = () => $("channel-people").textContent;
   await openChannel(TWO); await wait(200); $("channel-gear").click(); await wait(200);
   server.access.open = true; S.secret.stop(); S.secret = null; const first = server.slow.e2e_access = held(); await read(true);
   $("channel-sheet").close(); keysBar().click(); await wait(100); $("channel-gear").click(); await wait(200);
@@ -712,8 +910,9 @@ $("e2e-sheet").close();
   const at = $("me-account"); at.after = () => { throw new Error("no code"); };
   server.slow = {}; first.go(); await until(() => says() !== "載入中…");
   check("... and once it couldn't be: that", says().includes("沒有載入"), says());
-  $("channel-sheet").close(); $("new-open").click(); await until(() => !keys.hidden);
-  check("no longer loading: a new channel offers to try again", !keys.hidden && keys.textContent === "再試一次", `${keys.hidden} ${keys.textContent}`);
+  $("channel-sheet").close(); $("new-open").click(); await until(() => !$("new-channel-kind").hidden); $("toast").replaceChildren();
+  $("new-kind-locked").click(); await until(() => $("toast").textContent);
+  check("no longer loading: a new channel tries again, says that it still can't be loaded, and stays a normal one", $("toast").textContent.includes("還是沒有載入") && !$("new-kind-locked").checked, $("toast").textContent);
   $("new-sheet").close(); delete at.after; server.access.open = false;
 }
 function keysBar() { return $("e2e-note").querySelector("button"); }
@@ -743,7 +942,7 @@ function keysBar() { return $("e2e-note").querySelector("button"); }
 }
 
 // --- signing out
-$("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await wait(400);
+$("signout").click(); await until(() => $("ask-yes") && $("ask-sheet")?.open !== false); await wait(100); $("ask-yes").click(); await until(() => !$("login").hidden); await wait();
 const book = JSON.parse(w.localStorage.getItem("botdle.e2e") ?? "{}");
 check("signed out: no keys and no text are left, only which channels are 🔒", !kept.rooms.size && !kept.keys.size && Object.hasOwn(book, ROOM) && !JSON.stringify(book).includes("friday") && !screen().includes("friday") && kept.left.get(ME).channels.length === 4, kept.left.get(ME).channels.length); // with the one people left, and the one that was refused: signed once, kept for another try
 
@@ -809,6 +1008,19 @@ check("signed out: no keys and no text are left, only which channels are 🔒", 
     const looked = await boss2.look(d).then(() => "", (e) => e.message), epochThen = boss2.epoch(d);
     const next = await boss2.remove(d, [PAT]).then(() => "done", (e) => e.code ?? e.message);
     check("refused, and the server has no newer one: it is given up, and the next change goes through", !looked && epochThen === 2 && next === "done" && boss2.roster(d).length === 1 && boss2.status(d).state === "ready", `${looked} ${epochThen} ${next}`);
+    // Two tabs, and one gives up its list after the other has made the next one: only the one that was refused goes.
+    const three = await make(uuid("e"), "person"); const tabA = await load(boss_); await letIn(tabA, d, lia);
+    T.e2e_identities.push({ user_id: PAT, enc: pat.contact.enc, sig: pat.contact.sig, retired_at: null }); server.down = "e2e_grant"; await letIn(tabA, d, pat).catch(() => {});
+    const tabB = await load(boss_); server.down = null; T.workspace_members = T.workspace_members.filter((m) => m.user_id !== PAT); await tabB.sync(d);
+    server.down = "e2e_grant"; await letIn(tabB, d, mo).catch(() => {}); server.down = null; await tabA.sync(d); wire.length = 0; const third = await load(boss_); await third.sync(d);
+    check("the list that another tab made meanwhile isn't given up with the refused one", sent().length === 1 && third.roster(d).some((m) => m.id === mo.contact.id), `${sent().length} ${third.roster(d).length}`);
+    // Another tab took someone out: this one doesn't bring them back.
+    const slow = await load(boss_); await third.remove(d, [e2e.refOf(lia.contact)]); wire.length = 0;
+    const said = await slow.remove(d, [e2e.refOf(mo.contact)]).then(() => "", (e) => e.code);
+    check("another tab changed the list first: nothing is made from the old one", said === "list_changed" && !sent().length && !slow.roster(d).some((m) => m.id === lia.contact.id), `${said} ${sent().length} ${slow.roster(d).length}`);
+    // The digits that were seen belong to other keys.
+    const wrong = await slow.add(d, lia.contact, false, e2e.safetyNumber(await e2e.fingerprint(three.contact))).then(() => "", (e) => e.code);
+    check("the number on the page is another one than that of the keys: nothing is sent", wrong === "fingerprint_mismatch" && !sent().length, `${wrong} ${sent().length}`);
     Object.assign(T, known);
   }
 

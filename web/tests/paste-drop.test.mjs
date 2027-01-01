@@ -74,7 +74,7 @@ async function leave() {
       location.reload = () => { T.reload = () => T.open(Object.entries(w.localStorage), Object.entries(w.sessionStorage), [...d.querySelectorAll("input:not([type=file]):not([type=checkbox]), textarea")].filter((n) => n.id).map((n) => [n.id, n.value])); };
       const from = (t) => {
         const q = { then: (ok, no) => Promise.resolve({ data: rows[t] ?? [], error: null }).then(ok, no) };
-        for (const m of ["select", "order", "limit", "gte", "lte", "gt", "in", "eq", "insert"]) q[m] = () => q;
+        for (const m of ["select", "order", "limit", "gte", "is", "lte", "gt", "in", "eq", "insert"]) q[m] = () => q;
         return q;
       };
       let tell;
@@ -232,7 +232,7 @@ const inserted = [], slots = [], uploaded = [];
 let upload = null, insertion = null; // set: what the next upload, or message, waits for
 function from(t) {
   const test = [], q = { then: (ok, no) => Promise.resolve({ data: structuredClone(T[t] ?? []).filter((r) => test.every((f) => f(r))), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "gt", "lte", "order", "limit"]) q[k] = () => q;
+  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit"]) q[k] = () => q;
   const rows = q.then;
   q.insert = (row) => {
     if (t === "messages") { inserted.push(row); if (insertion) { const held = insertion; q.then = (ok, no) => held.then(ok, no); } else q.then = rows; }

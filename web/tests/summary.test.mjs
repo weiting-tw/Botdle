@@ -46,6 +46,7 @@ function from(t) {
   } };
   const has = (k, f) => (r) => !(k in r) || f(r[k]);
   q.select = () => q;
+  q.is = (k, v) => { test.push((r) => (r[k] ?? null) === v); return q; };
   for (const [op, f] of [["eq", (x, v) => x === v], ["neq", (x, v) => x !== v], ["in", (x, v) => v.includes(x)], ["gte", (x, v) => x >= v], ["gt", (x, v) => x > v], ["lte", (x, v) => x <= v]]) q[op] = (k, v) => { test.push(has(k, (x) => f(x, v))); return q; };
   q.order = (k, { ascending = true } = {}) => { sort = [k, ascending]; return q; };
   q.limit = (n) => { max = n; return q; };

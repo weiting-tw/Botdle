@@ -37,13 +37,20 @@ export let lang = choice || deviceLang();
 function raw(key, params) {
   const s = LOCALES[lang].text[key] ?? LOCALES[FALLBACK].text[key] ?? key;
   // { one, other }: which form the number n takes in this language.
-  return typeof s === "string" ? s : s[new Intl.PluralRules(lang).select(params.n)] ?? s.other;
+  return fit(typeof s === "string" ? s : s[new Intl.PluralRules(lang).select(params.n)] ?? s.other, params);
 }
+// In Chinese a name stands between spaces, but "3 members who left" in its place doesn't. A value says so with
+// this character at that end of it, which has no width and is never shown.
+const TIGHT = "\u2060", bare = (v) => (typeof v === "string" ? v.replaceAll(TIGHT, "") : v);
+const fit = (s, params) => s.replace(/( ?)((?:\*\*)?\{(\w+)\}(?:\*\*)?)( ?)/g, (_, before, it, k, after) => {
+  const v = typeof params[k] === "string" ? params[k] : "";
+  return (v.startsWith(TIGHT) ? "" : before) + it + (v.endsWith(TIGHT) ? "" : after);
+});
 export function t(key, params = {}) {
-  return raw(key, params).replace(/\{(\w+)\}/g, (all, k) => params[k] ?? all);
+  return raw(key, params).replace(/\{(\w+)\}/g, (all, k) => bare(params[k]) ?? all);
 }
 export function parts(key, params = {}) {
-  const fill = (s) => s.split(/\{(\w+)\}/).map((p, i) => (i % 2 ? params[p] ?? "" : p)).filter((p) => p !== "");
+  const fill = (s) => s.split(/\{(\w+)\}/).map((p, i) => (i % 2 ? bare(params[p]) ?? "" : p)).filter((p) => p !== "");
   const wrap = (tag, s) => { const n = document.createElement(tag); n.append(...fill(s)); return n; };
   return raw(key, params).split(/(\*\*.+?\*\*|`[^`]+`)/).flatMap((s) =>
     s.startsWith("**") ? wrap("b", s.slice(2, -2)) : s.startsWith("`") ? wrap("code", s.slice(1, -1)) : fill(s));
@@ -67,12 +74,16 @@ export function say(node, words) {
 const listeners = [];
 export const onLang = (f) => listeners.push(f);
 
+// What is written in the page itself. A part that is put in later is worded by who puts it in.
+export function word(root) {
+  for (const n of root.querySelectorAll("[data-i18n]")) n.replaceChildren(...parts(n.getAttribute("data-i18n")));
+  for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"], ["data-i18n-placeholder", "placeholder"]]) {
+    for (const n of root.querySelectorAll(`[${data}]`)) n.setAttribute(attr, t(n.getAttribute(data)));
+  }
+}
 function draw() {
   document.documentElement.lang = lang;
-  for (const n of document.querySelectorAll("[data-i18n]")) n.replaceChildren(...parts(n.getAttribute("data-i18n")));
-  for (const [data, attr] of [["data-i18n-label", "aria-label"], ["data-i18n-title", "title"], ["data-i18n-placeholder", "placeholder"]]) {
-    for (const n of document.querySelectorAll(`[${data}]`)) n.setAttribute(attr, t(n.getAttribute(data)));
-  }
+  word(document);
   for (const [n, words] of said) {
     if (n.isConnected) n.replaceChildren(...[words()].flat()); else said.delete(n);
   }

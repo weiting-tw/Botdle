@@ -36,7 +36,7 @@ function from(t) {
     const rows = structuredClone(T[t]).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v));
     return Promise.resolve({ data: t === "messages" ? rows.reverse() : rows, error: null }).then(ok, no);
   } };
-  for (const m of ["select", "order", "limit", "gte", "in"]) q[m] = () => q;
+  for (const m of ["select", "order", "limit", "gte", "is", "in"]) q[m] = () => q;
   q.eq = (k, v) => { eq.push([k, v]); return q; };
   return q;
 }
@@ -78,7 +78,7 @@ const li = (id) => [...d.querySelectorAll("#messages li")].find((x) => x.dataset
 const who = (id) => li(id)?.querySelector(".msg-head .who")?.textContent, letter = (id) => li(id)?.querySelector(".avatar .person")?.textContent;
 const settle = async () => { globalThis.__tick(); sub.status("SUBSCRIBED"); await wait(400); };
 const submit = async (f) => { f.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait(400); };
-const sheet = $("bot-body"), form = () => sheet.querySelector("form"), pen = () => sheet.querySelector("button.rename");
+const sheet = $("bot-body"), form = () => sheet.querySelector("form.rename-form"), pen = () => sheet.querySelector("button.rename");
 const openBot = (handle) => { $("bot-sheet").open = false; [...d.querySelectorAll("#bots li.bot")].find((x) => x.textContent.includes(`@${handle}`)).click(); };
 
 broken = true;

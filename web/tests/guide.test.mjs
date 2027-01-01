@@ -56,7 +56,7 @@ async function load(user = ME, stale) {
     const q = { then: (ok, no) => { const rows = made ?? structuredClone(T[t] ?? []).filter((r) => eq.every(([k, v]) => !(k in r) || r[k] === v) && among.every(([k, v]) => v.includes(r[k])));
       const answer = () => ({ data: (["messages", "message_state_log"].includes(t) ? rows.reverse() : rows).slice(0, max), error: null });
       return (t === "messages" && (among.some(([k]) => k === "sender_agent_id") || eq.some(([k]) => k === "sender_user_id")) ? request("spoke", answer).catch((error) => ({ data: null, error })) : Promise.resolve(answer())).then(ok, no); } };
-    for (const m of ["select", "order", "gte", "gt", "lte"]) q[m] = () => q;
+    for (const m of ["select", "order", "gte", "is", "gt", "lte"]) q[m] = () => q;
     q.eq = (k, v) => { eq.push([k, v]); return q; };
     q.in = (k, v) => { among.push([k, v]); return q; };
     q.limit = (n) => { max = n; return q; };
@@ -159,7 +159,7 @@ await press("關閉"); check("and ✕ puts it away", !shown() && mark() === "off
 $("guide-open").click(); await wait(); await press("知道了"); check("so does 知道了", !shown());
 $("guide-open").click(); await wait(); await load(); check("closed or not, it isn't there when the page is loaded again", !shown());
 reset(); await load(); await press("先跳過");
-check("skipping says where to find it", !shown() && $("toast").textContent.includes("新手引導"), $("toast").textContent);
+check("skipping says where to find it", !shown() && $("toast").textContent.includes("教學與條款"), $("toast").textContent);
 check("and the empty channel looks as before", !page() && $("messages").querySelector(".empty").textContent.includes("你好"));
 check("the account has that, beside what else is in it", mark() === "off" && !pending());
 await load(); check("skipped stays skipped", !shown() && asked.length === 0, asked.join());
@@ -273,7 +273,7 @@ joinAs(); await load(); await press("先跳過"); T.agents = []; T.connectors = 
 check("member: made an admin after putting it away, the three steps are there all the same", memberMark() === "off" && shown() && $("guide").querySelectorAll("ol li").length === 3, text());
 
 joinAs(); await load(); await press("先跳過");
-check("member: skipping says where to find it, and the account has it", !shown() && $("toast").textContent.includes("新手引導") && memberMark() === "off" && !mark());
+check("member: skipping says where to find it, and the account has it", !shown() && $("toast").textContent.includes("教學與條款") && memberMark() === "off" && !mark());
 await device(); check("member: skipped stays skipped on another device", !shown() && memberMark() === "off" && asked.length === 0, asked.join());
 joinAs(); await load(); check("member: only looked at, it is there the next time", memberMark() === "on"); await device(); check("member: ... on another device too", shown());
 joinAs(); T.messages.push(msg(ME, "Hi all", { channel_id: "ch2", workspace_id: WS })); await load();
@@ -355,9 +355,9 @@ reset(); orca(); await load(); authCb("SIGNED_OUT", null); hold("hub"); next();
 T.messages.push(msg("a2", "Hi")); await again();
 check("nor is the end of the first one's steps theirs", !asked.includes("updateUser") && !$("toast").textContent.includes("完成"), asked.join());
 
-for (const [lang, more] of [["zh-Hant", ["設定", "說明", "新手引導"]], ["en", ["Settings", "Help", "Getting started"]]]) {
+for (const [lang, more] of [["zh-Hant", ["設定", "教學與條款"]], ["en", ["Settings", "Guide and terms"]]]) {
   const { text } = (await import(`../locales/${lang}.js`)).default;
-  check(`${lang}: skipping says where to find it again, by the names that are there`, more.every((x) => text["guide.skipped"].includes(x)) && more[1] === text["set.help"] && more[2] === text["guide.open"], text["guide.skipped"]);
+  check(`${lang}: skipping says where to find it again, by the names that are there`, more.every((x) => text["guide.skipped"].includes(x)) && more[1] === text["set.help"], text["guide.skipped"]);
 }
 console.log(`${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

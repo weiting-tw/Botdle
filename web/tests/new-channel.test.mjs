@@ -30,7 +30,7 @@ function from(t) {
   const test = [];
   let made = null;
   const q = { then: (ok, no) => Promise.resolve({ data: structuredClone(made ?? (T[t] ?? []).filter((r) => test.every((f) => f(r)))), error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "gt", "lte", "order", "limit", "neq"]) q[k] = () => q;
+  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit", "neq"]) q[k] = () => q;
   q.eq = (k, v) => { test.push((r) => !(k in r) || r[k] === v); return q; };
   q.in = (k, v) => { test.push((r) => !(k in r) || v.includes(r[k])); return q; };
   q.insert = (rows) => { made = [rows].flat().map((r, i) => ({ id: `${t}-${T[t].length + i}`, hop_limit: 10, ...r })); T[t].push(...made); return q; };
@@ -70,7 +70,7 @@ app.setLang("en"); await wait();
 check("also in English", named("new-open", "New channel") && named("add-open", "Add a bot"), `${$("new-open").outerHTML} ${$("add-open").outerHTML}`);
 app.setLang("zh-Hant"); await wait();
 $("new-open").click();
-check("the sheet has the same title, and its button still creates", $("new-title").textContent === "新增頻道" && $("new-channel-submit").textContent === "建立頻道");
+check("the sheet and its button say what the button that opened it says", $("new-title").textContent === "新增頻道" && $("new-channel-submit").textContent === "新增頻道");
 $("new-sheet").close?.(); $("new-sheet").open = false;
 
 // --- switching channels has none of it
