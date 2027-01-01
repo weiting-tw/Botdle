@@ -2004,6 +2004,42 @@ for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`main
   say("pressed in a thread, at its very bottom: in sight, with the keyboard at it", await whole(answer.locator(".point")) && await focused(answer.locator(".point")));
 });
 
+// A finger that presses twice: the button is gone by the second time, and that one may not open the thread. Nothing tells
+// a page that both belong together, so each of them stands for a phone that is slow to draw, or a finger that is slow.
+await part("main point, pressed twice", PHONE, async (b) => {
+  const { page, $, p } = b, list = $("#messages"), cases = [];
+  busy(p);
+  const [first] = p.tables.messages, who = { folded: {}, whole: { sender_kind: "human", sender_agent_id: null, sender_user_id: "u2", hop: 0 }, own: { sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0 } };
+  p.tables.messages.splice(0);
+  // at: how far down the button the finger is. edge: the button is at the lower edge, so that the list moves up with the press.
+  for (const kind of Object.keys(who)) for (const [pause, at, edge] of [[120, .1, false], [420, .5, false], [900, .1, false], ...(kind === "folded" ? [[1800, .5, false]] : []), [120, .5, true], [900, .9, true]]) cases.push({ id: `two${cases.length}`, kind, pause, at, edge });
+  cases.forEach(({ id, kind }, i) => p.tables.messages.push({ ...first, id, body: LONGER, created_at: iso(200 - i), ...who[kind] }));
+  p.tables.messages.push({ ...first, id: "end", body: LONGER, created_at: iso(5) });
+  let give; const late = new Promise((ok) => { give = ok; });
+  await b.context.route("**/messages/two*/summary", async (route) => { await late; await route.fallback(); });
+  for (const { id } of cases) p.hub[`/owner/messages/${id}/summary`] = () => ({ summary: SHORT });
+  p.rpc.channel_threads = () => [200, []]; p.rpc.thread_seen = () => [200, null];
+  await enter(b); await $('[data-id="end"] .point-btn').waitFor();
+  const wrong = [], hidden = [];
+  for (const { id, kind, pause, at, edge } of cases) {
+    const btn = $(`#messages [data-id="${id}"] .point-btn`), what = `${kind}, ${pause} ms, at ${at}${edge ? ", at the lower edge" : ""}`;
+    await btn.evaluate((n, edge) => { const ol = n.closest("#messages"), r = n.getBoundingClientRect(), o = ol.getBoundingClientRect(); ol.scrollTop += edge ? r.bottom - o.bottom + edge : r.top - (o.top + o.bottom) / 2; }, edge && (kind === "folded" ? 60 : 2)); // after the one that shows all it has to be clear of the way down to the latest
+    await page.waitForTimeout(350); // and the press before is over
+    const r = await btn.evaluate((n) => { const { left, top, width, height } = n.getBoundingClientRect(); return { left, top, width, height }; }), x = r.left + r.width / 2, y = r.top + r.height * at;
+    await page.touchscreen.tap(x, y); await $(`#messages [data-id="${id}"] .point.busy`).waitFor();
+    if (edge && !await $(`#messages [data-id="${id}"] .point`).evaluate((n) => { const r = n.getBoundingClientRect(), o = n.closest("#messages").getBoundingClientRect(); return r.top >= o.top && r.bottom <= o.bottom; })) hidden.push(what);
+    await page.waitForTimeout(pause); await page.touchscreen.tap(x, y); await page.waitForTimeout(150);
+    if (await $("#thread").isVisible()) { wrong.push(what); await $("#thread-close").click(); await $("#thread").waitFor({ state: "hidden" }); }
+  }
+  check("main point, pressed twice: no thread opens", !wrong.length, `\n  ${wrong.join("\n  ")}`);
+  check("main point, pressed at the lower edge, further up than the end: the line that says it is working is in sight", !hidden.length, `\n  ${hidden.join("\n  ")}`);
+  give(); await page.waitForTimeout(1100);
+  // The words themselves still open it, also right under a main point that was asked for.
+  await $(`#messages [data-id="${cases[0].id}"] .text`).evaluate((n) => n.scrollIntoView({ block: "center" })); await page.waitForTimeout(350);
+  await $(`#messages [data-id="${cases[0].id}"] .text`).tap({ position: { x: 60, y: 40 } }); await $("#thread").waitFor();
+  check("main point, pressed twice: a press on the words still opens the thread", await $("#thread").isVisible());
+});
+
 // ---- the list of bots to mention: only once an @ is typed ----
 for (const [size, options] of [["wide", {}], ["phone", PHONE]]) await part(`mentions, ${size}`, options, async (b) => {
   const { page, $, p } = b, phone = size === "phone", list = $("#mention-list"), rect = (s) => $(s).evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, wide: r.width, high: r.height }; });

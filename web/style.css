@@ -665,7 +665,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) {
   body:not(.touching) .msg.opens { --bubble-on: color-mix(in srgb, var(--text) 5%, var(--bubble)); }
   body:not(.touching) .msg.opens.me { --bubble-on: color-mix(in srgb, var(--text) 5%, var(--accent-soft)); }
-  body:not(.touching) .msg.opens > .text { cursor: pointer; } .msg.opens .at-person { cursor: auto; }
+  body:not(.touching) .msg.opens > .text { cursor: pointer; } .msg.opens :is(.at-person, .text-acts) { cursor: auto; }
   body:not(.touching) .msg.opens > .text:hover { background: var(--bubble-on); }
   body:not(.touching) .msg.opens:has(> .text:hover) > .avatar > *::after { border-right-color: var(--bubble-on); }
   body:not(.touching) .msg.opens > .text:hover :is(a, .at-bot, .at-person, .fold-btn, .point-btn):not(.at-me) { color: color-mix(in srgb, var(--text) 20%, var(--accent-text)); }

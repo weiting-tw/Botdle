@@ -6682,18 +6682,23 @@ const moreOnMessage = (m, pane = S) => (!work.off || mayThread(pane)) && !isArch
 const TWICE = 400, HELD = 500; // ms. TWICE: a finger says nothing of a second press, so that is one soon after, near the first
 const OPENED = ["emoji-pick", "msg-menu", "channel-menu", "ws-menu", "account-menu"];
 let pressed = null; // the press that is down
-const opensAt = (n) => n?.closest?.("a, button, [role=button], summary, input, textarea, select, audio, video, .at-bot, .at-person") ? null : n?.closest?.(".msg.opens > .text")?.parentNode;
+// The button for the main point goes away as it is pressed, and what stands there then is no aim of a second press.
+const GONE = 1500; // ms
+let wentAt = null; // that press
+const onGone = (e) => !!wentAt && e.timeStamp - wentAt.at < GONE && Math.hypot(e.clientX - wentAt.x, e.clientY - wentAt.y) <= 30;
+const opensAt = (n) => n?.closest?.("a, button, [role=button], summary, input, textarea, select, audio, video, .at-bot, .at-person, .text-acts") ? null : n?.closest?.(".msg.opens > .text")?.parentNode;
 const picksAny = () => { const s = getSelection(); return !!s && !s.isCollapsed; };
 function pressDown(e) {
   const shuts = OPENED.some((id) => !$(id).hidden) || [...panes].some((p) => !p.$("mention-list").hidden) || picksAny()
     || (touch && document.activeElement?.matches("input, textarea")); // the keyboard of a phone
-  pressed = !shuts && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: e.timeStamp, finger: e.pointerType !== "mouse" };
+  pressed = !shuts && !onGone(e) && e.isPrimary !== false && { id: opensAt(e.target)?.dataset.id, x: e.clientX, y: e.clientY, at: e.timeStamp, finger: e.pointerType !== "mouse" };
 }
 const pressUp = (e) => { if (pressed) pressed.up = e.timeStamp; }; // the click may come much later, on a phone that is busy
 const pressOff = () => { pressed = null; };
 function pressMessage(e) {
   const was = pressed, id = opensAt(e.target)?.dataset.id;
   pressed = null;
+  if (e.target.closest(".point-btn")) wentAt = { x: e.clientX, y: e.clientY, at: e.timeStamp };
   if (!was || !id || was.id !== id || e.detail > 1 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey
     || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 10 || (was.finger && (was.up ?? e.timeStamp) - was.at >= HELD) || picksAny() || threadPane()?.thread === id) return;
   openedBy = { id, finger: was.finger, at: was.up ?? e.timeStamp, x: e.clientX, y: e.clientY, ...wordAt(e, opensAt(e.target).querySelector(":scope > .text")) };
