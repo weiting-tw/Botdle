@@ -2,21 +2,9 @@
 // in it, and that it stays the same words. web/app.js with a mocked Supabase
 // client. How it looks is not checked here: jsdom has no layout.
 //   cd web/tests && npm install jsdom@25 && node itinerary.test.mjs
-import { JSDOM } from "jsdom";
-import fs from "fs";
-import { fileURLToPath } from "url";
-import os from "os";
-import path from "path";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..") + "/";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botdle-itinerary-"));
-const html = fs.readFileSync(dir + "index.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
-const w = new JSDOM(html, { url: "http://localhost:3000/", pretendToBeVisual: true }).window;
-for (const k of ["document", "location", "history", "sessionStorage", "localStorage", "Node", "HTMLElement", "Event"]) globalThis[k] = w[k];
-globalThis.window = w;
+import { checks, hub, loadPage, openWindow, supabase, wait } from "./page.mjs";
+const w = openWindow(), { check, done } = checks();
 globalThis.getSelection = () => w.getSelection();
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "Win32", languages: ["zh-TW"], language: "zh-TW" } });
-w.HTMLElement.prototype.scrollIntoView = function () {};
-const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 const WS = "ws1", U = "u1";
 
 const md = (...rows) => [rows[0], rows[0].map(() => "---"), ...rows.slice(1)].map((r) => `| ${r.join(" | ")} |`).join("\n");
@@ -83,33 +71,16 @@ const mine = say(TRIP, ME), quoting = say("好", { ...ME, reply_to_id: first });
 
 const T = {
   channels: [{ id: "ch1", name: "general", workspace_id: WS, hop_limit: 10 }], agents: [{ id: "a1", handle: "scout", display_name: "Scout", workspace_id: WS }],
-  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1" }], messages, workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
+  channel_members: [{ id: "m1", kind: "agent", agent_id: "a1", channel_id: "ch1", user_id: null, permission: "task" }], messages, workspace_members: [{ workspace_id: WS, user_id: U, role: "owner" }],
+  workspaces: [], connectors: [], message_state_log: [], delivery_events: [], task_assignments: [], message_reactions: [],
 };
-function from(t) {
-  const rows = structuredClone(T[t] ?? []);
-  if (t === "messages") rows.reverse();
-  const q = { then: (ok, no) => Promise.resolve({ data: rows, error: null }).then(ok, no) };
-  for (const k of ["select", "gte", "is", "gt", "lte", "order", "limit", "eq", "in"]) q[k] = () => q;
-  return q;
-}
-let authCb;
-globalThis.__mock = { createClient: () => ({ from, auth: { onAuthStateChange: (cb) => { authCb = cb; }, signOut: async () => {} },
-  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; }, removeChannel: () => {} }) };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ workspace: { id: WS, name: "W", owner_id: U } }) });
-const src = fs.readFileSync(dir + "app.js", "utf8")
-  .replace(/^import \{ createClient \}.*$/m, "const { createClient } = globalThis.__mock;")
-  .replace(/^import \{ SUPABASE_URL.*$/m, 'const SUPABASE_URL = "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY = "pk", HUB_API = "https://x.supabase.co/functions/v1/api";')
-  .replace("setInterval(", "(() => {})(") + "\nexport { S, renderAll, tableAt, tableView, setLang };";
-fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "locales"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
-localStorage.setItem("botdle.lang", "zh-Hant");
-fs.writeFileSync(path.join(tmp, "app.mjs"), src);
-const app = await import(path.join(tmp, "app.mjs"));
-authCb("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
+// All the messages, which are more than the page asks for at once.
+const db = supabase(T, { read: ({ table }) => table === "messages" ? { data: structuredClone(messages).reverse() } : null });
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U });
+const app = await loadPage(db, { exports: ["S", "renderAll", "tableAt", "tableView", "setLang"] });
+db.auth.tell("SIGNED_IN", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
 await wait(600);
 
-const results = [];
-const check = (n, ok, info) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${ok ? "" : `  ${info ?? ""}`}`); };
 const text = (id) => w.document.querySelector(`#messages [data-id="${id}"] .text`);
 const card = (id) => text(id).querySelector(".table.itinerary");
 const cells = (id) => [...text(id).querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
@@ -239,6 +210,4 @@ for (const k in slow) {
   check(`doesn't hold the page up: ${k}`, took < 3 * unit, `${Math.round(took)} ms of CPU time, ${Math.round(unit)} for the known piece`);
 }
 
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-fs.rmSync(tmp, { recursive: true, force: true });
-process.exit(results.every(Boolean) ? 0 : 1);
+done();
