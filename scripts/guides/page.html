@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#191a2e">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>{{title}}</title>
+{{head}}
+<link rel="icon" href="{{up}}favicon.ico" sizes="32x32">
+<link rel="icon" href="{{up}}icons/tab.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{up}}icons/apple-touch-icon.png">
+<script src="{{up}}theme.js"></script>
+<link rel="stylesheet" href="{{up}}style.css">
+<link rel="stylesheet" href="{{up}}about/about.css">
+<link rel="stylesheet" href="{{up}}guides.css">
+</head>
+<body class="ab po gu">
+<header class="ab-top">
+  <div class="ab-in">
+    <a class="ab-brand" href="{{front}}"><img src="{{up}}icons/icon.svg" alt="" width="34" height="34">Botdle</a>
+    {{other}}
+    <a class="ab-signin" href="{{signin}}">{{about.signin}}</a>
+  </div>
+</header>
+<main class="ab-in">
+{{article}}
+</main>
+<footer class="ab-end">
+  {{more}}
+</footer>
+</body>
+</html>

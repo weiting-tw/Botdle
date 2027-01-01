@@ -3,7 +3,7 @@
 // A page comes from its template in web/, which has no words, and from web/locales/, which has all of them: nothing is
 // written twice. What i18n.js and the page's own script put in place is put there here too, so that it is also read
 // without scripts. publish-web.mjs uses it while "search" is true for www.
-// Whatever can't be filled in stops publishing.
+// Whatever can't be filled in stops publishing. The guides, pages of their own, are made in guides.mjs.
 //   /           English, and then the language of the reader, as ever (i18n.js)
 //   /zh-Hant/   always Chinese
 import fs from "fs";
@@ -11,18 +11,19 @@ import path from "path";
 
 // To add a page: its file in the copy of web/ as prepare() in sites.mjs leaves it, and the keys of its words.
 const PAGES = [{ file: "index.html", title: "about.meta", description: "about.hero.lead" }];
-const MAIN = "en"; // at the address itself: what i18n.js shows to a device in any other language. The others get a folder.
-const OG = { "zh-Hant": "zh_TW", en: "en_US" }; // every language, in the order of the picker in i18n.js, as link previews name it
+export const MAIN = "en"; // at the address itself: what i18n.js shows to a device in any other language. The others get a folder.
+export const OG = { "zh-Hant": "zh_TW", en: "en_US" }; // every language, in the order of the picker in i18n.js, as link previews name it
 
 // What can be online from here: publishing takes away what a build doesn't have any more.
-export const FOLDERS = Object.keys(OG).filter((lang) => lang !== MAIN);
+export const FOLDERS = [...Object.keys(OG).filter((lang) => lang !== MAIN), "guides"]; // the second: guides.mjs
 export const FILES = ["robots.txt", "sitemap.xml"];
 
-const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+export const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const GUIDES = "<!-- guides -->"; // where the page gets the links to the guides
 const MARKS = /\*\*(.+?)\*\*|`([^`]+)`/g; // as parts() in i18n.js
-const inLang = (file, lang) => (lang === MAIN ? file : `${lang}/${file}`);
+export const inLang = (file, lang) => (lang === MAIN ? file : `${lang}/${file}`);
 const folderOf = (file) => file.replace(/index\.html$/, "");
-const urls = (www, file) => Object.fromEntries(Object.keys(OG).map((lang) => [lang, www + folderOf(inLang(file, lang))]));
+export const urls = (www, file) => Object.fromEntries(Object.keys(OG).map((lang) => [lang, www + folderOf(inLang(file, lang))]));
 const alternates = (at) => [...Object.entries(at), ["x-default", at[MAIN]]];
 
 // Changes what must be there exactly once.
@@ -37,10 +38,10 @@ function find(text, what) {
   return got[0];
 }
 
-// t: as in i18n.js, but a text or value that is not there is an error. html: what parts() makes. plain: without the marks.
-function wording(lang, { text }) {
+// t: as in i18n.js, but a text or value that is not there, or an empty text, is an error. html: what parts() makes. plain: without the marks.
+export function wording(lang, { text }) {
   const t = (key, params = {}) => {
-    if (!Object.hasOwn(text, key) || typeof text[key] !== "string") throw new Error(`there is no text "${key}" for it in locales/${lang}.js`);
+    if (!Object.hasOwn(text, key) || typeof text[key] !== "string" || !text[key].trim()) throw new Error(`there is no text "${key}" for it in locales/${lang}.js`);
     return text[key].replace(/\{(\w+)\}/g, (all, k) => { if (!Object.hasOwn(params, k)) throw new Error(`the text "${key}" has no value for ${all}`); return params[k]; });
   };
   return { t, html: (key) => escape(t(key)).replace(MARKS, (all, b, code) => (b === undefined ? `<code>${code}</code>` : `<b>${b}</b>`)), plain: (key) => t(key).replace(MARKS, "$1$2") };
@@ -75,8 +76,21 @@ function facts(page, { title, description }, lang, at, www, { plain }) {
   const asked = [...page.matchAll(/<summary data-i18n="([\w.]+)"><\/summary><p data-i18n="([\w.]+)"><\/p>/g)];
   const about = { "@type": asked.length ? "FAQPage" : "WebPage", "@id": `${at[lang]}#webpage`, url: at[lang], name: plain(title), description: plain(description), inLanguage: lang, isPartOf: { "@id": site["@id"] },
     ...(asked.length && { mainEntity: asked.map(([, q, a]) => ({ "@type": "Question", name: plain(q), acceptedAnswer: { "@type": "Answer", text: plain(a) } })) }) };
-  // No "<": nothing in it can end the script.
-  return `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": [site, about] }).replaceAll("<", "\\u003c")}</script>`;
+  return forPrograms({ "@graph": [site, about] });
+}
+// No "<": nothing in it can end the script.
+export const forPrograms = (what) => `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", ...what }).replaceAll("<", "\\u003c")}</script>`;
+
+// The lines in the head of a page in `lang`, one of those that are the same in every language, `at`.
+export function previews({ title, description, type, image }, lang, at) {
+  const meta = (kind, name, content) => `<meta ${kind}="${name}" content="${escape(content)}">`;
+  return [
+    meta("name", "description", description), `<link rel="canonical" href="${at[lang]}">`,
+    ...alternates(at).map(([code, url]) => `<link rel="alternate" hreflang="${code}" href="${url}">`),
+    meta("property", "og:title", title), meta("property", "og:description", description), meta("property", "og:type", type), meta("property", "og:url", at[lang]), meta("property", "og:site_name", "Botdle"),
+    meta("property", "og:locale", OG[lang]), ...Object.keys(OG).filter((l) => l !== lang).map((l) => meta("property", "og:locale:alternate", OG[l])),
+    meta("property", "og:image", image), meta("name", "twitter:card", "summary_large_image"),
+  ];
 }
 
 // What link previews and search engines read, in place of the lines in both languages that the template has for the old address.
@@ -84,18 +98,13 @@ const PREVIEW = /^<!-- Read by link previews[^]*?-->\n((?:<meta [^\n]*>\n)+)/gm;
 function head(page, it, lang, at, www, words) {
   const [all, old] = find(page, PREVIEW), names = [...old.matchAll(/^<meta (?:name|property)="([^"]+)"/gm)].map((m) => m[1]).join();
   if (names !== "description,og:title,og:description,og:type,og:url,og:image,twitter:card") throw new Error(`the preview has other lines than known here: ${names}`);
-  const [, image] = find(old, /^<meta property="og:image" content="([^"]+)">$/gm), meta = (kind, name, content) => `<meta ${kind}="${name}" content="${escape(content)}">`;
-  const title = words.plain(it.title), description = words.plain(it.description);
+  const [, image] = find(old, /^<meta property="og:image" content="([^"]+)">$/gm);
   return once(page, all, () => `${[
-    meta("name", "description", description), `<link rel="canonical" href="${at[lang]}">`,
-    ...alternates(at).map(([code, url]) => `<link rel="alternate" hreflang="${code}" href="${url}">`),
-    meta("property", "og:title", title), meta("property", "og:description", description), meta("property", "og:type", "website"), meta("property", "og:url", at[lang]), meta("property", "og:site_name", "Botdle"),
-    meta("property", "og:locale", OG[lang]), ...Object.keys(OG).filter((l) => l !== lang).map((l) => meta("property", "og:locale:alternate", OG[l])),
-    meta("property", "og:image", image), meta("name", "twitter:card", "summary_large_image"), facts(page, it, lang, at, www, words),
+    ...previews({ title: words.plain(it.title), description: words.plain(it.description), type: "website", image }, lang, at), facts(page, it, lang, at, www, words),
   ].join("\n")}\n`);
 }
 
-function make(template, it, lang, locales, { www, app }) {
+function make(template, it, lang, locales, { www, app }, guides) {
   const at = urls(www, it.file), mine = inLang(it.file, lang), words = wording(lang, locales[lang]);
   let page = head(template, it, lang, at, www, words);
   if (lang === MAIN) {
@@ -110,20 +119,28 @@ function make(template, it, lang, locales, { www, app }) {
     page = page.replaceAll(` data-signin href="${app}"`, ` href="${app}?lang=${lang}"`);
     if (page.includes("data-signin href=")) throw new Error("a link to sign in leads somewhere else than to the app");
   }
-  return fill(page, lang, locales);
+  page = fill(page, lang, locales);
+  return guides ? once(page, GUIDES, () => guides.links(lang, locales)) : page;
 }
 
-// The pages in every language, in `web`, the copy of web/ for www that sites.mjs has prepared.
-export async function addPages(web, sites) {
+// The texts of every language in web/locales/.
+export async function readLocales(web) {
   const locales = {}, there = fs.readdirSync(path.join(web, "locales")).map((f) => f.replace(/\.js$/, ""));
   if (there.sort().join() !== Object.keys(OG).sort().join()) throw new Error(`scripts/pages.mjs knows ${Object.keys(OG).join(", ")}, and web/locales/ has ${there.join(", ")}`);
   // Node takes a .js file for CommonJS where no package.json says otherwise; as an address of its own it is a module.
   for (const lang of Object.keys(OG)) locales[lang] = (await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(fs.readFileSync(path.join(web, `locales/${lang}.js`), "utf8"))}`)).default;
+  return locales;
+}
+
+// The pages in every language, in `web`, the copy of web/ for www that sites.mjs has prepared. guides: of readGuides()
+// in guides.mjs, if there are any, for the links to them.
+export async function addPages(web, sites, guides) {
+  const locales = await readLocales(web);
   for (const it of PAGES) {
     const template = fs.readFileSync(path.join(web, it.file), "utf8");
     for (const lang of Object.keys(OG)) {
       let page;
-      try { page = make(template, it, lang, locales, { www: sites.www.url, app: sites.app.url }); } catch (e) { throw new Error(`${it.file} in ${lang}: ${e.message}`); }
+      try { page = make(template, it, lang, locales, { www: sites.www.url, app: sites.app.url }, guides); } catch (e) { throw new Error(`${it.file} in ${lang}: ${e.message}`); }
       fs.mkdirSync(path.join(web, path.dirname(inLang(it.file, lang))), { recursive: true });
       fs.writeFileSync(path.join(web, inLang(it.file, lang)), page);
     }
@@ -131,10 +148,10 @@ export async function addPages(web, sites) {
 }
 
 // robots.txt and sitemap.xml in `out`, the finished build. added: the pages with both languages at one address, as in sites.mjs.
-export function addFiles(out, sites, added = []) {
+export function addFiles(out, sites, added = [], guides) {
   const www = sites.www.url, entry = (url, more = "") => `<url><loc>${escape(url)}</loc>${more}</url>`;
   const all = [
-    ...PAGES.flatMap(({ file }) => { const at = urls(www, file), links = alternates(at).map(([code, url]) => `<xhtml:link rel="alternate" hreflang="${code}" href="${escape(url)}"/>`).join(""); return Object.values(at).map((url) => entry(url, links)); }),
+    ...[...PAGES.map((it) => it.file), ...(guides?.files ?? [])].flatMap((file) => { const at = urls(www, file), links = alternates(at).map(([code, url]) => `<xhtml:link rel="alternate" hreflang="${code}" href="${escape(url)}"/>`).join(""); return Object.values(at).map((url) => entry(url, links)); }),
     ...added.map((name) => entry(`${www}${name}/`)),
   ];
   fs.writeFileSync(path.join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${all.join("\n")}\n</urlset>\n`);

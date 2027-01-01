@@ -3,6 +3,7 @@
 // to be filled in (or a check there is not done) it adds nothing at all, and web/ goes out as it is.
 //   node scripts/policies.mjs           what is still to be filled in; exits with 0 when the pages can go online
 //   node scripts/policies.mjs sample    values.json with made-up values for what is missing
+// guides.mjs reads the texts of docs/guides/ with the same Markdown.
 // To look at the pages before that:
 //   node scripts/policies.mjs sample > /tmp/v.json && PUBLISH_POLICY_VALUES=/tmp/v.json node scripts/publish-web.mjs build /tmp/site 1 && python3 -m http.server -d /tmp/site
 // The documents use little Markdown: headings, paragraphs, lists (one inside another), tables, **bold**, `code`, links
@@ -88,7 +89,7 @@ const CJK = /[\u2e80-\u9fff\uff00-\uffef]/;
 // Lines of one paragraph. Between two Chinese ones there is no space.
 const join = (a, b) => a + (CJK.test(a.at(-1)) && CJK.test(b[0]) ? "" : " ") + b;
 // -> { title, blocks }
-function read(text) {
+export function read(text) {
   const lines = clean(text).split("\n"), title = /^# (\S.*)$/.exec(lines[0])?.[1], blocks = [];
   if (!title) throw new Error("the first line must be the title, # …");
   const item = (line) => {
@@ -153,7 +154,7 @@ function plain(line) {
   return line;
 }
 // The words of a block as HTML. to: { value(key), link(href) -> { href, keep }, linked }
-function words(text, to) {
+export function words(text, to) {
   const left = (s) => {
     if (/[*`\\[\]]|~~|<(?=[a-z/!?])|\{\{|\}\}|https?:\/\/|&#?\w+;|(?<![\p{L}\p{N}])_(?=\S)|(?<=\S)_(?![\p{L}\p{N}])/iu.test(s)) no("this Markdown is not known here", s);
     return escape(s);
@@ -175,7 +176,7 @@ function words(text, to) {
   }
   return out + left(text.slice(at));
 }
-function html(blocks, to) {
+export function html(blocks, to) {
   const say = (s) => words(s, to);
   const list = ({ ordered, items }) => { const tag = ordered ? "ol" : "ul"; return `<${tag}>\n${items.map((x) => `<li>${say(x.text)}${x.inner ? `\n${list(x.inner)}\n` : ""}</li>`).join("\n")}\n</${tag}>`; };
   // Three columns or more don't fit on a phone: there each row stands on its own (page.css), with the name of the column
@@ -188,10 +189,10 @@ function html(blocks, to) {
   return blocks.map((b) => b.type === "heading" ? `<h${b.level} id="${b.at}">${say(b.text)}</h${b.level}>` : b.type === "table" ? table(b) : b.type === "list" ? list(b) : `<p>${say(b.text)}</p>`).join("\n");
 }
 const slug = (s) => s.toLowerCase().replace(/^\d+\.\s*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const onGitHub = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
-const headings = (doc) => doc.blocks.filter((b) => b.type === "heading");
+export const onGitHub = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
+export const headings = (doc) => doc.blocks.filter((b) => b.type === "heading");
 // Both languages are on one page, so each heading has two ids: name, and name-en for the English one.
-function nameHeadings(zh, en) {
+export function nameHeadings(zh, en) {
   const [a, b] = [headings(zh), headings(en)], taken = new Set();
   const off = a.findIndex((h, i) => h.level !== b[i]?.level || h.id !== b[i]?.id);
   if (off >= 0 || a.length !== b.length) throw new Error(`the two languages must have the same headings with the same ids; they part at "${(a[off] ?? b[a.length]).text}"`);
@@ -210,7 +211,7 @@ const linksTo = (docs, up, { more = "", here } = {}) => `<nav class="policies" d
   `<a${more}${name === here ? ' aria-current="page"' : ""} href="${up}${name}/" data-i18n="${key}">${escape(titleOf(docs[name]))}</a>`).join("")}</nav>`;
 const titleOf = (doc) => LANGS.map((l) => doc[l].title).join(" · ");
 // What must not be on a page: it was still a draft, or a value is missing.
-const LEFT = /\{\{|\}\}|待填|未定|\bTODO\b|【|律師確認|Lawyer to confirm|\bTBD\b|[（(]\s*(?:草稿|draft\b)|<!--\s*\/?draft/i;
+export const LEFT = /\{\{|\}\}|待填|未定|\bTODO\b|【|律師確認|Lawyer to confirm|\bTBD\b|[（(]\s*(?:草稿|draft\b)|<!--\s*\/?draft/i;
 
 // { "privacy/index.html": …, … } from the texts of docs/policies/ and scripts/policies/
 function render(docsDir, templates, values, licenses = false) {
