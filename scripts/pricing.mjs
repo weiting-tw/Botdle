@@ -27,9 +27,8 @@ export function readPricing(from) {
   return { ...JSON.parse(fs.readFileSync(file, "utf8")), mark: "<!-- pricing -->", links, files: [FILE] };
 }
 
-function render(lang, { free, pro, botMessagesPerHour, timedForOneLive, e2eBefore }, template, locales, { www, app }) {
+function render(lang, { free, pro, botMessagesPerHour, timedForOneLive }, template, locales, { www, app }) {
   const { t, html } = wording(lang, locales[lang]), at = urls(www, FILE), n = (x) => new Intl.NumberFormat(lang).format(x), price = (x) => t("pricing.price", { n: n(x) });
-  const date = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(e2eBefore));
   const card = (id, p) => {
     const has = (yes, words = "pricing.yes") => [t(yes ? words : "pricing.no"), yes ? "" : ' class="pr-no"'];
     const rows = [
@@ -46,8 +45,8 @@ ${rows.map(([key, value, mark = ""]) => `<div><dt>${escape(t(key))}</dt><dd${mar
 </dl>
 </section>`;
   };
-  const how = [["pricing.account", "pricing.account.text"], ["pricing.light", "pricing.light.text", { n: n(timedForOneLive) }], ["pricing.trial", "pricing.trial.text", { n: n(pro.trialDays) }], ["pricing.icon", "pricing.icon.text"], ["pricing.locked", "pricing.locked.text", { date }]].map(([what, says, values]) => `<div><h3>${escape(t(what))}</h3><p>${escape(t(says, values))}</p></div>`);
-  const asked = FAQ.map(([q, a]) => [t(q), t(a, { free: n(free.workspaces), pro: n(pro.workspaces), hour: n(botMessagesPerHour), date })]);
+  const how = [["pricing.account", "pricing.account.text"], ["pricing.light", "pricing.light.text", { n: n(timedForOneLive) }], ["pricing.trial", "pricing.trial.text", { n: n(pro.trialDays) }], ["pricing.icon", "pricing.icon.text"], ["pricing.locked", "pricing.locked.text"]].map(([what, says, values]) => `<div><h3>${escape(t(what))}</h3><p>${escape(t(says, values))}</p></div>`);
+  const asked = FAQ.map(([q, a]) => [t(q), t(a, { free: n(free.workspaces), pro: n(pro.workspaces), hour: n(botMessagesPerHour) })]);
   const title = `${t("pricing.title")} · Botdle`, description = t("pricing.description");
   return frame(template, FILE, lang, {
     title, front: "../", css: "pricing.css",

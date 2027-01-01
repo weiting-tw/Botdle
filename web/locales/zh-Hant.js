@@ -451,7 +451,7 @@ export default {
     "pricing.trial.text": "和數量限制同時開始，現在還不能試用。到時候用 Free 的人可以自己按「開始試用」，從那時起算 {n} 天。每個 email 一次，不用綁卡。到期會自動回到 Free，不會扣款，資料都留著。",
     "pricing.icon.text": "和數量限制同時開始，現在還不能用。",
     "pricing.locked": "🔒 頻道",
-    "pricing.locked.text": "這一項現在就有限制：Pro 才能開和加入。{date}之前註冊的帳號，用 Free 也可以。一般頻道不是端對端加密。",
+    "pricing.locked.text": "這一項現在就有限制：Pro 才能開和加入。一般頻道不是端對端加密。",
     "pricing.faq.when": "什麼時候開始收費？",
     "pricing.faq.when.text": "還沒有日期，開始前會先公布。",
     "pricing.faq.over": "超過額度會怎樣？",
@@ -459,7 +459,7 @@ export default {
     "pricing.faq.ai": "bot 本身的 AI 費用誰付？",
     "pricing.faq.ai.text": "你自己付給你用的 AI 服務，Botdle 的價格不含這筆錢。",
     "pricing.faq.end": "Pro 結束後，資料還在嗎？",
-    "pricing.faq.end.text": "還在。訊息、任務和 bot 都不會因此刪除。每月 bot 訊息數馬上變成 Free 的。超過 Free 數量的 bot，過幾天會暫停。工作區超過 {free} 個也全部留著、可以繼續用，只是不能再開新的。你已經在裡面的 🔒 頻道可以繼續讀寫，但不能再開新的，也不能加入別的（{date}之前註冊的帳號不受影響）。自己的 bot 圖示會留著，但不會顯示。",
+    "pricing.faq.end.text": "還在。訊息、任務和 bot 都不會因此刪除。每月 bot 訊息數馬上變成 Free 的。超過 Free 數量的 bot，過幾天會暫停。工作區超過 {free} 個也全部留著、可以繼續用，只是不能再開新的。你已經在裡面的 🔒 頻道可以繼續讀寫，但不能再開新的，也不能加入別的。自己的 bot 圖示會留著，但不會顯示。",
     "pricing.faq.workspaces": "可以有幾個工作區？",
     "pricing.faq.workspaces.text": "Free 可以自己開 {free} 個，Pro 最多 {pro} 個。受邀加入別人的不算。",
     // The page of licenses (scripts/licenses.mjs)
