@@ -182,10 +182,43 @@ function lockable(p) {
       }
       return [200, { epoch, grant: hash, duplicate: false }];
     },
+    // The next list: nobody in it may have left or have other keys by now, as in private.e2e_store_grant. In the lists here are only people.
+    e2e_grant: ({ p_channel_id: channel_id, p_upload: { h, s, wraps } }) => {
+      const { epoch, prev, issuer, roster } = JSON.parse(Buffer.from(h, "base64url")), hash = createHash("sha256").update(Buffer.from(h, "base64url")).digest("base64url"), cur = T.e2e_channels.find((c) => c.channel_id === channel_id);
+      if (epoch !== cur.epoch + 1 || prev !== cur.grant_hash) return [400, { code: "55000", message: "e2e_epoch: someone else changed the roster first" }];
+      const gone = roster.find((m) => outOfDate(p, m)); if (gone) return [400, { code: "55000", message: `e2e_member: ${gone.id} is not in the workspace with these keys` }];
+      Object.assign(cur, { epoch, grant_hash: hash });
+      T.e2e_grants.push({ channel_id, epoch, h, s, hash, issuer }); T.channel_members = T.channel_members.filter((m) => m.channel_id !== channel_id);
+      for (const m of roster) {
+        T.e2e_roster.push({ channel_id, epoch, ref: m.id, w: wraps[m.id] });
+        T.channel_members.push({ id: `g-${channel_id}-${m.id}`, kind: "human", user_id: m.id, agent_id: null, channel_id, workspace_id: WS, permission: m.manage ? "admin" : "write" });
+      }
+      return [200, { epoch, grant: hash, duplicate: false }];
+    },
+    e2e_outdated: ({ p_channel_id: id }) => [200, JSON.parse(Buffer.from(T.e2e_grants.findLast((g) => g.channel_id === id).h, "base64url")).roster.map((m) => ({ ref: m.id, reason: outOfDate(p, m) })).filter((x) => x.reason)],
+    e2e_add_history: ({ p_channel_id: channel_id, p_epoch: epoch, p_history: history }) => {
+      const here = JSON.parse(Buffer.from(T.e2e_grants.findLast((g) => g.channel_id === channel_id).h, "base64url")).roster;
+      if (history.issuer !== U || !here.some((m) => m.id === U && m.manage)) return [400, { code: "42501", message: "only who manages this channel gives out its older keys" }];
+      if (!here.some((m) => m.id === history.to) || !T.e2e_grants.some((g) => g.channel_id === channel_id && g.epoch === epoch && g.hash === history.grant)) return [400, { code: "22023", message: "e2e_malformed: history" }];
+      T.e2e_history.push({ channel_id, epoch, to: history.to, history }); return [200, null];
+    },
     e2e_joinable: () => [200, p.joinable ?? T.workspace_members.map((m) => m.user_id)], // who may be in one, by their plan
     e2e_save_state: ({ p_version: version, p_state: state }) => { T.e2e_states.push({ version, state }); return [200, null]; },
   });
 }
+const outOfDate = (p, m) => {
+  const now = p.tables.e2e_identities.find((i) => i.user_id === m.id && !i.retired_at);
+  return !p.tables.workspace_members.some((x) => x.user_id === m.id) ? "left" : now?.enc !== m.enc || now.sig !== m.sig ? "keys_changed" : null;
+};
+// Someone else in the workspace with keys of their own, or with other ones than before.
+async function hasKeys(p, id) {
+  const T = p.tables, { identity } = await e2e.createIdentity({ id, kind: "person" }), { enc, sig } = identity.contact;
+  for (const i of T.e2e_identities) if (i.user_id === id) i.retired_at = iso();
+  T.e2e_identities.push({ id: `i${T.e2e_identities.length + 1}`, user_id: id, enc, sig, created_at: iso(), retired_at: null });
+  return identity;
+}
+const leavesWorkspace = (p, id) => { for (const t of ["workspace_members", "channel_members"]) p.tables[t] = p.tables[t].filter((m) => m.user_id !== id); };
+const listOf = (p) => JSON.parse(Buffer.from(p.tables.e2e_grants.at(-1).h, "base64url")).roster;
 // A new or changed row in messages: the live connection says so, as Supabase does.
 function arrive(p, row) { p.tables.messages.push(row); tell(p, "INSERT", row.id); }
 function tell(p, type, id) {
@@ -4814,6 +4847,53 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   check(`${what}: refused after comparing: what they need and what to do then, not that keys changed`, call("POST", "/rest/v1/rpc/e2e_grant").length && (await said()).includes(t("err.e2e.guest")) && !/鑰匙|keys/.test(await said()) && await go.isEnabled(), await said());
   check(`${what}: and that fits too`, !(await wide("#e2e-sheet")).length, await wide("#e2e-sheet"));
   b.log.splice(0, b.log.length, ...b.log.filter((x) => !/status of 400/.test(x))); // that refusal
+});
+// Several who can't stay in the list as they are: one left, one has new keys, and a third is taken out.
+const letsIn = async (b, name) => { // compares the numbers and adds them
+  await whoCan(b); await b.$(".e2e-pick .member", { hasText: name }).locator("button").click(); const n = b.p.tables.e2e_grants.length;
+  await until(() => b.$("#e2e-body .primary").isEnabled()); await b.$("#e2e-body .primary").click(); await until(() => b.p.tables.e2e_grants.length > n);
+  await b.$("#e2e-body .e2e-code, #e2e-body code").first().waitFor(); await b.$("#e2e-sheet .sheet-close").click(); await b.$("#e2e-sheet").waitFor({ state: "hidden" });
+};
+const inSecret = async (b) => { // the page loaded anew, with their 🔒 channel open
+  await enter(b); await drawn(b); if (await b.$("body.side-drawer:not(.menu-open)").count()) await b.$("#menu").click();
+  await b.$("#channels button", { hasText: "secret-trip" }).first().click(); await until(async () => (await b.$("#channel-title").innerText()).includes("secret-trip"));
+};
+const tooWide = ({ page }, within) => page.evaluate((s) => [document.documentElement, ...document.querySelectorAll(`${s}, ${s} *`)].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline" && !n.closest(".face")).map((n) => n.id || n.className || n.tagName), within);
+const saying = (words) => (k, v = {}) => { const x = words.text[k], one = typeof x === "string" ? x : v.n === 1 ? x.one : x.other; return Object.entries(v).reduce((s, [a, c]) => s.replaceAll(`{${a}}`, c), one).replaceAll("**", ""); };
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 several out of date, ${size}`, options, async (b) => {
+  const { page, $, p } = b, what = `🔒 several out of date, ${size}`, t = saying(words), sweep = sweeper(b, size, ["light", "dark"]), [MEI, BO, KAI, LIN] = [1, 2, 3, 4].map((n) => `${String(n + 1).repeat(8)}-2222-4222-8222-222222222222`);
+  const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `${name}-${size.replaceAll(/[ ,]+/g, "-")}-${colorScheme}`); } };
+  lockable(p); p.tables.workspace_members.push(...[[MEI, "Mei"], [BO, "Bo"], [KAI, "Kai"], [LIN, "Lin"]].map(([user_id, display_name]) => ({ user_id, workspace_id: WS, role: "member", display_name })));
+  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
+  for (const id of [MEI, BO, KAI, LIN]) await hasKeys(p, id);
+  await $("#channel-gear").click(); await toRoom(b, "people"); for (const name of ["Mei", "Bo", "Kai", "Lin"]) await letsIn(b, name);
+  await $("#channel-sheet .sheet-close:visible").click(); await until(() => page.evaluate(() => !history.state?.room)); // its step back is done: one on its way stops a page that loads
+  leavesWorkspace(p, MEI); const anew = await hasKeys(p, BO);
+  await inSecret(b); await $("#channel-gear").click(); await toRoom(b, "people");
+  const kai = $("#channel-people details", { hasText: "Kai" }); await kai.locator("summary").click(); await kai.locator(".remove-bot").click(); await $("#ask").waitFor();
+  const asked = (await $("#ask").innerText()).replace(/\s+/g, " ");
+  check(`${what}: before anything is done it says who goes too, and who is compared next`, asked.includes(t("e2e.remove.ask", { who: ["Kai", t("e2e.who.left", { n: 1 })].join(t("list.comma")) })) && asked.includes(t("e2e.remove.next", { who: "Bo" })) && listOf(p).length === 5, asked);
+  check(`${what}: the question fits`, !(await tooWide(b, "#ask")).length, await tooWide(b, "#ask")); await sweep("🔒 who goes too", "#ask", ["#ask-yes"]); await pictures("several-ask");
+  await $("#ask-yes").click(); const go = $("#e2e-body .primary"); await until(() => go.isEnabled());
+  const page_ = await $("#e2e-body").innerText();
+  check(`${what}: then the numbers of who has new keys, and still nothing is changed`, page_.includes(t("e2e.compare.again", { who: "Bo" })) && page_.includes(t("e2e.skip")) && listOf(p).length === 5, page_);
+  check(`${what}: that fits`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 compared again", "#e2e-sheet", [".warn-box", ".primary"]); await pictures("several-compare");
+  leavesWorkspace(p, LIN); await go.click(); await $("#e2e-body [role=alert].warn-box").waitFor(); await until(() => go.isEnabled());
+  const anew_ = await $("#e2e-body").innerText();
+  check(`${what}: another one leaves meanwhile: nothing is sent, and the page is drawn anew`, listOf(p).length === 5 && anew_.includes(t("e2e.confirm.anew")) && anew_.includes("Lin") && anew_.includes(t("e2e.compare.again", { who: "Bo" })), anew_);
+  check(`${what}: that fits too`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 compared, drawn anew", "#e2e-sheet", [".warn-box", ".primary"]); await pictures("several-anew");
+  if (size === "desktop") check(`${what}: all of it is seen without scrolling`, await page.evaluate(() => { const body = document.querySelector("#e2e-body"), last = body.lastElementChild.getBoundingClientRect(); return body.scrollHeight <= body.clientHeight && last.bottom <= body.getBoundingClientRect().bottom; }), await page.evaluate(() => { const b = document.querySelector("#e2e-body"); return [b.scrollHeight, b.clientHeight]; }));
+  await go.click();
+  check(`${what}: one change: three are out, one is in with the new keys`, await until(() => listOf(p).length === 2) && listOf(p).some((m) => m.id === BO && m.enc === anew.contact.enc) && p.tables.e2e_channels.at(-1).epoch === 6, listOf(p).map((m) => m.id));
+  await $("#e2e-body .e2e-code code").waitFor(); await $("#e2e-sheet .sheet-close").click(); await $("#e2e-sheet").waitFor({ state: "hidden" });
+  // Who is compared leaves themselves: there is nobody to compare any more.
+  await hasKeys(p, BO); await whoCan(b); await $(".e2e-pick .member", { hasText: "Bo" }).locator("button").click(); await until(() => go.isEnabled());
+  leavesWorkspace(p, BO); await go.click(); await until(async () => !await $(".e2e-number").count());
+  const rest = await $("#e2e-body").innerText();
+  check(`${what}: whoever is compared leaves: what is left to do is said, and nothing is sent`, listOf(p).length === 2 && rest.includes(t("e2e.rest.out", { who: "Bo" })), rest);
+  check(`${what}: and nothing about the step before is over it`, !await $("#toast").isVisible());
+  check(`${what}: and that fits`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 nobody left to compare", "#e2e-sheet", [".warn-box", ".primary"]); await pictures("several-rest");
+  await go.click(); check(`${what}: and it can be done`, await until(() => listOf(p).length === 1) && await until(async () => !await $("#e2e-sheet").isVisible()), listOf(p).map((m) => m.id));
 });
 // The question before a device is signed out, for an account without 🔒 keys and for one that has them.
 const LOST = "裝置弄丟了？也換一組 🔒 鑰匙";
