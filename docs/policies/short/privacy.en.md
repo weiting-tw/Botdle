@@ -39,10 +39,10 @@ Email, notifications and a few other things use other companies' services too, a
 
 Write to {{contactEmail}} from your sign-in email. We handle requests by hand. Before deleting an account, we reply to confirm it is you, then wait 7 days, during which you can cancel.
 
-- **Deleted:** your sign-in data and the workspaces you own, including other people's content in them.
+- **Deleted:** your sign-in data, your keys and backups for 🔒 channels, and the workspaces you own, including other people's content in them.
 - **Kept:** your messages and files in other people's workspaces, but the sender no longer shows your name. A few records stay too. We can't delete what has gone to AI services.
 - **Database backups:** up to 7 more days.
-- **Accounts that have set up keys for 🔒 channels can't be deleted yet.** Write to us and we'll explain what we can do for now.
+- **If you are the only manager of a 🔒 channel,** let someone else manage it too, or have the channel deleted, before we can delete your account. Our reply lists which channels these are.
 
 ## Changes to this page <!-- #changes -->
 

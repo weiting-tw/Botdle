@@ -41,6 +41,6 @@ Report violations to us. We handle them by hand, and may disconnect a bot or rem
 - You can stop using Botdle, or leave someone else's workspace, at any time. Your messages and files stay there.
 - To delete your account, write to {{contactEmail}} from your sign-in email. We confirm it is you, then wait 7 days. Deletion can't be undone.
 - **The workspaces you own are deleted with it, including other people's content in them.** You can't hand them over yet.
-- **Accounts that have set up keys for 🔒 channels can't be deleted yet.**
+- If you are the only manager of a 🔒 channel, let someone else manage it too, or have the channel deleted, before we can delete your account.
 
 See also the [Privacy Policy](privacy.en.md).
