@@ -1,0 +1,65 @@
+/* The pages of docs/policies/: a header and a foot as on the page about Botdle (../web/about/about.css), and a text to read. */
+html[lang="en"] article[lang="zh-Hant"], html[lang="zh-Hant"] article[lang="en"], html:not([lang]) .lang { display: none; }
+.po article { max-width: 40em; margin-inline: auto; padding: 56px 0 88px; overflow-wrap: break-word; }
+.po article + article { border-top: 1px solid var(--line); } /* only without scripts are there two */
+.po h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.25; font-weight: 750; text-wrap: balance; }
+.po h2 { margin-top: 56px; font-size: 24px; line-height: 1.4; }
+.po h3 { margin-top: 32px; }
+.po p, .po ul, .po ol, .po table { margin: 16px 0 0; }
+.po h1 + p { margin-top: 24px; }
+.po h3 + :is(p, ul, ol, table) { margin-top: 8px; }
+.po :is(ul, ol) { padding-left: 1.5em; }
+.po li { margin-top: 8px; }
+.po li > :is(ul, ol) { margin-top: 0; }
+.po article a { color: var(--accent-text); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.po code { padding: 2px 6px; border-radius: 6px; background: var(--mist); overflow-wrap: anywhere; }
+.po table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.6; }
+.po :is(th, td) { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.po :is(th, td):last-child { padding-right: 0; }
+.po th { border-bottom: 2px solid var(--edge); font-weight: 650; }
+.po td:first-child { min-width: 7em; }
+.po .ab-end { padding-top: 28px; }
+.po .policies { margin-top: 0; }
+
+@media (max-width: 700px) {
+  .po article { padding: 36px 0 64px; }
+  .po h2 { margin-top: 44px; font-size: 22px; }
+  /* Each row on its own, with the name of the column before what is in it. */
+  .po .wide, .po .wide :is(tbody, tr, td) { display: block; }
+  .po .wide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .po .wide tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .po .wide tr:first-child { border-top: 2px solid var(--edge); }
+  .po .wide td { padding: 0; border: 0; }
+  .po .wide td:first-child { font-weight: 650; }
+  .po .wide td + td { margin-top: 6px; }
+  .po .wide td[data-label]::before { content: attr(data-label); display: block; font-size: 14px; color: var(--muted); }
+}
+
+/* The guides, after the rules of ../policies/page.css, which they share (scripts/guides.mjs puts the two in one file). */
+.gu-lang { flex: none; display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
+.ab-top .gu-lang:hover { text-decoration: underline; text-underline-offset: 4px; }
+.gu .ab-end { padding-top: 20px; }
+.gu .ab-guides { justify-content: center; margin-top: 0; }
+
+/* The prices, after the rules of ../policies/page.css and ../guides/page.css (scripts/pricing.mjs puts the three in one file). */
+.po .pr { max-width: 920px; }
+.pr .pr-now { margin-top: 24px; padding: 16px 20px; border-radius: var(--r); background: var(--accent-soft); }
+.pr-plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; margin-top: 24px; }
+/* The two share their rows, so that what is alike lies side by side, also where only one has a line. */
+.ab .pr-plan { display: grid; grid-template-rows: subgrid; grid-row: span 11; padding: 24px 24px 12px; border: 1px solid var(--edge); border-radius: 20px; }
+.ab .pr-plan h2 { margin: 0; font-size: 20px; }
+.pr .pr-price { margin-top: 4px; }
+.pr-price b { font-size: 36px; line-height: 1.3; font-weight: 750; }
+.pr .pr-intro, .pr .pr-try { margin-top: 4px; }
+.pr-plan dl { display: grid; grid-template: subgrid / minmax(0, 1fr); grid-row: 5 / span 7; gap: 0; margin-top: 16px; font-size: 16px; }
+.pr-plan dl > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.pr-plan dd { margin-left: auto; font-weight: 650; text-align: right; }
+.pr-plan .pr-no { color: var(--muted); font-weight: 450; }
+.pr .ab-privacy h3, .pr .ab-privacy p, .pr .ab-faq p { margin-top: 0; }
+
+@media (max-width: 700px) {
+  .pr-plans { display: block; }
+  .ab .pr-plan { display: block; padding: 20px 20px 8px; }
+  .pr-plan dl { display: block; }
+  .pr-plan + .pr-plan { margin-top: 16px; }
+}
