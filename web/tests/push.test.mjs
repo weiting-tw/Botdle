@@ -225,6 +225,21 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
     check(`the code is ${reason}, the sentence “${message}”: subscribed again with the new key, and the test sent once more`, P.hubbed("test").length === had[0] + 2 && P.hubbed("subscribe").length === had[1] + 1 && Buffer.from(D.sub.options.applicationServerKey).toString("base64url") === key, [had, P.hubbed("test").length, P.hubbed("subscribe").length]);
     P.hub["/owner/push/test"] = {};
   }
+  {
+    const WHY = { push_session: "Sign in again", push_off: "check back later", push_keys: "check back later", push_host: "Use Chrome", push_site: "at this address", push_channel: "no longer see this channel", push_rate: "Too many tries", push_refused: "couldn't be sent right now" };
+    const listed = /^const WHY = (\{.*\});$/m.exec(fs.readFileSync(WEB + "push.js", "utf8"))?.[1] ?? "";
+    check("every code that push.js has words for is in this test", [...listed.matchAll(/(\w+): "/g)].map((m) => m[1]).sort().join() === Object.keys(WHY).sort().join(), listed);
+    // What is said after this answer, and whether that was there already after a test that went well.
+    const tested = async (answer, words) => {
+      P.hub["/owner/push/test"] = { ok: true }; P.$("push-test").click(); const went = await until(() => s.textContent.includes("Sent. It should appear")), had = s.textContent.includes(words);
+      P.hub["/owner/push/test"] = answer; P.$("push-test").click(); const said = await until(() => s.textContent.includes(words) || s.textContent.includes("Not sent."));
+      return went && !had && said && s.textContent.includes(words) && P.$("push-on").checked;
+    };
+    for (const [reason, words] of Object.entries(WHY)) check(`the test fails and only the code says ${reason}: its words, and it stays on`, await tested(because(reason, 400), words), s.textContent);
+    for (const reason of [["push_rate"], { toString: "push_rate" }, 7, null, true])
+      check(`a code that is no text, ${JSON.stringify(reason)}: the sentence decides`, await tested(because(reason, 502, "push_refused: said for a programmer"), WHY.push_refused), s.textContent);
+    P.hub["/owner/push/test"] = {};
+  }
   P.hub["/owner/push/settings"] = { hide_names: true };
   P.$("push-hide").checked = true; P.$("push-hide").dispatchEvent(new P.w.Event("change")); await wait(60);
   check("“only say new message” is kept at the server, for all devices", P.hubbed("settings")[0][1].hide_names === true && P.$("push-hide").checked);
