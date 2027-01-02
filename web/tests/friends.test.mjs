@@ -96,6 +96,8 @@ function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
 
 const LOOK = "/v1/invites/look", OPEN = "/v1/invites/open", REDEEM = "/owner/invites/redeem", MINE = "/owner/invites/mine";
 const refuse = (what) => () => new Error(`${what}: refused`);
+// Refused with the code for why. The sentence says nothing, unless a check gives one.
+const because = (reason, message = "boom") => () => Response.json({ error: "refused", reason, message }, { status: 409 });
 const stored = (T) => JSON.stringify([...Object.entries(T.w.localStorage), ...Object.entries(T.w.sessionStorage)]);
 const box = (T) => T.$("login-friend"), says = (T) => T.$("login-msg").textContent;
 const asks = async (T, email) => { T.type(T.$("email"), email); T.submit(T.$("login-form")); await wait(); };
@@ -154,6 +156,23 @@ for (const [status, word] of [["invalid", /No such invite code/], ["revoked", /t
   await wait(); await asks(T, "ben@example.com");
   check("used up meanwhile, and no account: the reason is the link", /already used|was used/.test(says(T)) && /If that was you/.test(box(T).textContent), `${says(T)} | ${box(T).textContent}`);
 }
+for (const [reason, word] of [["invite_invalid", /No such invite code/], ["invite_revoked", /taken back/], ["invite_expired", /has expired/], ["invite_used_up", /If that was you, just sign in/], ["invite_off", /can't open an account/]]) {
+  const T = tab(world(), { hash: "#code=ABCD-1" }); T.hub[LOOK] = because(reason);
+  await until(() => box(T).classList.contains("warn"));
+  check(`only the code ${reason} says that the link is over: it says so, and is kept nowhere`, word.test(box(T).textContent) && !stored(T).includes("ABCD"), box(T).textContent);
+}
+{
+  const T = tab(world(), { hash: "#code=ABCD-1" }); T.hub[LOOK] = because("nobody_knows", "invite_used_up: refused");
+  await until(() => box(T).classList.contains("warn"));
+  check("a code that the page doesn't know: the sentence decides that the link is used up", /If that was you, just sign in/.test(box(T).textContent) && !stored(T).includes("ABCD"), box(T).textContent);
+}
+{
+  const T = tab(world(), { hash: "#code=ABCD-1" }); T.hub[LOOK] = () => ({ status: "ok" }); T.hub[OPEN] = because("invite_email");
+  await wait(); await asks(T, "ben@example");
+  check("only the code says that it is no email address: no mail is asked for, and the link is kept", /email address/.test(says(T)) && !T.mails.length && stored(T).includes("ABCD-1"), `${T.mails} ${says(T)}`);
+  T.hub[OPEN] = because("invite_used_up"); T.otp = { message: "Signups not allowed for otp" }; await asks(T, "ben@example.com");
+  check("only the code says that it was used up meanwhile: the reason is the link, and it is dropped", /was used/.test(says(T)) && /If that was you/.test(box(T).textContent) && !stored(T).includes("ABCD"), `${says(T)} | ${box(T).textContent}`);
+}
 {
   const T = tab(world(), { hash: "#code=ABCD-1" }); T.hub[LOOK] = refuse("no network"); await wait();
   check("no network: the link is kept, asking for the mail tries it", /^Someone invited you/.test(box(T).textContent) && stored(T).includes("ABCD-1"));
@@ -173,6 +192,15 @@ for (const [status, word] of [["invalid", /No such invite code/], ["revoked", /t
   check("neither: they are asked for a code, and stay out", await until(() => T.$("invite-form")) && T.$("app").hidden && !T.$("invite-form").querySelector(".error").textContent);
   T.$("invite-code").value = "WXYZ"; T.submit(T.$("invite-form"));
   check("... and typing one works as before", await T.at("from my place"));
+}
+{
+  const B = world(), T = tab(B, { session: BEN }); newcomer(T, B, { opened: false, code: "WXYZ" });
+  const start = T.hub["/owner/bootstrap"], redeem = T.hub[REDEEM];
+  T.hub["/owner/bootstrap"] = () => { const got = start(); return got instanceof Error ? because("invite_required")() : got; };
+  T.hub[REDEEM] = (b) => b.code === undefined ? because("invite_invalid")() : redeem(b);
+  check("only the codes say that an invite is needed, and that none was kept: the question for one, and no error", await until(() => T.$("invite-form")) && T.$("app").hidden && !T.$("invite-form").querySelector(".error").textContent, T.$("loading").textContent);
+  T.type(T.$("invite-code"), "WXYZ"); T.submit(T.$("invite-form"));
+  check("... and typing one works", await T.at("from my place"));
 }
 {
   const B = world(), T = tab(B, { session: BEN }); newcomer(T, B); T.hub[REDEEM] = refuse("invite_revoked");

@@ -101,6 +101,8 @@ function tab(B, { session = null, hash = "", local = {}, rpc = {} } = {}) {
   return T;
 }
 const LOOK = "/owner/workspace-invites/look", ACCEPT = "/owner/workspace-invites/accept";
+// Refused with the code for why. The sentence says nothing, unless a check gives one.
+const because = (reason, message = "boom") => Response.json({ error: "refused", reason, message }, { status: 409 });
 const invited = (B, T, x = {}) => Object.assign(T.hub, {
   [LOOK]: () => ({ status: "ok", role: "member", workspace: { id: "wa", name: "Ann's lab" }, invited_by: "Ann", channels: ["general"], ...x }),
   [ACCEPT]: () => { join(B, { role: x.role ?? "member" }); return { status: "ok", workspace_id: "wa", role: x.role ?? "member" }; } });
@@ -185,6 +187,21 @@ for (const [status, says] of [["invalid", /not found/], ["revoked", /taken back/
   check("too many tries: it can be tried again, the link stays", /10 minutes/.test(said) && await until(() => T.$("join")?.querySelector("form")), said);
   T.hub[ACCEPT] = () => new Error("join_used_up: gone"); T.submit(T.$("join").querySelector("form"));
   check("used up between looking and joining: says so", await until(() => /already been used/.test(T.$("join")?.textContent)), T.$("join").textContent);
+}
+for (const [reason, says, message] of [["join_invalid", /not found/], ["join_revoked", /taken back/], ["join_expired", /has expired/], ["join_used_up", /already been used/], ["join_left", /You left/], ["nobody_knows", /has expired/, "join_expired: refused"]]) {
+  const T = tab(world(), { hash: "#invite=tok-4", session: BEN }); T.hub[LOOK] = () => because(reason, message);
+  await until(() => T.$("join"));
+  const said = T.$("join")?.textContent ?? "", over = !/Try again/.test(said);
+  if (over) T.press("Go on to Botdle");
+  check(`the code is ${reason}, the sentence “${message ?? "boom"}”: the link is over, and the page goes on`, over && says.test(said) && await T.at("from my place") && !T.w.localStorage.getItem("botdle.invite"), said);
+}
+{
+  let slow = true;
+  const B = world(), T = tab(B, { hash: "#invite=tok-5", session: BEN }); invited(B, T); const look = T.hub[LOOK];
+  T.hub[LOOK] = () => slow ? because("join_rate_limited") : look();
+  await until(() => T.$("join"));
+  const said = T.$("join").textContent, kept = !!T.w.localStorage.getItem("botdle.invite"), retry = /Try again/.test(said); slow = false; if (retry) T.press("Try again");
+  check("only the code says that it was too many tries: it can be tried again, the link stays", retry && kept && /10 minutes/.test(said) && await until(() => T.$("join")?.querySelector("form")), said);
 }
 {
   const T = tab(world({ benIn: {} }), { hash: "#invite=tok-6", session: BEN }); T.hub[LOOK] = () => ({ status: "already_member", workspace_id: "wa" });
@@ -582,6 +599,13 @@ for (const [what, rpc, says, error = "workspace_limit: at most 5 workspaces of y
   await until(() => T.$("ws-new-msg").textContent);
   check(`refused by the hub because of the limit: it says so ${what}`, says.test(T.$("ws-new-msg").textContent) && !/workspace_limit/.test(T.$("ws-new-msg").textContent) && T.pages === 1, T.$("ws-new-msg").textContent);
 }
+for (const [reason, message, max, says] of [["workspace_limit", "boom", 4, /at most 4 workspaces/], ["workspace_limit", "workspace_limit: at most 7 workspaces of your own", 4, /at most 7 workspaces/], ["nobody_knows", "workspace_limit", 4, /at most 4 workspaces/]]) {
+  const B = world(); B.max = max;
+  const T = tab(B, { session: BEN }), M = menu(T); await T.at("from my place"); await until(() => reads(T)); await wait();
+  T.hub[CREATE] = () => because(reason, message); M.open(); M.row("add").click(); T.type(T.$("ws-new-name"), "One more"); T.submit(T.$("ws-new"));
+  await until(() => T.$("ws-new-msg").textContent);
+  check(`refused, the code is ${reason}, the sentence “${message}”: the number of the ${/\d/.test(message) ? "sentence" : "menu"}`, says.test(T.$("ws-new-msg").textContent) && !/Not created/.test(T.$("ws-new-msg").textContent) && T.pages === 1, T.$("ws-new-msg").textContent);
+}
 { // how many depends on the plan, while limits are on
   const plans = (own, free, pro) => ({ enforced: true, plan: own, source: "default", expires_at: null, choice: { plan: own, units: 3, bots: [] }, bot_messages: { used: 0 }, light_per_bot: 4,
     plans: [["free", "Free", free], ["pro", "Pro", pro]].map(([id, name, workspaces]) => ({ id, name, workspaces, currency: "USD", price_month: id === "pro" ? 5 : 0, bots: 3, bot_messages_per_month: 3000 })) });
@@ -661,6 +685,27 @@ const needsCode = () => new Error("invite_required: enter an invite code to star
   check("... and when the code was taken but the rest failed, trying again doesn't use the code twice", await until(() => T.$("ws-name").textContent === "My Botdle") && codes === 1, codes);
   const sent = T.did(CREATE);
   check("... with the same name and the same request each time, also after the code", sent.length === 4 && new Set(sent.map((b) => `${b.request_id} ${b.name}`)).size === 1 && !!sent[0].request_id, JSON.stringify(sent));
+}
+{
+  const B = onlyIn(world({ benIn: {} })), T = tab(B, { session: BEN, local: inLab }); await T.at("from the lab");
+  let code = false; makes(B, T); const make = T.hub[CREATE];
+  T.hub[CREATE] = (b) => code ? make(b) : because("invite_required");
+  T.hub["/owner/invites/redeem"] = (b) => b.code ? (code = true, { status: "ok" }) : { status: "none" };
+  menu(T).open(); menu(T).row("add").click(); T.type(T.$("ws-new-name"), "My Botdle"); T.submit(T.$("ws-new"));
+  const asks = await until(() => T.$("invite-form") || T.$("ws-new-msg").textContent) && !!T.$("invite-form");
+  if (asks) { T.type(T.$("invite-code"), "AAAA"); T.submit(T.$("invite-form")); }
+  check("one more workspace, and only the code says that it needs an invite: asked for one, and then it opens", asks && await until(() => T.$("ws-name").textContent === "My Botdle"), T.$("ws-new-msg").textContent);
+}
+for (const [reason, message] of [["invite_required", "boom"], ["nobody_knows", "invite_required: enter an invite code"]]) {
+  const B = world({ benIn: {} }), T = tab(B, { hash: "?pair=ABCD", session: BEN, local: inLab });
+  let code = false;
+  T.hub["/owner/pair/lookup"] = () => ({ requested_name: "Mine", capabilities: [], expires_at: new Date().toISOString() });
+  T.hub["/owner/workspaces/own"] = () => code ? { workspace: { id: "wb" } } : because(reason, message);
+  T.hub["/owner/invites/redeem"] = (b) => b.code ? (code = true, { status: "ok" }) : { status: "none" };
+  await until(() => T.$("ask").open); T.$("ask-yes").click();
+  const asks = await until(() => T.$("invite-form") || !T.$("toast").hidden) && !!T.$("invite-form");
+  if (asks) { T.type(T.$("invite-code"), "AAAA"); T.submit(T.$("invite-form")); }
+  check(`their own workspace, the code is ${reason}, the sentence “${message}”: asked for an invite, and then it opens`, asks && await until(() => T.pages === 2 && T.$("ws-name").textContent === "Ben's place"), T.$("toast").textContent);
 }
 {
   const B = world({ benIn: { role: "admin" } }), T = tab(B, { session: BEN }); await T.at("from my place");
