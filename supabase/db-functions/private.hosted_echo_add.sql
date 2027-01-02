@@ -22,7 +22,7 @@ begin
 
   if existing is not null then
     foreach ch in array coalesce(p_channel_ids, '{}') loop
-      if exists (select 1 from public.channels x where x.id = ch and x.workspace_id = p_workspace_id) then
+      if exists (select 1 from public.channels x where x.id = ch and x.workspace_id = p_workspace_id and x.kind = 'channel') then
         insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission, added_by)
         values (p_workspace_id, ch, 'agent', v_agent_id, 'post', p_user_id)
         on conflict (channel_id, agent_id) where kind = 'agent' do nothing;

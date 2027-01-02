@@ -13,13 +13,16 @@ AS $function$
     where c.id = p_channel_id
       and c.archived_at is null
       and (
-        private.role_at_least(m.role, 'admin')
+        (c.kind = 'channel' and private.role_at_least(m.role, 'admin'))
         or exists (
           select 1 from public.channel_members cm
           where cm.channel_id = c.id
             and cm.kind = 'human'
             and cm.user_id = m.user_id
             and cm.permission in ('post', 'task', 'admin')
+            and (c.kind = 'channel' or exists (
+              select 1 from public.channel_members o
+              where o.channel_id = c.id and o.kind = 'human' and o.user_id <> m.user_id))
         )
       )
   );

@@ -8,7 +8,7 @@
 const NAMED = [
   "account_deleting", "agent_not_running", "bot_audience", "bot_permission", "bot_taken", "budget_exceeded",
   "channel_archived", "channel_asker_gone", "channel_asker_off", "channel_exists", "channel_paused", "connector_too_old",
-  "default_channel", "e2e_connector", "e2e_create", "e2e_fixed", "e2e_limit", "e2e_malformed", "e2e_members", "e2e_mention",
+  "default_channel", "dm_members", "dm_not_here", "dm_text_only", "e2e_connector", "e2e_create", "e2e_fixed", "e2e_limit", "e2e_malformed", "e2e_members", "e2e_mention",
   "e2e_not_here", "e2e_not_yet", "e2e_off", "e2e_required", "e2e_row_mismatch", "e2e_sender", "e2e_stale_epoch", "e2e_too_large",
   "e2e_unsupported_version", "file_blocked", "files_key", "files_off", "hop_limit", "human_only", "human_rate",
   "icon_bad", "icon_big", "icon_moving", "icon_size", "icon_type",
@@ -16,10 +16,10 @@ const NAMED = [
   "invite_no_email", "invite_none_left", "invite_not_ready", "invite_off", "invite_rate_limited", "invite_required", "invite_revoked",
   "invite_trial_used", "invite_used_up",
   "join_expired", "join_invalid", "join_left", "join_rate_limited", "join_revoked", "join_used_up",
-  "last_channel", "name_mismatch", "not_in_channel", "own_task", "plan_choice", "plan_icon", "plan_trial",
+  "kind_fixed", "last_channel", "name_mismatch", "not_in_channel", "own_task", "plan_choice", "plan_icon", "plan_trial",
   "push_channel", "push_gone", "push_host", "push_key", "push_keys", "push_malformed", "push_off", "push_rate", "push_refused",
   "push_session", "push_site", "push_unauthorized", "rate_limited",
-  "summary_changed", "summary_e2e", "summary_gone", "summary_off", "summary_person_limit", "summary_refused", "summary_short",
+  "summary_changed", "summary_dm", "summary_e2e", "summary_gone", "summary_off", "summary_person_limit", "summary_refused", "summary_short",
   "summary_timeout", "summary_unusable", "summary_used_up", "summary_workspace_limit",
   "task_deleted", "task_e2e", "task_limit", "task_not_yours", "task_taken", "thread_root", "workspace_limit",
 ];

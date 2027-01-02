@@ -148,7 +148,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
     if (at === "./" || at.endsWith("/rest/v1/rpc/push_seen")) return new Response("{}", { status: 404 }); // neither is the hub's: phone.js looks for a newer page, push.js says the page goes
     return api(here, () => {
       // As the api says it: the reason is the start of the message.
-      if (answer instanceof Error) return answer.status ? [answer.status, { error: "refused", message: answer.message }] : answer;
+      if (answer instanceof Error) return answer.status ? [answer.status, { error: "refused", reason: answer.reason, message: answer.message }] : answer;
       return answer ?? { "/owner/push/settings": { hide_names: body?.hide_names }, "/owner/push/mute": { muted: body?.muted }, "/owner/push/subscribe": { ok: true }, "/owner/push/unsubscribe": { ok: true }, "/owner/push/test": { ok: true } }[at];
     })(url, init);
   };
@@ -170,6 +170,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
 }
 const shows = (n) => { for (; n; n = n.parentElement) if (n.hidden) return false; return true; };
 const fails = (code, status, message = `${code}: said for a programmer`) => Object.assign(new Error(message), { code, status });
+const because = (reason, status, message = "boom") => Object.assign(new Error(message), { reason, status }); // the code for why, and a sentence that says nothing
 const hints = (P) => { const [ask, each] = P.$("push-on").closest("label").querySelectorAll("small"); return [shows(ask), shows(each)].join(); };
 const switchedOn = async (x = {}, o = {}) => { const D = device({ permission: "granted", registered: 1, ...x }); D.stored = { ...D.stored, "botdle.push": ME }; D.sub = subscription(D, o.oldKey ?? KEY); D.log.length = 0; return D; };
 
@@ -217,6 +218,13 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
     check("the server has a new key: subscribed again with it, and the test sent once more", P.hubbed("subscribe").length === n + 1 && P.hubbed("test").at(-1)[1].endpoint === D.sub.endpoint && Buffer.from(D.sub.options.applicationServerKey).toString("base64url") === KEY2, [P.hubbed("test").length, P.hubbed("subscribe").length]);
     P.hub["/owner/push/test"] = {};
   }
+  for (const [reason, message] of [["push_key", "boom"], ["nobody_knows", "push_key: said for a programmer"]]) {
+    const key = P.state.public_key === KEY ? KEY2 : KEY, had = [P.hubbed("test").length, P.hubbed("subscribe").length];
+    P.hub["/owner/push/test"] = because(reason, 409, message); P.state.public_key = key;
+    P.$("push-test").click(); await until(() => P.hubbed("test").length === had[0] + 2); await wait(60);
+    check(`the code is ${reason}, the sentence “${message}”: subscribed again with the new key, and the test sent once more`, P.hubbed("test").length === had[0] + 2 && P.hubbed("subscribe").length === had[1] + 1 && Buffer.from(D.sub.options.applicationServerKey).toString("base64url") === key, [had, P.hubbed("test").length, P.hubbed("subscribe").length]);
+    P.hub["/owner/push/test"] = {};
+  }
   P.hub["/owner/push/settings"] = { hide_names: true };
   P.$("push-hide").checked = true; P.$("push-hide").dispatchEvent(new P.w.Event("change")); await wait(60);
   check("“only say new message” is kept at the server, for all devices", P.hubbed("settings")[0][1].hide_names === true && P.$("push-hide").checked);
@@ -231,6 +239,9 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
   check("and on again", P.$("push-on").checked && P.hubbed("subscribe").length === before + 1);
   P.hub["/owner/push/test"] = fails("push_gone", 404); P.$("push-test").click(); await wait(150);
   check("the browser's service doesn't know this device any more: it is off, says so and offers to try again", !P.$("push-on").checked && !D.sub && /turn them on again/.test(P.says()) && P.$("push-state").querySelector("button"), P.says());
+  P.hub["/owner/push/test"] = {}; await P.turn(true); const again = P.$("push-on").checked;
+  P.hub["/owner/push/test"] = because("push_gone", 404); P.$("push-test").click(); await wait(150);
+  check("the same when only the code says so", again && !P.$("push-on").checked && !D.sub && /turn them on again/.test(P.says()) && P.$("push-state").querySelector("button"), P.says());
 }
 for (const [what, x, says, asked] of [["not answered", { answers: "default" }, /Not on yet/, 1], ["refused", { answers: "denied" }, /blocks notifications/, 1], ["blocked before", { permission: "denied" }, /blocks notifications/, 0], ["blocked, as an app", { permission: "denied", inApp: true }, /system settings/, 0]]) {
   const D = device(x), P = await open(D); P.settings();

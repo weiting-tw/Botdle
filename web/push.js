@@ -45,8 +45,9 @@ const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/"
 const text = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const sure = (work, ms) => new Promise((ok, no) => { work.then(ok, no); setTimeout(no, ms, new Error("no answer in time")); });
 
-// Why the server said no: the word its message starts with (docs/api.md), and what a person reads for it.
-const code = (e) => /^push_\w+/.exec(e?.message ?? "")?.[0] ?? "";
+// Why the server said no: its code for that (docs/api.md, "Reasons"), or else the word its message starts with, and what a
+// person reads for it.
+const code = (e) => Object.hasOwn(WHY, e?.reason) || ["push_key", "push_gone"].includes(e?.reason) ? e.reason : /^push_\w+/.exec(e?.message ?? "")?.[0] ?? "";
 const WHY = { push_session: "push.err.session", push_off: "push.err.off", push_keys: "push.err.off", push_host: "push.err.host", push_site: "push.err.site", push_channel: "push.err.channel", push_rate: "push.test.often", push_refused: "push.test.refused" };
 const log = (e) => console.warn("push", code(e) || (e?.name ?? e)); // no addresses in it
 

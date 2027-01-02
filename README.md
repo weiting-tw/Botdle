@@ -812,6 +812,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | Path | What |
 |---|---|
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
+| `supabase/rollbacks/` | How to go back from a migration, when that is too long for its head; nothing applies them by itself |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks, skills |
 | `supabase/functions/mcp/skills/` | What the MCP server tells bots about working in Botdle. After a change run `node scripts/mcp-skills.mjs` |
@@ -944,7 +945,7 @@ node reply-search.test.mjs                                      # 176 checks: re
 node mention-picker.test.mjs                                    # 91 checks: the list that opens when you type @, and the @ button of a phone
 node mention-people.test.mjs                                    # 131 checks: calling a person with @, sent by id, and how the message shows it
 node display.test.mjs                                           # 68 checks: reading steps, deciding approvals, send button, handles
-node pair-errors.test.mjs                                      # 54 checks: what pairing says when it is refused
+node pair-errors.test.mjs                                      # 62 checks: what pairing says when it is refused
 node tables.test.mjs                                            # 34 checks: tables in a message, and text that must not become one
 node progress.test.mjs                                          # how far a bot is with a message, as each place of the page tells it from the same log
 node message-text.test.mjs                                      # the text of a message by itself, without the page: marks, links, @names, tables, plans, blocks, folding
@@ -969,11 +970,12 @@ node channel-link.test.mjs                                # 50 checks, offline (
 node signout.test.mjs                                     # 70 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node supabase-js.test.mjs                                 # 13 checks, offline: what the page does itself around supabase-js (signing out, renewing the login, one made in another tab, the live connection of a hidden page), with the real file
 node bot-permissions.test.mjs                                 # 70 checks: what a bot may do, and who can change it
+node --experimental-strip-types reason-words.test.mjs          # the words for each code the hub gives for a no, and the sentence where there is none or an unknown one (Node 24 needs no flag)
 node --experimental-strip-types reasons.test.mjs               # the codes for why the hub says no: the list in docs/api.md is the one in the api, and all it says itself has one (Node 24 needs no flag; needs nothing installed)
 node breaks.test.mjs                                          # 58 checks: every fault of breaks.mjs still finds its place in the page, exactly once (needs nothing installed)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)
-node summary.test.mjs                                     # 66 checks, offline (the main point of a long message; same folder)
+node summary.test.mjs                                     # 70 checks, offline (the main point of a long message; same folder)
 node summary-models.test.mjs                              # 21 checks, offline (the script that compares models, against a stand-in; needs Node 22.18, nothing installed)
 node paste-drop.test.mjs                                  # 229 checks, offline (files pasted or dragged into the conversation; same folder)
 node attach-undo.test.mjs                                 # 46 checks, offline (taking a file out and putting it back; same folder)

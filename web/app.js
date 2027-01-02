@@ -230,8 +230,46 @@ function ask(title, text, yes, danger = true, no = t("cancel")) {
   });
 }
 const NO_ACCOUNT = /signups? not allowed|signups? (is|are) disabled/i; // while sign-up is closed
-// Hub and Supabase errors come back in English, for programs; say what a
-// person can do about them, in their language.
+// What a person can do about a refusal, by the code the hub gives for it: `reason`, listed in docs/api.md ("Reasons").
+// Not here are the codes the page has no words for, and those that come with sentences it says in different words, such as
+// bad_value or not_in_channel. plan_units, plan_messages, plan_hourly, plan_left_out and plan_paused are such, too:
+// as "plan_limit: ..." it is err.plan, as "plan_paused: ..." it has no words yet. For all of them ERRORS below decides.
+const BY_REASON = {
+  account_deleting: "err.deleting", account_not_opened: "err.friend.open", admin_only: "err.admin", approval_decided: "err.decided",
+  approval_gone: "err.gone", approver_only: "err.decide", bot_audience: "why.bot_audience", bot_connected: "err.connected",
+  bot_gone: "err.botgone", bot_not_in_channel: "err.notinchannel", bot_owner_only: "err.botowner", bot_taken: "err.bottaken",
+  channel_admin_only: "err.channel.manage", channel_archived: "err.channel.archived", channel_asker_gone: "chan.ask.err.gone",
+  channel_asker_off: "chan.ask.err.off", channel_exists: "chan.ask.err.exists", channel_gone: "err.channel.gone",
+  channel_paused: "err.channel.paused", default_channel: "err.channel.default", duty_owner_only: "err.duty",
+  e2e_connector: "e2e.why.other", e2e_create: "e2e.why.other", e2e_fixed: "e2e.why.other", e2e_limit: "err.e2e.limit",
+  e2e_malformed: "e2e.why.other", e2e_members: "err.e2e.member", e2e_mention: "e2e.why.other", e2e_not_here: "e2e.why.other",
+  e2e_not_yet: "err.e2e.notyet", e2e_off: "err.e2e.off", e2e_required: "err.e2e.notyet", e2e_row_mismatch: "e2e.why.other",
+  e2e_sender: "e2e.why.notin", e2e_stale_epoch: "err.e2e.epoch", e2e_too_large: "e2e.why.long", e2e_unsupported_version: "e2e.why.other",
+  file_blocked: "err.program", file_empty: "err.emptyfile", file_type: "err.filetype", file_upload: "err.upload",
+  files_key: "err.files", files_off: "err.files", files_too_many: "err.toomany", goal_gone: "err.gone", goal_name: "err.goal.name",
+  handle_invalid: "err.handle", handle_reserved: "err.reserved", human_rate: "err.humanrate",
+  icon_bad: "err.icon", icon_big: "err.icon", icon_moving: "err.icon", icon_size: "err.icon", icon_type: "err.icon", icon_upload: "err.upload",
+  invite_addresses: "err.friend.addresses", invite_already_on_plan: "err.invite.had", invite_already_redeemed: "err.invite.had",
+  invite_email: "err.friend.email", invite_expired: "err.invite.over", invite_full: "err.friend.full", invite_gone: "err.friend.gone",
+  invite_invalid: "err.invite.unknown", invite_no_email: "err.invite.email", invite_none_left: "err.friend.none", invite_not_ready: "friends.wait",
+  invite_off: "err.friend.off", invite_rate_limited: "err.invite.wait", invite_required: "invite.needed", invite_revoked: "err.invite.over",
+  invite_too_many: "err.friend.many", invite_trial_used: "err.invite.had", invite_used_up: "err.invite.over",
+  join_expired: "err.join.expired", join_invalid: "err.join.invalid", join_left: "err.join.left", join_rate_limited: "err.invite.wait",
+  join_revoked: "err.join.revoked", join_used_up: "err.join.used", last_channel: "err.channel.last", last_owner: "err.lastowner",
+  link_gone: "err.gone", links_too_many: "err.links", member_gone: "err.gone", message_gone: "err.gone",
+  name_kept: "err.namekept", name_length: "err.namelength", name_mismatch: "err.channel.name", name_taken: "err.nametaken",
+  not_a_member: "err.left", owner_only: "err.owner", pair_attempts: "err.codeused", pair_gone: "pair.gone", pair_wait: "pair.blocked",
+  plan_choice: "err.planchoice", plan_icon: "err.planicon", plan_limits_off: "err.plan", plan_no_change: "err.plan",
+  plan_no_resume: "err.plan", plan_trial: "err.plantrial",
+  push_channel: "push.err.channel", push_gone: "push.gone", push_host: "push.err.host", push_key: "push.failed", push_keys: "push.err.off",
+  push_malformed: "push.failed", push_off: "push.err.off", push_rate: "push.test.often", push_refused: "push.test.refused", push_site: "push.err.site",
+  reactions_too_many: "err.reactions", sees_all_channels: "err.seesall", task_closed: "err.task.done", task_deleted: "work.gone",
+  task_e2e: "err.task.e2e", task_from_notice: "err.task.notice", task_gone: "work.gone", task_not_returnable: "err.task.return",
+  task_not_yours: "err.task.notyours", task_same_bot: "err.task.has", task_title: "err.task.title", thread_root: "err.thread",
+  too_long: "err.toolong", workspace_limit: "err.wslimit",
+};
+// The same from the sentence, where there is no such code: what Supabase says itself, an older hub, and the codes not above.
+// They come in English, for programs.
 const ERRORS = [
   [/^signed_out/, "err.signedout"],
   [/^captcha protection/, "err.human"],
@@ -358,15 +396,21 @@ const noWords = new WeakSet(); // errors that are in the console by now: one can
 function friendly(err) {
   const e2e = S.secret?.why(err);
   if (e2e) return e2e;
+  const reason = err?.reason, given = err?.fields ?? {};
+  if (Object.hasOwn(BY_REASON, reason)) return t(BY_REASON[reason]);
   const raw = String(err?.message || err || "");
   const limit = raw.match(/over the (\d+) MB limit/i);
   if (limit) return t("err.toobig", { n: limit[1] });
-  const taken = raw.match(/^task_taken: (@\S+)/);
-  if (taken) return t("err.task.taken", { who: taken[1] });
+  const taken = reason === "task_taken" && given.handle ? `@${given.handle}` : raw.match(/^task_taken: (@\S+)/)?.[1];
+  if (taken) return t("err.task.taken", { who: taken });
   const full = raw.match(/^task_limit(?:: at most (\d+) .*?, on the plan (.+)$)?/); // of whose workspace it is
-  if (full) return full[1] && myWorkspace() ? t("err.task.limit", { n: Number(full[1]), plan: full[2] }) : t("work.full.others");
-  const cant = raw.match(/^(\w+): this bot can't be given the task/); // why it can't, as under a message
-  if (cant) return t(REASONS.includes(cant[1]) ? `why.${cant[1]}` : "err.task.cant");
+  if (full || reason === "task_limit") {
+    const n = given.limit ?? full?.[1], plan = given.plan ?? full?.[2];
+    return n && plan && myWorkspace() ? t("err.task.limit", { n: Number(n), plan }) : t("work.full.others");
+  }
+  // Why a bot can't be given it, as under a message. Of "cant_other" only the sentence has more to say.
+  const cant = REASONS.find((x) => reason === `cant_${x}` && x !== "other") ?? raw.match(/^(\w+): this bot can't be given the task/)?.[1];
+  if (cant) return t(REASONS.includes(cant) ? `why.${cant}` : "err.task.cant");
   if (/^e2e_member: .* on their plan$/.test(raw)) return S.lock?.plan ? t("err.e2e.guest", { name: S.lock.plan }) : t("err.e2e.guest.noplan");
   const known = ERRORS.find(([re]) => re.test(raw));
   if (known) return t(known[1]);
@@ -394,12 +438,16 @@ function ago(iso) {
   if (s < 86400) return t("ago.hours", { n: Math.round(s / 3600) });
   return t("ago.days", { n: Math.round(s / 86400) });
 }
+// The answer of a refusal as an error: `reason` is the hub's code for it, `fields` all that came with it.
+const refusal = (r, data) => Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status, reason: data.reason, fields: data });
+// Whether it was refused for this reason. Without the code, the sentence begins with it.
+const refusedFor = (err, ...reasons) => reasons.some((x) => err.reason === x || new RegExp(`^${x}`).test(err.message));
 async function hub(path, body = {}) {
   const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
   const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) { await stillSignedIn(); if (!S.session) return new Promise(() => {}); } // as for what the page reads, at the top
-  if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status });
+  if (!r.ok) throw refusal(r, data);
   return data;
 }
 const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -1326,7 +1374,7 @@ async function createWs(e) {
   } catch (err) {
     if (now !== newWs) return;
     free();
-    if (/^invite_required/.test(err.message)) {
+    if (refusedFor(err, "invite_required")) {
       closeSheet("ws-new-sheet"); closeSheet("settings-sheet"); $("app").hidden = true;
       askInvite(async () => {
         const made = await make(), done = t("ws.new.done", { name: made.name });
@@ -1334,7 +1382,7 @@ async function createWs(e) {
       }, () => { backToApp(); showNewWs(); });
       return;
     }
-    const limit = /^workspace_limit\D*(\d*)/.exec(err.message), max = limit && (Number(limit[1]) || wsMenu.known?.max_owned); // the menu's number may be older than a change of plan
+    const max = refusedFor(err, "workspace_limit") && (Number(/^workspace_limit\D*(\d+)/.exec(err.message)?.[1]) || wsMenu.known?.max_owned); // the menu's number may be older than a change of plan
     const why = max ? wsFullText(max) : t(now.unclear ? "ws.new.unclear" : "ws.own.failed", { why: friendly(err) });
     msg.textContent = why;
     if (!$("ws-new-sheet").open) toast(why, 6000);
@@ -3653,7 +3701,7 @@ async function askPoint(id, pane = S) {
     if (typeof summary !== "string" || !summary.trim()) throw new Error("no summary");
     got = { body, state: "done", text: summary };
   } catch (e) {
-    got = /^summary_(person_limit|workspace_limit|used_up)/.test(e?.message) ? { body, state: "used", until: new Date().setUTCHours(24, 0, 0, 0) } : { body, state: "failed" };
+    got = refusedFor(e, "summary_person_limit", "summary_workspace_limit", "summary_used_up") ? { body, state: "used", until: new Date().setUTCHours(24, 0, 0, 0) } : { body, state: "failed" };
   }
   if (S.points === mine && mine.of.get(key) === asked) put(got); // not signed out, and the text is still the same
 }
@@ -6266,7 +6314,7 @@ async function addTask(e) {
     if (x.duplicate) openTask(x);
     toast(x.duplicate ? t("work.add.had") : x.agent_id ? t("work.add.given", { who: taskBot(x) }) : t("work.add.done"));
   } catch (err) {
-    const full = /^task_limit/.test(err.message);
+    const full = refusedFor(err, "task_limit");
     // The refusal doesn't say by how many it is over.
     const q = full && myWorkspace() ? await askQuota().catch(() => null) : null;
     const why = err.says ?? (q?.full && S.session ? fullSays(q) : full ? friendly(err) : t("work.add.failed", { why: friendly(err) }));
@@ -7459,7 +7507,7 @@ async function copyThreadLink(channel, thread) {
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
 // Why looking up, approving or rejecting a pairing code failed. After too many
 // wrong codes the hub refuses all three, right code or not.
-const pairWhy = (err, key, why = friendly(err)) => /too many wrong codes/i.test(err.message) ? t("pair.blocked") : t(key, { why });
+const pairWhy = (err, key, why = friendly(err)) => err.reason === "pair_wait" || /too many wrong codes/i.test(err.message) ? t("pair.blocked") : t(key, { why });
 async function pairLookup(e) {
   e?.preventDefault();
   const code = $("pair-code").value.trim();
@@ -8069,7 +8117,7 @@ async function leaveWs() {
 const backToApp = () => { showLoading(null); $("app").hidden = false; syncLayout(); }; // from the page that asks for an invite code
 async function ownWorkspace() {
   try { goToWorkspace((await hub("/owner/workspaces/own", { lang })).workspace.id); } catch (err) {
-    if (/^invite_required/.test(err.message)) { closeSheet("settings-sheet"); $("app").hidden = true; askInvite(async () => { const { workspace } = await hub("/owner/workspaces/own", { lang }); if (await leavesLocked()) openAgain(workspace.id); else backToApp(); }, backToApp); return; }
+    if (refusedFor(err, "invite_required")) { closeSheet("settings-sheet"); $("app").hidden = true; askInvite(async () => { const { workspace } = await hub("/owner/workspaces/own", { lang }); if (await leavesLocked()) openAgain(workspace.id); else backToApp(); }, backToApp); return; }
     toast(t("ws.own.failed", { why: friendly(err) }));
   }
 }
@@ -8176,15 +8224,15 @@ function keptFriend() {
 // Nobody is signed in yet: the code is what counts.
 async function hubOpen(path, body) {
   const r = await fetch(HUB_API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+  if (!r.ok) throw refusal(r, data);
   return data;
 }
-const codeIsOver = (err) => /^invite_(off|invalid|revoked|expired|used_up)/.test(err.message); // it will not work later either
+const codeIsOver = (err) => refusedFor(err, "invite_off", "invite_invalid", "invite_revoked", "invite_expired", "invite_used_up"); // it will not work later either
 // Who invites them, on the sign-in page, or why the link doesn't work any more.
 function renderFriend(why = null) {
   const on = !!keptFriend(), by = friend?.by, box = $("login-friend");
   box.hidden = !on && !why; box.classList.toggle("warn", !!why);
-  if (why) { box.replaceChildren(el("span", {})); say(box.firstChild, () => /^invite_used_up/.test(why.message) ? t("friend.used") : friendly(why)); return; }
+  if (why) { box.replaceChildren(el("span", {})); say(box.firstChild, () => refusedFor(why, "invite_used_up") ? t("friend.used") : friendly(why)); return; }
   box.replaceChildren(...on ? [el("b", {}), el("span", {})] : []);
   if (!on) return;
   say(box.firstChild, () => by ? t("friend.by", { who: by }) : t("friend.someone"));
@@ -8204,7 +8252,7 @@ async function lookFriend() {
 // In without typing a code: the one that opened this account, or the one this browser came with.
 async function redeemKept() {
   let why = null;
-  const opened = await hub("/owner/invites/redeem", {}).catch((err) => { if (!/^invite_invalid/.test(err.message)) why = err; return {}; }); // an api from before it wants a code
+  const opened = await hub("/owner/invites/redeem", {}).catch((err) => { if (!refusedFor(err, "invite_invalid")) why = err; return {}; }); // an api from before it wants a code
   if (opened.status === "ok") { dropFriend(); return true; }
   const code = keptFriend(); // perhaps a newer link than the one that opened the account
   if (!code && why) throw why;
@@ -8244,7 +8292,7 @@ async function answerInvite() {
   const show = (...kids) => showInstead(el("div", { id: "join" }, ...kids));
   const button = (key, cls, onclick) => el("button", { type: "button", class: cls, onclick }, t(key));
   const failed = (err) => new Promise((go) => {
-    const over = /^join_(?!rate)/.test(err.message); // it will not work later either
+    const over = refusedFor(err, "join_invalid", "join_revoked", "join_expired", "join_used_up", "join_left"); // it will not work later either
     if (over) dropInvite();
     show(el("p", { role: "alert" }, friendly(err)), el("div", { class: "row" }, over ? button("join.on", "primary", () => go(null))
       : [button("join.no", "", () => { dropInvite(); go(null); }), button("retry", "primary", () => go(answerInvite()))]));
@@ -8506,7 +8554,7 @@ async function signedIn(session) {
     if (linked) openLink(); // another one came while this was loading
   } catch (e) {
     if (S.session?.user.id !== session.user.id) return; // signed out while it opened: the page is about to be loaded again
-    if (/^invite_required/.test(e.message)) { askInvite(); return; }
+    if (refusedFor(e, "invite_required")) { askInvite(); return; }
     showInstead(el("p", {}, t("load.failed", { why: friendly(e) })),
       el("button", { type: "button", class: "primary", onclick: () => { S.session = null; signedIn(session); } }, t("retry")));
     return;
@@ -8802,7 +8850,7 @@ async function asPerson(run, btn, word) {
 async function sendMail(email, btn, word) {
   let over = null; // why the code they came with doesn't count
   if (keptFriend()) try { await hubOpen("/v1/invites/open", { code: friend.code, email }); } catch (err) {
-    if (/^invite_email/.test(err.message)) { $("login-msg").className = "error"; say($("login-msg"), () => t("login.failed", { why: friendly(err) })); seeMsg(); return; }
+    if (refusedFor(err, "invite_email")) { $("login-msg").className = "error"; say($("login-msg"), () => t("login.failed", { why: friendly(err) })); seeMsg(); return; }
     over = err; // they may have an account all the same, so the mail is asked for
     if (codeIsOver(err)) { dropFriend(); renderFriend(err); }
   }

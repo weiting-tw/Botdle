@@ -509,6 +509,12 @@ await (async () => {
   check("over it by now, after a change of plan: not that one of them makes room", now === same.replace(FULL, LESS), now);
   says.task_quota = () => ({ data: null, error: { message: "down" } }); now = await full();
   check("how many can't be read: what is true in any case", now === same.replace(FULL, LESS), now); says.task_quota = () => ({ data: structuredClone(QUOTA), error: null });
+  { // the code says why, and the sentence nothing
+    const before = hubSays; hubSays = () => ({ error: "boom", reason: "task_limit", limit: 2, plan: "Free" }); now = await full();
+    check("only the code says that it is full: the same words", now === same.replace(FULL, LESS), now);
+    hubSays = () => ({ error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", reason: "nobody_knows" }); now = await full();
+    check("a code that the page doesn't know: the sentence decides", now === same.replace(FULL, LESS), now); hubSays = before;
+  }
   // The answer about how many never comes: only so long is it waited for.
   const stuck = async (f) => {
     const { setTimeout: set } = globalThis, ends = [], held = []; says.task_quota = () => new Promise((ok) => held.push(ok));
@@ -546,6 +552,7 @@ await (async () => {
   menuOf("plain").click(); item().click(); const told = tidy($("task-add-full")), asks = asked.task_quota.length; now = await full();
   check("the window says the same, before and after it is refused", told === OTHERS && now === same.replace(FULL, OTHERS), [told, now]);
   hubSays = () => ({ error: "task_limit" }); now = await full(); check("also where the refusal has no number", now === same.replace(FULL, OTHERS), now);
+  hubSays = () => ({ error: "boom", reason: "task_limit" }); now = await full(); check("and where only the code says it", now === same.replace(FULL, OTHERS), now);
   $("task-add-sheet").close(); setLang("en"); await wait(60);
   check("in English too", note() === "The task list is full. You can add another once tasks are finished", note()); setLang("zh-Hant");
   QUOTA = { used: 2, limit: 2, plan: "Free" }; await show([]); await show(two); check("a database that answers as before: the same", bare() && note() === OTHERS, [tidy($("work-quota")), note()]);
