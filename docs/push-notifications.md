@@ -317,6 +317,8 @@ flowchart LR
 
 **只送到已知的推播網域**：Google、Mozilla、Microsoft、Apple 的推播主機。網址是使用者的瀏覽器交上來的，不限制的話，可以被拿來叫伺服器連任意網址。只收 https，也不跟著轉址，和現有的 `supabase/functions/mcp/webhook.ts` 一樣。確切的主機清單要在實作時用各瀏覽器的真實訂閱核對。
 
+**種類 `dm`（人對人的私訊）：** `api` 已經有它的文字，資料庫還不會產生。會產生它的 migration 要等 `api` 部署後才能套用，否則舊的 `api` 會把它當成回覆來寫。
+
 **內容格式**有兩種，由每則推播自己決定：
 
 | | 一般格式 | [Declarative Web Push](https://webkit.org/blog/16535/meet-declarative-web-push/) |
