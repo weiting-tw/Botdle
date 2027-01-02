@@ -5656,8 +5656,8 @@ const applySoon = () => { news.timer ??= setTimeout(applyNews, 50); };
 function messageChanged(change) {
   const { eventType, new: m } = change;
   if (eventType === "INSERT" && !document.hidden) sawWorkspace(60000);
-  // A request for approval, its decision, and a late answer: the list of work hears of no other channel's until the next read of everything.
-  if (m?.type === "approval_request" || m?.meta?.event || (m?.reply_to_id && S.work?.waits.some((x) => x.message_id === m.reply_to_id))) workSoon();
+  // A request for approval and its decision: the list of work hears of no other channel's until the next read of everything.
+  if (m?.type === "approval_request" || m?.meta?.event) workSoon();
   if (m?.thread_root_id && eventType === "INSERT" && m.channel_id === S.channelId) { threadChanged(change); return; }
   if (!applies(change) || eventType !== "INSERT" || m.type !== "text" || m.sender_kind === "system" || m.meta?.event
     || (S.messages.some((x) => x.id === m.reply_to_id) && !isPlain(m.reply_to_id))) { refreshSoon(); return; }
@@ -5860,7 +5860,8 @@ function slideTo(was) {
 // ---------------------------------------------------------------------------
 // the list of work: tasks of all channels, and what else waits for this person
 // ---------------------------------------------------------------------------
-// The database says how each task stands (task_list) and what else waits (waiting_on_me); here it is only shown. It is in
+// The database says how each task stands (task_list) and what else waits (waiting_on_me); here it is only shown. Of what
+// else waits, only approvals are: a message that is no task and that a bot failed is told under the message. It is in
 // memory only, as the messages are. It lies over the conversation, which stays laid out under it, unseen: where someone was
 // reading, the draft and the files are the same when they come back.
 // off: the database has no such functions yet, and nothing of this shows. again: something changed while it was read.
@@ -5970,13 +5971,11 @@ const answersThere = (x) => x.state === "blocked" && waitsForMe(x) && !runsTask(
 const mayGive = (x) => x.state !== "done" && (x.state === "open" || runsTask(x));
 const taskOf = (messageId) => S.work?.tasks.find((x) => x.source_message_id === messageId || x.message_id === messageId);
 const newest = (a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
-// A row: { id, kind: "task", "message" or "approval", at, x: as the database gives it }.
+// A row: { id, kind: "task" or "approval", at, x: as the database gives it }.
 function workItems() {
   const here = (x) => S.channels.some((c) => c.id === x.channel_id); // not of one that is archived or can't be read
-  const tasks = (S.work?.tasks ?? []).filter(here), given = new Set(tasks.flatMap((x) => [x.source_message_id, x.message_id]));
-  return [...tasks.map((x) => ({ id: x.task_id, kind: "task", at: x.state_at, x })),
-    // The two were read one beside the other: what became a task in between is that task.
-    ...(S.work?.waits ?? []).slice(0, WAITS_MOST).filter((x) => here(x) && !given.has(x.message_id)).map((x) => ({ id: x.message_id, kind: x.kind, at: x.at, x }))];
+  return [...(S.work?.tasks ?? []).filter(here).map((x) => ({ id: x.task_id, kind: "task", at: x.state_at, x })),
+    ...(S.work?.waits ?? []).filter((x) => x.kind === "approval" && here(x)).map((x) => ({ id: x.message_id, kind: x.kind, at: x.at, x }))];
 }
 // What waits for me, then by goal, the one with the latest change first; what has no goal last. Nothing is in two of them.
 function workGroups() {
@@ -5986,7 +5985,7 @@ function workGroups() {
     if (!by.has(key)) by.set(key, { key, title: i.x.goal_id ? i.x.goal_name ?? t("message.unreadable") : t("work.nogoal"), rows: [], done: [] });
     by.get(key)[i.x.state === "done" ? "done" : "rows"].push(i);
   }
-  const rank = (i) => (i.kind === "approval" ? 3 : i.kind === "message" || taskFailed(i.x) ? 2 : i.x.state === "blocked" ? 1 : 0);
+  const rank = (i) => (i.kind === "approval" ? 3 : taskFailed(i.x) ? 2 : i.x.state === "blocked" ? 1 : 0);
   return [...(mine.length ? [{ key: "you", title: t("work.you"), rows: mine.sort((a, b) => rank(a) - rank(b) || newest(a, b)), done: [] }] : []),
     ...[...by.values()].sort((a, b) => (a.key === "none") - (b.key === "none"))];
 }
@@ -6021,23 +6020,12 @@ function botAway(x) {
   const a = x.state === "doing" && S.agents.find((a) => a.id === x.agent_id), h = a && botHealth(a);
   return h && (!h.online || h.authFailed) ? h.label : null;
 }
-const namesOf = (who) => who.length > 6 ? `${who.slice(0, 5).join(" ")} ${t("work.others", { n: who.length - 5 })}` : who.join(" ");
-// Of a message only the bots that failed: those of which the same is said stand together.
-function failedBots(bots) {
-  const says = new Map();
-  for (const b of bots) if (["failed", "timeout"].includes(b.state)) {
-    const { summary } = failure(b.state, b.reason, b.sealed);
-    says.set(summary, [...says.get(summary) ?? [], botName(b.agent_id)]);
-  }
-  return [...says].map(([say, who]) => el("span", { class: "work-why fail" }, "✗ ", el("b", {}, namesOf(who)), " ", say));
-}
 // Whom a stuck task can go to with one press: a bot that was given it too and is there, first one that has answered.
 const otherBot = (x) => x.also.filter((o) => o.replied || ["open", "done"].includes(o.state)).sort((a, b) => b.replied - a.replied)
   .map((o) => S.agents.find((a) => a.id === o.agent_id)).find((a) => a && botHealth(a).online);
 // ---- one row ----
 // The buttons under a row, as [what, words, class]. The rest is in the task's own window.
 function workActs({ kind, x }) {
-  if (kind === "message") return isLocked(x.channel_id) ? [] : [["add", t("work.add")]];
   if (kind !== "task" || !waitsForMe(x)) return [];
   if (x.state === "review") return runsTask(x) ? [["done", t("work.do.done"), "primary"], ["return", t("work.do.return")]] : [];
   if (x.state === "blocked") return runsTask(x) ? [["answer", t("work.do.answer")]] : [];
@@ -6048,11 +6036,11 @@ function workActs({ kind, x }) {
 // keyboard on it is not lost.
 function workRow(item, was) {
   const { id, kind, x, at } = item, li = was ?? el("li", { "data-id": id }, el("button", { type: "button", class: "work-row", "data-do": "go" }));
-  const c = channelById(x.channel_id), away = kind === "task" && botAway(x), why = kind === "task" && taskWhy(x), bots = kind === "task" ? [taskBot(x)] : kind === "approval" ? x.bots.map((b) => botName(b.agent_id)) : [];
+  const c = channelById(x.channel_id), away = kind === "task" && botAway(x), why = kind === "task" && taskWhy(x), bots = kind === "task" ? [taskBot(x)] : x.bots.map((b) => botName(b.agent_id));
   const now = el("span", {}, el("span", { class: "work-what" }, workTitle(item)), " ",
-    kind === "message" ? failedBots(x.bots) : null, why ? [el("span", { class: `work-why ${why.cls}` }, why.say), " "] : null,
+    why ? [el("span", { class: `work-why ${why.cls}` }, why.say), " "] : null,
     kind === "task" && answersThere(x) ? [el("span", { class: "work-why" }, t("work.reply")), " "] : null,
-    el("span", { class: "work-how" }, kind === "message" ? null : [kind === "task" ? taskPillOf(x) : pill([t("approval.pending"), "warn"]), " "],
+    el("span", { class: "work-how" }, kind === "task" ? taskPillOf(x) : pill([t("approval.pending"), "warn"]), " ",
       bots.filter(Boolean).map((b) => [el("b", {}, b), " "]), away ? [el("span", { class: "stuck" }, away), " "] : null,
       el("span", { class: "work-channel" }, hashName(c)), pausedPill(c), " ", el("time", { datetime: at }, ago(at))));
   if (!li.firstChild.firstChild?.isEqualNode(now)) li.firstChild.replaceChildren(now);
@@ -6073,7 +6061,6 @@ async function workPressed(e) {
   }
   const { x, kind } = item;
   const run = { go: () => goToWork(item), more: () => openTask(x), pick: () => openTask(x, "task-bot"), answer: () => openTask(x, "task-note"),
-    add: () => openAddTask({ id: x.message_id, channel_id: x.channel_id, body: x.body, attachments: (x.files ?? []).map((name) => ({ name })) }),
     done: () => changeTask(x, "decide", { decision: "done" }), return: () => changeTask(x, "decide", { decision: "return" }),
     give: () => { const to = otherBot(x); return to && changeTask(x, "give", { agent_id: to.id }); } };
   if (kind) await run[button.dataset.do]();
@@ -6163,7 +6150,7 @@ function drawWork(groups) {
   next.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] ?? null); });
   drawQuota();
   const tasks = S.work?.tasks ?? [], done = tasks.filter((x) => x.state === "done").length;
-  $("work-most").replaceChildren(...[[S.work?.waits.length > WAITS_MOST, "waits", WAITS_MOST], [tasks.length - done >= OPEN_MOST, "open", OPEN_MOST], [done >= DONE_MOST, "done", DONE_MOST]]
+  $("work-most").replaceChildren(...[[S.work?.waits.length > WAITS_MOST, "waits"], [tasks.length - done >= OPEN_MOST, "open", OPEN_MOST], [done >= DONE_MOST, "done", DONE_MOST]]
     .filter(([more]) => more).map(([, what, n]) => el("p", { class: "help" }, t(`work.most.${what}`, { n }))));
   drawNoWork(!groups.length);
   const mark = read.find((x) => x.li.parentNode === x.ul), moved = mark && mark.li.getBoundingClientRect().top - mark.box.top;
