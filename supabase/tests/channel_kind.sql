@@ -1,7 +1,7 @@
 -- Checks for the channel_kind migration: a direct message (channels.kind = 'dm') is its people's alone, nobody manages
--- it, nobody can be put in one yet, and ordinary channels are as they were. Run as the database owner on a scratch
--- database that has every migration applied (e.g. `supabase start`); everything is rolled back. Runs every check, then
--- raises if any failed.
+-- it, nobody else can be put in one, and ordinary channels are as they were. How they are made and used is checked in
+-- direct_messages.sql. Run as the database owner on a scratch database that has every migration applied (e.g. `supabase
+-- start`); everything is rolled back. Runs every check, then raises if any failed.
 begin;
 create temp table results (n serial, name text, ok boolean, detail text);
 create temp table ids (k text primary key, id uuid not null default gen_random_uuid());
@@ -91,10 +91,10 @@ begin
   insert into ids (k) values (p_k);
   insert into public.channels (id, workspace_id, name, visibility, kind)
   values (pg_temp.id(p_k), pg_temp.id('ws'), 'dm-' || replace(pg_temp.id(p_k)::text, '-', ''), 'private', 'dm');
-  -- The trigger refuses everybody until direct messages can be made. What they are like is checked here, so it steps
-  -- aside for these rows alone.
+  insert into private.dms (channel_id, workspace_id, people_count) values (pg_temp.id(p_k), pg_temp.id('ws'), cardinality(p_people));
+  insert into public.dm_members (channel_id, workspace_id, user_id) select pg_temp.id(p_k), pg_temp.id('ws'), pg_temp.id(x) from unnest(p_people) x;
+  -- Even an 'admin' of it manages nothing. The trigger lets in no such row, so it steps aside for these alone.
   alter table public.channel_members disable trigger channel_members_a_dm;
-  -- Even an 'admin' of it manages nothing.
   insert into public.channel_members (workspace_id, channel_id, kind, user_id, permission)
   select pg_temp.id('ws'), pg_temp.id(p_k), 'human', pg_temp.id(x), case x when 'owner' then 'admin' else 'post' end::public.channel_permission from unnest(p_people) x;
   alter table public.channel_members enable trigger channel_members_a_dm;
@@ -137,6 +137,8 @@ begin
   insert into ids select 'helper', id from public.agents where workspace_id = pg_temp.id('ws') and handle = 'helper';
   insert into ids select 'computer', id from public.connectors where agent_id = pg_temp.id('helper');
 
+  update private.dm_settings set enabled = true;
+
   -- 1. The kind ---------------------------------------------------------------------
   perform pg_temp.want('kind: what there was is a channel', (select string_agg(distinct kind, ' ') from public.channels), 'channel');
   perform pg_temp.dm('dm', array['a', 'b']);
@@ -164,7 +166,7 @@ begin
   perform pg_temp.refused('a dm has no: e2e', pg_temp.tried('db', 'insert into public.channels (workspace_id, name, kind, visibility, e2e) values (''{ws}'', ''dm-x'', ''dm'', ''private'', true)'), '23514 ');
   perform pg_temp.want('... an ordinary channel has', pg_temp.q('owner', 'update public.channels set topic = ''t'', daily_message_budget = 500, human_wake_policy = ''all_agents'' where id = ''{secret}'''), '1 rows');
 
-  -- 2. Nobody gets in -----------------------------------------------------------------
+  -- 2. Nobody else gets in -----------------------------------------------------------------
   foreach who in array array['db', 'hub'] loop
     perform pg_temp.refused('in: ' || who || ' adds no person', pg_temp.tried(who,
       'insert into public.channel_members (workspace_id, channel_id, kind, user_id) values (''{ws}'', ''{dm}'', ''human'', ''{c}'')'), '55000 dm_members:');
@@ -338,9 +340,9 @@ begin
   perform pg_temp.want('rows: in #proj the admin sees the messages', pg_temp.q('admin', 'select count(*) from public.messages where channel_id = ''{proj}'''),
     (select count(*)::text from public.messages where channel_id = pg_temp.id('proj')));
   for r in select * from (values ('a', 'dm:2 dmg:1 proj:1'), ('b', 'dm:2 dmo:1 proj:1'), ('owner', 'dmo:1 proj:1'), ('admin', 'proj:1'), ('c', 'proj:1'), ('other', null), ('a:app', null)) v (k, finds) loop
-    perform pg_temp.want('search: ' || r.k, pg_temp.q(r.k, 'select string_agg(x, '' '' order by x) from (select i.k || '':'' || count(*) from public.search_messages(''{ws}'', array[''zebra'']) m
+    perform pg_temp.want('search: ' || r.k, pg_temp.q(r.k, 'select string_agg(x, '' '' order by x) from (select i.k || '':'' || count(*) from public.search_messages(''{ws}'', array[''zebra''], p_dms => true) m
       join (values (''{dm}''::uuid, ''dm''), (''{dmo}'', ''dmo''), (''{dmg}'', ''dmg''), (''{proj}'', ''proj'')) i (id, k) on i.id = m.channel_id group by i.k) y (x)'), r.finds);
-    perform pg_temp.want('search in the dm: ' || r.k, pg_temp.q(r.k, 'select count(*) from public.search_messages(''{ws}'', array[''zebra''], ''{dm}'')'), case when r.k in ('a', 'b') then '2' else '0' end);
+    perform pg_temp.want('search in the dm: ' || r.k, pg_temp.q(r.k, 'select count(*) from public.search_messages(''{ws}'', array[''zebra''], ''{dm}'', p_dms => true)'), case when r.k in ('a', 'b') then '2' else '0' end);
   end loop;
   foreach who in array array['owner', 'admin', 'c', 'a', 'b'] loop
     perform pg_temp.want('threads: ' || who, pg_temp.q(who, 'select count(*) from public.channel_threads(''{dm}'', array[''{m_a}'']::uuid[])'), case when who in ('a', 'b') then '1' else '0' end);

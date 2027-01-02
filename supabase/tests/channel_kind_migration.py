@@ -1,5 +1,8 @@
 """20270102030000_channel_kind: going back with supabase/rollbacks/, and applying the file again.
 
+20270102100000_direct_messages came after it and replaces some of what this one made: while that is there, going back
+refuses. So the test goes back from that one first, and in the end applies both again.
+
   1. going back: the 24 functions are as the file's guard expects them, and nothing else is changed but what the file
      added. Rights stay. The rule for taking an emoji back is the one of 20261225090000_channel_archive
   2. the file applies again and everything is as it was. Every channel is of the kind 'channel', its row not changed
@@ -30,8 +33,10 @@ from member_removal_race import Session, check, results
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 SUPABASE = Path(__file__).resolve().parents[1]
 NAME = "20270102030000_channel_kind"
+LATER = "20270102100000_direct_messages"
 migration = (SUPABASE / "migrations" / f"{NAME}.sql").read_text()
 rollback = (SUPABASE / "rollbacks" / f"{NAME}.sql").read_text()
+later, later_back = (SUPABASE / "migrations" / f"{LATER}.sql").read_text(), (SUPABASE / "rollbacks" / f"{LATER}.sql").read_text()
 archive = (SUPABASE / "migrations" / "20261225090000_channel_archive.sql").read_text()
 
 
@@ -74,12 +79,11 @@ exception when others then
 end;
 $$;
 """
-SETUP = rf"""
-{APPLY}
+SETUP = APPLY + """
 create function pg_temp.stamps() returns text language sql as $$
   select string_agg(coalesce((select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof))
                                 from pg_proc where oid = to_regprocedure(x.s)), 'missing'), ' ' order by x.n)
-    from unnest(array[{", ".join(f"'{s}'" for s in was)}]) with ordinality x(s, n);
+    from unnest(array[STAMPED]) with ordinality x(s, n);
 $$;
 -- Everything in the two schemas that a migration can change, by name.
 create function pg_temp.things() returns table (name text, what text) language sql set search_path = '' as $$
@@ -104,7 +108,10 @@ create function pg_temp.things() returns table (name text, what text) language s
   select 'constraint ' || c.conname || ' on ' || c.conrelid::regclass, pg_catalog.pg_get_constraintdef(c.oid) || c.convalidated
     from pg_catalog.pg_constraint c join r on r.oid = c.conrelid
   union all
-  select 'relation ' || r.oid::regclass, concat_ws('|', r.relkind, r.relrowsecurity, r.relreplident, r.relacl, case when r.relkind = 'i' then pg_catalog.pg_get_indexdef(r.oid) end) from r;
+  select 'publication ' || p.pubname || ' of ' || x.prrelid::regclass, concat_ws('|', x.prattrs, pg_catalog.pg_get_expr(x.prqual, x.prrelid))
+    from pg_catalog.pg_publication_rel x join pg_catalog.pg_publication p on p.oid = x.prpubid
+  union all
+  select 'relation ' || r.oid::regclass, concat_ws('|', r.relkind, r.relrowsecurity, r.relreplident, r.relowner::regrole, r.relacl, case when r.relkind = 'i' then pg_catalog.pg_get_indexdef(r.oid) end) from r;
 $$;
 create temp table seen (state text, name text, what text);
 create function pg_temp.keep(p_state text) returns void language sql as $$
@@ -129,11 +136,17 @@ exception when others then
 end;
 $$;
 """
+
+
+def setup(signatures):
+    return SETUP.replace("STAMPED", ", ".join(f"'{s}'" for s in signatures))
+
+
 # Tables of the product this session has locked, each with its strongest lock, without plain reads.
 HELD = """select coalesce(string_agg(relname || ' ' || mode, ', ' order by relname), '') from (
   select distinct on (c.relname) c.relname, l.mode from pg_locks l join pg_class c on c.oid = l.relation
    where l.pid = {pid} and l.locktype = 'relation' and l.granted and c.relkind = 'r' and l.mode <> 'AccessShareLock'
-     and c.relnamespace in ('public'::regnamespace, 'private'::regnamespace)
+     and c.relnamespace in ('public'::regnamespace, 'private'::regnamespace, 'auth'::regnamespace)
    order by c.relname, array_position(array['AccessExclusiveLock', 'ExclusiveLock', 'ShareRowExclusiveLock', 'ShareLock'], l.mode)) x"""
 
 
@@ -156,7 +169,7 @@ def script():
     rows = f"select jsonb_agg(to_jsonb(c) - 'kind' order by c.id) from public.channels c where c.workspace_id = '{ws}'"
     out = [f"""begin;
 set local lock_timeout = '5s';
-{SETUP}
+{setup(was)}
 insert into auth.users (id, email, aud, role) values ('{owner}', 'kind-back-{owner}@example.test', 'authenticated', 'authenticated');
 insert into public.workspaces (id, name, owner_id) values ('{ws}', 'Kind back', '{owner}');
 insert into public.channels (workspace_id, name, topic, created_by, archived_at, paused_at, daily_message_budget, e2e, visibility, created_at, updated_at)
@@ -165,7 +178,9 @@ select '{ws}', x.*, '2026-01-01', '2026-02-02' from (values
   ('old', null, '{owner}', '2026-03-03', null, null, false, 'private'),
   ('still', 'paused', null, null, '2026-03-04', null, false, 'private'),
   ('locked', null, '{owner}', null, null, null, true, 'private')) x;
-select pg_temp.keep('first');""",
+select pg_temp.keep('start');""",
+           tell("too early", apply(rollback)), tell("too early other", "select pg_temp.other('start')"),
+           tell("later back", apply(later_back)), "select pg_temp.keep('first');",
            tell("rows first", rows), tell("rights first", "select count(*) from seen where state = 'first' and name like 'rights of %'"),
            # 1.
            tell("back", apply(rollback)), tell("back stamps", "select pg_temp.stamps()"), tell("back other", "select pg_temp.other('first')"),
@@ -181,7 +196,8 @@ select pg_temp.keep('first');""",
            f"insert into public.channels (workspace_id, name, visibility, kind) values ('{ws}', 'dm-1', 'private', 'dm');",
            tell("with a dm", apply(rollback)), tell("with a dm other", "select pg_temp.other('again')"),
            tell("with a dm rows", f"select string_agg(name || ' ' || (to_jsonb(c) ->> 'kind'), ', ' order by name) from public.channels c where workspace_id = '{ws}'"),
-           "rollback to applied;"]
+           "rollback to applied;",
+           tell("later again", apply(later)), tell("later again other", "select pg_temp.other('start')"), "rollback to applied;"]
     # 4. One function at a time: first on top of the file, then without it.
     for state, text, point in (("new", rollback, "applied"), ("old", migration, "reverted")):
         out.append(f"rollback to {point};")
@@ -202,6 +218,10 @@ def steps():
         sys.exit(f"FAIL going back: {said.get('back')}; the migration again: {said.get('again')}; then: {r.stderr.strip()}")
     others = {k: {tuple(x.split(" ", 1)) for x in v.split(";") if x} for k, v in said.items() if k.endswith("other") or k == "reaction rule"}
 
+    check(f"while {LATER} is there, going back refuses", said["too early"] == f"P0001 go back from {LATER} first", said["too early"])
+    check("... and nothing is changed", not others["too early other"], sorted(others["too early other"]))
+    check("... going back from that one works", said["later back"] == "applied", said["later back"])
+
     check("going back works", said["back"] == "applied", said["back"])
     got = dict(zip(was, said["back stamps"].split()))
     check("... the 24 functions are what the migration expects", got == was, [f for f in was if got.get(f) != was[f]])
@@ -220,6 +240,9 @@ def steps():
     check("... and its row is not changed, updated_at neither", said["rows again"] == said["rows first"], said["rows again"])
     check("... a second time it stops, and nothing is changed",
           said["again twice"] == f"P0001 {next(iter(was))} is not as it was when this migration was written" and not others["again twice other"], said["again twice"])
+
+    check(f"with {LATER} on top again, everything is as it was in the beginning", said["later again"] == "applied" and not others["later again other"],
+          (said["later again"], sorted(others["later again other"])))
 
     check("with a direct message, going back refuses", said["with a dm"].startswith("P0001 there are direct messages: "), said["with a dm"])
     check("... and nothing is changed", not others["with a dm other"] and "dm-1 dm" in said["with a dm rows"],
@@ -254,11 +277,16 @@ def locks():
     check("the migration locks these tables and no other, messages against writing only", (said, got) == (
         "applied", "channel_members AccessExclusiveLock, channels AccessExclusiveLock, message_reactions AccessExclusiveLock, messages ShareRowExclusiveLock"), (said, got))
     print("     ", got)
-    first, whole = held(back_locking), held(rollback)
+    # Its locks alone, with the later migration in place: without that refusal and without the guard, which lock nothing.
+    # To go back from the later one before, in the same transaction, would leave that one's locks as well.
+    refusal = one(r"(?ms)^  if to_regclass\('private\.dms'\).*?^  end if;\n", back_locking, "the refusal")
+    guard = one(r"(?ms)^do \$guard\$.*?^\$guard\$;\n", rollback, "the guard of the rollback")
+    back_alone = back_locking.replace(refusal, "")
+    first, whole = held(back_alone), held(rollback.replace(refusal, "").replace(guard, ""))
     check("going back takes at once all it needs, and no stronger lock later", whole[0] == "applied" and first == whole,
           f"at once: {first[1]}; in the end: {whole[1]}")
 
-    for what, text in (("the migration", locking), ("going back", rollback)):
+    for what, text in (("the migration", locking), ("going back", back_alone)):
         writer.run("begin")
         writer.run("lock table public.messages in row exclusive mode")
         one_.run("begin")
@@ -275,7 +303,7 @@ def locks():
         check("... and goes on when that one is done", said == "applied" and "channels AccessExclusiveLock" in got, (said, got))
         one_.run("rollback")
 
-    for what, text in (("the migration", locking), ("going back", rollback)):
+    for what, text in (("the migration", locking), ("going back", back_alone)):
         tries = text.replace("1..100", "1..3").replace("try = 100", "try = 3")
         check(f"{what} tries 100 times, 0.1 s apart", tries.count("1..3") == tries.count("try = 3") == 1 and text.count("pg_sleep(0.1)") == 1)
         writer.run("begin")
@@ -290,7 +318,8 @@ def locks():
     check("nothing of this is left in the database", left == "0", left)
 
 
-steps()
-locks()
-print(f"\n{sum(results)}/{len(results)} passed")
-sys.exit(0 if all(results) else 1)
+if __name__ == "__main__":
+    steps()
+    locks()
+    print(f"\n{sum(results)}/{len(results)} passed")
+    sys.exit(0 if all(results) else 1)

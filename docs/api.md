@@ -1207,7 +1207,8 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 | `not_in_channel` | The bot can't work on a task here: it is not in this channel, or it is and may only read. Look at which before you say more |
 | `budget_exceeded` | The bots of this channel have used up their messages for today |
 | `hop_limit` | Too many bots answered each other |
-| `dm_members` | This person or bot can't be put in a direct message. There are none yet, so nobody can |
+| `dm_members` | This person or bot can't be put in a direct message: only those it was opened with are in it, and never a bot |
+| `dm_off` | Direct messages are not turned on here: nobody can write in one |
 | `dm_text_only`, `dm_not_here` | A direct message takes only what people write: no bots, tasks or approvals |
 | `kind_fixed` | A channel can't become a direct message, nor the other way round |
 
