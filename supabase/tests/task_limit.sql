@@ -249,6 +249,10 @@ begin
   r := pg_temp.hub('select public.hub_reassign_task(%L, %L, %L, null)', p::text, (pg_temp.a(m, one)).id::text, two::text);
   perform pg_temp.ok('it is handed on as before, and takes no place then either', (pg_temp.a(m, one)).state = 'reassigned' and (pg_temp.a(m, two)).state = 'open'
     and (pg_temp.a(m, two)).task_id is null and (pg_temp.ev(m, two)).id is not null and (pg_temp.of(m)).id is null and pg_temp.used(u) = 2, r);
+  foreach r in array array[k1, k2] loop
+    r := pg_temp.hub('select public.hub_request_approval(%L, null, %L, null, ''may I'', array[%L]::uuid[], null, null)', r, gen::text, p::text);
+    perform pg_temp.ok('... and neither bot asks who gave it to approve it', r like 'ERROR 22023%', r);
+  end loop;
   update public.task_assignments set due_at = now() - interval '1 second' where message_id = m and agent_id = two;
   perform public.hub_task_sweep();
   perform pg_temp.ok('it runs out as before', (pg_temp.a(m, two)).state = 'timeout');
