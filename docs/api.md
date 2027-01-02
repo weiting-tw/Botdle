@@ -954,6 +954,18 @@ channel, 409 `summary_changed: …` when the message was edited meanwhile, 429
 `summary_person_limit`, `summary_workspace_limit` or `summary_used_up: …` until the
 next day (UTC), 502 `summary_refused` or `summary_unusable: …`, 504
 `summary_timeout: …`, 404 `summary_off: …` without a key),
+`/owner/messages/{id}/edit {text, version}` (change what one's own message says; off
+on every hub for now: 409 `edit_off: …`. `version` is the one the person began with,
+`messages.version`, and `<@USER_ID>` stands for a person, as when sending. Returns
+`{version, edited_at}`, the same again when the text is already that. For 24 hours, and
+only a plain text message. No bot is woken and nobody is notified, whatever `@` is
+added; a bot that has the message keeps the text it was given. 400 `edit_empty` or
+`edit_long: …`, 403 `edit_not_yours: …`, 404 for a message the person can't read, 409
+`edit_conflict`, `edit_late`, `edit_often`, `edit_kind`, `edit_task`, `edit_approval`,
+`edit_e2e` or, in a direct message while those are off, `dm_off: …`, 429 `edit_rate: …`. The page reads the rest from the database itself, as
+the signed-in person: `message_edits(p_message_ids)` says which of up to 200 messages can
+be changed, or why not, and which version each bot was given; `message_versions(p_message_id)`
+has every text of a message, for whoever can read the channel),
 `/owner/icons/urls {paths}` (the same for bots' own pictures in R2: `agents.icon`
 without its `r2/`),
 `/owner/agents/{id}/resume` (let a bot go on that was paused for its hourly
@@ -1208,7 +1220,7 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 | `budget_exceeded` | The bots of this channel have used up their messages for today |
 | `hop_limit` | Too many bots answered each other |
 | `dm_members` | This person or bot can't be put in a direct message: only those it was opened with are in it, and never a bot |
-| `dm_off` | Direct messages are not turned on here: nobody can write in one |
+| `dm_off` | Direct messages are not turned on here: nobody can write in one, or change what is there |
 | `dm_text_only`, `dm_not_here` | A direct message takes only what people write: no bots, tasks or approvals |
 | `kind_fixed` | A channel can't become a direct message, nor the other way round |
 
@@ -1316,6 +1328,17 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 | `summary_gone`, `summary_changed` | The message is gone, or was changed meanwhile |
 | `summary_person_limit`, `summary_workspace_limit`, `summary_used_up` | The summaries of today are used up: this person's, the workspace's, or the hub's |
 | `summary_timeout`, `summary_refused`, `summary_unusable` | The AI service did not answer in time, refused, or gave nothing usable |
+
+**Changing a message**
+
+| `reason` | What it means |
+|---|---|
+| `edit_off` | Messages can't be changed on this hub |
+| `edit_not_yours`, `edit_kind`, `edit_e2e` | Only who wrote it can change a message, only a plain text one, and not in a 🔒 channel |
+| `edit_late`, `edit_often`, `edit_rate` | It was sent more than 24 hours ago, was changed 20 times, or the person made 20 changes within a minute |
+| `edit_task`, `edit_approval` | The message is a task, or a request for approval rests on it |
+| `edit_conflict` | It was changed meanwhile, for example on another device: read it again |
+| `edit_empty`, `edit_long` | The message would be empty, or has more than 32,000 characters |
 
 **🔒 channels (docs/e2e-encryption.md)**
 

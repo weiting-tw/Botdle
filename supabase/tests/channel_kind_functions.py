@@ -108,6 +108,7 @@ REVIEWED = {
     "private.dm_person_left": (0, 4, 0, "takes out who left the workspace; lets nobody in"),
     "private.e2e_may_have_keys": (1, 0, 0, "whether there is any 🔒 channel in one's workspaces, which a direct message can't be"),
     "private.e2e_store_grant": (5, 0, 0, "only in a 🔒 channel, which a direct message can't be; 'admin' is a permission"),
+    "private.edit_block": (0, 1, 1, "why somebody can't change a message; its callers ask first whether they can read the channel"),
     "private.hosted_echo_add": (2, 1, 0, "passes over what is not an ordinary channel; for a new echo, hub_pair_approve refuses it"),
     "private.hosted_echo_run": (3, 0, 0, "answers what the built-in bot was sent; no bot is in a direct message"),
     "private.hub_origin": (1, 0, 0, "the name and role of who wrote something, in what a bot is told; no bot is in a direct message"),
@@ -201,6 +202,9 @@ REVIEWED = {
     "public.hub_delete_channel": (3, 0, 1, "P0002 for a direct message, from channel_to_manage"),
     "public.hub_e2e_grants": (0, 0, 0, "a channel the bot is in; no bot is in a direct message, nor is one 🔒"),
     "public.hub_e2e_key": (1, 0, 0, "keys of the bot itself; names no channel"),
+    "public.hub_edit_message": (3, 1, 3,
+        "only who wrote the message, and only where person_in_channel lets them; it names only people who can read the channel, and a "
+        "direct message is not in the workspace's log"),
     "public.hub_enable_hosted_echo": (0, 0, 0, "hosted_echo_add passes over what is not an ordinary channel"),
     "public.hub_event_attachments": (0, 0, 0, "what a bot was sent, with its key; no bot is in a direct message"),
     "public.hub_event_files": (0, 0, 0,

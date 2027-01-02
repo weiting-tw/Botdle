@@ -4,6 +4,7 @@
 -- applied as the version.
 --
 -- It refuses, and nothing has changed, when
+--   20270102130000_edit_message is there. Go back from that one first, with its own file;
 --   a message was changed. What it said before is only here, and so is which text a bot got. Switch it off instead:
 --     update private.edit_settings set enabled = false;
 --   a later migration changed one of the functions. Go back from that one first;
@@ -12,6 +13,9 @@
 
 do $$
 begin
+  if to_regprocedure('public.hub_edit_message(uuid,uuid,text,integer)') is not null then
+    raise exception 'hub_edit_message is there: go back from 20270102130000_edit_message first';
+  end if;
   for try in 1..100 loop
     begin
       lock table public.messages, public.delivery_events, public.approvals, private.message_versions, private.message_locks,

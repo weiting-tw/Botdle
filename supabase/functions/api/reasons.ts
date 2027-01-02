@@ -19,6 +19,8 @@ const NAMED = [
   "kind_fixed", "last_channel", "name_mismatch", "not_in_channel", "own_task", "plan_choice", "plan_icon", "plan_trial",
   "push_channel", "push_gone", "push_host", "push_key", "push_keys", "push_malformed", "push_off", "push_rate", "push_refused",
   "push_session", "push_site", "push_unauthorized", "rate_limited",
+  "edit_approval", "edit_conflict", "edit_e2e", "edit_empty", "edit_kind", "edit_late", "edit_long", "edit_not_yours", "edit_off",
+  "edit_often", "edit_rate", "edit_task",
   "summary_changed", "summary_dm", "summary_e2e", "summary_gone", "summary_off", "summary_person_limit", "summary_refused", "summary_short",
   "summary_timeout", "summary_unusable", "summary_used_up", "summary_workspace_limit",
   "task_deleted", "task_e2e", "task_limit", "task_not_yours", "task_taken", "thread_root", "workspace_limit",
