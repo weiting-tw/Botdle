@@ -329,6 +329,7 @@ begin
   -- 7. Whose work a bot had ---------------------------------------------------------------------
   update public.delivery_events set state = 'replied' where workspace_id = ws and state <> 'replied';
   delete from private.deleted_tasks;
+  update public.task_assignments set closed_at = now() - interval '25 hours' where workspace_id = ws and state = 'reassigned'; -- handed on above
   perform pg_temp.ok('(nobody''s work to begin with)', pg_temp.ask(k1, gen, p) not like 'ERROR%', pg_temp.ask(k1, gen, p));
   t := pg_temp.new(gen, p, 'claimed, so in no event');
   perform pg_temp.claim(k1, t);
