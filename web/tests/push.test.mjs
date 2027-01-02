@@ -236,8 +236,8 @@ for (const [what, o] of [["not offered to this person", { state: { offered: fals
       return went && !had && said && s.textContent.includes(words) && P.$("push-on").checked;
     };
     for (const [reason, words] of Object.entries(WHY)) check(`the test fails and only the code says ${reason}: its words, and it stays on`, await tested(because(reason, 400), words), s.textContent);
-    for (const reason of [["push_rate"], { toString: "push_rate" }, 7, null, true])
-      check(`a code that is no text, ${JSON.stringify(reason)}: the sentence decides`, await tested(because(reason, 502, "push_refused: said for a programmer"), WHY.push_refused), s.textContent);
+    for (const reason of [["push_rate"], { toString: "push_rate" }, "constructor", 7, null, true])
+      check(`a code that ${typeof reason === "string" ? "the page doesn't know" : "is no text"}, ${JSON.stringify(reason)}: the sentence decides`, await tested(because(reason, 502, "push_refused: said for a programmer"), WHY.push_refused), s.textContent);
     P.hub["/owner/push/test"] = {};
   }
   P.hub["/owner/push/settings"] = { hide_names: true };
