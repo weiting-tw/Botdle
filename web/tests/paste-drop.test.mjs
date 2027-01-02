@@ -7,7 +7,6 @@
 // the overlay looks (contrast, motion, long names, no flicker on screen);
 // whether a phone brings up its keyboard. CSS is only read as text.
 //   cd web/tests && npm install jsdom@25 && node paste-drop.test.mjs
-// WEB_DIR tests another copy of web/.
 import { JSDOM, VirtualConsole } from "jsdom";
 import fs from "fs";
 import { fileURLToPath, pathToFileURL } from "url";

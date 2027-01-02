@@ -145,6 +145,7 @@ async function open(D, { user = ME, state = {}, hub = {}, origin = SITE, name = 
     const at = String(url).split("/functions/v1/api")[1] ?? String(url), body = init.body ? JSON.parse(init.body) : null, answer = P.hub[at];
     P.calls.push([at, body, init]);
     if (at.startsWith("/owner/push/")) { D.log.push(at.slice(12)); await P.slow; }
+    if (at === "./" || at.endsWith("/rest/v1/rpc/push_seen")) return new Response("{}", { status: 404 }); // neither is the hub's: phone.js looks for a newer page, push.js says the page goes
     return api(here, () => {
       // As the api says it: the reason is the start of the message.
       if (answer instanceof Error) return answer.status ? [answer.status, { error: "refused", message: answer.message }] : answer;

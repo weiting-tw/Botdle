@@ -1043,7 +1043,7 @@ await part("messages", {}, async (b) => {
   check("messages: the old way's text field has the text and its styles", text === await $("#mcp-url").innerText() && style.join() === "fixed,0", [text, ...style]);
 });
 
-// A day's plan, written as a table, is drawn as a timeline (tableView in app.js).
+// A day's plan, written as a table, is drawn as a timeline (tableView in message-text.js).
 const UNBROKEN = "Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamtengesellschaft";
 const DAY = `| 時間 | 地點 | 說明 | 交通 |\n|---|---|---|---|\n| 10:00 | 🦕 科博館 | 看恐龍，[訂票](https://example.com/a) | @scout 開車 |\n| 10:00 AM – 12:30 PM | 🖼️ ${"國立臺灣美術館與旁邊的綠園道還有".repeat(4)} | ${"慢慢看。".repeat(20)} | |\n| 14:00–16:00 | ${UNBROKEN} | | ${UNBROKEN} |\n| 9:30 | 🎭 歌劇院 | | |`;
 const plans = (p, ...bodies) => { p.tables.messages = bodies.flatMap((body, i) => { const m = { ...p.tables.messages[0], id: `i${i}`, body, created_at: iso(300 - i) }; return [m, { ...m, id: `own${i}`, sender_kind: "human", sender_agent_id: null, sender_user_id: U }]; }); };

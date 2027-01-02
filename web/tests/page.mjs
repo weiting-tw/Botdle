@@ -206,20 +206,23 @@ export const aboutChannel = (T, owner, { p_channel_id: id } = {}) => {
 
 // In place of fetch: the hub knows the workspace, and answer(path, body, method) says the rest: what it sends back, or
 // [status, what], or an Error, as without a network. Without an answer the test fails, but what the page asks by itself
-// when it opens, the plan and the invites, is not found, as on a hub without them. So is an address that is not the hub's.
-const WITHOUT = ["/owner/plan", "/owner/invites/mine"];
+// when it opens is not found: the plan and the invites, as on a hub without them, the newest
+// connector (readVersion() in app.js), and that the person is gone, which doesn't go through supabase-js (leftWorkspace()).
+const WITHOUT = ["/owner/plan", "/owner/invites/mine",
+  "https://raw.githubusercontent.com/weiting-tw/Botdle/main/connector/botdle.py", "https://raw.githubusercontent.com/weiting-tw/Botdle/connector-release/botdle.py.signed",
+  `${SUPABASE_URL}/rest/v1/rpc/workspace_seen`];
 export const hub = (workspace, answer) => async (url, { body, method } = {}) => {
   const at = String(url), of = at.startsWith(HUB_API) ? at.slice(HUB_API.length) : null;
   const said = of === null ? undefined : await ask(answer, of, body && JSON.parse(body), method) ?? (of === "/owner/bootstrap" ? { workspace } : undefined);
   if (said instanceof Error) throw said;
-  if (said === undefined && of !== null && !WITHOUT.includes(of)) throw unforeseen(`this test has no answer of the hub for ${of}`);
+  if (said === undefined && !WITHOUT.includes(of ?? at)) throw unforeseen(`this test has no answer of the hub for ${of ?? at}`);
   const [status, what] = Array.isArray(said) ? said : said === undefined ? [404, { message: "not found" }] : [200, said];
   return new Response(JSON.stringify(what), { status, headers: { "content-type": "application/json" } });
 };
 
 function appText() {
   const src = fs.readFileSync(WEB + "app.js", "utf8"), timer = "setInterval(tick, 5000);";
-  if (src.split(timer).length !== 2) throw new Error(`app.js no longer has "${timer}" once: change it in page.mjs too`);
+  if (src.split(timer).length !== 2) throw new Error(`app.js must have "${timer}" exactly once, so that a test can call tick() itself. Changed in app.js? Then change it in appText() of page.mjs, and the 5 s that work.test.mjs counts with its timers`);
   return src.replace(timer, "");
 }
 // Runs app.js as it is, next to a supabase.js that gives `client` and a config.js with the addresses above. What it
