@@ -1,4 +1,4 @@
--- Goes back from 20270102061500_direct_messages. Not a migration: nothing applies it by itself.
+-- Goes back from 20270102100000_direct_messages. Not a migration: nothing applies it by itself.
 -- First publish the web page from before the one that lists direct messages: a page that listens to public.dm_members gets
 -- nothing live once the table is gone.
 -- Apply the whole file in one transaction (psql -1), and take its row out of supabase_migrations.schema_migrations.
@@ -45,7 +45,7 @@ begin
   ) x (signature, stamp) loop
     if (select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof))
           from pg_proc where oid = to_regprocedure(f.signature)) is distinct from f.stamp then
-      raise exception '% is not as it was after 20270102061500_direct_messages: go back from what changed it first', f.signature;
+      raise exception '% is not as it was after 20270102100000_direct_messages: go back from what changed it first', f.signature;
     end if;
   end loop;
 end

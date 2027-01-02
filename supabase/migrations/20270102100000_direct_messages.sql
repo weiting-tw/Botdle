@@ -33,7 +33,7 @@
 -- Apply the whole file in one transaction.
 --
 -- To turn it on, and how to go back: supabase/README.md, "Direct messages". Going back is
--- supabase/rollbacks/20270102061500_direct_messages.sql, which refuses once there is a direct message. From then on turn it
+-- supabase/rollbacks/20270102100000_direct_messages.sql, which refuses once there is a direct message. From then on turn it
 -- off instead: what was written can still be read.
 
 -- ---------------------------------------------------------------------------

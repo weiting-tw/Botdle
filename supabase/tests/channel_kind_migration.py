@@ -1,6 +1,6 @@
 """20270102030000_channel_kind: going back with supabase/rollbacks/, and applying the file again.
 
-20270102061500_direct_messages came after it and replaces some of what this one made: while that is there, going back
+20270102100000_direct_messages came after it and replaces some of what this one made: while that is there, going back
 refuses. So the test goes back from that one first, and in the end applies both again.
 
   1. going back: the 24 functions are as the file's guard expects them, and nothing else is changed but what the file
@@ -33,7 +33,7 @@ from member_removal_race import Session, check, results
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 SUPABASE = Path(__file__).resolve().parents[1]
 NAME = "20270102030000_channel_kind"
-LATER = "20270102061500_direct_messages"
+LATER = "20270102100000_direct_messages"
 migration = (SUPABASE / "migrations" / f"{NAME}.sql").read_text()
 rollback = (SUPABASE / "rollbacks" / f"{NAME}.sql").read_text()
 later, later_back = (SUPABASE / "migrations" / f"{LATER}.sql").read_text(), (SUPABASE / "rollbacks" / f"{LATER}.sql").read_text()

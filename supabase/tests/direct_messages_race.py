@@ -1,4 +1,4 @@
-"""Direct messages (20270102061500_direct_messages), two or more at the same moment, on a scratch database:
+"""Direct messages (20270102100000_direct_messages), two or more at the same moment, on a scratch database:
 
   1. two people open the conversation they have with each other, each on two devices: one conversation, made once
   2. somebody opens one while the other is removed, comes back, or their account is deleted, in both orders

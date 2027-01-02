@@ -99,7 +99,8 @@ project's migration history.
 | `20270101150000_pro_trial` | A person on Free can start the trial of the invite codes themselves, once, without a code: `hub_plan_trial`, `private.trial_open`, and `trial` in `hub_plan_status`. Uses `invite_settings.trial_plan` and `trial_days`; a trial is a row in `invite_redemptions`, whose `code_id` can now be null. Nothing to start while limits are off. Also makes the gift 30 days instead of 90 (`plan_settings.gift_days`), and stops when `charging_from` is set or the number is not 90. Needs `20270101140000_poll_interval_by_plan`. Apply it, then deploy `api`, then publish the web page. What to look at, and how to go back, is at its end |
 | `20270101160000_reassign_rules` | Whom a bot can't name to approve something (`hub_request_approval`), for a task that is not on the list: who gave it and who handed it to that bot, from when the bot got it until it answers, also when it failed or ran out of time; after it went to another bot, for a day or until it answers. Of the tasks on the list `private.task_work_people` says it. Edits this function only and changes no data. Needs `20261227040000_tasks`; apply it at any time |
 | `20270102030000_channel_kind` | `channels.kind`: `channel`, or `dm` for a direct message between people. There are none yet and nobody can be put in one (`private.channel_members_dm`), so nothing is any different. Every rule that let a workspace's owner and admins into all channels now does so for `channel` only, and rows of the kind `dm` can't be read from `channels`. Replaces 24 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. It can be applied before or after any deploy. To go back: `supabase/rollbacks/20270102030000_channel_kind.sql`, which refuses once there is a direct message |
-| `20270102061500_direct_messages` | Direct messages between people, turned off: `private.dm_settings`, `private.dms`, `public.dm_members`; `dm_open`, `my_dms`, `dm_seen` and `dm_hide` for the page, `search_messages` with `p_dms`, and the notification kind `dm`. Names of channels are unique among ordinary channels only. Until it is turned on nothing is any different. Needs `20270102030000_channel_kind`; nothing has to be deployed for it, but the `api` function has to know the kind `dm` before it is turned on. Stops when one of the 6 functions it replaces is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. See "Direct messages" below |
+| `20270102090000_message_versions` | What has to be known before a sent message can be changed; nothing can change one yet, and `private.edit_settings.enabled` is off. `messages.version` and `edited_at`; `delivery_events.handed_version`, which text a bot got first: handed out again it is the same one (`private.message_at`); `private.message_versions`, what a message said before, encrypted as the message is and changed with its keys; `private.message_locks`, what people said that a request for approval rests on, written when a bot asks. Replaces 7 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. Before or after any deploy. To go back: `supabase/rollbacks/20270102090000_message_versions.sql`, which refuses once a message was changed |
+| `20270102100000_direct_messages` | Direct messages between people, turned off: `private.dm_settings`, `private.dms`, `public.dm_members`; `dm_open`, `my_dms`, `dm_seen` and `dm_hide` for the page, `search_messages` with `p_dms`, and the notification kind `dm`. Names of channels are unique among ordinary channels only. Until it is turned on nothing is any different. Needs `20270102030000_channel_kind`; nothing has to be deployed for it, but the `api` function has to know the kind `dm` before it is turned on. Stops when one of the 6 functions it replaces is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. See "Direct messages" below |
 
 ## Signing out at once
 
@@ -377,7 +378,8 @@ What only the server needs is in the `private` schema, which the Data API doesn'
 serve: hosted and test bots, MCP sign-ins, webhook subscriptions and deliveries,
 routine wake-ups, workspace invite links (the token's hash, channels, uses,
 attempts, who left when), how many workspaces a person can have, which request
-made one and when each person last had it open, how far each person has read a thread, who started each bot message, and the list of message
+made one and when each person last had it open, how far each person has read a thread, who started each bot message, what a message said before it was
+changed, which messages an approval rests on, the switch for changing messages, and the list of message
 keys (the keys themselves are in Vault).
 
 ## Access model
@@ -507,18 +509,18 @@ page from before shows encrypted messages as empty):
 4. `select private.messages_seal();` until it returns 0: older messages, 500 at
    a time. Then `select private.error_texts_clear();` deletes failure texts from
    before.
-5. `vacuum full public.messages;`, the same for `goals`, `tasks` and `task_events`. The old text stays in the table's file until
+5. `vacuum full public.messages;`, the same for `goals`, `tasks`, `task_events` and `private.message_versions`. The old text stays in the table's file until
    then. It locks the table for a moment. Do the same for `delivery_events` and
    `message_state_log`.
 6. Dumps and backups from before still hold plain text: delete those you made,
    and let Supabase's expire.
 
 `select * from private.message_encryption_status();` shows each key, whether it
-can be read, and how many messages and texts of tasks use it.
+can be read, and how many messages, earlier versions of them and texts of tasks use it.
 
 **Rotate:** steps 1 to 4 with a new key, then
-`select private.message_key_drop('<old key_id>');`. It is refused while a message
-or a task needs the old key. Keep the old copy as long as old dumps have to be readable.
+`select private.message_key_drop('<old key_id>');`. It is refused while a message,
+an earlier version of one or a task needs the old key. Keep the old copy as long as old dumps have to be readable.
 
 **Restore a dump into another project:** its Vault has another root key, so
 messages say they can't be decrypted and new ones are refused. In Dashboard →
@@ -610,8 +612,8 @@ update private.dm_settings set enabled = false;
 Before it is turned on: the `api` function that words the kind `dm` (`supabase/functions/api/push.ts`), the page that
 lists direct messages, and the privacy policy that says who can read them have to be out.
 
-**Going back:** `supabase/rollbacks/20270102061500_direct_messages.sql`, and only then the one of `channel_kind`. Both refuse once
-there is a direct message; then turn it off instead.
+**Going back**, in this order, each with its file in `supabase/rollbacks/`: `direct_messages`, then `message_versions`, and last
+`channel_kind`. The first and the last refuse once there is a direct message; then turn it off instead.
 
 | Who leaves the workspace | Two people | More |
 |---|---|---|
@@ -1414,6 +1416,9 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/c
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_kind.sql                # rolled back; who gets at a direct message, and that channels are as before
 python3 supabase/tests/channel_kind_functions.py   # functions, policies and views that reach a channel by a role or by being in the workspace, against the list of those looked at; set PSQL to change the connection
 python3 supabase/tests/channel_kind_migration.py   # that migration taken back and applied again; not once there is a direct message; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_versions.sql            # rolled back; which text a bot gets, what an approval rests on, keys
+python3 supabase/tests/message_versions_migration.py   # that migration taken back and applied again; not once a message was changed; set PSQL to change the connection
+python3 supabase/tests/message_versions_race.py    # a message changed while it is handed out, asked about or encrypted again; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/direct_messages.sql  # rolled back; opening, reading, leaving, coming back, a deleted account, notifications, and that nobody else learns of it
 python3 supabase/tests/direct_messages_migration.py  # that migration taken back and applied again; set PSQL to change the connection
 python3 supabase/tests/direct_messages_race.py       # opening, writing and leaving at the same moment; set PSQL to change the connection

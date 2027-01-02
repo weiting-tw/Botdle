@@ -10,7 +10,7 @@
 The steps and the old functions are read out of the migration files. One transaction, rolled back. It locks
 public.messages for as long as it runs. Standard library only.
 
-20270102061500_direct_messages came later and replaces two of the five. So the test goes back from that one first, with its
+20270102100000_direct_messages came later and replaces two of the five. So the test goes back from that one first, with its
 own file in supabase/rollbacks.
 
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' python3 supabase/tests/thread_notifications_migration.py
@@ -30,7 +30,7 @@ from member_removal_race import check, results
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 migration = (MIGRATIONS / "20261230110000_thread_notifications.sql").read_text()
-later_back = (MIGRATIONS.parent / "rollbacks" / "20270102061500_direct_messages.sql").read_text()
+later_back = (MIGRATIONS.parent / "rollbacks" / "20270102100000_direct_messages.sql").read_text()
 
 
 def one(pattern, text, what):

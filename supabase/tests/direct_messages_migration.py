@@ -1,4 +1,4 @@
-"""20270102061500_direct_messages: going back with supabase/rollbacks/, and applying the file again.
+"""20270102100000_direct_messages: going back with supabase/rollbacks/, and applying the file again.
 
   1. going back: everything is as 20270102030000_channel_kind left it. The functions are as the file's guard expects
      them, what the file made is gone, channel names are unique by a constraint again, and search_messages has its rights
@@ -26,7 +26,7 @@ import uuid
 from channel_kind_migration import APPLY, HELD, LOCKS, PSQL, STAMP, SUPABASE, apply, one, setup, tampered, tell
 from member_removal_race import Session, check, results
 
-NAME = "20270102061500_direct_messages"
+NAME = "20270102100000_direct_messages"
 migration = (SUPABASE / "migrations" / f"{NAME}.sql").read_text()
 rollback = (SUPABASE / "rollbacks" / f"{NAME}.sql").read_text()
 
