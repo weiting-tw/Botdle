@@ -383,7 +383,7 @@ def main():
         first.run("set role service_role")
         check("the limits are switched off while the plans are looked at: the bots go on", fine(got) and w.paused() == "- - -", (got, w.paused()))
 
-        # 11. The first one began without the limits and is counted with them: they go on while it waits for the
+        # 11. The first one began without the limits and goes on without them: they go on while it waits for the
         # budget. The second wants it too.
         limits()
         w = World(*[user()] * 3)
@@ -418,11 +418,12 @@ def main():
         holder.run("rollback")
         waited = waited and waits_for(first, cron)
         second.send(w.post(1, f"{w.at(2)} two").replace(w.ch, other))
-        waited = waited and waits_for(second, first)
+        # For its own connector, which the test holds, and not for the first one.
+        waited = waited and waits_for(second, cron)
         cron.run("rollback")
         got = waited, first.answer(), second.answer()
         check("the limits are switched on while a message is on its way, and one of another bot follows: both are sent", fine(got), got)
-        check("... and both are counted", admin.run(f"select private.bot_messages_used('{w.boss}')") == "2")
+        check("... and the one that began with them is counted", admin.run(f"select private.bot_messages_used('{w.boss}')") == "1")
 
         # 12. The bot in the middle asks; each of its account's bots comes before or after it.
         def channel(w, i, name, rule="ask", bots=()):
@@ -601,8 +602,10 @@ def main():
         admin.run(sweep)
         check("... and in the end no bot is left paused", [w.paused() for w in worlds] == ["- - -"] * 2, [w.paused() for w in worlds])
     finally:
-        cron.run("rollback")
-        holder.run("rollback")
+        # In a session of its own, and without those: one of them may be what it ended for.
+        pids = ", ".join(s.pid for s in (admin, holder, first, second, cron))
+        admin = Session()
+        admin.run(f"select pg_terminate_backend(x) from unnest(array[{pids}]) x")
         admin.run("drop index if exists public.agents_in_turn")
         admin.run(f"update private.plan_settings set enforce = {settings[0]}, human_messages_per_minute = {settings[1]}, bot_messages_per_hour = {settings[2]}")
         admin.run(f"update private.plans set bot_messages_per_month = {plan[0]}, connection_units = {plan[1]} where id = 'free'")

@@ -16,35 +16,63 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
 import time
 
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 MAIL = f"removal-race-{os.getpid()}-{int(time.time())}"
 results = []
+LIMIT = 60  # seconds for one answer: far more than any step takes
 
 
 def check(name, ok, detail=""):
     results.append(bool(ok))
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"  {detail}"))
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"  {detail}"), flush=True)
 
 
 class Session:
-    """One psql. An error comes back as text, 'ERROR <sqlstate> <message>'."""
+    """One psql. An error comes back as text, 'ERROR <sqlstate> <message>'. Without an answer in LIMIT seconds
+    the test fails and says who waits for whom: when a test reads the answer of one session before it lets
+    another go on that the first waits for, the database sees no deadlock and waits for ever."""
 
     def __init__(self):
         self.p = subprocess.Popen(PSQL + ["-qAtX"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   text=True, bufsize=1)
+        self.pid = 0
         self.pid = self.run("select pg_backend_pid()")
+        # For what is left in the database when the test itself is stopped: all later than LIMIT.
+        self.run(f"set lock_timeout = '{LIMIT + 10}s'; set statement_timeout = '{LIMIT + 20}s'; "
+                 f"set idle_in_transaction_session_timeout = '{LIMIT + 60}s'")
 
     def send(self, sql):
         self.p.stdin.write(sql + "\n;\n\\if :ERROR\n\\echo ERROR :SQLSTATE :LAST_ERROR_MESSAGE\n\\endif\n\\echo ~done~\n")
 
+    def stuck(self):
+        try:
+            state = subprocess.run(PSQL + ["-qAtXc", "select concat_ws(' | ', pid, 'waits for ' || nullif(pg_blocking_pids(pid)::text, '{}'), state, "
+                                   "wait_event_type || ':' || wait_event, now() - xact_start, left(query, 300)) from pg_stat_activity "
+                                   "where backend_type = 'client backend' and pid <> pg_backend_pid() order by xact_start",
+                                   "-c", f"select pg_terminate_backend({self.pid})"],
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+            state = state.stdout + state.stderr
+        except subprocess.TimeoutExpired:
+            state = "nor does the database say why"
+        check(f"session {self.pid} answers within {LIMIT} seconds", False, "\n" + state)
+        self.p.kill()
+
     def answer(self):
         lines = []
-        for line in self.p.stdout:
-            if line.strip() == "~done~":
-                return "\n".join(lines)
-            lines.append(line.rstrip("\n"))
+        late = threading.Timer(LIMIT, self.stuck)
+        late.daemon = True
+        late.start()
+        try:
+            for line in self.p.stdout:
+                if line.strip() == "~done~":
+                    return "\n".join(lines)
+                lines.append(line.rstrip("\n"))
+        finally:
+            late.cancel()
+        late.join()  # it may be saying why
         raise RuntimeError("psql ended")
 
     def run(self, sql):

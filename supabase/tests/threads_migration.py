@@ -8,8 +8,8 @@
   5. how long it takes from the lock on messages to the end (printed, not judged)
 
 The steps and the old functions are read out of the migration files. One transaction, rolled back. It locks
-public.messages for as long as it runs. Later migrations that changed one of the three functions are taken back
-first, in the same transaction. Standard library only.
+public.messages for as long as it runs. Later migrations that changed one of the three functions, and what was built
+on those, are taken back first, in the same transaction. Standard library only.
 
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' python3 supabase/tests/threads_migration.py
 
@@ -74,8 +74,10 @@ def array(items):
     return "array[%s]::text[]" % ", ".join(f"'{i}'" for i in items)
 
 
-# Later ones that replaced one of the three functions: gone back from first, the last one first.
-later = [(MIGRATIONS.parent / "rollbacks" / f"{f}.sql").read_text() for f in ("20270102090000_message_versions",)]
+# Later ones that replaced one of the three functions, and those that have to go before one of them can: gone back from
+# first, the last one first.
+later = [(MIGRATIONS.parent / "rollbacks" / f"{f}.sql").read_text() for f in
+         ("20270102110000_plan_limits_once", "20270102090000_message_versions")]
 
 owner, ws, ch, root, reply, mid, deep = (str(uuid.uuid4()) for _ in range(7))
 locked_from = migration.index("create trigger messages_a_thread_root")
