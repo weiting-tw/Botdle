@@ -364,9 +364,9 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   after it reported `failed`. One that went to another bot counts for the first
   one for a day, or until it answers; who handed a task to a bot counts as who
   gave it does.
-  A task on the list also counts for one more day after it left the bot's hands.
-  A bot that was named but not woken is blocked too, for a day, once that task
-  went to another bot.
+  A task on the list that left the bot's hands before it handed it in or answered
+  counts for one more day. A bot that was named but not woken is blocked too, for
+  a day or until it answers, once that task went to another bot.
   A bot that listens only to its owner and speaks of its own accord does so for
   that owner. Where nobody is known to have started one of those events, no
   member can be named (400): leave `approver_ids` out, and the owner and admins
