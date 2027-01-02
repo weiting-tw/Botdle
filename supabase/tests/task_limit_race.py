@@ -364,14 +364,18 @@ def main():
                         "and m.task_listed <> exists (select 1 from public.tasks t where t.source_message_id = m.id)")
         check("... and every mark is true", odd == "0", odd)
         left(0)
+        bad.clear()
         stop.clear()
 
         def switch():
             s, n = Session(), 0
             while not stop.is_set():
                 n += 1
-                s.run((f"insert into private.account_plans (user_id, plan_id) values ('{owner}', 'pro')", "update private.plan_settings set enforce = false",
-                       f"delete from private.account_plans where user_id = '{owner}'", "update private.plan_settings set enforce = true")[n % 4])
+                r = s.run((f"insert into private.account_plans (user_id, plan_id) values ('{owner}', 'pro')", "update private.plan_settings set enforce = false",
+                           f"delete from private.account_plans where user_id = '{owner}'", "update private.plan_settings set enforce = true")[n % 4])
+                if r.startswith("ERROR"):
+                    with lock:
+                        bad.append(("switch", r))
                 time.sleep(0.003)
             turns.append(n)
         turns, threads, eye = [], [threading.Thread(target=work, args=(k,)) for k in range(6)], threading.Thread(target=switch)
@@ -390,6 +394,7 @@ def main():
         # bots' task_requests wake nobody here: this is about who waits for the owner's place, not about
         # one bot waking another.
         left(0)
+        bad.clear()
         stop.clear()
         admin.run(f"update public.channels set daily_message_budget = 100000 where id = '{ch}'")
 
