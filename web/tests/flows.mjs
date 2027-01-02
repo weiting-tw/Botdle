@@ -689,6 +689,15 @@ async function channel(b) {
   check("channel: the bot's reply shows, without a reload", await until(() => reply.filter({ hasText: asked }).filter({ visible: true }).count(), 30000), { "replies in the database": await inDatabase(), live: [...b.live], bot: bot.said });
   check("channel: it answered once, and only what was said to it", await reply.count() === 1 && !(await reply.allInnerTexts()).join().includes(plain), await reply.allInnerTexts());
 
+  // The message to the bot is changed after it answered. The page can't do that, so the database does.
+  const sql = (input) => execFileSync("sh", ["-c", `${process.env.PSQL} -qtAX -v ON_ERROR_STOP=1`], { input, encoding: "utf8" }).trim(), changed = word("changed");
+  const old = $("#messages .msg.human").filter({ hasText: asked }).first(), was = await old.locator(".text").innerText(), oldId = await old.getAttribute("data-id"), now = $(`#messages .msg[data-id="${oldId}"]`);
+  sql(`begin; update private.edit_settings set enabled = true; select public.hub_edit_message('${f.uid}', '${oldId}', '@flowbot ${changed}', 1); update private.edit_settings set enabled = false; commit;`);
+  check("edited: the new text comes by itself, says that it was changed, and which bot has the old one", await until(async () => (await now.locator(".text").innerText()).includes(changed) && await now.locator(".edited-btn").count() && (await now.locator(".saw-old").allInnerTexts()).join() === "flowbot 看到的是改之前的內容", 15000), await now.innerText());
+  await now.locator(".edited-btn").click(); await $("#versions time").first().waitFor();
+  check("edited: what it said before can be read", (await $("#versions .text").allInnerTexts()).join() === was && (await $("#versions .when").innerText()).endsWith("最早送出的"), await $("#versions").innerText());
+  await picture(b, "edited"); await page.keyboard.press("Escape"); await $("#versions").waitFor({ state: "hidden" });
+
   // The first message becomes a task for the bot. Its answer brings it to what waits, and a person says that it is done.
   const mine = $("#messages .msg.human").filter({ hasText: plain }).first(), /* what gives it to the bot quotes it */ task = $("#work li").filter({ hasText: plain }), waiting = () => $("#work-count [aria-hidden]").allTextContents().then((x) => x.join());
   check("work: nothing waits yet, and no number says so", await $("#work-open").isVisible() && await $("#work-count").isHidden());
