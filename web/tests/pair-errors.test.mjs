@@ -55,6 +55,7 @@ const says = async (name, lang, words) => {
 
 const BLOCKED = [429, { error: "rate_limited", message: "too many wrong codes, wait a few minutes" }];
 const USED = [429, { error: "rate_limited", message: "too many attempts on this code; start pairing again" }];
+const WAIT = [429, { error: "rate_limited", reason: "pair_wait", message: "boom" }]; // only the code says why
 const blocked = { "zh-Hant": "輸錯太多次了，請 10 分鐘後再試", en: "Too many wrong codes. Try again in 10 minutes" };
 const used = { "zh-Hant": "這組配對碼試太多次，已經失效，請重新配對", en: "This code was tried too many times and no longer works. Start pairing again" };
 const denied = { "zh-Hant": "已拒絕這次配對。", en: "Pairing rejected." };
@@ -84,6 +85,19 @@ for (const lang of ["zh-Hant", "en"]) {
   check(`${lang}: the pairing is still pending: rejecting again sends the same code`, calls.length === 1 && calls[0].what === "cancel" && calls[0].body.user_code === "BCDF-GHJK", JSON.stringify(calls));
   await says("that reject is confirmed", lang, denied);
   check(`${lang}: and closes the review`, !open());
+
+  // ---- the same, by the code alone ----
+  $("pair-review").hidden = true;
+  await lookup(WAIT);
+  check(`${lang}: pair_wait, lookup: locked out, and no review`, msg() === blocked[lang] && !open(), msg());
+  for (const what of ["approve", "cancel"]) {
+    await fresh();
+    await press(what, WAIT);
+    check(`${lang}: pair_wait, ${what}: locked out`, msg() === blocked[lang], msg());
+  }
+  await fresh();
+  await press("approve", [429, { ...BLOCKED[1], reason: "nobody_knows" }]);
+  check(`${lang}: a code that the page doesn't know: the sentence decides`, msg() === blocked[lang], msg());
 
   // ---- reject that fails for another reason ----
   for (const [name, reply, why] of [
