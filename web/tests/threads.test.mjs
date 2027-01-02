@@ -531,6 +531,18 @@ let left;
   check("of the other channel too, and none of it in a thread", inside === "" && $("body").value === "there too", [inside, $("body").value]);
 }
 
+{ // One that failed says the same after the page is loaded again. Only the hub gives a code, and it refuses files, which don't
+  // go along, or what the database refuses without one: no real way leads here, so it is put in place.
+  const words = "Not sent: This channel is archived and can only be read.", at = new Date().toISOString(), key = "7d1f0c2a-0000-4000-8000-000000000002";
+  const P = await page(), why = Object.assign(new Error("boom"), { status: 400, reason: "channel_archived", fields: {} });
+  P.S.outbox.push({ key, channel_id: ONE, workspace_id: WS, me: U, body: "it was refused", people: [], state: "failed", at, uploaded: [], files: [], doing: null, replyTo: null, why }); P.S.sig = ""; P.redraw();
+  const before = P.$("messages").querySelector(".out.failed")?.textContent ?? "";
+  P.fire(P.w, "pagehide"); const kept = P.w.sessionStorage.getItem(P.DRAFTS);
+  const Q = await page({ session: { "botdle.drafts": kept } }), after = Q.$("messages").querySelector(".out.failed")?.textContent ?? "";
+  check("a message that was refused says why by the code alone", before.includes("it was refused") && before.includes(words), before);
+  check("and the same when the page is loaded again, without being sent by itself", after.includes("it was refused") && after.includes(words) && !Q.D.inserts.length, after);
+}
+
 { // In a thread only an @ wakes a bot: the box says so, where there is a bot that could be woken.
   const P = await page(), { D, S, $ } = P, [ch] = D.T.channels, joined = D.T.channel_members.filter((m) => m.channel_id === ONE);
   await P.open(D.root);
