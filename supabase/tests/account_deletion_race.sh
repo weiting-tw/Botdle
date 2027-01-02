@@ -10,6 +10,8 @@
 #           is deleting the account right now, it waits for that and answers account_gone
 #   trial   someone with the same address, written differently, asks for a trial while the
 #           deletion of the one who had it is open: trial_used
+#   🔒      the roster of a channel changes, or somebody opens one: whichever is first, the deletion goes by
+#           what is there when it has its turn, and leaves nobody without someone who manages the channel
 #
 # Every time the account can then be deleted, and no workspace, membership, working code or token
 # of the person is left. A deadlock (40P01) or a wait without end is a failure.
@@ -186,7 +188,8 @@ finish() {
   ask $M "delete from auth.users where id = '$1'"; want "deleting the account" '^$'
   ask $B "select public.hub_delete_account_done('$1')"; want "closing the deletion" '"state": "done"'
   must $M "select (select count(*) from public.workspaces where owner_id = '$1') || ' ' ||
-                  (select count(*) from public.workspace_members where user_id = '$1') || ' ' ||
+                  (select count(*) from public.workspace_members where user_id = '$1') +
+                  (select count(*) from public.channel_members where user_id = '$1') || ' ' ||
                   (select count(*) from public.audit_log where detail::text like '%Race Name%')"
   want "workspaces, memberships and names left" '^0 0 0$'
 }
@@ -275,6 +278,132 @@ trial() {
   got=$deleted; finish "$one"; passes
 }
 
+# 🔒 channels. Keys, locks and signatures are made up: the server can't tell.
+must $M "create function pg_temp.rnd(n int) returns text language sql as 'select left(repeat(replace(gen_random_uuid()::text, ''-'', ''A''), n / 32 + 1), n)'"
+# The next roster of a channel, as a device uploads it: who signs it, who manages, who else is in it.
+must $M "create function pg_temp.roster(p_ch uuid, p_issuer uuid, p_managers uuid[], p_people uuid[]) returns jsonb language sql as \$f\$
+  select jsonb_build_object('s', pg_temp.rnd(86), 'wraps', jsonb_object_agg(i.user_id, pg_temp.rnd(151)),
+    'h', private.e2e_b64(convert_to(jsonb_build_object('v', 1, 'channel', p_ch, 'epoch', coalesce(max(c.epoch), 0) + 1, 'prev', max(c.grant_hash),
+           'key_id', pg_temp.rnd(43), 'issuer', p_issuer, 'roster', jsonb_agg(jsonb_build_object('id', i.user_id, 'kind', 'person', 'device', null,
+             'enc', i.enc, 'sig', i.sig, 'manage', i.user_id = any (p_managers)) order by i.user_id::text collate \"C\"))::text, 'UTF8')))
+    from public.e2e_identities i left join public.e2e_channels c on c.channel_id = p_ch
+   where i.user_id = any (p_managers || p_people) \$f\$"
+signed_in() { echo "select set_config('role', 'authenticated', true), set_config('request.jwt.claims', '{\"sub\": \"$1\", \"role\": \"authenticated\"}', true)"; }
+# roster <who signs> <who manages> [<who else>]: $sql stores it. The people as P,O.
+roster() {
+  must $M "select pg_temp.roster('$CH', '$1', '{$2}', '{${3:-}}')"
+  sql="select public.e2e_grant('$CH', '$got')"
+}
+# open_channel <who opens it>: $sql opens a new one in WO with nobody else.
+open_channel() {
+  must $M "select gen_random_uuid()"; CH=$got
+  must $M "select pg_temp.roster('$CH', '$1', '{$1}', '{}')"
+  sql="select public.e2e_create_channel('$WO', '$CH', '${CH:0:8}', '$got')"
+}
+# as_person <person> <sql>: at once, on the third session.
+as_person() { must $M "begin"; must $M "$(signed_in "$1")"; ask $M "$2"; local r=$got; must $M "commit"; got=$r; want "a roster" '"epoch": '; }
+# vault <who opens it> <who manages> [<who else>]: P, O and N have keys and are in WO; the channel is as told.
+vault() {
+  people; codes= tokens=
+  must $M "insert into public.workspace_members (workspace_id, user_id, role) values ('$WO', '$N', 'member')"
+  must $M "insert into private.e2e_people (user_id) select unnest('{$P,$O,$N}'::uuid[])"
+  must $M "insert into public.e2e_identities (user_id, enc, sig) select u, 'BA' || pg_temp.rnd(85), 'BA' || pg_temp.rnd(85) from unnest('{$P,$O,$N}'::uuid[]) u"
+  open_channel "${!1}"; as_person "${!1}" "$sql"
+  [ "$2" = "$1" ] || { roster "${!1}" "$(ids "$2")" "$(ids "${3:-}")"; as_person "${!1}" "$sql"; }
+}
+ids() { local x r=; for x in ${1//,/ }; do r+="${r:+,}${!x}"; done; echo "$r"; }
+members() { must $M "select count(*) from public.channel_members where channel_id = '$CH' and user_id in ($1)"; }
+
+roster_before() {
+  step="a 🔒 roster that lets the person in, before the deletion"; vault O O
+  roster "$O" "$O" "$P"
+  must $A "begin"; must $A "$(signed_in "$O")"; ask $A "$sql"; want "the roster" '"epoch": '
+  deletion "$P"; send $B "$delete"; waits $B $A
+  must $A "commit"
+  answer $B; finish "$P"; passes
+}
+roster_midway() {
+  step="a 🔒 roster that lets the person in, midway when the deletion starts"; vault O O
+  roster "$O" "$O" "$P"
+  must $A "begin"; must $A "select 1 from public.channels where id = '$CH' for no key update"; must $A "$(signed_in "$O")"
+  deletion "$P"; send $B "$delete"; waits $B $A
+  ask $A "$sql"; want "the roster" '"epoch": '
+  must $A "commit"
+  answer $B; finish "$P"; passes
+}
+roster_after() {
+  step="a 🔒 roster that lets the person in, after the deletion began: waits, and is then refused"; vault O O
+  roster "$O" "$O" "$P"
+  deletion "$P"; must $B "begin"; must $B "$delete"; local deleted=$got
+  must $A "begin"; must $A "$(signed_in "$O")"; send $A "$sql"; waits $A $B
+  must $B "commit"
+  answer $A; want "the roster" 'ERROR 55000 e2e_member'
+  must $A "commit"
+  got=$deleted; finish "$P"; passes
+}
+own_roster_after() {
+  step="a 🔒 roster by the person, after the deletion began: waits, and is then refused"; vault P P,O
+  roster "$P" "$P"
+  deletion "$P"; must $B "begin"; must $B "$delete"; local deleted=$got
+  must $A "begin"; must $A "$(signed_in "$P")"; send $A "$sql"; waits $A $B
+  must $B "commit"
+  answer $A; want "the roster" 'ERROR 42501 only who manages this channel'
+  must $A "commit"
+  got=$deleted; finish "$P"
+  roster "$O" "$O"; as_person "$O" "$sql"; passes
+}
+handed_over() {
+  step="a 🔒 channel is handed over while the deletion starts: it goes through"; vault P P O
+  roster "$P" "$P,$O"
+  must $A "begin"; must $A "$(signed_in "$P")"; ask $A "$sql"; want "the roster" '"epoch": '
+  deletion "$P"; send $B "$delete"; waits $B $A
+  must $A "commit"
+  answer $B; finish "$P"
+  roster "$O" "$O"; as_person "$O" "$sql"; passes
+}
+last_one() {
+  step="the other one stops managing a 🔒 channel while the deletion starts: it is refused"; vault P P,O
+  roster "$P" "$P" "$O"
+  must $A "begin"; must $A "$(signed_in "$P")"; ask $A "$sql"; want "the roster" '"epoch": '
+  deletion "$P"; send $B "$delete"; waits $B $A
+  must $A "commit"
+  answer $B; want "the deletion" 'ERROR 55000 e2e_sole_manager'
+  members "'$P', '$O'"; want "both are still in it" '^2$'
+  passes
+}
+two_managers() {
+  step="both who manage a 🔒 channel are deleted at once: the second is refused"; vault P P,N O
+  deletion "$P"; must $A "begin"; must $A "$delete"; local deleted=$got
+  deletion "$N"; send $B "$delete"; waits $B $A
+  must $A "commit"
+  answer $B; want "the second deletion" 'ERROR 55000 e2e_sole_manager'
+  got=$deleted; finish "$P"
+  roster "$N" "$N,$O"; as_person "$N" "$sql"
+  ask $B "$delete"; finish "$N"
+  roster "$O" "$O"; as_person "$O" "$sql"; passes
+}
+opened_before() {
+  step="a 🔒 channel is opened, before the deletion: that is refused"; vault O O
+  open_channel "$P"
+  must $A "begin"; must $A "$(signed_in "$P")"; ask $A "$sql"; want "the channel" '"epoch": 1'
+  deletion "$P"; send $B "$delete"; waits $B $A
+  must $A "commit"
+  answer $B; want "the deletion" 'ERROR 55000 e2e_sole_manager'
+  must $M "select public.hub_delete_channel('$O', '$CH', '${CH:0:8}')"
+  ask $B "$delete"; finish "$P"; passes
+}
+opened_after() {
+  step="a 🔒 channel is opened, after the deletion began: waits, and is then refused"; vault O O
+  open_channel "$P"
+  deletion "$P"; must $B "begin"; must $B "$delete"; local deleted=$got
+  must $A "begin"; must $A "$(signed_in "$P")"; send $A "$sql"; waits $A $B
+  must $B "commit"
+  answer $A; want "the channel" 'ERROR 42501 account_deleting'
+  must $A "commit"
+  must $M "select count(*) from public.channels where id = '$CH'"; want "channels" '^0$'
+  got=$deleted; finish "$P"; passes
+}
+
 for x in accept own insert approve approve_own exchange exchange_own rename exchange_other accept_other reply reply_other; do before $x; after $x; done
 for x in approve approve_own exchange exchange_own rename exchange_other accept_other reply reply_other call call_other poll poll_other; do midway $x; done
 two P O
@@ -283,4 +412,13 @@ cancel_after_deletion
 change_after_cancel
 cancel_after_auth
 trial
+roster_before
+roster_midway
+roster_after
+own_roster_after
+handed_over
+last_one
+two_managers
+opened_before
+opened_after
 echo "account_deletion_race: all $passed checks passed"

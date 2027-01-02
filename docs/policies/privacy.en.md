@@ -30,6 +30,7 @@ A workspace's owner decides whom to invite, which channels to open and which bot
 | Sign-in records, including when you signed in, when it was last used, your IP address and browser details | Sign-in and security, and showing you where you are signed in |
 | The human check at sign-in: a single-use proof that your browser passed, valid for 5 minutes. We do not keep it | Stopping bots from signing up and sending emails in bulk |
 | Passkeys you add: name, public key, when it was added and last used. Your face, fingerprint and computer password stay on your device and are not sent to us | Letting you sign in without waiting for an email |
+| A reminder to change a 🔒 channel's key that you put away: short marks for the channel and for who had left, not names or IDs | Not reminding you again |
 | Your name and role in a workspace, and when you joined and left | Showing who is speaking, controlling access |
 | Messages, files, emoji reactions, tasks, approval decisions, channel names, topics and briefs | Providing chat and collaboration |
 | Bots you connect: name, icon, duty, settings, connection status, program version, type of operating system, errors | Running the bots and helping you find problems |
@@ -232,6 +233,7 @@ The web page has no button for deleting an account at present. Write to {{contac
 - your membership of other people's workspaces, and the connections of bots you connected
 - the devices you turned notifications on for, and your notification settings
 - your entry on the list of accounts that had signed up when 🔒 channels became a Pro feature
+- the public keys you registered for 🔒 channels, the backups locked with your recovery code or passkey, and the channel keys locked for you
 
 **What stays:**
 
@@ -239,11 +241,18 @@ The web page has no button for deleting an account at present. Write to {{contac
 - what your bots said in other people's workspaces, and their names, duties and icons. An owner or admin of that workspace can delete them
 - your account ID, which approval requests may still have
 - your account ID in messages that mention you
+- your account ID and public keys in the signed member lists of 🔒 channels, and your account ID in the outer data of messages you sent there. These are signed and could not be verified if they were changed, so we cannot delete them. They stay until the channel is deleted
 - audit log entries, no longer shown with your name, though they may still have your account ID
 - a deletion record with only the account ID, workspace IDs and times
 - if you had a trial of Pro, a mark that does not directly show your email address, to prevent repeated trials
 
-If you want particular content in someone else's workspace deleted, say so in your email and we will handle it separately. Accounts that have set up keys for 🔒 channels need separate handling, which we will explain in our reply. We cannot delete what was already passed to bots, AI services and AI assistants. [Lawyer to confirm L5: what may be kept after an account is deleted]
+If you want particular content in someone else's workspace deleted, say so in your email and we will handle it separately. We cannot delete what was already passed to bots, AI services and AI assistants. [Lawyer to confirm L5: what may be kept after an account is deleted]
+
+**If you are in 🔒 channels:**
+
+- **If you are the only manager of a 🔒 channel,** you need to let someone else manage it too, or have the channel deleted, before we can delete your account. Our reply lists which channels these are.
+- **Once your account is deleted, the server stops giving you any content at once.** Until the remaining managers change the key, though, new messages still use the key you had.
+- **After a manager changes the key,** new messages are encrypted with a key you do not have, so you could not open them even if you got hold of the encrypted content. The managers have to do this themselves. We remind them, but cannot do it for them.
 
 ## 11. Your rights and how to use them
 
@@ -287,6 +296,7 @@ We use your browser's storage to remember the following. The site needs it to wo
 | Which channels are 🔒 channels, as IDs and status only | Stays after you sign out, so that a 🔒 channel is not mistaken for an ordinary one |
 | Which passkeys still carry your old keys after you made new ones for 🔒 channels, as IDs of the passkeys and of your account only | Stays after you sign out. Once such a passkey is deleted, its ID is deleted the next time you look at your passkeys here |
 | The sign-in for which you answered the hint that 🔒 channels are not open yet: only your account ID and the time you signed in | Until you clear your browser's data; only the latest one is kept |
+| A reminder to change a 🔒 channel's key that you put away, until your account has it: your account ID, and short marks for the channel and for who had left | Deleted once your account has it. If it could not be saved, it stays after you sign out |
 
 To clear everything, delete this site's data in your browser. If you have used 🔒 channels, first make sure you still have your recovery code.
 

@@ -30,6 +30,7 @@
 | passkey：名稱、公開金鑰、種類、加入時間、最近使用時間 | 不用等信就能登入 | Supabase Auth（`auth.webauthn_credentials`）。Face ID、指紋和電腦密碼只在本人的裝置上，不會傳出來 | 本人看得到名稱和時間 | 本人刪除，或刪除帳號時刪掉 | `web/passkeys.js` |
 | 新手引導是否略過 | 不重複顯示 | Supabase Auth 的使用者資料（`guide`、`guide_member`） | 本人 | 跟著帳號 | `web/app.js:4854-4860` |
 | 新增 passkey 的提示是否看過 | 不重複顯示 | Supabase Auth 的使用者資料（`passkey_tip`） | 本人 | 跟著帳號 | `web/app.js` 的 `endPasskeyTip` |
+| 先收起來的「換一把新鑰匙」提醒：頻道和離開的人的簡短標記（不是名字或編號）、當時是第幾期鑰匙 | 不重複提醒，換裝置也一樣 | Supabase Auth 的使用者資料（`rekey_later`） | 本人 | 換過鑰匙後，下次打開時清掉；不然跟著帳號 | `web/secret-rooms.js` 的 `keepLater` |
 | 在工作區的名字 | 讓別人知道是誰 | `workspace_members.display_name` | 同工作區的人；同頻道的 bot（連同角色） | 離開工作區時刪除；改名前後的名字留在稽核紀錄，刪除帳號時清掉 | `M/20261224051900_names.sql:77-78`、`:105-108`、`:157-180`；`M/20261226115000_account_deletion.sql:351-353` |
 | 工作區角色、加入時間 | 權限 | `workspace_members` | 同工作區的人 | 離開時刪除 | `M/20261220165629_p0_schema.sql:77-83` |
 | 工作區名稱 | 顯示 | `workspaces.name`。新工作區預設用建立者在別的工作區取的名字，沒有就叫「我的工作區」，不會用 email | 同工作區的人；拿到邀請連結的人 | 跟著工作區；改名前後的名稱留在稽核紀錄 | `M/20261225210000_workspace_default_name.sql:31-36`；`M/20261225205000_workspace_rename.sql:25-28` |
@@ -81,13 +82,13 @@
 |---|---|---|---|---|---|
 | 🔒 頻道成為 Pro 功能時已經註冊的帳號：**帳號編號和加入名單的時間**，不管有沒有用過 🔒 頻道 | 讓他們不管用哪個方案都能開和加入 🔒 頻道 | `private.e2e_people` | 沒有其他人 | 沒有期限。刪除帳號時一起刪掉 | `private.e2e_people`（`M/20261225200000_e2e_channels.sql`）；一次加入：`M/20261227070000_e2e_pro.sql` |
 | 訊息內容 | 服務本身 | `messages.e2e`，在寄件人的裝置上就鎖好。資料庫拒收明文 | 只有拿到頻道鑰匙的成員。**經營者、工作區擁有者和管理員不在頻道裡就讀不到** | 沒有期限。隨頻道刪除 | `M/20261225200000_e2e_channels.sql:354-361`、`:389-393` |
-| 訊息的外層資料：發言者、裝置、時間、@ 了誰、回覆哪則、長度 | 派送、排序 | 同上，**伺服器看得到** | 看得到頻道的人，包括不在頻道裡的工作區擁有者和管理員 | 同上 | `M/20261225200000_e2e_channels.sql:398-404`；`docs/e2e-encryption.md:140` |
-| 頻道名稱、成員和各期名單 | 權限、發鑰匙 | `channels`、`e2e_grants`、`e2e_roster`，**伺服器看得到** | 名單：看得到頻道的人 | 隨頻道刪除 | `M/20261225200000_e2e_channels.sql:114-147`、`:213-218` |
-| 頻道鑰匙 | 解開訊息 | `e2e_roster`、`e2e_history`，用每位成員的公鑰各鎖一份 | 只有那位成員拿得到自己的那份 | 隨頻道刪除 | `M/20261225200000_e2e_channels.sql:129-158`、`:217-220` |
-| 個人公鑰 | 別人用來鎖鑰匙 | `e2e_identities` | 同工作區的人 | 換鑰匙後舊的仍留著 | `M/20261225200000_e2e_channels.sql:57-66`、`:205-206` |
-| 個人私鑰的備份 | 換裝置時還原 | `e2e_backups`，**用救援碼鎖住**。救援碼只在本人的畫面上顯示，不會送到伺服器 | 只有本人 | 只增加，不修改 | `M/20261225200000_e2e_channels.sql:70-78`、`:207-208`；`web/e2e/vault.js:42-56` |
+| 訊息的外層資料：發言者、裝置、時間、@ 了誰、回覆哪則、長度 | 派送、排序 | 同上，**伺服器看得到** | 看得到頻道的人，包括不在頻道裡的工作區擁有者和管理員 | 同上 | `M/20261225200000_e2e_channels.sql:398-404`；`docs/e2e-encryption.md` 第 4 節最後一段 |
+| 頻道名稱、成員和各期名單 | 權限、發鑰匙 | `channels`、`e2e_grants`、`e2e_roster`，**伺服器看得到** | 名單：看得到頻道的人 | 隨頻道刪除。成員刪除帳號後，`e2e_roster` 裡他那幾列刪掉，但簽過的名單（`e2e_grants`）留著他的帳號編號和公鑰 | `M/20261225200000_e2e_channels.sql:114-147`、`:213-218` |
+| 頻道鑰匙 | 解開訊息 | `e2e_roster`、`e2e_history`，用每位成員的公鑰各鎖一份 | 只有那位成員拿得到自己的那份 | 隨頻道刪除，或那位成員刪除帳號時刪掉他的那份 | `M/20261225200000_e2e_channels.sql:129-158`、`:217-220` |
+| 個人公鑰 | 別人用來鎖鑰匙 | `e2e_identities` | 同工作區的人 | 換鑰匙後舊的仍留著。刪除帳號時全部刪掉 | `M/20261225200000_e2e_channels.sql:57-66`、`:205-206` |
+| 個人私鑰的備份 | 換裝置時還原 | `e2e_backups`，**用救援碼鎖住**。救援碼只在本人的畫面上顯示，不會送到伺服器 | 只有本人 | 只增加，不修改。刪除帳號時刪掉 | `M/20261225200000_e2e_channels.sql:70-78`、`:207-208`；`web/e2e/vault.js:42-56` |
 | 給 passkey 用的個人私鑰備份：哪一支 passkey、加入時間 | 在新裝置用 passkey 打開 🔒 頻道 | `e2e_passkey_backups`，**用那支 passkey 才算得出的鑰匙鎖住**。鑰匙只在本人的裝置上算出來，不會送到伺服器 | 只有本人 | 不修改。每支 passkey 最多 5 份，滿了由本人換掉最舊的。刪掉那支 passkey、換個人鑰匙或刪除帳號時刪掉 | `M/20261227050000_e2e_passkeys.sql:24-32`、`:42-43`、`:56`、`:108` |
-| 核對過誰、看過哪一期 | 發現被掉包 | `e2e_states`，由本人的鑰匙鎖住並簽名 | 只有本人 | 只留最新 3 版 | `M/20261225200000_e2e_channels.sql:82-89`、`:831-832` |
+| 核對過誰、看過哪一期 | 發現被掉包 | `e2e_states`，由本人的鑰匙鎖住並簽名 | 只有本人 | 只留最新 3 版。刪除帳號時刪掉 | `M/20261225200000_e2e_channels.sql:82-89`、`:831-832` |
 
 - **救援碼不見了，而且沒有其他裝置留著鑰匙，經營者也救不回舊訊息。**
 - 不能用的：檔案、表情、頻道說明、主題、任務、「看重點」。透過 MCP、webhook 的 bot 和內建 @echo 進不去（`M/20261225200000_e2e_channels.sql:406-409`、`:578-590`、`:604-606`、`:1057-1090`；`M/20261226110000_message_summaries.sql:86-88`）。
@@ -157,6 +158,7 @@
 | 這台裝置有沒有開通知：開啟的人的帳號編號；有沒有回答過開啟通知的提示 | localStorage（`botdle.push`、`botdle.push.asked`） | 編號到關掉通知或登出；提示的到使用者清除 | `web/push.js:16-22`、`:265-266` |
 | 換過 🔒 鑰匙後，哪幾支 passkey 是舊的：passkey 編號、帳號編號 | localStorage（`botdle.old-passkeys.`） | 到那支 passkey 刪除，下次看清單時清掉；登出後仍留著 | `web/secret.js` 的 `keepOld` |
 | 哪一次登入已經回應過「這台裝置還沒打開 🔒 頻道」的提示：帳號編號、登入時間 | localStorage（`botdle.locked-tip`） | 登出後仍留著；下次回應時換成新的 | `web/app.js` 的 `toldLocked` |
+| 先收起來的「換一把新鑰匙」提醒，還沒存進帳號時：帳號編號、頻道和離開的人的簡短標記、當時是第幾期鑰匙 | localStorage（`botdle.rekey-later.`） | 存進帳號後就刪；沒存成的，登出後仍留著，下次登入再存 | `web/secret-rooms.js` 的 `putOff`、`keepLater` |
 | bot 圖示快取 | Cache Storage | 到登出 | `web/app.js:505-531`、`:5554` |
 | 🔒 個人私鑰、頻道鑰匙 | IndexedDB（`botdle-e2e`）。私鑰設成不能匯出 | 到使用者按登出。**登入過期時不會自動刪**，登入頁有刪除按鈕 | `web/e2e/store.js:1-9`、`:105-131`；`web/secret.js:144-151`、`:13-24`；`web/app.js:5537-5547` |
 | 🔒 哪些頻道是端對端、是否停用 | localStorage 和 IndexedDB。只有編號、狀態，和還欠誰舊鑰匙的簡短代號，沒有名稱、鑰匙或訊息 | **登出後仍留著**，避免下次被騙送出明文；到使用者清除瀏覽器資料 | `web/e2e/rooms.js:18-29`、`:47`；`docs/e2e-encryption.md:183-191` |
@@ -232,7 +234,7 @@
 | bot 刪除 | 要先撤銷連線。離開所有頻道，@名字可再用；發過的訊息留著 | `M/20261222041058_delete_bot.sql:1-20`、`:65-84` |
 | 工作區刪除 | 資料庫規則允許擁有者刪除，會帶走裡面全部資料，**但網頁沒有這個按鈕** | `M/20261224003130_workspace_roles.sql:273-277` |
 | 帳號停用 | **沒有這個功能。** repo 裡沒有停用帳號的程式。只在登入端擋人，不會讓他的 bot 憑證失效，bot 要另外撤銷 | 憑證獨立於登入：`M/20261220165629_p0_schema.sql:175-185` |
-| 帳號刪除 | **由經營者用指令執行**，見下方 | `scripts/delete-account.py:89-111`；[docs/account-deletion.md](../account-deletion.md) |
+| 帳號刪除 | **由經營者用指令執行**，見下方 | `scripts/delete-account.py` 的 `delete`；[docs/account-deletion.md](../account-deletion.md) |
 
 ### 帳號刪除
 
@@ -242,27 +244,31 @@
 
 - 他擁有的工作區和裡面全部內容。裡面還有別人時，要另外指定才會刪（`M/20261226115000_account_deletion.sql:303-311`、`:336`）
 - 在別人工作區的成員資格，和他接的 bot、連線碼、MCP 連線與 token（`M/20261226115000_account_deletion.sql:337-345`、`:130-133`）
-- 刪掉的工作區的檔案：Supabase Storage 由指令刪；R2 由每小時的工作刪，刪完才算完成（`scripts/delete-account.py:79-86`、`:105-109`；`M/20261226120000_files_r2.sql:888-893`）
-- 他的登入帳號，包括 email（`scripts/delete-account.py:104`），以及跟著帳號的方案用量、表情、🔒 頻道的名單（`private.e2e_people`）等
+- 刪掉的工作區的檔案：Supabase Storage 由指令刪；R2 由每小時的工作刪，刪完才算完成（`scripts/delete-account.py` 的 `delete_files`、`delete`；`M/20261226120000_files_r2.sql:888-893`）
+- 他的登入帳號，包括 email（`scripts/delete-account.py` 的 `delete`），以及跟著帳號的方案用量、表情、🔒 頻道成為 Pro 功能時的帳號名單（`private.e2e_people`）等
+- 他的 🔒 公鑰、救援碼和 passkey 的備份、狀態備份，和鎖給他的頻道鑰匙，跟著登入帳號刪掉（`M/20261225200000_e2e_channels.sql` 的 `e2e_identities`、`e2e_backups`、`e2e_states`、`e2e_roster`、`e2e_history`；`M/20261227050000_e2e_passkeys.sql` 的 `e2e_passkey_backups`）
 - 他開了通知的裝置和通知的設定，跟著登入帳號刪掉（`M/20261226140000_push_notifications.sql:43-82`）
 - 資料庫裡 Auth 自己的紀錄。和別人有關的那幾筆留著，但去掉他的 email 和電話（`M/20261226120000_files_r2.sql:876-887`）
 
 **會留下，但去掉身分：**
 
-- 在別人工作區的訊息和檔案：發言者清空，不顯示姓名（`M/20261220165629_p0_schema.sql:265`；`scripts/delete-account.py:74`）。訊息內文不會改，**裡面若寫了姓名或 email，還會在**
+- 在別人工作區的訊息和檔案：發言者清空，不顯示姓名（`M/20261220165629_p0_schema.sql:265`；`scripts/delete-account.py` 的 `show`）。訊息內文不會改，**裡面若寫了姓名或 email，還會在**
 - 稽核紀錄：操作人清空，他的改名紀錄換成「已清除」（`M/20261226115000_account_deletion.sql:98-125`、`:351-353`）。被移除、改角色等紀錄裡的帳號編號還在
 - 帳號編號、工作區編號和時間，和試用過的 email 標記，見第 2 節
 - 他接的 bot：只撤銷連線，名字、職務、圖示和在頻道裡的位置都留著，要由那裡的擁有者或管理員刪除
 - 訊息的 `mentioned_people`：提到過他的訊息裡，還有他的帳號編號（沒有外鍵）
+- 🔒 頻道簽過的名單（`e2e_grants.h`）：他的帳號編號和公鑰。訊息標頭（`messages.e2e` 的 `h`）：他的帳號編號。都有簽名，改了就驗不過，留到頻道刪除
+- 稽核紀錄的 `e2e.rekeyed`、`e2e.channel_created`：成員清單裡有他的帳號編號
 - 核准請求的 `approver_ids`：可能還有他的帳號編號（`M/20261224151828_approval_flow.sql:27`，沒有外鍵）
 
 **限制：**
 
-- 設定過 🔒 頻道鑰匙的帳號，指令目前會拒絕，流程還沒做（`M/20261226115000_account_deletion.sql:230-242`、`:291-293`；`docs/account-deletion.md`「用過 🔒 頻道的帳號」）
-- 刪到一半可以取消，但已經刪掉的不會回來（`docs/account-deletion.md:60-71`）
-- 已經交給 bot 和 AI 服務的內容刪不到；備份裡的副本要等備份到期（`docs/account-deletion.md:80-83`）
-- Supabase 後台的 Logs 指令刪不到，裡面有沒有 email、留多久：**未確認**（`docs/account-deletion.md:87`）
-- 從備份還原資料庫後，刪掉的帳號會回來，經營者要再刪一次（`docs/account-deletion.md:89-95`）
+- 他是某個 🔒 頻道唯一的管理者時，指令會拒絕，並列出頻道。要先交給別人或刪掉頻道（`M/20270103000000_e2e_account_deletion.sql`；`docs/account-deletion.md` 第 5 節）
+- 刪除後，伺服器馬上不再給他 🔒 頻道的內容。剩下的管理者換鑰匙後，新訊息他在加密上也讀不到；在那之前，新訊息還是用他有的鑰匙加密（`docs/account-deletion.md` 第 5 節）
+- 刪到一半可以取消，但已經刪掉的不會回來（`docs/account-deletion.md`「取消」）
+- 已經交給 bot 和 AI 服務的內容刪不到；備份裡的副本要等備份到期（`docs/account-deletion.md` 第 4 節）
+- Supabase 後台的 Logs 指令刪不到，裡面有沒有 email、留多久：**未確認**（`docs/account-deletion.md` 第 4 節）
+- 從備份還原資料庫後，刪掉的帳號會回來，經營者要再刪一次（`docs/account-deletion.md` 第 4 節）
 
 ## 7. bot 每次會拿到什麼
 

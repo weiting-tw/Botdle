@@ -13,7 +13,7 @@ const REFUSED = { e2e_limit: "e2e.passkey.why.moved", e2e_malformed: "e2e.passke
 
 // From app.js: sb, user (id), el, ask, copyChip, cmdRow, learnMore, openSheet, closeSheet, friendly, toast,
 // held (the passkey they signed in with, { passkey, prf }, or null), gone (whether they have left since), passkeysOn (whether
-// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), who is who: personName, botName, channelName, faceOf, notInLocked, askSealed (which words remind of --sealed for a bot), byMcp, around,
+// passkeys are on offer), copied (which passkeys open the keys may have changed), toPasskeys (opens the list of them in the settings), addPasskey (the same, and starts adding one), changed (draw and read again), account (the signed-in user), saving (a promise: signing out waits for it), inside (who is in the channel now, to tell when that changes), who is who: personName, botName, channelName, faceOf, notInLocked, askSealed (which words remind of --sealed for a bot), byMcp, around,
 // and for sharing: writer, when, isLocked, within, goTo (a message), goChannel.
 export const openSecret = (app) => new Secret(app).start();
 
@@ -85,6 +85,8 @@ class Secret {
     });
     document.getElementById("me-account").after(this.row);
     document.body.append(this.sheet);
+    this.keptNow(this.account());
+    if (this.hereLater().length) this.keepLater(); // the account didn't get it the last time
     await this.reload();
     return this;
   }

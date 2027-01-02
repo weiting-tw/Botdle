@@ -16,8 +16,22 @@ export const WHY = {
 const ALL = { "e2e.add.oldconnector": "e2e.add.oldconnector.all", "e2e.add.mcp": "e2e.add.mcp.all", "e2e.add.noconnection": "e2e.add.noconnection.all" };
 const LOOK = 3000; // how often to look for the keys that `botdle join` makes
 const HANDLE = /^[a-z0-9][a-z0-9_-]*$/;
+// The same sentence where it is only about bots, and, if there is one, about both.
+const ofKind = (k, list, both = k) => list.every((m) => m.kind === "bot") ? `${k}.bots` : list.some((m) => m.kind === "bot") ? both : k;
 const line = (el, k, values) => el("p", {}, parts(k, values));
 // Who was compared before, and who is now: in place of an earlier one with the same ref.
+// The reminder to change the key, put away by this person ("Not now"): for each channel its epoch and who had left by then,
+// all by a short mark, [channel, epoch, ...who]. Another epoch means another key, so it is over by itself. It goes with the account
+// (rekey_later in its user_metadata) and stays on this device only until the account has it.
+const LATER = "botdle.rekey-later.", MOST = 2000; // the account's data travels with every request, so it stays short
+const mark = (s) => { let h = 0x811c9dc5; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 0x01000193); return (h >>> 0).toString(36); };
+const entries = (x) => Array.isArray(x) ? x.filter((e) => Array.isArray(e) && typeof e[0] === "string" && Number.isInteger(e[1]) && e.slice(2).every((m) => typeof m === "string")) : [];
+// Several lists in one, the newest first. Of one channel the newest epoch, with everyone it was put away for.
+function together(...lists) {
+  const all = new Map();
+  for (const e of lists.flat()) { const had = all.get(e[0]); if (!had || e[1] > had[1]) all.set(e[0], e); else if (e[1] === had[1]) all.set(e[0], [e[0], e[1], ...new Set([...had.slice(2), ...e.slice(2)])]); }
+  return [...all.values()];
+}
 const withCur = (put, cur) => cur ? [...put.filter((x) => refOf(x.contact) !== refOf(cur.contact)), cur] : put;
 
 export const roomPages = {
@@ -25,8 +39,14 @@ export const roomPages = {
   status(id) { return this.rooms?.status(id) ?? { state: "nokeys", hold: null }; },
   // Several in one sentence. Who left the workspace has no name here any more: they are counted, and so are the managers among them.
   whoAll(list) {
-    const { people } = this.around(), known = list.filter((m) => m.kind === "bot" || people.some((p) => p.user_id === m.id)), n = list.length - known.length, managers = list.filter((m) => m.manage && !known.includes(m)).length;
-    return [...known.map((m) => this.nameOf(m)), ...(n ? [t(managers ? "e2e.who.left.manage" : "e2e.who.left", { n, managers })] : [])].join(t("list.comma"));
+    const known = list.filter((m) => this.hasName(m)), n = list.length - known.length, managers = list.filter((m) => m.manage && !known.includes(m)).length;
+    const all = [...known.map((m) => this.nameOf(m)), ...(n ? [t(managers ? "e2e.who.left.manage" : "e2e.who.left", { n, managers })] : [])], last = all.pop();
+    return all.length ? all.join(t("list.comma")) + t("list.last") + last : last ?? "";
+  },
+  // Who left is gone from the workspace's people, perhaps not yet on this page: there the name still helps, if they had one.
+  hasName(m) {
+    return m.kind === "bot" || (this.around().people.some((p) => p.user_id === m.id)
+      && (this.nameOf(m) !== t("member") || !this.outdated?.rows.some((o) => o.reason === "left" && o.ref === refOf(m))));
   },
   // With its name: a computer can have several bots. Only a plain handle goes into a command, as in app.js.
   joinCmd(m) { const a = this.around().agents.find((x) => x.id === m.id); return `~/.local/bin/botdle join${HANDLE.test(a?.handle ?? "") ? ` --bot ${a.handle}` : ""}`; },
@@ -39,10 +59,15 @@ export const roomPages = {
 
   // What stands for the state in the texts: keys that wait elsewhere, or that couldn't be read, are not the same as none.
   barOf(state) { return state !== "nokeys" ? state : this.failed ? "failed" : ["locked", "replaced"].includes(this.vault.state) ? this.byPasskey(this.vault.state) : state; },
-  // Over the message box, while this person can't write there. null: they can.
+  // Over the message box: why this person can't write there, or that someone who left still has the key. null: nothing to say.
   banner(id) {
     const { el } = this, { state } = this.status(id), bar = this.barOf(state);
-    if (state === "ready") return null;
+    if (state === "ready") {
+      const manages = this.rooms.manages(id);
+      this.lookOutdated(id, manages, false);
+      return manages && this.left(id).length && !this.isPutOff(id) ? [el("span", {}, t(ofKind("e2e.bar.rekey", this.left(id)))),
+        el("span", { class: "both" }, this.rekeyBtn(id, "link-btn"), el("button", { type: "button", class: "link-btn", onclick: () => this.putOff(id) }, t("e2e.bar.rekey.no")))] : null;
+    }
     return [el("span", {}, t(`e2e.bar.${bar}`)), state === "removed" ? null
       : el("button", { type: "button", class: "link-btn", onclick: () => this.openRoom(id) }, t(`e2e.bar.${bar}.go`))].filter(Boolean);
   },
@@ -52,14 +77,13 @@ export const roomPages = {
     const { el, rooms } = this;
     const { state } = this.status(id), ready = state === "ready";
     if (!rooms?.epoch(id)) return [el("p", { class: "muted small" }, t(`e2e.bar.${this.barOf(state)}`))];
-    const manages = rooms.manages(id), here = rooms.roster(id), outdated = this.outdated?.id === id ? this.outdated.rows : [];
+    const manages = rooms.manages(id), here = rooms.roster(id), outdated = this.outdated?.id === id ? this.outdated.rows : [], gone = manages ? this.left(id).length : 0, warn = (k, values) => el("p", { class: "warn-box" }, parts(k, values));
     this.lookOutdated(id, manages);
     return [
       el("p", { class: "help" }, t("e2e.in.help")),
-      ...outdated.map(({ ref, reason }) => {
-        const m = here.find((x) => refOf(x) === ref);
-        return m && el("p", { class: "warn-box" }, parts(`e2e.outdated.${reason === "left" ? "left" : "keys"}`, { who: this.nameOf(m) }));
-      }),
+      ...outdated.filter((o) => o.reason !== "left").map(({ ref }) => { const m = here.find((x) => refOf(x) === ref); return m && warn(m.kind === "bot" ? "e2e.outdated.keys.bot" : "e2e.outdated.keys", { who: this.nameOf(m) }); }),
+      // Here it stays until the key is changed, also when the line over the message box was put away.
+      gone > 0 && el("p", { class: "warn-box" }, this.leftSays(id)), gone > 0 && ready && el("div", { class: "e2e-more" }, this.rekeyBtn(id, "small-btn")),
       ...[["person", "members.people"], ["bot", "members.bots"]].flatMap(([kind, title]) => { const some = here.filter((m) => m.kind === kind);
         return [el("h3", { "data-row": `${kind}-title` }, t(title)), kind === "bot" && some.length > 0 && el("p", { class: "help" }, t("e2e.member.bot")),
           some.length ? el("div", { class: "rows", "data-row": kind }, this.shortList(kind, some, (m) => this.member(id, m, manages && ready), (m) => outdated.some((o) => o.ref === refOf(m)) || (kind === "bot" && this.needsLook(id, m)))) : el("p", { class: "muted small" }, t("members.none"))]; }),
@@ -70,10 +94,12 @@ export const roomPages = {
   },
   // Who the panel lists: those with the key, which not everyone in the channel has. null: not known here.
   countIn(id) { if (!this.rooms?.epoch(id)) return null; const here = this.rooms.roster(id), people = here.filter((m) => m.kind === "person").length; return { people, bots: here.length - people }; },
-  // How many of them the panel has a word of warning for.
-  outdatedIn(id) { const here = this.outdated?.id === id && this.rooms?.epoch(id) ? this.rooms.roster(id).map(refOf) : []; return here.length && this.outdated.rows.filter((x) => here.includes(x.ref)).length; },
+  // The first page of the settings says it too. null: nobody left with the key.
+  leftSays(id) { const gone = this.rooms?.manages(id) ? this.left(id) : []; return gone.length ? t(ofKind("e2e.outdated.left", gone, "e2e.outdated.left.both"), { n: gone.length }) : null; },
+  // How many others the panel has a word of warning for.
+  outdatedIn(id) { const here = this.outdated?.id === id && this.rooms?.epoch(id) ? this.rooms.roster(id).map(refOf) : []; return here.length && this.outdated.rows.filter((x) => x.reason !== "left" && here.includes(x.ref)).length; },
   // Said while nobody else manages it, as long as that can still be changed. Who left the workspace doesn't count, and
-  // a bot can't manage. Someone who is in can't be made a manager; it doesn't suggest removing them, as that can't always be undone.
+  // a bot can't manage. Someone who is in is made one as they are; it doesn't suggest removing them, as that can't always be undone.
   soleNote(here, outdated) {
     const left = (m) => outdated.some((o) => o.reason === "left" && o.ref === refOf(m));
     const others = here.filter((m) => m.kind === "person" && m.id !== this.user && !left(m));
@@ -82,26 +108,86 @@ export const roomPages = {
     return this.el("div", { id: "e2e-sole", class: "fix quiet" }, this.el("div", {}, parts("e2e.sole")), this.el("div", {}, t(how, { manage: t("e2e.compare.manage") })));
   },
   member(id, m, may) {
-    const { el } = this, mine = m.id === this.user, name = this.nameOf(m), called = mine && this.around().people.find((p) => p.user_id === m.id)?.display_name;
-    const says = [this.faceOf(m), el("span", { class: "row-text" }, el("span", {}, el("b", {}, called || name), called && [" ", el("span", { class: "muted" }, name)]), m.kind === "bot" && el("span", { class: "row-sub" }, this.stateOf(m))),
+    const { el } = this, mine = m.id === this.user, name = this.nameOf(m), called = mine && this.around().people.find((p) => p.user_id === m.id)?.display_name, left = this.left(id).some((x) => refOf(x) === refOf(m));
+    const says = [this.faceOf(m), el("span", { class: "row-text" }, el("span", {}, el("b", {}, called || name), called && [" ", el("span", { class: "muted" }, name)]), (left || m.kind === "bot") && el("span", { class: "row-sub" }, left ? t(m.kind === "bot" ? "e2e.member.left.bot" : "e2e.member.left") : this.stateOf(m))),
       m.manage && el("span", { class: "pill" }, t("e2e.member.manager"))];
     if (!may || mine) return el("div", { class: "member", "data-row": refOf(m) }, says);
     return el("details", { "data-row": refOf(m) }, el("summary", {}, says), el("div", { class: "fold-body" },
-      el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("e2e.remove.label", { who: name }), onclick: () => this.removeMember(id, m) }, t("members.remove"))));
+      m.kind === "person" && !m.manage && !left && el("button", { type: "button", class: "small-btn make-manager", "aria-label": t("e2e.manage.label", { who: name }), onclick: () => { this.room = id; this.openSheet("e2e-sheet"); this.show("room_compare", m, null, true); } }, t("e2e.manage.make")),
+      el("button", { type: "button", class: "small-btn remove-bot", "aria-label": t("e2e.remove.label", { who: name }), onclick: () => this.takeOut(id, m) }, t("members.remove"))));
   },
-  // The server tells who left or has other keys. It is only said: a person decides.
-  async lookOutdated(id, manages) {
-    if (!manages || (this.outdated?.id === id && Date.now() - this.outdated.at < 60000)) return;
-    this.outdated = { id, at: Date.now(), rows: this.outdated?.id === id ? this.outdated.rows : [] };
+  // The server tells who left or has other keys. It is only said: a person decides. Asked again when who is in the
+  // channel changed, and besides that after a while: sooner in the settings (often) than for the line over the message box.
+  async lookOutdated(id, manages, often = true) {
+    const had = this.outdated?.id === id ? this.outdated : null, of = `${this.rooms.epoch(id)} ${this.inside()}`;
+    if (!manages || (had?.of === of && Date.now() - had.at < (often || had.failed ? 60000 : 600000))) return;
+    const now = this.outdated = { id, of, at: Date.now(), rows: had?.rows ?? [], failed: false };
     try {
       const rows = await this.rooms.outdated(id);
-      if (this.over || !rows.length) return;
-      this.outdated.rows = rows; this.changed();
-    } catch (e) { console.warn("🔒", e?.code ?? e?.name); }
+      if (this.over) return;
+      const left = this.left(id, rows).length, was = this.isPutOff(id);
+      // What this page knows of the account can be from before it was put away on another device. Asked first, so that it doesn't show and go.
+      if (left && !this.isPutOff(id, rows)) await this.readKept();
+      if (this.over || this.outdated !== now) return;
+      const same = JSON.stringify(rows) === JSON.stringify(now.rows);
+      now.rows = rows;
+      if (!left && this.later().some((e) => e[0] === mark(id))) this.keepLater(mark(id)); // nothing to remind of any more
+      if (!same || this.isPutOff(id) !== was) this.changed();
+    } catch (e) { now.failed = true; console.warn("🔒", e?.code ?? e?.name); }
   },
+  // Of those in the list, who left.
+  left(id, rows = this.outdated?.id === id ? this.outdated.rows : []) {
+    return this.rooms.roster(id).filter((m) => m.id !== this.user && rows.some((o) => o.reason === "left" && o.ref === refOf(m)));
+  },
+  rekeyBtn(id, look) { return this.el("button", { type: "button", class: look, onclick: () => this.takeOut(id) }, t("e2e.bar.rekey.go")); },
+
+  // ---- "Not now" ----
+  // kept: what the account has. Here: what it doesn't have yet, read each time, as another tab may have written it.
+  kept: [],
+  hereLater(list) {
+    const at = LATER + this.user;
+    try {
+      if (list) { this.blocked = null; if (list.length) localStorage.setItem(at, JSON.stringify(list)); else localStorage.removeItem(at); }
+      return this.blocked ?? entries(JSON.parse(localStorage.getItem(at)));
+    } catch { if (list) this.blocked = list; return this.blocked ?? []; } // storage may be blocked: until the page closes
+  },
+  later() { return together(this.hereLater(), this.kept); },
+  // Everyone who left was there when it was put away. rows: as in left().
+  isPutOff(id, rows) {
+    const it = this.later().find((e) => e[0] === mark(id) && e[1] === this.rooms.epoch(id));
+    return !!it && this.left(id, rows).every((m) => it.includes(mark(refOf(m)), 2));
+  },
+  putOff(id) {
+    this.hereLater(together([[mark(id), this.rooms.epoch(id), ...this.left(id).map((m) => mark(refOf(m)))]], this.hereLater()));
+    this.changed(); this.keepLater();
+  },
+  keptNow(user) { if (user?.id === this.user) this.kept = entries(user.user_metadata?.rekey_later); },
+  async readKept() { try { this.keptNow((await this.sb.auth.getUser()).data.user); } catch { /* what is known stays */ } },
+  // To the account, one after the other. drop: the mark of a channel that is over. When it fails it is still put away here,
+  // and is sent when the page is loaded again.
+  keepLater(drop = null) {
+    this.keeping = (this.keeping ?? Promise.resolve()).then(async () => {
+      try {
+        const { data: { user } } = await this.sb.auth.getUser();
+        if (this.over || user?.id !== this.user) return; // someone else's by now
+        this.keptNow(user);
+        const here = this.hereLater(), all = together(here, this.kept).filter((e) => e[0] !== drop);
+        while (JSON.stringify(all).length > MOST) all.pop();
+        if (JSON.stringify(all) !== JSON.stringify(this.kept)) {
+          const { error } = await this.sb.auth.updateUser({ data: { rekey_later: all.length ? all : null } }); // null takes it away
+          if (error) return;
+          this.kept = all;
+        }
+        const left = this.hereLater(); // another one may have come meanwhile
+        this.hereLater(left.filter((e) => !here.some((x) => JSON.stringify(x) === JSON.stringify(e))));
+      } catch { /* as above */ }
+    });
+    this.saving(this.keeping);
+  },
+
   // What goes together with a change of the list, or the server takes none of it: who left goes out (job.out), and who has
-  // new keys is compared again (job.next). gone: who a person takes out. put: who was compared, [{ contact, manage, digits, was }],
-  // was: in the list when they were picked. cur: the same for who is compared now. Of all these only what still holds by the list
+  // new keys is compared again (job.next). gone: who a person takes out. put: who was compared, [{ contact, manage, digits, was, up }],
+  // was: in the list when they were picked. up: they are to manage it, and have to be in it as they were compared. cur: the same for who is compared now. Of all these only what still holds by the list
   // of now is kept: whoever was in it and isn't any more doesn't come back by themselves (job.absent).
   // listed and marks: what it goes by, see unchanged(). If who left can't be read, only the change itself: the server says no
   // then if there was more. must: it has to be read.
@@ -110,7 +196,7 @@ export const roomPages = {
     let left = [], anew = [], read = true;
     try { ({ left, anew } = await rooms.stale(id)); } catch (e) { if (must) throw e; read = false; console.warn("🔒", e?.code ?? e?.name); }
     const here = rooms.roster(id), same = (a) => (b) => refOf(a) === refOf(b), keys = (a) => (b) => same(a)(b) && a.enc === b.enc && a.sig === b.sig;
-    const holds = ({ contact, was }) => here.some(same(contact)) ? !here.some(keys(contact)) && (!read || anew.some((x) => keys(contact)(x.contact))) : !was;
+    const holds = ({ contact, was, up }) => up ? here.some((m) => keys(contact)(m) && !m.manage) && ![...left, ...anew.map((x) => x.contact)].some(same(contact)) : here.some(same(contact)) ? !here.some(keys(contact)) && (!read || anew.some((x) => keys(contact)(x.contact))) : !was;
     const compared = put.filter(holds), now = cur && holds(cur) ? cur : null, out = gone.filter((m) => here.some(same(m)));
     const rest = (m) => ![...out, ...compared.map((x) => x.contact), ...(now ? [now.contact] : [])].some(same(m));
     return { gone: out, put: compared, cur: now, out: [...out, ...left.filter(rest)], next: anew.filter((x) => rest(x.contact)), listed, read,
@@ -132,10 +218,11 @@ export const roomPages = {
     const { put, out, absent } = now, own = cur && now.next.find((x) => refOf(x.contact) === refOf(cur.contact)), next = own ?? now.next[0], has = cur && this.rooms.roster(id).find((m) => refOf(m) === refOf(cur.contact));
     document.getElementById("toast").hidden = true; // about the step before, and over this page
     if (this.status(id).state !== "ready") this.drawAnew();
-    else if (now.cur) this.show("room_compare", cur.contact, { ...now, manage: cur.manage, again, anew: true });
+    else if (now.cur) this.show("room_compare", cur.contact, { ...now, manage: cur.manage, again, anew: true }, !!cur.up);
     else if (next) this.show("room_compare", next.contact, { ...now, next: now.next.filter((x) => x !== next), manage: (own ? cur : next).manage, again: true, anew: true });
     else if (out.length || put.length) this.show("room_rest", now);
     else if (absent.length) this.show("room_add", now);
+    else if (cur?.up && has?.manage) { this.closeSheet("e2e-sheet"); this.toast(t("e2e.managed", { who: this.whoAll([cur.contact]) })); } // somebody did it already
     else if (has?.enc === cur?.contact.enc && has) this.show("room_code_show", [cur.contact]); // it was done after all
     else { this.closeSheet("e2e-sheet"); this.toast(t("e2e.confirm.anew"), 6000); }
     this.heading.focus(); this.changed();
@@ -144,32 +231,35 @@ export const roomPages = {
   anewBox({ absent }) {
     return this.el("p", { class: "warn-box", role: "alert" }, t("e2e.confirm.anew"), ...(absent.length ? [" ", ...parts("e2e.compare.absent", { who: this.whoAll(absent) })] : []));
   },
-  async removeMember(id, m) {
+  // Takes m out, and whoever left. Without m: only those, so that the key changes.
+  async takeOut(id, m = null) {
     if (this.asks) return; // pressed again meanwhile
-    const failed = (e) => { this.toast(t("members.remove.failed", { why: this.friendly(e) }), 6000); this.changed(); };
+    // It ends here, and the server is asked again who left. What it said until now stays meanwhile.
+    const over = (words) => { if (this.outdated) this.outdated.of = null; this.toast(words, 6000); this.changed(); }, failed = (e) => over(t(m ? "members.remove.failed" : "e2e.rekey.failed", { why: this.friendly(e) }));
     let job = null;
     // After the yes the list is looked at once more. Is it another one than the question was about, it is asked again.
     for (let asked = null; ; asked = job) {
       this.asks = true;
-      try { if (asked) await this.rooms.sync(id); job = await this.along(id, { gone: [m] }, null, asked?.read); } catch (e) { failed(e); return; } finally { this.asks = false; }
+      try { if (asked) await this.rooms.sync(id); job = await this.along(id, { gone: m ? [m] : [] }, null, !m || asked?.read); } catch (e) { failed(e); return; } finally { this.asks = false; }
       if (this.over) return;
-      if (!job.gone.length || (asked && this.status(id).state !== "ready")) { this.toast(t("e2e.confirm.anew"), 6000); this.changed(); return; } // someone else was first
+      if ((m && !job.gone.length) || (asked && this.status(id).state !== "ready")) { over(t("e2e.confirm.anew")); return; } // someone else was first
+      if (!job.out.length) { over(t("e2e.rekey.already")); return; } // another manager was faster
       if (asked && job.listed === asked.listed && job.marks === asked.marks) break;
       if (asked) this.changed();
       const next = job.next.length;
-      if (!await this.ask(t("e2e.remove.ask", { who: this.whoAll(job.out) }), [...(asked ? [t("e2e.confirm.anew")] : []), t("e2e.remove.text"), ...(next ? [t("e2e.remove.next", { who: this.whoAll(job.next.map((x) => x.contact)) })] : [])],
-        t(next ? "e2e.remove.go" : "members.remove"), false)) return;
+      if (!await this.ask(t(m ? "e2e.remove.ask" : "e2e.rekey.ask", { who: this.whoAll(job.out) }), [...(asked ? [t("e2e.confirm.anew")] : []), t(m ? "e2e.remove.text" : ofKind("e2e.rekey.why", job.out)), ...(next ? [t("e2e.remove.next", { who: this.whoAll(job.next.map((x) => x.contact)) })] : [])],
+        t(next ? "e2e.remove.go" : m ? "members.remove" : "e2e.bar.rekey.go"), false)) return;
     }
     const [next, ...rest] = job.next;
     if (next) { this.room = id; this.openSheet("e2e-sheet"); this.show("room_compare", next.contact, { ...job, next: rest, manage: next.manage, again: true }); return; }
-    try { await this.finish(id, job); } catch (e) { failed(e); }
+    try { await this.finish(id, { ...job, only: !m }); } catch (e) { failed(e); }
   },
   // Everything in it as one change, and then it is said what was done.
-  async finish(id, { out, put, listed }) {
+  async finish(id, { out, put, listed, only = false }) {
     await this.rooms.alter(id, { out: out.map(refOf), put, seen: listed });
     this.outdated = null;
-    const came = put.map((x) => x.contact);
-    this.toast([came.length ? t("e2e.added", { who: this.whoAll(came) }) : null, out.length ? t("e2e.removed", { who: this.whoAll(out) }) : null].filter(Boolean).join(t("e2e.and")));
+    const came = put.filter((x) => !x.up).map((x) => x.contact), up = put.filter((x) => x.up).map((x) => x.contact);
+    this.toast(only ? t("e2e.rekey.done") : [up.length ? t("e2e.managed", { who: this.whoAll(up) }) : null, came.length ? t("e2e.added", { who: this.whoAll(came) }) : null, out.length ? t("e2e.removed", { who: this.whoAll(out) }) : null].filter(Boolean).join(t("e2e.and")));
     this.changed();
     if (this.room !== id || !this.sheet.open) return;
     if (came.length) { this.show("room_code_show", came); this.heading.focus(); } else this.closeSheet("e2e-sheet");
@@ -228,14 +318,15 @@ export const roomPages = {
   // The 30 digits, compared outside Botdle: the server could have handed out another key.
   // job: what else belongs to the same change, see along(); none yet when someone was picked from the list.
   // again: they are in already, with other keys. anew: the list changed while it was on the page.
-  page_room_compare(m, job = null) {
+  // up: they are in already, and will manage it.
+  page_room_compare(m, job = null, up = false) {
     if (!m.enc) return this.beforeCompare(m);
     const { el } = this, id = this.room, who = this.nameOf(m), bot = m.kind === "bot", here = this.rooms.roster(id).find((x) => refOf(x) === refOf(m)), listed = this.rooms.listed(id);
     const number = el("code", { class: "e2e-number", translate: "no" }), msg = el("p", { class: "error", role: "alert" });
-    const manage = bot ? null : el("input", { type: "checkbox", checked: job?.manage ?? !!here?.manage }), more = el("div", { class: "e2e-along" });
-    const go = el("button", { type: "button", class: "primary wide", disabled: true }, t("e2e.compare.yes"));
+    const manage = bot || up ? null : el("input", { type: "checkbox", checked: job?.manage ?? !!here?.manage }), more = el("div", { class: "e2e-along" });
+    const go = el("button", { type: "button", class: "primary wide", disabled: true }, t(up ? "e2e.manage.yes" : "e2e.compare.yes"));
     let digits = null;
-    const { enc, sig, device, kind } = m, current = () => ({ contact: { id: m.id, kind, device, enc, sig }, manage: !!manage?.checked, digits, was: !!(here || job?.again) });
+    const { enc, sig, device, kind } = m, current = () => ({ contact: { id: m.id, kind, device, enc, sig }, manage: up || !!manage?.checked, digits, was: up || !!(here || job?.again), up });
     const lookAlong = async () => {
       if (!job) {
         const now = await this.along(id, {}, current());
@@ -245,11 +336,11 @@ export const roomPages = {
       }
       more.replaceChildren(...[job.out.length ? el("p", { class: "warn-box" }, parts("e2e.compare.out", { who: this.whoAll(job.out) })) : null,
         job.next.length ? el("p", { class: "warn-box" }, parts("e2e.compare.next", { who: this.whoAll(job.next.map((x) => x.contact)) })) : null].filter(Boolean));
-      go.textContent = t(job.next.length ? "e2e.compare.yes.next" : here ? "e2e.compare.yes.again" : "e2e.compare.yes");
+      go.textContent = t(job.next.length ? "e2e.compare.yes.next" : up ? "e2e.manage.yes" : here ? "e2e.compare.yes.again" : "e2e.compare.yes");
       go.disabled = false;
     };
     // The number first: comparing takes a while. The button waits until it is known who goes with it.
-    numberOf(m).then((n) => { digits = n; this.drawNumber(number, n); return lookAlong(); }).catch((e) => { msg.textContent = this.friendly(e); });
+    numberOf(current().contact).then((n) => { digits = n; this.drawNumber(number, n); return lookAlong(); }).catch((e) => { msg.textContent = this.friendly(e); });
     // On to the next one, or everything at once. cur: who is on the page, unless they are to go.
     const goOn = async (done, cur, button) => {
       const [next, ...rest] = done.next;
@@ -264,12 +355,12 @@ export const roomPages = {
     } }, t("e2e.skip"));
     go.addEventListener("click", async () => {
       go.disabled = true; msg.textContent = "";
-      try { await goOn(job, current(), go); } catch (e) { msg.textContent = t("members.add.failed", { why: this.friendly(e) }); go.disabled = false; }
+      try { await goOn(job, current(), go); } catch (e) { msg.textContent = t(up ? "e2e.manage.failed" : "members.add.failed", { why: this.friendly(e) }); go.disabled = false; }
     });
-    return [!job?.again && this.back("room_add"), job?.anew && this.anewBox(job), job?.again ? el("p", { class: "warn-box" }, parts("e2e.compare.again", { who })) : null, line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
-      bot ? this.cmdRow(this.joinCmd(m)) : null, number, bot ? null : this.fold(t("e2e.compare.where.ask"), null, line(el, "e2e.compare.where")), line(el, job?.again ? "e2e.compare.why.again" : bot ? "e2e.compare.why.bot" : "e2e.compare.why", { who }),
+    return [!job?.again && !up && this.back("room_add"), job?.anew && this.anewBox(job), job?.again ? el("p", { class: "warn-box" }, parts(bot ? "e2e.compare.again.bot" : "e2e.compare.again", { who })) : null, line(el, bot ? "e2e.compare.bot" : "e2e.compare.person", { who }),
+      bot ? this.cmdRow(this.joinCmd(m)) : null, number, bot ? null : this.fold(t("e2e.compare.where.ask"), null, line(el, "e2e.compare.where")), line(el, up ? "e2e.manage.why" : job?.again ? "e2e.compare.why.again" : bot ? "e2e.compare.why.bot" : "e2e.compare.why", { who }),
       manage && el("label", { class: "check" }, manage, ` ${t("e2e.compare.manage")}`),
-      bot ? el("p", { class: "warn-box" }, parts("e2e.compare.both")) : null, bot ? el("p", { class: "help" }, t("e2e.compare.model")) : el("p", { class: "help" }, t("e2e.compare.history")),
+      bot ? el("p", { class: "warn-box" }, parts("e2e.compare.both")) : null, el("p", { class: "help" }, t(bot ? "e2e.compare.model" : up ? "e2e.manage.help" : "e2e.compare.history")),
       more, msg, go, skip || null];
   },
   // All of it as one change, if the list is still the one that was shown. When it was refused, someone may have been faster; without an answer it is sent again.
@@ -289,7 +380,7 @@ export const roomPages = {
       try { await this.send(id, job, null, go); } catch (e) { msg.textContent = t("e2e.rest.failed", { why: this.friendly(e) }); go.disabled = false; }
     } }, t("e2e.rest.go"));
     return [this.anewBox(job), job.out.length ? line(el, job.put.length ? "e2e.compare.out" : "e2e.rest.out", { who: this.whoAll(job.out) }) : null,
-      job.put.length ? line(el, "e2e.rest.put", { who: this.whoAll(job.put.map((x) => x.contact)) }) : null, msg, go];
+      ...[["e2e.rest.put", job.put.filter((x) => !x.up)], ["e2e.rest.up", job.put.filter((x) => x.up)]].map(([k, some]) => some.length ? line(el, k, { who: this.whoAll(some.map((x) => x.contact)) }) : null), msg, go];
   },
 
   // The bot has no keys yet: the command makes them, and the page goes on by itself when they are here.

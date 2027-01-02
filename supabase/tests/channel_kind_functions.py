@@ -106,7 +106,10 @@ REVIEWED = {
     "private.dm_on_message": (0, 4, 0, "tells only who is in the direct message now: its rows of dm_members and channel_members"),
     "private.dm_person_back": (0, 2, 0, "puts back only who was in a direct message of two, when they are in the workspace again"),
     "private.dm_person_left": (0, 4, 0, "takes out who left the workspace; lets nobody in"),
+    "private.e2e_managers": (2, 0, 0, "only in a 🔒 channel, which a direct message can't be (channels_dm_check); 'admin' is a permission"),
     "private.e2e_may_have_keys": (1, 0, 0, "whether there is any 🔒 channel in one's workspaces, which a direct message can't be"),
+    "private.e2e_sole_manager": (1, 0, 0,
+        "only 🔒 channels, which a direct message can't be (channels_dm_check); owner_id leaves out the workspaces that go with the account"),
     "private.e2e_store_grant": (5, 0, 0, "only in a 🔒 channel, which a direct message can't be; 'admin' is a permission"),
     "private.hosted_echo_add": (2, 1, 0, "passes over what is not an ordinary channel; for a new echo, hub_pair_approve refuses it"),
     "private.hosted_echo_run": (3, 0, 0, "answers what the built-in bot was sent; no bot is in a direct message"),
@@ -194,9 +197,9 @@ REVIEWED = {
         "who can't read the channel is told there is no such request; there is no approval in a direct message either"),
     "public.hub_delete_account": (7, 0, 0, "deletes workspaces the person owns, and leaves the others; shows and logs no channel"),
     "public.hub_delete_account_done": (0, 0, 0, "counts files of workspaces that are gone; names none"),
-    "public.hub_delete_account_look": (5, 0, 0,
-        "for who runs the hub, not a page: counts all messages of a workspace, in direct messages too. Text and names of channels are not "
-        "told"),
+    "public.hub_delete_account_look": (6, 0, 0,
+        "for who runs the hub, not a page: counts all messages of a workspace, in direct messages too. Text is not told, and the "
+        "names only of 🔒 channels, which a direct message can't be (channels_dm_check)"),
     "public.hub_delete_agent": (1, 0, 0, "takes a bot out of its channels; no bot is in a direct message"),
     "public.hub_delete_channel": (3, 0, 1, "P0002 for a direct message, from channel_to_manage"),
     "public.hub_e2e_grants": (0, 0, 0, "a channel the bot is in; no bot is in a direct message, nor is one 🔒"),

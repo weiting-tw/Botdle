@@ -1030,8 +1030,9 @@ const noKeysBar = () => [el("span", {}, noKeysSay()), S.lock?.keys === false ? n
 function renderLocked() {
   const ch = S.channelId, locked = isLocked(ch), note = $("e2e-note"), had = note.contains(document.activeElement);
   $("channel").classList.toggle("locked", locked);
-  const bar = !locked || S.shown !== ch ? null : S.secret ? S.secret.banner(ch) : noKeysBar();
-  note.hidden = !bar;
+  const calm = locked && maySay(ch); // one can write: whatever it says stops nothing
+  const bar = !locked || S.shown !== ch || (calm && isArchived(ch)) ? null : S.secret ? S.secret.banner(ch) : noKeysBar();
+  note.hidden = !bar; note.classList.toggle("quiet", calm);
   note.replaceChildren(...bar ?? []);
   // Its button is drawn anew, or there is nothing left to press: then on to writing. A phone would open its keyboard for that.
   if (had) (note.querySelector("button") ?? $(touch || $("composer").hidden ? "channel-gear" : "body")).focus({ preventScroll: true });
@@ -2873,10 +2874,10 @@ function shortList(id, all, row, needs = () => false) {
 // The rows of the first page: which there are for this person, and what each says.
 function roomRows(ch) {
   const locked = isLocked(ch.id), bots = botsHere(), about = aboutHere(), max = ch.daily_message_budget, hops = ch.hop_limit ?? 10;
-  const few = ch.archived_at ? 0 : bots.filter((a) => isLimited(ch, a)).length, odd = locked ? S.secret?.outdatedIn?.(ch.id) ?? 0 : 0;
+  const few = ch.archived_at ? 0 : bots.filter((a) => isLimited(ch, a)).length, odd = locked ? S.secret?.outdatedIn?.(ch.id) ?? 0 : 0, left = locked && S.secret?.leftSays?.(ch.id);
   const does = [...channelOptions(ch), ...deleteOption(ch)].map((o) => t(`option.${o.id}`));
   return [
-    locked && ["people", "people", whoCount(ch), odd > 0 && ["warn", t("channel.outdated", { n: odd })]],
+    locked && ["people", "people", whoCount(ch), left && ["warn", left], odd > 0 && ["warn", t("channel.outdated", { n: odd })]],
     !locked && ["bots", "people", whoCount(ch), few > 0 && ["warn", t("channel.limited", { n: few })]],
     !locked && ["brief", "log", about ? Object.keys(BRIEF).map((k) => about.brief?.[k]).find(Boolean) ?? t("brief.none") : notYet()],
     !ch.archived_at && ["limits", "tune", max ? t("limits.sum.max", { hops, max }) : t("limits.sum", { hops }), max && about?.usage?.bot_messages_today >= max && ["bad", t("limits.full")]],
@@ -2888,9 +2889,9 @@ const roomTop = () => UNDER[room.page] ?? room.page;
 function drawRoomRows(ch) {
   fill($("channel-nav"), !ch || narrow.matches ? [] : [el("div", { class: "rows", "data-row": "rows" }, roomRows(ch).map((row) => {
     if (row === "push") return el("div", { id: "channel-push", "data-row": "push" }, icon("bell"), S.push.muteRow(ch));
-    const [id, sign, says, flag] = row;
+    const [id, sign, says, ...more] = row, flags = more.filter(Boolean);
     return el("button", { type: "button", id: `room-${id}`, "data-row": id, "aria-current": roomTop() === id && "true", onclick: () => showRoom(id) }, icon(sign),
-      el("span", { class: "row-text" }, el("b", {}, t(ROOM_TITLE[id])), el("span", { class: id === "brief" && "one-line" }, says), flag && el("span", { class: "flags" }, el("span", { class: `pill ${flag[0]}` }, flag[1]))));
+      el("span", { class: "row-text" }, el("b", {}, t(ROOM_TITLE[id])), el("span", { class: id === "brief" && "one-line" }, says), flags.length > 0 && el("span", { class: "flags" }, flags.map(([look, words]) => el("span", { class: `pill ${look}` }, words)))));
   }))]);
 }
 // Draws the first page and the bots. The page that is open stays, unless what it is about is gone.
@@ -8597,6 +8598,8 @@ async function loadSecret(session) {
       byMcp: (a) => { const c = liveConnector(a.id); return !!c && isMcp(c); },
       writer: (m, handle = false) => m.sender_kind === "agent" ? (handle ? `@${S.agents.find((a) => a.id === m.sender_agent_id)?.handle ?? "bot"}` : senderName(m)) : handle ? person(m.sender_user_id)?.display_name ?? t("member") : senderName(m),
       when: (m) => fmtTime(m.created_at), isLocked, within, goTo, goChannel: (id) => openChannel(id).catch((e) => toast(t("load.failed", { why: friendly(e) }))),
+      inside: () => JSON.stringify([S.members.map((m) => m.user_id ?? m.agent_id).sort(), S.connectors.filter((c) => c.status === "revoked").map((c) => c.id).sort()]), // another one: someone may have left
+      account: () => S.session.user, saving: (p) => { markAccount.now = p; },
       around: () => ({ workspace: S.workspace.id, agents: S.agents, people: S.people, plan: S.lock?.plan ?? null, channels: S.channels, channel: S.channelId, messages: S.messages, paused: (id) => isPaused(channelById(id)) }) });
     if (gone()) made.stop(); else { S.secret = made; passkeys?.draw(); tellLocked(); }
   } catch (e) { console.warn("🔒", e?.code ?? e?.name); } // the rest of the page works without it
@@ -9497,6 +9500,7 @@ sb.auth.onAuthStateChange((event, session) => {
   } else if (session) {
     S.session = session; // token refresh
     if (tipOver(session.user)) $("passkey-tip").hidden = true; // answered in another tab
+    if (S.secret && ["USER_UPDATED", "TOKEN_REFRESHED"].includes(event)) { S.secret.keptNow(session.user); renderLocked(); } // others tell it as it was when this session was kept
   } else {
     const first = !booted;
     booted = true; signedOut(); sayOut();

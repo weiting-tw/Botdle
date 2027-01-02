@@ -117,8 +117,8 @@ begin
   assert x like '55000 workspace_shared%', 'other people in it: has to be said: ' || x; checks := checks + 1;
   assert exists (select 1 from public.workspaces where id = wc) and not exists (select 1 from private.account_deletions where user_id in (a, c)), 'and nothing happened'; checks := checks + 1;
   insert into public.e2e_identities (user_id, enc, sig) values (e, 'BA' || repeat('A', 85), 'BA' || repeat('B', 85));
-  x := pg_temp.outcome(format('select public.hub_delete_account(%L)', e));
-  assert x like '55000 e2e_account%', 'an account with 🔒 keys waits for a person: ' || x; checks := checks + 1;
+  x := pg_temp.tries(format('select public.hub_delete_account(%L) || ''{"status": "ok"}''', e));
+  assert x = 'ok', 'an account with 🔒 keys can go too, see e2e_account_deletion.sql: ' || x; checks := checks + 1;
 
   x := pg_temp.outcome(format('insert into private.invite_settings (admin_user_id) values (%1$L) on conflict (only_row) do update set admin_user_id = excluded.admin_user_id; select public.hub_delete_account(%1$L)', b));
   assert x like '55000 invite_admin%', 'who manages the invite codes hands that over first: ' || x; checks := checks + 1;
@@ -163,6 +163,7 @@ begin
     ('connect a bot', 'insert public.connectors', 'insert public.connectors', false, format('insert into public.connectors (workspace_id, agent_id, mode, paired_by) values (%L, %L, ''polling'', %%1$L)', ws, bot)),
     ('take over a bot', 'update public.connectors', 'update public.connectors', false, format('update public.connectors set paired_by = %%1$L where id = %L', conn)),
     ('🔒 keys', 'insert public.e2e_identities', 'insert public.e2e_identities', false, format('insert into public.e2e_identities (user_id, enc, sig) values (%%1$L, %L, %L)', 'BA' || repeat('C', 85), 'BA' || repeat('D', 85))),
+    ('a 🔒 channel', 'insert public.channels', 'insert public.channels', false, format('insert into public.channels (workspace_id, name, visibility, created_by, e2e) values (%L, ''vault'', ''private'', %%1$L, true)', ws)),
     ('use a code', 'insert private.invite_redemptions', 'insert private.invite_redemptions', false, format('insert into private.invite_redemptions (code_id, user_id, kind) values (%L, %%1$L, ''free'')', code_id));
 
   -- The database's part, twice.

@@ -90,7 +90,7 @@ function project() {
     attachments: files.map((name) => ({ path: `ws1/c/${name}`, name, mime: FILES[name].mime, size: FILES[name].body.length })) });
   const bot = (id, handle, display_name, icon = null) => ({ id, handle, display_name, icon, workspace_id: WS, human_only: false, created_at: iso(40000), created_by: U });
   const conn = (id, agent_id) => ({ id, agent_id, workspace_id: WS, mode: "polling", status: "connected", self_status: "idle", capabilities: [], version: "botdle-py/0.12.0", paired_at: iso(40000), last_heartbeat_at: iso(3), last_poll_at: iso(3), observed_poll_interval_seconds: 10 });
-  return { calls: [], sockets: [], hub: {}, rpc: { my_sign_ins: SIGN_INS() }, tables: { // hub, rpc: what a part answers itself, before HUB
+  return { calls: [], sockets: [], account: {}, hub: {}, rpc: { my_sign_ins: SIGN_INS() }, tables: { // hub, rpc: what a part answers itself, before HUB
     message_reactions: [], approvals: [],
     channels: [{ id: CH, name: "general", workspace_id: WS, hop_limit: 10, paused_at: null, daily_message_budget: null }],
     agents: [bot("a1", "scout", "Scout", "ws1/a1/bot.png"), bot("a2", "coder", "Coder")], connectors: [conn("k1", "a1"), conn("k2", "a2")],
@@ -127,7 +127,10 @@ function answer(p, req) { // -> [status, body, headers]
   if (path === "/auth/v1/passkeys/registration/verify" && p.passkeys) { const made = { id: `made${p.passkeys.length}`, friendly_name: "Bitwarden", created_at: new Date().toISOString() }; p.passkeys = [...p.passkeys, made]; return [200, made]; }
   if (path === "/auth/v1/passkeys/authentication/options" && p.passkeys) return [200, { challenge_id: "ch1", options: { challenge: "Y2hhbGxlbmdl", rpId: "127.0.0.1", timeout: 300000, userVerification: "preferred" }, expires_at: expires_at }];
   if (path === "/auth/v1/passkeys/authentication/verify" && p.passkeys) return [200, session];
-  if (path === "/auth/v1/user") return [200, user];
+  if (path === "/auth/v1/user") { // what goes with the account: null takes a key away
+    if (method === "PUT") for (const [k, v] of Object.entries(req.postDataJSON().data ?? {})) if (v === null) delete p.account[k]; else p.account[k] = v;
+    return [200, { ...user, user_metadata: { ...user.user_metadata, ...p.account } }];
+  }
   if (path === "/auth/v1/verify" || path === "/auth/v1/token") return [200, session];
   if (path.startsWith("/auth/v1/oauth/authorizations/") && method === "GET") return [200, { authorization_id: "auth1", client: { id: "client1", name: "Sample Agent" }, redirect_uri: "https://agent.example/cb" }];
   if (path.startsWith("/storage/v1/object/upload/sign/")) return [200, { Key: "attachments/x" }];
@@ -4961,7 +4964,7 @@ const inSecret = async (b) => { // the page loaded anew, with their 🔒 channel
   await b.$("#channels button", { hasText: "secret-trip" }).first().click(); await until(async () => (await b.$("#channel-title").innerText()).includes("secret-trip"));
 };
 const tooWide = ({ page }, within) => page.evaluate((s) => [document.documentElement, ...document.querySelectorAll(`${s}, ${s} *`)].filter((n) => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline" && !n.closest(".face")).map((n) => n.id || n.className || n.tagName), within);
-const saying = (words) => (k, v = {}) => { const x = words.text[k], one = typeof x === "string" ? x : v.n === 1 ? x.one : x.other; return Object.entries(v).reduce((s, [a, c]) => s.replaceAll(`{${a}}`, c), one).replaceAll("**", ""); };
+const saying = (words) => (k, v = {}) => { const x = words.text[k], one = typeof x === "string" ? x : v.n === 1 ? x.one : x.other; const all = Object.entries(v).reduce((s, [a, c]) => s.replaceAll(`{${a}}`, c), one).replaceAll("**", ""); return one.includes("\u2060") ? all : all.replace(/ ?\u2060 ?/g, ""); }; // \u2060: see i18n.js
 // What to run when a bot takes no message of a 🔒 channel, on the narrowest phone. A break after a hyphen reads as a space there.
 for (const [where, options] of [["a small phone", { ...LOCK, viewport: { width: 320, height: 640 } }], ["a phone, in English", { ...LOCK, locale: "en-US" }]]) await part(`what a bot needs for 🔒, ${where}`, options, async (b) => {
   const { $, p } = b, at = iso(5), name = `what a bot needs for 🔒, ${where}`, C = (id) => p.tables.connectors.find((c) => c.id === id);
@@ -4991,7 +4994,7 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   await inSecret(b); await $("#channel-gear").click(); await toRoom(b, "people");
   const kai = $("#channel-people details", { hasText: "Kai" }); await kai.locator("summary").click(); await kai.locator(".remove-bot").click(); await $("#ask").waitFor();
   const asked = (await $("#ask").innerText()).replace(/\s+/g, " ");
-  check(`${what}: before anything is done it says who goes too, and who is compared next`, asked.includes(t("e2e.remove.ask", { who: ["Kai", t("e2e.who.left", { n: 1 })].join(t("list.comma")) })) && asked.includes(t("e2e.remove.next", { who: "Bo" })) && listOf(p).length === 5, asked);
+  check(`${what}: before anything is done it says who goes too, and who is compared next`, asked.includes(t("e2e.remove.ask", { who: ["Kai", t("e2e.who.left", { n: 1 })].join(t("list.last")) })) && asked.includes(t("e2e.remove.next", { who: "Bo" })) && listOf(p).length === 5, asked);
   check(`${what}: the question fits`, !(await tooWide(b, "#ask")).length, await tooWide(b, "#ask")); await sweep("🔒 who goes too", "#ask", ["#ask-yes"]); await pictures("several-ask");
   await $("#ask-yes").click(); const go = $("#e2e-body .primary"); await until(() => go.isEnabled());
   const page_ = await $("#e2e-body").innerText();
@@ -5013,6 +5016,55 @@ for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in Engli
   check(`${what}: and nothing about the step before is over it`, !await $("#toast").isVisible());
   check(`${what}: and that fits`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 nobody left to compare", "#e2e-sheet", [".warn-box", ".primary"]); await pictures("several-rest");
   await go.click(); check(`${what}: and it can be done`, await until(() => listOf(p).length === 1) && await until(async () => !await $("#e2e-sheet").isVisible()), listOf(p).map((m) => m.id));
+});
+// A second manager without taking anybody out; then someone's account is deleted, and who manages the channel changes its key.
+for (const [size, options, words] of [["phone", LOCK, zhHant], ["phone, in English", { ...LOCK, locale: "en-US" }, en], ["desktop", { ...WIDE, reducedMotion: "reduce" }, zhHant]]) await part(`🔒 left with the key, ${size}`, options, async (b) => {
+  const { page, $, p } = b, what = `🔒 left with the key, ${size}`, t = saying(words), sweep = sweeper(b, size, ["light", "dark"]), [MEI, BO] = [1, 2].map((n) => `${String(n + 1).repeat(8)}-2222-4222-8222-222222222222`), note = $("#e2e-note"), T = p.tables;
+  const pictures = async (name) => { for (const colorScheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme }); await until(async () => await mode(page) === colorScheme); await shot(b, `${name}-${size.replaceAll(/[ ,]+/g, "-")}-${colorScheme}`); } };
+  lockable(p); T.workspace_members.push(...[[MEI, "Mei"], [BO, "Bo"]].map(([user_id, display_name]) => ({ user_id, workspace_id: WS, role: "member", display_name })));
+  await enter(b); await drawn(b); await openNew(b); await $("#new-channel-name").fill("secret-trip"); await $("#new-kind-locked").click(); await makeKeys(b); await chosen(b, "secret-trip"); await makesIt(b, "secret-trip", what);
+  await hasKeys(p, MEI); const bo = await hasKeys(p, BO);
+  await $("#channel-gear").click(); await toRoom(b, "people"); for (const name of ["Mei", "Bo"]) await letsIn(b, name);
+  const mei = $("#channel-people details", { hasText: "Mei" }); await mei.locator("summary").click(); await mei.locator(".make-manager").scrollIntoViewIfNeeded();
+  check(`${what}: each person has the button, and the note names it`, await mei.locator(".make-manager").innerText() === t("e2e.manage.make") && (await $("#e2e-sole").innerText()).includes(t("e2e.sole.others")), await $("#e2e-sole").innerText());
+  check(`${what}: that fits`, !(await tooWide(b, "#channel-sheet")).length, await tooWide(b, "#channel-sheet")); await sweep("🔒 let them manage", "#channel-sheet", [".make-manager"]); await pictures("manage-button");
+  await mei.locator(".make-manager").click(); const go = $("#e2e-body .primary"); await until(() => go.isEnabled());
+  check(`${what}: the numbers are compared first`, (await $("#e2e-body").innerText()).includes(t("e2e.manage.help")) && await go.innerText() === t("e2e.manage.yes") && /^(\d{5}\s*){6}$/.test(await $("#e2e-body .e2e-number").innerText()) && !listOf(p).find((m) => m.id === MEI).manage, await $("#e2e-body").innerText());
+  check(`${what}: that fits too`, !(await tooWide(b, "#e2e-sheet")).length, await tooWide(b, "#e2e-sheet")); await sweep("🔒 comparing who will manage", "#e2e-sheet", [".primary", ".e2e-number"]); await pictures("manage-compare");
+  await go.click(); await $("#e2e-sheet").waitFor({ state: "hidden" });
+  check(`${what}: then Mei manages it, and nobody went`, listOf(p).length === 3 && listOf(p).find((m) => m.id === MEI).manage && await until(async () => !await $("#e2e-sole").count()), listOf(p));
+  await $("#e2e-chcode, #channel-people .e2e-more button").last().click(); const code = await $("#e2e-body code").first().textContent(); await $("#e2e-sheet .sheet-close").click(); await $("#channel-sheet .sheet-close:visible").click(); await until(() => page.evaluate(() => !history.state?.room)); // as above
+  // Bo writes something; then his account is deleted.
+  const room = T.e2e_channels.at(-1).channel_id, grant = T.e2e_grants.at(-1), id = crypto.randomUUID(), channel = await e2e.Channel.join(bo, { code });
+  await channel.accept({ h: grant.h, s: grant.s, w: T.e2e_roster.findLast((m) => m.channel_id === room && m.ref === BO).w });
+  T.messages.push({ ...T.messages[0], id, channel_id: room, body: "", sender_kind: "human", sender_user_id: null, sender_agent_id: null, reply_to_id: null, mentioned_agent_ids: [], attachments: [], created_at: iso(60), e2e: await channel.seal({ id, type: "text", mentions: [], reply_to: null }, { text: "The boat leaves at nine" }) });
+  leavesWorkspace(p, BO); T.e2e_identities = T.e2e_identities.filter((i) => i.user_id !== BO);
+  await inSecret(b); await note.waitFor(); const row = $("#messages .msg", { hasText: "The boat leaves at nine" });
+  check(`${what}: what they wrote is still read, from a member without a name`, await row.locator(".who").first().innerText() === t("member"), await $("#messages").innerText());
+  check(`${what}: over the box it says that someone left with the key, and one can write`, (await note.innerText()).replace(/\s+/g, " ").trim() === `${t("e2e.bar.rekey")} ${t("e2e.bar.rekey.go")} ${t("e2e.bar.rekey.no")}` && await $("#body").isEditable() && await $("#send-btn").isVisible(), await note.innerText());
+  const [ground, mist] = await note.evaluate((n) => { const x = document.createElement("i"); x.style.background = "var(--mist)"; document.body.append(x); const all = [getComputedStyle(n).backgroundColor, getComputedStyle(x).backgroundColor]; x.remove(); return all; });
+  check(`${what}: ... quietly, not in the colour of a stop`, ground === mist, [ground, mist]);
+  check(`${what}: the line fits`, !(await tooWide(b, "#e2e-note")).length, await tooWide(b, "#e2e-note")); await sweep("🔒 someone left with the key", "#e2e-note", ["button"], undefined, "button"); await pictures("rekey-line");
+  if (options.hasTouch) await fits(b, `${what}: the line`, "body", "#e2e-note button");
+  const sides = await note.locator("button").evaluateAll((all) => all.map((n) => n.getBoundingClientRect().top)); check(`${what}: its two buttons stand side by side`, sides.length === 2 && sides[0] === sides[1], sides);
+  await $("#body").fill("still here"); await $("#send-btn").click();
+  check(`${what}: a message goes out all the same`, await until(() => b.call("POST", "/rest/v1/messages").length === 1));
+  // Not now: gone here, also once the page is loaded again. In the settings it stays.
+  await note.locator("button").last().click(); await note.waitFor({ state: "hidden" });
+  check(`${what}: not now: the account keeps it`, await until(() => p.account.rekey_later?.length === 1), p.account);
+  await inSecret(b); await row.waitFor(); await $("#channel-gear").click(); await $("#channel-main").waitFor();
+  check(`${what}: loaded again it stays away`, await note.isHidden(), await note.innerText());
+  if (!options.hasTouch) check(`${what}: ... and the list of pages in the settings says it`, await until(async () => (await $("#room-people").innerText()).includes(t("e2e.outdated.left", { n: 1 }))), await $("#channel-side").innerText());
+  await toRoom(b, "people"); const box = $("#channel-people"), change = box.locator("button", { hasText: t("e2e.bar.rekey.go") });
+  check(`${what}: ... and so does who can open it, with the button`, (await box.innerText()).includes(t("e2e.outdated.left", { n: 1 })) && await change.isVisible() && (await box.innerText()).includes(t("e2e.member.left")), await box.innerText());
+  check(`${what}: that fits in the settings`, !(await tooWide(b, "#channel-sheet")).length, await tooWide(b, "#channel-sheet")); await sweep("🔒 left, in the settings", "#channel-people", [".warn-box", ".e2e-more button"]); await pictures("rekey-settings");
+  if (options.hasTouch) await fits(b, `${what}: in the settings`, "#channel-sheet", "#channel-people .e2e-more button");
+  await change.click(); await $("#ask").waitFor(); const asked = (await $("#ask").innerText()).replace(/\s+/g, " ");
+  check(`${what}: the question says who is taken out`, asked.includes(t("e2e.rekey.ask", { who: t("e2e.who.left", { n: 1 }) })) && asked.includes(t("e2e.rekey.why")), asked);
+  check(`${what}: it fits`, !(await tooWide(b, "#ask")).length, await tooWide(b, "#ask")); await sweep("🔒 a new key", "#ask", ["#ask-yes"]); await pictures("rekey-ask");
+  await $("#ask-yes").click(); await change.waitFor({ state: "hidden" });
+  check(`${what}: the account forgets it`, await until(() => !p.account.rekey_later), p.account); await $("#channel-sheet .sheet-close:visible").click();
+  check(`${what}: a new key without them, the line is gone, and their message is still read`, listOf(p).length === 2 && !listOf(p).some((m) => m.id === BO) && await row.isVisible(), listOf(p).map((m) => m.id));
 });
 // The question before a device is signed out, for an account without 🔒 keys and for one that has them.
 const LOST = "裝置弄丟了？也換一組 🔒 鑰匙";
@@ -6389,8 +6441,10 @@ await Promise.all([
       const to = await letterAt(b, "mix", "第一行"); await page.mouse.move(to.x, to.y, { steps: 6 }); const out = await selects(b);
       const backwards = await page.evaluate(() => { const s = getSelection(), r = s.getRangeAt(0); return s.focusNode === r.startContainer && s.focusOffset === r.startOffset; });
       const other = await $(`#messages [data-id="${AT.zh}"] > .text`).evaluate((n) => { const r = n.getBoundingClientRect(); return { x: r.left + 20, y: r.bottom - 8 }; }); await page.mouse.move(other.x, other.y); const over = await selects(b);
-      await page.mouse.move(at.x, at.y); const back = await selects(b); await page.mouse.up({ clickCount: 2 });
-      say("moved out and back it takes less again, and over another message it stays", / 第一行 first$/.test(out) && over === out && / first/.test(back) && !back.includes("第一行") && backwards, [out, over, back, backwards]); await shutThread(b);
+      // Where that is among its words by now goes by all that is above it, perhaps the edge over the first line: so the second line is put there.
+      const second = await letterAt(b, "mix", "second"), box = $(`#messages [data-id="${AT.mix}"] > .text`); await box.evaluate((n, by) => { n.style.translate = `0 ${by}px`; }, at.y - second.y);
+      await page.mouse.move(at.x, at.y); const back = await selects(b); await page.mouse.up({ clickCount: 2 }); await box.evaluate((n) => { n.style.translate = ""; });
+      say("moved out and back it takes less again, and over another message it stays", / 第一行 first$/.test(out) && over === out && / first line\s+第二行/.test(back) && !back.includes("第一行") && backwards, [out, over, back, backwards]); await shutThread(b);
     }
     { // no word there
       const at = await $(`#messages [data-id="${AT.mix}"] td:empty`).evaluate((n) => { n.scrollIntoView({ block: "center", behavior: "instant" }); const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });

@@ -132,12 +132,13 @@ There is no button for this on the web page. You ask us by email.
 
 - **Save what you want to keep.** Deletion can't be undone.
 - **Check which workspaces you own.** They are deleted completely, including other people's messages and files. You can't transfer them now, so tell the other members first.
+- **Check whether you are the only manager of a 🔒 channel.** If you are, the channel settings say so. You need to sort this out before the account can be deleted: select a member and choose “Let them manage too”, or choose “Delete permanently” to delete the channel with everyone's messages. If you don't see the delete button, ask the workspace's owner or an admin to do it.
 - **Disconnect your AI assistants**, following [the steps above](#disconnect).
 
 ### Steps
 
 1. From the email you sign in to Botdle with, write to {{contactEmail}} and say you want to delete your account. Don't attach identity documents.
-2. We reply to that email. Answer to confirm that it's you, and which workspaces are to be deleted with the account.
+2. We reply to that email. Answer to confirm that it's you, and which workspaces are to be deleted with the account. If any 🔒 channels need you first, our email lists them.
 3. After you confirm, there is a 7-day wait. You can write to cancel during that time.
 4. We delete the account and write to tell you the result.
 
@@ -151,7 +152,10 @@ We answer within 30 days of receiving your request. If we need longer, we extend
 | Workspaces you own, with everyone's messages and files in them | Audit logs in other people's workspaces, which no longer show that it was you |
 | Your membership in other people's workspaces | A record of the deletion, with only IDs and times. If you had a trial of Pro, also a marker that doesn't reveal your email |
 | The connections of bots you connected | The names, duties, icons and messages of your bots in other people's workspaces. An owner or admin there can delete the bots |
+| Your keys and backups for 🔒 channels | Your account ID in the signed member lists and messages of 🔒 channels, and your public keys in those lists, until the channel is deleted |
 | | Your account ID, which approval requests may still have |
 | | Copies in database backups, for up to {{backupDays}} days. Files are not in those backups |
 
-We can't delete what has already gone to bots and AI services. Accounts that have set up keys for 🔒 channels need separate handling, which we explain in our reply. The [Privacy Policy](privacy.en.md) has the details.
+We can't delete what has already gone to bots and AI services.
+
+Once your account is deleted, the server stops giving you content from 🔒 channels at once. After the remaining managers change the key, the encryption keeps you out of new messages too. The [Privacy Policy](privacy.en.md) has the details.
