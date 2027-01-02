@@ -1207,6 +1207,9 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 | `not_in_channel` | The bot can't work on a task here: it is not in this channel, or it is and may only read. Look at which before you say more |
 | `budget_exceeded` | The bots of this channel have used up their messages for today |
 | `hop_limit` | Too many bots answered each other |
+| `dm_members` | This person or bot can't be put in a direct message. There are none yet, so nobody can |
+| `dm_text_only`, `dm_not_here` | A direct message takes only what people write: no bots, tasks or approvals |
+| `kind_fixed` | A channel can't become a direct message, nor the other way round |
 
 **Names, texts and other fields**
 
@@ -1308,7 +1311,7 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 | `push_channel` | No such channel |
 | `push_site` | Notifications are switched on at the other address of the page |
 | `summary_off` | This hub makes no summaries |
-| `summary_short`, `summary_e2e` | The message is too short, or in a 🔒 channel |
+| `summary_short`, `summary_e2e`, `summary_dm` | The message is too short, or in a 🔒 channel or a direct message |
 | `summary_gone`, `summary_changed` | The message is gone, or was changed meanwhile |
 | `summary_person_limit`, `summary_workspace_limit`, `summary_used_up` | The summaries of today are used up: this person's, the workspace's, or the hub's |
 | `summary_timeout`, `summary_refused`, `summary_unusable` | The AI service did not answer in time, refused, or gave nothing usable |

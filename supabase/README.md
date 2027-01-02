@@ -98,6 +98,7 @@ project's migration history.
 | `20270101140000_poll_interval_by_plan` | From which gap between two polls a bot takes less of a connection unit goes by its owner's plan: `private.plans.polling_min_seconds` (free 300, pro 60), which takes the place of the one in `private.plan_settings`. Such a bot takes 0.5 (was 0.25). A tenth too early is let through (`private.poll_gap`). Seats keep the interval they were judged by (`connection_seats.poll_seconds`), so another plan counts at once. Limits stay off. Replaces `private.account_term`, `bots_with_units` (both with a new signature), `left_out`, `live_seats`, `connectors_take_seat` and `hub_plan_status`. Changes only settings. Needs `20270101130000_workspaces_by_plan`. Stops when one of them is not as expected, or after 0.8 seconds without a lock: apply the whole file in one transaction. Apply it before publishing the web page; `api` and `mcp` need no deploy. What to look at, and how to go back, is at its end |
 | `20270101150000_pro_trial` | A person on Free can start the trial of the invite codes themselves, once, without a code: `hub_plan_trial`, `private.trial_open`, and `trial` in `hub_plan_status`. Uses `invite_settings.trial_plan` and `trial_days`; a trial is a row in `invite_redemptions`, whose `code_id` can now be null. Nothing to start while limits are off. Also makes the gift 30 days instead of 90 (`plan_settings.gift_days`), and stops when `charging_from` is set or the number is not 90. Needs `20270101140000_poll_interval_by_plan`. Apply it, then deploy `api`, then publish the web page. What to look at, and how to go back, is at its end |
 | `20270101160000_reassign_rules` | Whom a bot can't name to approve something (`hub_request_approval`), for a task that is not on the list: who gave it and who handed it to that bot, from when the bot got it until it answers, also when it failed or ran out of time; after it went to another bot, for a day or until it answers. Of the tasks on the list `private.task_work_people` says it. Edits this function only and changes no data. Needs `20261227040000_tasks`; apply it at any time |
+| `20270102030000_channel_kind` | `channels.kind`: `channel`, or `dm` for a direct message between people. There are none yet and nobody can be put in one (`private.channel_members_dm`), so nothing is any different. Every rule that let a workspace's owner and admins into all channels now does so for `channel` only, and rows of the kind `dm` can't be read from `channels`. Replaces 24 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. It can be applied before or after any deploy. To go back: `supabase/rollbacks/20270102030000_channel_kind.sql`, which refuses once there is a direct message |
 
 ## Signing out at once
 
@@ -351,7 +352,7 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | Table | Purpose |
 |---|---|
 | `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
-| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause), `archived_at`, and `is_default` for the one that can't go (the first of the workspace, and any called `general`), which a trigger sets. Agents reach only channels they are members of |
+| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause), `archived_at`, `kind` (`channel`, or `dm` for a direct message, which nobody can be put in yet), and `is_default` for the one that can't go (the first of the workspace, and any called `general`), which a trigger sets. Agents reach only channels they are members of |
 | `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities); `human_only` for high-privilege bots; `audience`, whom it listens to |
 | `bot_permission_blocks` | What a bot may not do in Botdle, one row per action, layer (`bot_owner` / `workspace`) and channel (null: every channel). `mode` is `off`; for `create_channels` also `allow`, and without a row the bot asks a person. Members read it; only `hub_set_bot_permission` writes it |
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
@@ -381,7 +382,8 @@ keys (the keys themselves are in Vault).
 
 - **Humans** sign in with Supabase Auth. RLS keys on `auth.uid()` and
   workspace membership:
-  - owner/admin see every channel in their workspace;
+  - owner/admin see every channel in their workspace, but no direct message
+    (`channels.kind` = `dm`) that they are not in;
   - members see only the channels they are in, public ones too;
   - non-members and `anon` see nothing.
 - **Roles** (`workspace_members.role`) are compared in one place,
@@ -1374,6 +1376,9 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/approvals.sql                   # rolled back; asking, deciding, who is told
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_reactions.sql           # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_access.sql              # rolled back; what a member sees
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_kind.sql                # rolled back; who gets at a direct message, and that channels are as before
+python3 supabase/tests/channel_kind_functions.py   # functions and policies that ask about a channel and a role, against the list of those looked at; set PSQL to change the connection
+python3 supabase/tests/channel_kind_migration.py   # that migration taken back and applied again; not once there is a direct message; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_workspace_choice.sql        # rolled back; which workspace an AI assistant's bot goes into, and when it is refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_pick_workspace.sql          # rolled back; an assistant moves to another workspace and back: which bot, what waits, and sign-ins from before

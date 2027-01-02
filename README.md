@@ -812,6 +812,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | Path | What |
 |---|---|
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
+| `supabase/rollbacks/` | How to go back from a migration, when that is too long for its head; nothing applies them by itself |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks, skills |
 | `supabase/functions/mcp/skills/` | What the MCP server tells bots about working in Botdle. After a change run `node scripts/mcp-skills.mjs` |
