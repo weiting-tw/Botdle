@@ -26,7 +26,7 @@
 |---|---|
 | 沒登入的人、別的工作區的人 | 不信任。讀不到任何工作區的資料 |
 | 工作區一般成員 | 只能讀自己加入的頻道，公開頻道也一樣；只能用自己的名義發言。看得到整個工作區的成員名單（名字和角色，沒有 e-mail）。對其他成員、別人的 bot 和自己沒加入的頻道來說仍要防 |
-| 工作區擁有者和管理員 | 信任他們管理這個工作區，**看得到所有頻道，包括私人頻道；私訊除外**（A16）。管理員動不了擁有者，不能讓人變成管理員，不能改工作區的名字，也管不到別的工作區。別人的 bot 聽誰的，擁有者和管理員都不能改（D11） |
+| 工作區擁有者和管理員 | 信任他們管理這個工作區，**看得到所有頻道，包括私人頻道；私訊除外**（A18）。管理員動不了擁有者，不能讓人變成管理員，不能改工作區的名字，也管不到別的工作區。別人的 bot 聽誰的，擁有者和管理員都不能改（D11） |
 | bot | 只信任到它的 token 所代表的那一個 bot。它說的話、轉述的話都不是授權。它能在自己的電腦上做什麼，Botdle 管不到 |
 | 拿到邀請連結的人 | 登入後只看得到誰邀請、哪個工作區、哪些頻道；確認加入後，才是連結上寫的角色 |
 | bot 的擁有者 | 可以改自己 bot 的名字、外觀、職責、權限和聽誰的，但不能推翻工作區對它的限制。撤銷和刪除要擁有者或管理員 |
@@ -64,9 +64,9 @@
 | A13 | 刪除帳號只有 service role 做得到。他擁有的工作區要逐一寫出，裡面還有別人時要另外明說；沒寫就整個不做 | `hub_delete_account`（`M/20261226115000_account_deletion.sql`）；`scripts/delete-account.py` | `T/account_deletion.sql`「other people in it: has to be said」「closed to pages」；`T/http_account_deletion.py`「the token from before reads nothing」 |
 | A14 | 刪除中的帳號不會再多出任何東西：不能建立或接手工作區、加入工作區、改名字、產生或核准連線碼、接 bot，直到刪完或取消。取消只有 service role 做得到，而且帳號要還在 | `not_while_deleting`（各表的 trigger）、`hub_delete_account`、`hub_delete_account_cancel`（`M/20261226115000_account_deletion.sql`） | `T/account_deletion.sql`「account_deleting」「too late to cancel」；`T/account_deletion_race.sh`「the change waits, and is then refused」；`T/http_account_deletion.py`「being deleted: nothing was made」「the login makes workspaces again」 |
 | A15 | 每個人能擁有的工作區有上限，由資料庫擋：直接新增資料列、同時送出多個要求都一樣。方案限制打開時照方案算；方案降級後已經有的都留著，只是不能再開。沒有邀請資格的人也不能靠新增工作區繞過；重送同一個要求不會多開。方案的額度算在人身上，多開工作區不會變多 | `workspaces_max_owned`（`workspaces` 的 trigger）、`hub_create_workspace`（`M/20261227060000_many_workspaces.sql`）、`private.workspace_limit`（`M/20270101130000_workspaces_by_plan.sql`）；`workspaces_need_invite` | `T/many_workspaces.sql`「... on the page as well」「... nor on the page」「with four there is nothing more」「Free: the second is refused」「... a row of one''s own as well」「... but there is no sixth」；`T/http_many_workspaces.py`「ten at once with room for one: one」「the same request eight times at once makes one」「two at once on Free: one」 |
-| A16 | 私訊（`channels.kind` 是 `dm` 的頻道）只有對話裡的人讀得到，也只有他們能寫；工作區擁有者和管理員不在裡面就讀不到，也沒有人能改名、暫停、封存或刪除它。裡面沒有 bot、任務、核准和看重點。頻道建立後不能換種類。**現在還沒有人能進到私訊裡**：不管從哪裡加人或 bot，資料庫都拒絕。新函式要看擁有者或管理員的角色時，先想私訊該怎麼辦，再寫進測試裡的清單。有資料庫權限的人仍讀得到，和其他頻道一樣（第 2 節） | `M/20270102030000_channel_kind.sql`：`can_read_channel`、`can_post_channel`、`person_in_channel`、`is_channel_manager`、`channel_members_dm`、`messages_dm` | `T/channel_kind.sql`；`T/channel_kind_functions.py`（提到頻道又看角色的函式，逐一對清單）；`T/channel_kind_migration.py`（有私訊時不能退回） |
 | A16 | 別的工作區有沒有新訊息，只看本人現在讀得到的頻道；不是成員或被移除的人，連工作區都看不到。人只從 token 取，AI 助理和已登出的裝置不能問 | `my_workspaces`、`workspace_seen`（`M/20261227060000_many_workspaces.sql`） | `T/many_workspaces.sql`「nothing of a channel one can't read」「someone removed sees nothing of it」「not an OAuth client」「not a device that is signed out」 |
 | A17 | 討論串的回覆數、參與者和已讀，只給讀得到那個頻道的本人；讀不到的人，和訊息不存在時聽到的一樣。已讀每人一筆，別人和 bot 讀不到，也不會倒退。串首一定在同一個頻道，而且不在別串裡，直接寫資料表也擋 | `channel_threads`、`thread_seen`、`message_thread_root`（`M/20261230100000_threads.sql`） | `T/threads.sql`「reads no message, and gets no number」「is told of a message what somebody is told of none」「taken out of the channel: no number any more」「... nor for the owner of the database」「never goes back」；`T/threads_race.py` |
+| A18 | 私訊（`channels.kind` 是 `dm` 的頻道）只有對話裡的人讀得到，也只有他們能寫；工作區擁有者和管理員不在裡面就讀不到，也沒有人能改名、暫停、封存或刪除它。裡面沒有 bot、任務、核准和看重點。頻道建立後不能換種類。**現在還沒有人能進到私訊裡**：不管從哪裡加人或 bot，資料庫都拒絕。新函式要看擁有者或管理員的角色時，先想私訊該怎麼辦，再寫進測試裡的清單。有資料庫權限的人仍讀得到，和其他頻道一樣（第 2 節） | `M/20270102030000_channel_kind.sql`：`can_read_channel`、`can_post_channel`、`person_in_channel`、`is_channel_manager`、`channel_members_dm`、`messages_dm` | `T/channel_kind.sql`；`T/channel_kind_functions.py`（提到頻道又看角色的函式，逐一對清單）；`T/channel_kind_migration.py`（有私訊時不能退回） |
 
 ### 連線碼和 token
 

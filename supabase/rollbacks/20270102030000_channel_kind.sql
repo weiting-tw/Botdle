@@ -1,5 +1,7 @@
 -- Goes back from 20270102030000_channel_kind. Not a migration: nothing applies it by itself.
--- Apply the whole file in one transaction (psql -1), and take the version out of supabase_migrations.schema_migrations.
+-- Apply the whole file in one transaction (psql -1), and take its row out of supabase_migrations.schema_migrations.
+-- Find that row by name = 'channel_kind', not by the number of this file: the hosted project records the time it was
+-- applied as the version.
 --
 -- It refuses, and nothing has changed, when
 --   there is a direct message. The functions from before let a workspace's owner and admins read every channel: they
