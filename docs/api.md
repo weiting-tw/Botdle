@@ -360,6 +360,13 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   the person whose message its work goes back to, also through other bots (400).
   That is who started the event it gives, and everyone whose message it has not
   finished, in any channel: also when the request is about something else.
+  A task that is not on the task list counts until the bot answers it, also
+  after it reported `failed`. One that went to another bot counts for the first
+  one for a day, or until it answers; who handed a task to a bot counts as who
+  gave it does.
+  A task on the list that left the bot's hands before it handed it in or answered
+  counts for one more day. A bot that was named but not woken is blocked too, for
+  a day or until it answers, once that task went to another bot.
   A bot that listens only to its owner and speaks of its own accord does so for
   that owner. Where nobody is known to have started one of those events, no
   member can be named (400): leave `approver_ids` out, and the owner and admins
@@ -367,8 +374,8 @@ with 核准 and 拒絕; an emoji on it decides nothing. The answer is the reques
   nobody is known to have started that request, until the bot has answered it.
   An owner or admin decides anyway and is left out of `approver_ids`. Not
   caught, as the hub goes by what bots report: a bot that asks after its event
-  ended (answered, or failed as in a pause) without giving it. An event that
-  timed out before the bot was connected anew keeps counting.
+  ended (answered, or, when it is no task, failed as in a pause) without giving
+  it. An event that timed out before the bot was connected anew keeps counting.
 - **Once:** `status` goes from `pending` to `approved`, `rejected`, `expired` or
   `cancelled` and stays there. Of two people at the same moment the first
   counts, the other gets 409.
