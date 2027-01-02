@@ -950,7 +950,8 @@ node tables.test.mjs                                            # 34 checks: tab
 node progress.test.mjs                                          # how far a bot is with a message, as each place of the page tells it from the same log
 node message-text.test.mjs                                      # the text of a message by itself, without the page: marks, links, @names, tables, plans, blocks, folding
 node live.test.mjs                                              # 64 checks: bots joining, going quiet, waiting messages, lost connection, how often it reads
-node scroll.test.mjs                                            # 29 checks: a long conversation stays where you read it
+node scroll.test.mjs                                            # 38 checks: a long conversation stays where you read it
+node edited.test.mjs                                            # 80 checks: messages that were changed: the word, what they said before, which bots have an old one
 node typing.test.mjs                                           # 30 checks: the moving dots while a bot works on an answer
 node guide.test.mjs                                            # 121 checks: the first steps for someone new, up to their bot's first answer, and the one step of a member
 node arrive.test.mjs                                           # 51 checks: a message that comes in moves into place and makes a sound

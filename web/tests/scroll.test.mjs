@@ -25,6 +25,7 @@ Object.defineProperties(ol, {
 // The note about old messages takes some of the height, and the page is told of that.
 Object.defineProperty(ol, "offsetHeight", { get: () => VIEW - (d.getElementById("old-note").hidden ? 0 : 40) });
 const sized = [], watched = []; // who is told of the list's size, and of another box's
+globalThis.getSelection = () => w.getSelection();
 globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(box) { if (box === ol) sized.push(this.fn); else watched.push([box, this.fn]); } };
 w.HTMLElement.prototype.scrollIntoView = function () { if (this.parentNode === ol) { ol.scrollTop += at(this.dataset.id) - BOX - 100; ol.dispatchEvent(new w.Event("scroll")); } };
 const rect = (y, height) => ({ x: 0, y, top: y, bottom: y + height, height, left: 0, right: 0, width: 0 });
@@ -63,10 +64,10 @@ const status = (message_id, state) => T.message_state_log.push({ id: ++logged, m
 status("m31", "processing");
 const db = supabase(T, {
   write: ({ row }) => { T.messages.push({ ...say(), ...row, id: "mine", type: "text", hop: 0 }); },
-  rpc: (fn) => fn === "task_list" ? { data: null, error: { code: "PGRST202" } } : opening({ id: WS, name: "W", owner_id: U })[fn],
+  rpc: (fn) => ["task_list", "message_edits"].includes(fn) ? { data: null, error: { code: "PGRST202" } } : opening({ id: WS, name: "W", owner_id: U })[fn],
 });
 const photo = "ch1/photo.png";
-globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at.endsWith("/attachments/urls")
+globalThis.fetch = hub({ id: WS, name: "W", owner_id: U }, (at) => at.endsWith("/owner/summary") ? { enabled: false } : at.endsWith("/attachments/urls")
   ? { expires_in: 3600, urls: { [photo]: `https://x.supabase.co/storage/v1/object/sign/attachments/${photo}?token=t` } } : undefined);
 await loadPage(db);
 
@@ -117,6 +118,23 @@ T.messages = T.messages.filter((m) => m.id !== "m33");
 y = at("m30"); // the top one on the screen
 await push("messages");
 check("one of them that is deleted goes, one that is changed shows it", !li("m33") && li("m30").textContent.includes("changed") && at("m30") === y, `m30 went from ${y} to ${at("m30")}`);
+// --- a message is changed
+const change = async (id, body) => { const m = T.messages.find((x) => x.id === id); Object.assign(m, { body, version: (m.version ?? 1) + 1, edited_at: new Date().toISOString() }); await push("messages"); };
+{
+  const long = "long text ".repeat(60), bottom = (id) => at(id) + tall(li(id));
+  scrollTo(ol.scrollTop + at("m50") - BOX + 20); // m50 is cut off at the top
+  let next = at("m51"); await change("m50", long);
+  check("the one at the top, of which only the end shows, gets longer: what is below it stays", li("m50").textContent.includes(long.trim()) && at("m51") === next && at("m50") < BOX, `m51 went from ${next} to ${at("m51")}`);
+  await change("m50", "short");
+  check("and shorter: the same", at("m51") === next && bottom("m50") === next, `m51 went from ${next} to ${at("m51")}`);
+  scrollTo(ol.scrollTop + at("m51") - BOX + 20);
+  next = at("m51"); await change("m45", long); await change("m53", long);
+  check("one further up or down leaves what is read in place", at("m51") === next, `m51 went from ${next} to ${at("m51")}`);
+  await change("m60", "x".repeat(6000)); scrollTo(ol.scrollTop + at("m60") - BOX + 200);
+  next = at("m60"); await change("m60", "y".repeat(7000));
+  check("one that is higher than the screen stays where it starts", bottom("m60") > BOX + VIEW && at("m60") === next, `m60 went from ${next} to ${at("m60")}`);
+}
+scrollTo(ol.scrollTop + at("m30") - BOX - 10);
 
 // --- near the bottom
 scrollTo(ol.scrollHeight);
@@ -124,6 +142,8 @@ await goesOn("m138", "processing");
 check("at the bottom, a status that makes the last message taller is followed", li("m138").querySelector(".eyes") && fromBottom() === 0, fromBottom());
 await reacted("m138");
 check("so are emoji on it", li("m138").querySelectorAll(".reaction").length === 8 && fromBottom() === 0, fromBottom());
+await change("m138", "long text ".repeat(60)); const longer = fromBottom(); await change("m138", "short");
+check("so is a change of it, longer or shorter", li("m138").textContent.includes("short") && longer === 0 && fromBottom() === 0, [longer, fromBottom()]);
 await arrives();
 check("so is a new message", li("m139") && fromBottom() === 0, fromBottom());
 check("and the oldest ones are let go again", !li("m30") && ol.querySelectorAll(".msg").length === 100, ol.querySelectorAll(".msg").length);

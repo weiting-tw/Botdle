@@ -89,7 +89,7 @@
   --over: rgba(25, 26, 46, .8); --on-over: #FFFFFF; --lightbox: rgba(20, 21, 38, .96);
 }
 /* What lies over the page has a lighter ground in the dark, so that it stands out. */
-.sheet, #search-sheet, :is(#channel-menu, #msg-menu), #account-menu, #ws-menu, #emoji-pick, :is(#mention-list, [data-part="mention-list"]) { --paper: var(--paper-elevated); --accent-soft: var(--accent-soft-elevated); }
+.sheet, #search-sheet, :is(#channel-menu, #msg-menu), #versions, #account-menu, #ws-menu, #emoji-pick, :is(#mention-list, [data-part="mention-list"]) { --paper: var(--paper-elevated); --accent-soft: var(--accent-soft-elevated); }
 /* The left side is dark in both: its states have their dark values. */
 #sidebar { --ring: var(--bg-sidebar); --ok: #34D399; --warn: #FBBF24; --bad: #FCA5A5; --busy: #FBBF24; --on-busy: #0F1419; --idle: #9CA3AF; }
 /* The picture on the sign-in page stays as it is. */
@@ -605,6 +605,20 @@ html[lang="en"] .policies[lang="zh-Hant"], html[lang="zh-Hant"] .policies[lang="
 @media (hover: hover) { .name-btn:hover :is(.who, b), .at-bot[role]:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .msg .at { color: var(--muted); font-size: 13px; font-weight: 400; }
 .msg.cont .msg-head { display: none; }
+/* Changed after it was sent: the word stays in sight also where the name and the time are not shown, on a line of its own. */
+.edited-btn { min-height: 24px; margin-block: -3px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; font-weight: 400; line-height: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.edited-btn:hover { background: none; color: var(--text); }
+.msg.cont.edited .msg-head { display: flex; } .msg.cont.edited:not(.me) .msg-head > :not(.edited-btn) { display: none; }
+.msg.cont.talk.edited > .avatar { grid-row: 2; } .msg.cont.talk.quoted.edited > .avatar { grid-row: 3; }
+.msg.cont.talk.edited:not(.me)::before { grid-row: 2; } .msg.cont.talk.quoted.edited:not(.me)::before { grid-row: 3; }
+/* Which bots were given what it said before. */
+.saw-old { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; } .msg.me > .saw-old { order: 6; max-width: min(86%, 560px); margin-right: 4px; text-align: right; }
+/* What it said before: under the message (placeVersions in app.js). The list is a .msg for the look of the texts in it. */
+#versions { position: fixed; width: min(320px, calc(100vw - 32px)); max-width: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); color: var(--text); box-shadow: var(--shadow-md); overflow: hidden; }
+#versions[open] { display: flex; flex-direction: column; } #versions::backdrop { background: none; }
+.versions-head { flex: none; display: flex; align-items: center; padding: 4px 4px 0 16px; } .versions-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; line-height: 1.4; } .versions-head h2:focus { outline: 0; } #versions-close { color: var(--muted); }
+#versions-list { display: block; flex: 1 1 auto; min-height: 0; margin: 0; padding: 0 16px 14px; overflow: auto; overscroll-behavior: contain; list-style: none; }
+#versions-list > li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); } #versions-list p { margin: 0 0 8px; }
 .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg .text pre { margin: 8px 0; }
 /* A table a bot wrote. Too many columns for the screen: it scrolls sideways on its own. */
@@ -744,7 +758,7 @@ html[lang="en"] .policies[lang="zh-Hant"], html[lang="zh-Hant"] .policies[lang="
 .quote button:hover { background: var(--quote-hover); } .quote button:focus-visible, .quote-all:focus-visible { outline-offset: -3px; }
 .quote-fold { padding: 7px 12px 8px; color: inherit; font-weight: 400; }
 .quote-head { display: flex; align-items: center; gap: 8px; } .quote-head b { min-width: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-.quote-head .when { flex: none; } .quote-head .i { width: 18px; height: 18px; margin-left: auto; } .quote.open .quote-head .i { rotate: 180deg; }
+.quote-head :is(.when, .quote-since) { flex: none; } .quote-head .i { width: 18px; height: 18px; margin-left: auto; } .quote.open .quote-head .i { rotate: 180deg; }
 .quote-gist { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quote-all { max-height: min(240px, 40vh); overflow-y: auto; padding: 0 12px 8px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
 .quote .quote-go { padding: 0 12px; border-top: 1px solid var(--quote-line); color: var(--text); }
@@ -1414,7 +1428,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
 /* ---- phones ---- */
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .help, .small, .notice-line, .chain, .eyes-all, .day { font-size: 14px; }
+  .help, .small, .notice-line, .chain, .eyes-all, .saw-old, .day { font-size: 14px; }
   #login-art .bot:nth-child(1), #login-art .bot:nth-child(5) { display: none; }
   /* Where the card begins doesn't depend on how much is in it: a button that comes late (passkeys, install) may not move the one being pressed. */
   #login-card { flex: 1 0 auto; align-content: start; } #login-art { flex: none; height: clamp(210px, 100svh - 582px, 44svh); }
@@ -1455,6 +1469,8 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   /* A message: its name and face, then what is under it. */
   .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }
   :is(.reply-btn, .share-btn, .react-btn, .more-btn)::before { inset: -4px -2px; }
+  /* 44 by 44, of which 4 above and 4 below are in the room around the line. */
+  .edited-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin-block: -4px; } .msg.edited .msg-head { row-gap: 10px; } .msg.cont.edited:not(.me) .msg-head { margin-top: 2px; }
   .acts { row-gap: 10px; } .msg:not(.me) > .acts { margin-top: 4px; } .msg.me > .acts:not(:empty) { margin-bottom: 5px; }
   :is(.fold-btn, .point-btn)::before { inset: -6px -2px; }
   .attachments .photo { min-width: 44px; min-height: 44px; }

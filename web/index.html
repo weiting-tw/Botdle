@@ -539,6 +539,11 @@
 <!-- 一則訊息的選單，從它的 ⋯ 打開 -->
 <div id="msg-menu" role="menu" hidden></div>
 <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
+<!-- 改過的訊息：改之前的每一版（app.js 決定位置） -->
+<dialog id="versions" aria-labelledby="versions-title">
+  <div class="versions-head"><h2 id="versions-title" tabindex="-1" data-i18n="edit.versions"></h2><button type="button" id="versions-close" class="icon-btn" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+  <ol id="versions-list" class="msg"></ol>
+</dialog>
 
 <!-- 把一則訊息加入任務 -->
 <dialog id="task-add-sheet" class="sheet" aria-labelledby="task-add-heading">

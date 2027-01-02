@@ -3133,6 +3133,73 @@ await Promise.all([["wide", {}], ["phone", PHONE]].map(([size, options]) => part
   }
 })));
 
+// ---- messages that were changed after they were sent ----
+for (const [size, options] of [["wide", {}], ["phone", { ...PHONE, viewport: { width: 390, height: 844 } }]]) for (const locale of ["zh-TW", "en-US"]) await part(`edited, ${size}, ${locale}`, { ...options, locale }, async (b) => {
+  const { page, $, p } = b, say = (what, ...rest) => check(`edited, ${size}, ${locale}: ${what}`, ...rest), zh = locale === "zh-TW", phone = size === "phone", T = p.tables;
+  const base = { ...T.messages[0], attachments: [], sender_kind: "human", sender_agent_id: null, sender_user_id: U, hop: 0, mentioned_agent_ids: [], mentioned_people: [], version: 1, edited_at: null };
+  const more = (id, ago, body, x) => T.messages.push({ ...base, id, body, created_at: iso(ago), ...x }), mei = { sender_user_id: "u2" }, scout = { sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", hop: 1 };
+  T.workspace_members.push({ user_id: "u2", workspace_id: WS, role: "member", display_name: "小美" }); T.messages = [];
+  more("mine", 900, "@scout 這週日去台中一日遊，早上九點半出發，請排行程", { version: 3, edited_at: iso(60), mentioned_agent_ids: ["a1"] });
+  more("mei1", 800, "午餐想吃拉麵，晚上八點前要回到台北。", mei);
+  more("mei2", 780, "集合可以晚一點嗎？九點半比較好。", { ...mei, version: 2, edited_at: iso(700) });
+  more("mei3", 770, "就這樣", { ...mei, reply_to_id: "mine", version: 2, edited_at: iso(690) });
+  more("done", 600, "排好了，週六早上九點出發：\n- 上午：科博館\n- 中午：拉麵\n- 下午：審計新村", { ...scout, reply_to_id: "mine" });
+  T.message_state_log = ["processing", "replied"].map((state, i) => ({ id: i + 1, message_id: "mine", channel_id: CH, connector_id: "k1", state, reason_code: null, detail: { agent_id: "a1" }, at: iso(890 - i * 290) }));
+  const versions = { mine: [["@scout 這週六去台中一日遊，早上九點出發，請排行程", 900], ["@scout 這週日去台中一日遊，早上九點出發，請排行程", 500], [T.messages[0].body, 60]], mei2: [["集合可以晚一點嗎？", 780], ["集合可以晚一點嗎？九點半比較好。", 700]], mei3: [[LONG, 770], ["就這樣", 690]] };
+  p.rpc.message_versions = ({ p_message_id: id }) => [200, versions[id].map(([body, ago], i) => ({ version: i + 1, body, mentioned_people: [], written_at: iso(ago) }))];
+  p.rpc.message_edits = ({ p_message_ids: ids }) => [200, ids.map((message_id) => ({ message_id, version: T.messages.find((m) => m.id === message_id).version, edited_at: iso(), blocked: "edit_off", until: null, bots: message_id === "mine" ? [{ agent_id: "a1", version: 1 }] : [] }))];
+  await enter(b); await $(".saw-old").waitFor(); await atRest(page);
+  const row = (id) => $(`#messages [data-id=${id}]`), mark = (id) => row(id).locator(".edited-btn"), box = $("#versions");
+  say("the words", await mark("mine").innerText() === (zh ? "已編輯" : "Edited") && await row("mine").locator(".saw-old").innerText() === (zh ? "Scout 看到的是改之前的內容" : "Scout saw the version before the edit") && await row("done").locator(".quote-since").innerText() === (zh ? "之後改過" : "Edited since"));
+  const place = await page.evaluate(() => Object.fromEntries(["mine", "mei2", "mei3"].map((id) => {
+    const li = document.querySelector(`#messages [data-id=${id}]`), at = (s) => li.querySelector(s)?.getBoundingClientRect(), mark = at(".edited-btn"), text = at(".text"), head = [...li.querySelectorAll(".msg-head > *")].filter((n) => n.checkVisibility()), old = at(".saw-old"), chain = at(".chain");
+    return [id, { inside: mark.left >= text.left - 200 && mark.right <= innerWidth, above: mark.bottom <= text.top + 5, below: mark.top >= text.bottom - 5, alone: head.length === 1, old: old && old.top >= chain.bottom - 1 && Math.abs(old.right - text.right) < 12,
+      time: (li.querySelector(".when")?.checkVisibility() ?? false) && Math.abs(at(".when").top + at(".when").height / 2 - mark.top - mark.height / 2) < 3, cover: getComputedStyle(li, "::before").gridRowStart, rows: text.top }];
+  })));
+  say("it stands beside the time, and who has an old one on a line below the status", place.mine.below && place.mine.time && place.mine.old && place.mine.inside, place.mine);
+  say("without a name and a time it stands alone, above the text", ["mei2", "mei3"].every((id) => place[id].above && place[id].alone && place[id].inside), place);
+  say("no row lies on another", await $("#messages").evaluate((n) => { const all = [...n.querySelectorAll(".msg")].map((li) => li.getBoundingClientRect()); return all.every((r, i) => !i || r.top >= all[i - 1].bottom - 1); }));
+  const bad = await misplaced($); say("its buttons have room", !bad.length, bad);
+  if (phone) await fits(b, `changed messages, ${locale}`, "#messages", ".edited-btn", ".more-btn");
+  await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await atRest(page);
+
+  await mark("mine").focus(); await page.keyboard.press("Enter"); await box.locator("time").first().waitFor();
+  const lies = () => page.evaluate(() => { const r = document.getElementById("versions").getBoundingClientRect(), li = document.querySelector("#messages [data-id=mine]").getBoundingClientRect(); return { on: r.left >= 8 && r.top >= 8 && r.right <= innerWidth - 8 && r.bottom <= innerHeight - 8, under: r.top >= li.bottom, edge: Math.abs(r.right - li.right) < 1, wide: r.width, wider: document.getElementById("versions-list").scrollWidth > document.getElementById("versions-list").clientWidth }; });
+  let at = await lies(); say("the window is right under the message, at its edge", at.on && at.under && at.edge && at.wide === 320 && !at.wider, at);
+  const said = await box.locator(".text").allInnerTexts(); say("with what it said, the latest first", said.length === 2 && said[0].includes("週日") && said[1].includes("週六") && (await box.locator(".when").last().innerText()).endsWith(zh ? "最早送出的" : "First sent"), said);
+  say("the keyboard is on its title", await page.evaluate(() => document.activeElement.id) === "versions-title");
+  if (phone) await fits(b, `what it said before, ${locale}`, "#versions", "#versions-close");
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme }); await until(async () => await page.evaluate(() => document.documentElement.dataset.mode) === colorScheme);
+    const c = await page.evaluate(() => {
+      const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true }), rgb = (color) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data]; };
+      const light = (c) => rgb(c).slice(0, 3).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+      const back = (n) => { for (; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (rgb(c)[3] === 255) return c; } };
+      return [".edited-btn", ".saw-old", ".quote-since", "#versions .when", "#versions .text", "#versions .at-bot"].map((s) => { const n = document.querySelector(s), [a, b] = [light(getComputedStyle(n).color), light(back(n))].sort((a, b) => b - a); return [s, Math.round((a + .05) / (b + .05) * 100) / 100]; });
+    });
+    say(`${colorScheme}: every word can be read`, c.every(([, x]) => x >= 4.5), c);
+    await shot(b, `edited-${size}-${colorScheme}-${locale}`);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Escape"); await box.waitFor({ state: "hidden" });
+  say("Esc closes it, and the keyboard is on the button", await mark("mine").evaluate((n) => n === document.activeElement));
+  // A long one, from a message further down: inside the screen, and it scrolls in itself.
+  await $("#messages").evaluate((n) => { n.scrollTop = n.scrollHeight; }); await atRest(page); await mark("mei3").click(); await box.locator("time").first().waitFor();
+  const long = await page.evaluate(() => { const r = document.getElementById("versions").getBoundingClientRect(), n = document.getElementById("versions-list"); return { on: r.top >= 8 && r.bottom <= innerHeight - 8 && r.right <= innerWidth - 8, scrolls: n.scrollHeight > n.clientHeight, focusable: n.tabIndex === 0, title: document.getElementById("versions-title").getBoundingClientRect().top >= r.top }; });
+  say("a long text scrolls in the window, which stays on the screen", long.on && long.scrolls && long.focusable && long.title, long);
+  await page.mouse.click(4, 4); await box.waitFor({ state: "hidden" }); say("a press beside it closes it", !await box.isVisible());
+  await page.evaluate(() => { document.body.style.fontSize = "30px"; }); await $("#messages").evaluate((n) => { n.scrollTop = 0; }); await atRest(page);
+  await mark("mine").click(); await box.locator("time").first().waitFor(); at = await lies();
+  say("with letters of 30px it still fits, and nothing is cut off", at.on && !at.wider && await $("#messages").evaluate((n) => n.scrollWidth <= n.clientWidth), at);
+  await page.keyboard.press("Escape"); await page.evaluate(() => { document.body.style.fontSize = ""; });
+
+  // Changed while words of it are selected.
+  const change = (id, body) => { const m = T.messages.find((x) => x.id === id); (versions[id] ??= [[m.body, 800]]).push([body, 0]); Object.assign(m, { body, version: m.version + 1, edited_at: iso() }); tell(p, "UPDATE", id); };
+  await row("mei1").locator(".text").evaluate((n) => { const r = document.createRange(); r.selectNodeContents(n); getSelection().removeAllRanges(); getSelection().addRange(r); });
+  change("mei1", "午餐改吃壽司"); change("mei2", "九點半"); await row("mei2").getByText("九點半", { exact: true }).waitFor();
+  const kept = await page.evaluate(() => getSelection().toString()); await page.evaluate(() => getSelection().removeAllRanges());
+  say("what is selected stays until it is let go", kept.includes("午餐想吃拉麵") && await until(async () => (await row("mei1").locator(".text").innerText()).includes("壽司")), kept);
+});
 // Three at a time: they have nothing to do with each other.
 await Promise.all([part("touch, the conversation", CHAT, async (b) => {
   const { page, $, p } = b, open = (all) => all.evaluateAll((list) => list.forEach((n) => { n.open = true; }));

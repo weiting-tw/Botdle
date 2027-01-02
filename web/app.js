@@ -3461,6 +3461,7 @@ function closeEmoji() {
   const button = id && [...emojiIn.$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".react-btn");
   button?.setAttribute("aria-expanded", "false");
   if (back) button?.focus({ preventScroll: true });
+  setTimeout(drawWaiting);
 }
 // The message this one answers. A bot always answers something: only say what
 // when it is not the message right above.
@@ -3472,7 +3473,7 @@ function quoteView(m, above, pane = S) {
   const toggle = (e) => toggleText(e.currentTarget.closest(".quote").querySelector(".quote-fold"), key, pane.quotesOpen, pane);
   return el("div", { class: `quote${open ? " open" : ""}` },
     el("button", { type: "button", class: "quote-fold", "aria-expanded": String(open), onclick: toggle },
-      el("span", { class: "quote-head" }, el("b", {}, senderName(q)), " ", el("span", { class: "when", title: date(q.created_at, { dateStyle: "medium", timeStyle: "short" }) }, dayTime(q.created_at)), icon("fold")),
+      el("span", { class: "quote-head" }, el("b", {}, senderName(q)), " ", el("span", { class: "when", title: date(q.created_at, { dateStyle: "medium", timeStyle: "short" }) }, dayTime(q.created_at)), quoteChanged(m, q) && el("span", { class: "quote-since" }, t("edit.quote")), icon("fold")),
       open ? null : el("span", { class: "quote-gist" }, gist(q, 400))), // more than two lines hold: the page cuts it, with an ellipsis
     // Beside the button, not in it: it scrolls, and words in it can be selected.
     open ? [el("div", { class: "quote-all", tabindex: "0", role: "group", "aria-label": senderName(q), onclick: (e) => { if (window.getSelection().isCollapsed) toggle(e); } }, unmarked(wording(q))),
@@ -3645,9 +3646,15 @@ function toggleText(btn, key, opened, pane = S) {
 const UNREADABLE = "（這則訊息無法解密）", DECIDED = /^已(核准|拒絕)(\n|$)/;
 const ofChannel = (m, text) => m.sender_kind === "agent" && (m.type === "approval_request" || m.meta?.event === "channel_made") ? channelLine(text) : text;
 const saidOf = (m) => m.body === UNREADABLE ? t("message.unreadable") : m.meta?.event !== "approval_decided" ? ofChannel(m, inPlaces(m, (p) => nameNow(p, m))) : [t(m.meta.status === "approved" ? "approval.said.approved" : "approval.said.rejected"), ...m.body.split("\n").slice(1)].join("\n");
+// Once it was changed, only whom it called when it was sent is called by it.
+function namesIn(m, pane = S) {
+  const all = namesFor(m.sender_kind === "human"), called = (a) => m.mentioned_agent_ids?.includes(a.id), here = botsHere(pane).filter((a) => !a.human_only);
+  return !isEdited(m) ? all : { ...all, everyone: all.everyone && here.length > 0 && here.every(called), bot: (handle, text) => S.agents.some((a) => a.handle === handle && called(a)) ? all.bot(handle, text) : null };
+}
+const wordsView = (m, pane = S) => rich(withSigns(m) ?? saidOf(m), namesIn(m, pane));
 function textView(m, pane = S) {
   const said = withSigns(m) ?? saidOf(m);
-  const names = namesFor(m.sender_kind === "human");
+  const names = namesIn(m, pane);
   const cut = m.sender_kind === "agent" && m.type === "text" ? folded(said) : null;
   const open = !!cut && pane.unfolded.has(m.id);
   return el("div", { class: "text" },
@@ -3656,6 +3663,108 @@ function textView(m, pane = S) {
 }
 // The row that ends a text, when there is something to press.
 const textActs = (...buttons) => buttons.some(Boolean) ? el("div", { class: "text-acts" }, buttons) : null;
+// ---- messages that were changed after they were sent ----
+// bots: by message, { version, given: which text each bot was given }, asked for once for each version. off: the database has
+// no message_edits. newest: by message, the version that the live connection told of last. unsure: rows of quoted messages
+// from before it was last up: they may have been changed without a word of it.
+const NO_EDITS = () => ({ off: false, bots: new Map(), newest: new Map(), unsure: new WeakSet() });
+S.edits = NO_EDITS();
+const isEdited = (m) => m.version > 1 || !!m.edited_at;
+const isOld = (m) => !!m && (S.edits.unsure.has(m) || m.version < S.edits.newest.get(m.id));
+async function readEdits(messages) {
+  const mine = S.edits, asked = new Map();
+  if (mine.off) return;
+  for (const m of messages) {
+    const had = m?.version > 1 && mine.bots.get(m.id);
+    if (had !== undefined && (!had || had.version >= m.version)) continue;
+    asked.set(m.id, { version: m.version, given: had?.given ?? [] }); // who had an earlier one then has it now
+    mine.bots.set(m.id, asked.get(m.id));
+  }
+  for (const ids = [...asked.keys()]; ids.length;) {
+    const some = ids.splice(0, 200), { data, error } = await within(20000, sb.rpc("message_edits", { p_message_ids: some })).catch((e) => ({ error: e }));
+    if (S.edits !== mine) return; // signed out meanwhile
+    if (NO_FUNCTION.includes(error?.code)) mine.off = true;
+    else if (error) console.error(error);
+    for (const id of some) {
+      if (mine.bots.get(id) !== asked.get(id)) continue; // changed once more, and asked for again
+      if (error) mine.bots.delete(id); // the next read asks again
+      else mine.bots.set(id, { ...asked.get(id), given: data?.find((x) => x.message_id === id)?.bots ?? [] });
+    }
+  }
+  if (asked.size) redraw();
+}
+// The bots that were given the message before it was changed to what it is now.
+const sawOld = (m) => m.version > 1 ? [...new Set(S.edits.bots.get(m.id)?.given.filter((x) => x.version < m.version).map((x) => x.agent_id))] : [];
+function oldView(m) {
+  const who = sawOld(m).map((id) => S.agents.find((a) => a.id === id)?.display_name ?? botName(id));
+  return who.length ? el("div", { class: "saw-old" }, t("edit.bot.old", { bot: who.join(t("list.comma")) })) : null;
+}
+const editedMark = (m, pane = S) => isEdited(m) && el("button", { type: "button", class: "edited-btn", "aria-haspopup": "dialog", title: t("edit.versions"), onclick: () => openVersions(m, pane) }, t("edit.mark"));
+// It answers what the message said before: it was changed after this was written, or the bot that wrote it was given an earlier text.
+const quoteChanged = (m, q) => !m.out && isEdited(q) && (q.edited_at > m.created_at || sawOld(q).includes(m.sender_agent_id));
+// What makes a row another one than before because of a change, for putRows() and to keep what is read in place.
+const editOf = (m, q) => [m, q].some((x) => x && isEdited(x)) && [m.version, m.edited_at, sawOld(m).length, q?.version, q && quoteChanged(m, q)].join();
+// What it said before, the latest first, under the message and out of its way. run: which answer still counts.
+const versions = { id: null, pane: null, version: 0, run: 0 };
+const versionsRow = () => [...versions.pane?.$("messages").children ?? []].find((li) => li.dataset.id === versions.id);
+function openVersions(m, pane) {
+  Object.assign(versions, { id: m.id, pane });
+  openSheet("versions"); readVersions();
+  $("versions-title").focus({ preventScroll: true });
+}
+async function readVersions() {
+  const run = versions.run += 1, { id, pane } = versions, list = $("versions-list"), m = pane.messages.find((x) => x.id === id);
+  if (!m) return closeVersions();
+  versions.version = m.version;
+  if (!list.querySelector("time")) list.replaceChildren(el("li", { class: "muted small", role: "status" }, t("loading")));
+  placeVersions();
+  const { data, error } = await within(20000, sb.rpc("message_versions", { p_message_id: id })).catch((e) => ({ error: e }));
+  if (run !== versions.run) return;
+  const last = Math.max(...(data ?? []).map((v) => v.version)), before = (data ?? []).filter((v) => v.version < last).sort((a, b) => b.version - a.version);
+  if (error) console.error(error);
+  const on = list.contains(document.activeElement);
+  list.replaceChildren(...(before.length ? before.map((v) => el("li", {},
+    el("div", { class: "when" }, el("time", { datetime: v.written_at, title: date(v.written_at, { dateStyle: "medium", timeStyle: "short" }) }, dayTime(v.written_at)), v.version === 1 && ` · ${t("edit.versions.first")}`),
+    v.body ? el("div", { class: "text" }, wordsView({ ...m, ...v, version: 2 })) : el("div", { class: "muted" }, t("edit.versions.empty"))))
+    : [el("li", {}, el("p", { class: "muted", role: "alert" }, t("load.failed", { why: friendly(error ?? new Error("no versions")) })), el("button", { type: "button", class: "small-btn", onclick: () => { list.replaceChildren(); readVersions(); $("versions-title").focus({ preventScroll: true }); } }, t("retry")))]));
+  if (on) $("versions-title").focus({ preventScroll: true });
+  placeVersions();
+}
+// Under the message, or above it where there is more room.
+function placeVersions() {
+  const li = versionsRow(), box = $("versions"); if (!li || !box.open) return;
+  const row = li.getBoundingClientRect(), list = versions.pane.$("messages").getBoundingClientRect(), says = (li.querySelector(":scope > :is(.text, .card, .attachments)") ?? li).getBoundingClientRect(), gap = 8;
+  const top = Math.max(row.top, list.top), bottom = Math.min(row.bottom, list.bottom), down = $("versions-list").scrollTop;
+  box.style.maxHeight = "";
+  const tall = box.offsetHeight, below = window.innerHeight - bottom - gap - 4, above = top - gap - 4, under = tall <= below || below >= above;
+  box.style.maxHeight = `${Math.max(160, under ? below : above)}px`;
+  box.style.left = `${Math.max(gap, Math.min(li.matches(".me") ? row.right - box.offsetWidth : says.left, window.innerWidth - box.offsetWidth - gap))}px`;
+  box.style.top = `${Math.max(gap, Math.min(under ? bottom + 4 : top - 4 - box.offsetHeight, window.innerHeight - box.offsetHeight - gap))}px`;
+  const texts = $("versions-list"); texts.scrollTop = down; texts.tabIndex = texts.scrollHeight > texts.clientHeight ? 0 : -1; // so that the keyboard can scroll it
+}
+// The list was drawn again: it stays with its message, and has one more when that was changed meanwhile.
+function keepVersions(pane) {
+  if (versions.pane !== pane) return;
+  const m = pane.messages.find((x) => x.id === versions.id);
+  if (!m || !versionsRow()) closeVersions(); else if (m.version !== versions.version) readVersions(); else placeVersions();
+}
+// back: closed by the person, and the keyboard goes back to the button, which may have been drawn anew.
+function closeVersions(back = false) {
+  if (!versions.id) return;
+  const button = versionsRow()?.querySelector(".edited-btn");
+  Object.assign(versions, { id: null, pane: null, run: versions.run + 1 });
+  closeSheet("versions"); $("versions-list").replaceChildren();
+  if (back) button?.focus({ preventScroll: true });
+}
+// A message that was changed is put in its place once nobody has words of it selected, presses on it or has one of its
+// menus open. changed: the rows that stay as they were until then.
+const changed = new Set();
+let pressing = null; // what a finger or the mouse is down on
+const inHand = (li) => picksIn(li) || li.contains(pressing) || (msgMenuFor === li.dataset.id && msgMenuIn === paneOf(li)) || (emojiFor === li.dataset.id && emojiIn === paneOf(li));
+function drawWaiting() {
+  if (!changed.size || !S.session || [...changed].some((li) => li.isConnected && inHand(li))) return;
+  changed.clear(); renderLists();
+}
 // ---- the main point of a long message ----
 // Made by an AI service when someone presses for it, never before. on: has this hub got it (null: not known),
 // again: not to ask that before then; of: by message and language, { body: the text it was asked for, state, text, until }.
@@ -4145,6 +4254,7 @@ function putRows(ol, rows) {
   const next = rows.map((li) => {
     const was = old.get(li.dataset.id);
     if (was && (saysSame(was, li) || was.contains(composing))) return was;
+    if (was && was.dataset.edit !== li.dataset.edit && inHand(was)) { changed.add(was); return was; }
     for (const n of li.querySelectorAll("[data-stands]")) n.replaceWith(standsFor.get(n));
     return li;
   });
@@ -4154,13 +4264,13 @@ function putRows(ol, rows) {
   // A long quote that is drawn anew stays at the line it was read at.
   for (const [id, top] of read) { const all = next.find((li) => li.dataset.id === id)?.querySelector(".quote-all"); if (all && all.scrollTop !== top) all.scrollTop = top; }
 }
-// The messages on the screen, the top one first, and how high each one starts.
+// The messages on the screen, the top one first: where each one starts and ends, and how it was changed (editOf).
 function rowsInView(ol) {
   const { top, bottom } = ol.getBoundingClientRect(), seen = [];
   for (const li of ol.children) {
     const box = li.getBoundingClientRect();
     if (box.top >= bottom) break;
-    if (li.dataset.id && box.bottom > top) seen.push([li.dataset.id, box.top]);
+    if (li.dataset.id && box.bottom > top) seen.push([li.dataset.id, box.top, box.bottom, li.dataset.edit]);
   }
   return seen;
 }
@@ -4239,12 +4349,12 @@ function renderMessages(pane = S) {
     last = m;
     const talk = m.body && !CARDS.includes(m.type), quote = quoteView(m, above, pane), point = pointView(m, pane), { eyes, chain, agents: told } = chainFor(m, pane) ?? {};
     const opens = talk && !m.out && mayThread(pane) && (!isArchived(pane.channelId) || pane.threads.has(m.id)); // where a button for it is too
-    const li = el("li", { class: `msg ${m.sender_kind}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === pane.found ? " found" : ""}${m.id === pane.thread ? " root" : ""}${!pane.thread && m.id === threadPane()?.thread ? " open" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, tabindex: m.id === pane.found && "-1", "aria-current": !pane.thread && m.id === threadPane()?.thread && "true" },
+    const li = el("li", { class: `msg ${m.sender_kind}${isEdited(m) ? " edited" : ""}${opens ? " opens" : ""}${me ? " me" : ""}${cont ? " cont" : ""}${talk ? " talk" : ""}${quote ? " quoted" : ""}${m.id === pane.found ? " found" : ""}${m.id === pane.thread ? " root" : ""}${!pane.thread && m.id === threadPane()?.thread ? " open" : ""}${m.out ? ` out ${m.out.state}` : ""}`, "data-id": m.id, "data-edit": editOf(m, quote && answered(m, pane)), tabindex: m.id === pane.found && "-1", "aria-current": !pane.thread && m.id === threadPane()?.thread && "true" },
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
           : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
-        el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
+        el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")), editedMark(m, pane),
         m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, shareButton(m, pane), reactButton(m, pane), replyButton(m, pane), moreOnMessage(m, pane)) : null),
       quote,
       CARDS.includes(m.type) ? cardView(m, pane) : m.share && S.secret ? S.secret.shareView(m) : talk ? textView(m, pane) : null, point,
@@ -4254,7 +4364,7 @@ function renderMessages(pane = S) {
       m.attachments?.length ? el("div", { class: "attachments" }, m.attachments.map((a, i, all) => attachmentView(a, i, all, pane))) : null,
       threadRow(m, pane), m.out ? outFiles(m.out) : null, m.out?.state === "failed" ? outFailed(m.out, pane) :
       me ? el("div", { class: "acts" }, reactionChips(m, eyes, told, pane)) : el("div", { class: "acts" }, reactionChips(m, eyes, told, pane), replyButton(m, pane), reactButton(m, pane), shareButton(m, pane), moreOnMessage(m, pane)),
-      eyes?.all, chain);
+      eyes?.all, chain, oldView(m));
     above = m;
     rows.push(li);
     if (m.id === pane.thread && pane.total) { rows.push(el("li", { class: "thread-count" }, threadCount(pane))); last = { created_at: m.created_at }; } // who comes next is named again
@@ -4273,11 +4383,11 @@ function renderMessages(pane = S) {
   // So does the line or the emoji under a message that the keyboard is on.
   const held = on?.closest(":is(.chain summary, .chain [data-key], .eyes-open, [data-emoji])"), heldOf = held?.closest("li").dataset.id;
   // And the buttons that answer a message, mark it or show all of it: a mouse or the keyboard on them is all that keeps them in sight.
-  const act = on?.closest(".reply-btn, .share-btn, .react-btn, .more-btn, .thread-row, .fold-btn"), actOf = act?.closest("li").dataset.id;
+  const act = on?.closest(".reply-btn, .share-btn, .react-btn, .more-btn, .thread-row, .fold-btn, .edited-btn"), actOf = act?.closest("li").dataset.id;
   const onRow = document.activeElement?.parentNode === ol && document.activeElement.dataset.id; // the message that was gone to
   const retry = pane.retried || !!on?.closest(".empty button");
   bareSwipe(pane); putRows(ol, rows); keepSwipe(pane); // bare, or its row would not be the same
-  queueMicrotask(() => oneDay(pane)); // once it is scrolled to its place, and before it is seen
+  queueMicrotask(() => { oneDay(pane); keepVersions(pane); }); // once it is scrolled to its place, and before it is seen
   if (onRow && document.activeElement?.parentNode !== ol) [...ol.children].find((li) => li.dataset.id === onRow)?.focus({ preventScroll: true });
   if (here || pane.stale) pane.retried = false;
   if (retry && !here && pane.stale && document.activeElement === document.body) ol.querySelector(".empty button")?.focus({ preventScroll: true });
@@ -4315,10 +4425,12 @@ function renderMessages(pane = S) {
   }
   // Someone reads further up: only the button that leads down shows it.
   if (pane.arriving.size) { pane.arriving.clear(); if (!calm()) pane.$("to-latest").animate?.([{ transform: "none" }, { transform: "translateY(-5px)", offset: .35 }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
-  for (const [id, top] of seen) {
+  const view = ol.getBoundingClientRect();
+  for (const [id, top, bottom, edit] of seen) {
     const li = [...ol.children].find((x) => x.dataset.id === id);
     if (!li) continue; // gone: hold on to the next one
-    const moved = li.getBoundingClientRect().top - top;
+    const box = li.getBoundingClientRect(), end = li.dataset.edit !== edit && top < view.top && bottom < view.bottom; // changed, and only its end is in sight: what follows stays
+    const moved = end ? box.bottom - bottom : box.top - top;
     if (moved) scrollOn(ol, moved);
     return;
   }
@@ -4349,7 +4461,7 @@ function showThread(id, { focus = true, slide = false } = {}) {
   const ch = S.channelId;
   if (!threadsHere(ch)) { setAddress(ch); return; }
   awaited = null;
-  leaveWork(); shutViewer(); closeEmoji(); closeMsgMenu(); closeMenu();
+  leaveWork(); shutViewer(); closeEmoji(); closeMsgMenu(); closeVersions(); closeMenu();
   let pane = threadPane();
   if (pane?.thread !== id) {
     const had = !!pane;
@@ -5202,7 +5314,7 @@ async function loadWorkspace(had = {}) {
   if (name && S.workspace.name === called) setWsName(name);
   // One that was archived meanwhile stays open, to read.
   const before = S.channelId, gone = before && !channelById();
-  if (gone) { closePanes(); S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
+  if (gone) { closePanes(); closeVersions(); S.at = null; keepDraft(); shutViewer(); closeSheet("channel-sheet"); }
   if (!before || gone) { S.channelId = homeChannel()?.id ?? null; setAddress(S.channelId); }
   if (gone) {
     openChannel.turn = (openChannel.turn ?? 0) + 1; // one that is still being opened doesn't count anymore
@@ -5218,13 +5330,16 @@ async function loadWorkspace(had = {}) {
 // read the message.
 const MESSAGE = "id,workspace_id,channel_id,thread_root_id,reply_to_id,sender_kind,sender_user_id,sender_agent_id,type,body:body_text,mentioned_agent_ids,mentioned_people,attachments,meta,hop,task_due_at,task:task_spec,created_at,idempotency_key";
 // `e2e` is there from 20261225200000_e2e_channels: a page that is published before goes on without.
-const messageColumns = () => `${MESSAGE}${S.channels.some((c) => "e2e" in c) ? ",e2e" : ""}${askMessages.old || !countsTasks() ? "" : ",task_listed"}`;
-// `task_listed` is there from the migration task_limit. As above: the first read finds out, the others leave it.
+// `task_listed` is there from the migration task_limit, `version` and `edited_at` from message_versions. As above: the first
+// read finds out which are not, and the others leave those.
+const LATER = ["task_listed", "version", "edited_at"], without = new Set();
+const messageColumns = () => [MESSAGE, S.channels.some((c) => "e2e" in c) && "e2e", ...LATER.filter((c) => !without.has(c) && (c !== "task_listed" || countsTasks()))].filter(Boolean).join();
 async function askMessages(which) {
-  const read = () => which(sb.from("messages").select(messageColumns())), r = await read();
-  if (r.error?.code !== "42703" || !/task_listed/.test(r.error.message)) return must(r);
-  askMessages.old = true;
-  return must(await read());
+  const columns = messageColumns(), r = await which(sb.from("messages").select(columns));
+  const no = r.error?.code === "42703" && LATER.find((c) => columns.split(",").includes(c) && r.error.message.split(/\W+/).includes(c));
+  if (!no) return must(r);
+  without.add(no);
+  return askMessages(which);
 }
 // Those written in one transaction have the same time: by id too, or two reads could give them in two orders and move
 // what is being read.
@@ -5241,14 +5356,15 @@ async function readMessages(ch, at, from, root = null) { // root: of the thread 
   const latest = (q) => from ? q.gte("created_at", from).limit(200) : q.limit(root ? 200 : 100);
   return { at: null, messages: (await askMessages((q) => sorted(latest(of(q)), false))).reverse() };
 }
-// Messages that loaded ones answer, from further back.
+// Messages that loaded ones answer, from further back. Each is asked for once, and again when it may have been changed since.
 async function readQuoted(messages, pane = S) {
   const have = new Set(messages.map((m) => m.id)), had = pane.quoted; // the same one throughout: another read may put a new one in place
   const ids = [...new Set(messages.map((m) => m.reply_to_id).filter((id) => id && !have.has(id)))];
-  const missing = ids.filter((id) => !had.has(id));
+  const missing = ids.filter((id) => !had.has(id) || isOld(had.get(id))), down = S.downSince;
   const rows = missing.length ? await askMessages((q) => q.in("id", missing)) : [];
   await unseal(messages[0]?.channel_id, rows);
-  return new Map(ids.map((id) => [id, had.get(id) ?? rows.find((m) => m.id === id) ?? null])); // null: deleted, or not for this person; not asked for again
+  if (down && !S.downSince) for (const m of rows) S.edits.unsure.add(m); // it came back meanwhile, maybe after a change
+  return new Map(ids.map((id) => [id, missing.includes(id) ? rows.find((m) => m.id === id) ?? null : had.get(id)])); // null: deleted, or not for this person; not asked for again
 }
 // Emoji on these messages, oldest first. null: a database from before them. If
 // they can't be read just now, the messages still show, with what was known.
@@ -5331,6 +5447,7 @@ function showRead(pane, read, at, messages, { admin, ...rest }, more) {
   noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin }, pane);
   pane.done = turn;
   Object.assign(pane, { at, messages, ...rest, decides: admin && approvals.some((a) => a.status === "pending"), ...more, filling: false, stale: false });
+  readEdits([...messages, ...quoted.values()]);
   // One that was sent before this read and is not in it was deleted again.
   S.outbox = S.outbox.filter((o) => !(o.state === "sent" && keyOf(o.channel_id, o.thread) === placeOf(pane) && !at && o.sentAt < began));
   emptyOutbox();
@@ -5653,7 +5770,7 @@ function redraw() {
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
   const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.about, S.threadsOn,
-    [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.decides, p.assignments, p.reactions, [...p.threads], p.rootGone, p.total, S.secret?.status(p.channelId)])]);
+    [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.decides, p.assignments, p.reactions, [...p.threads], p.rootGone, p.total, S.secret?.status(p.channelId)]), [...S.edits.bots]]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
 // Read again, soon and one at a time. Calls that come together become one
@@ -5708,6 +5825,7 @@ const isPlain = (id) => news.coming.has(id) || S.messages.find((m) => m.id === i
 const applySoon = () => { news.timer ??= setTimeout(applyNews, 50); };
 function messageChanged(change) {
   const { eventType, new: m } = change;
+  if (m?.version > 1) S.edits.newest.set(m.id, m.version);
   if (eventType === "INSERT" && !document.hidden) sawWorkspace(60000);
   // A request for approval and its decision: the list of work hears of no other channel's until the next read of everything.
   if (m?.type === "approval_request" || m?.meta?.event) workSoon();
@@ -5787,6 +5905,7 @@ async function applyNews() {
   if (fresh.length) noteArrivals(S.channelId, null, messages, Date.now(), true, { quoted, approvals: [], admin: false }); // plain text only
   Object.assign(S, { messages, quoted: new Map([...S.quoted, ...quoted]) });
   emptyOutbox();
+  readEdits(fresh);
   redraw();
   if (fresh.some((m) => m.attachments?.length)) ensureUrls();
 }
@@ -5827,7 +5946,7 @@ function subscribe() {
   if (channelById(ch)?.e2e) sub.on("postgres_changes", { event: "*", schema: "public", table: "e2e_channels", filter: `channel_id=eq.${ch}` }, () => refreshSoon());
   const down = (why) => { S.downSince ||= Date.now(); S.follow.live = false; console.warn("realtime:", why); };
   // Up, for the first time or again: read what happened while it was not.
-  const up = () => { S.downSince = 0; refreshSoon(true); if (S.guardFor && (S.guard?.failed || S.guardDone !== S.guardRun)) loadGuard(); };
+  const up = () => { S.downSince = 0; for (const p of panes) for (const m of p.quoted.values()) if (m) S.edits.unsure.add(m); refreshSoon(true); if (S.guardFor && (S.guard?.failed || S.guardDone !== S.guardRun)) loadGuard(); };
   // Join as the person who is signed in. The first time supabase-js still holds the key
   // of the page, with which nobody may read these tables, and after a sleep a token that
   // has run out; this gets the one of now. Without one it is tried all the same.
@@ -5881,7 +6000,7 @@ async function openChannel(id, at = null) {
   if (!past) findUnread();
   bringBack();
   S.first = !at;
-  closeEmoji(); closeMsgMenu();
+  closeEmoji(); closeMsgMenu(); closeVersions();
   redraw(); // what is in the box goes there, also while it is still being read
   S.push?.looks();
   if (other) { slideTo(was); if (S.shown) comeIn(); }
@@ -5926,7 +6045,7 @@ const NO_FUNCTION = ["PGRST202", "42883"];
 function openWork() {
   closeMenu();
   if (work.open || work.off) return;
-  closePanes(); shutViewer(); closeEmoji(); closeMsgMenu();
+  closePanes(); shutViewer(); closeEmoji(); closeMsgMenu(); closeVersions();
   const at = document.activeElement, lost = !at || at === document.body || $("talk").contains(at);
   work.open = true;
   showWork();
@@ -6588,6 +6707,7 @@ function closeMsgMenu(back = false) {
   box.hidden = true;
   button?.setAttribute("aria-expanded", "false");
   if (back) button?.focus({ preventScroll: true });
+  setTimeout(drawWaiting);
 }
 // ---- a finger drawn sideways over a message ----
 // To the left it answers, to the right it makes a task: what the buttons do, and only where they can. A swipe is one that
@@ -8671,11 +8791,11 @@ function signedOut() {
   globalThis.caches?.delete(ICON_STORE).catch(() => { /* storage may be blocked */ });
   renderPlan(); renderPlanSheet();
   showLoading(null);
-  for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
+  closeVersions(); for (const d of document.querySelectorAll("dialog")) closeSheet(d.id);
   closeMenu(); closeEmoji(); closeChannelMenu(); closeAccountMenu(); closeWsMenu();
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   closePanes(); $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
-  seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
+  seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); S.edits = NO_EDITS(); changed.clear(); $("arrived").textContent = "";
   S.archived = []; S.guard = S.guardFor = null; S.guardRun++; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
@@ -9058,6 +9178,11 @@ $("emoji-pick").addEventListener("keydown", (e) => {
 });
 document.addEventListener("pointerdown", (e) => { if (msgMenuFor && !e.target.closest?.("#msg-menu, .more-btn")) closeMsgMenu(); });
 $("msg-menu").addEventListener("keydown", (e) => menuKey(e, closeMsgMenu));
+$("versions").addEventListener("close", () => { if (!$("versions").open) closeVersions(true); }); // with Esc; any other way it is over by now, and a next one may be open
+$("versions").addEventListener("click", (e) => { if (e.target === $("versions") || e.target.closest("#versions-close")) closeVersions(true); });
+document.addEventListener("pointerdown", (e) => { pressing = e.target; }, { capture: true, passive: true });
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { pressing = null; setTimeout(drawWaiting); }, { capture: true, passive: true }); // the click comes first
+document.addEventListener("selectionchange", drawWaiting);
 $("thread-close").addEventListener("click", closeThread);
 $("thread-copy").addEventListener("click", () => { const pane = threadPane(); if (pane) copyThreadLink(pane.channelId, pane.thread); });
 $("work-open").addEventListener("click", openWork);
@@ -9121,7 +9246,7 @@ document.addEventListener("click", (e) => {
 }, true);
 // Zoomed in, a finger moves the page over the messages too (style.css).
 globalThis.visualViewport?.addEventListener?.("resize", () => document.body.classList.toggle("zoomed", visualViewport.scale > 1.01));
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); for (const p of panes) renderAtBtn(p); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); placeVersions(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); for (const p of panes) renderAtBtn(p); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
 $("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
@@ -9300,6 +9425,7 @@ function closePane(pane, next = false) {
   // Nothing keeps hold of it either: what was typed may be secret.
   if (emojiIn === pane) { closeEmoji(); emojiIn = S; }
   if (msgMenuIn === pane) { closeMsgMenu(); msgMenuIn = S; }
+  if (versions.pane === pane) closeVersions();
   if (removedIn === pane) removedIn = S;
   if (picking === pane) picking = null;
   if (swipe?.pane === pane) stopSwipe();
