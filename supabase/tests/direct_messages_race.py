@@ -7,7 +7,7 @@
   4. everything at once, in conversations of two, three and five of the same people, while one of them leaves and comes
      back: no deadlock, and in the end the latest message, what is new and who is in it are right
   5. thirty new ones an hour, also when several are opened at once
-  6. two accounts that share many conversations are deleted at once, and one whose workspace goes while people write in it
+  6. two and three accounts that share conversations are deleted at once, and one whose workspace goes while people write in it
 
 Several sessions need committed rows, so this turns direct messages on for throwaway workspaces only, and at the end
 deletes those and turns them off. A step that has to wait, or has to not wait, is judged by what the other session is
@@ -28,7 +28,7 @@ from member_removal_race import Session, check, results
 MAIL = f"dm-race-{os.getpid()}-{int(time.time())}"
 NOT_HERE = "ERROR P0002 member not found"
 # A conversation is whole: who has not left is in the channel and in the workspace, and nobody else is; who is found by
-# their people has all of them; and the same people have one.
+# their people has all of them, as far as their accounts are there; and the same people have one.
 WHOLE = """select coalesce(string_agg(what || ' ' || n, ', '), '') from (
   select 'in the list, not in the channel' what, count(*) n from public.dm_members x where x.left_at is null and x.workspace_id = any ({ws})
      and not exists (select 1 from public.channel_members m where m.channel_id = x.channel_id and m.user_id = x.user_id and m.kind = 'human' and m.permission = 'post')
@@ -40,9 +40,9 @@ WHOLE = """select coalesce(string_agg(what || ' ' || n, ', '), '') from (
    where c.kind = 'dm' and c.workspace_id = any ({ws}) and d.people_count is distinct from (select count(*) from public.dm_members x where x.channel_id = c.id)
   union all select 'found by other people', count(*) from private.dms d where d.workspace_id = any ({ws}) and d.people_key is not null
      and (d.people_key is distinct from (select encode(sha256(convert_to(string_agg(x.user_id::text, ',' order by x.user_id), 'UTF8')), 'hex') from public.dm_members x where x.channel_id = d.channel_id)
+          and not exists (select 1 from public.dm_members x where x.channel_id = d.channel_id and x.user_id is null)
           or d.people_count > 2 and exists (select 1 from public.dm_members x where x.channel_id = d.channel_id and x.left_at is not null))
-  union all select 'two people without a key', count(*) from private.dms d where d.workspace_id = any ({ws}) and d.people_count = 2 and d.people_key is null
-     and not exists (select 1 from public.dm_members x where x.channel_id = d.channel_id and x.user_id is null)) x where n > 0"""
+  union all select 'two people without a key', count(*) from private.dms d where d.workspace_id = any ({ws}) and d.people_count = 2 and d.people_key is null) x where n > 0"""
 
 
 def main():
@@ -179,6 +179,14 @@ def main():
         need("commit", hub)
         got = first.answer()
         check("opened while the other is removed: waits, and there is nobody to open it with", where == "Lock" and got == NOT_HERE and dms(ws) == 0, (where, got, dms(ws)))
+        # Who is not in the workspace, and a workspace that is not there: refused before that wait.
+        web(second, users(1)[0])
+        need("begin", hub)
+        need(f"select 1 from public.workspaces where id = '{ws}' for update", hub)
+        where = start(second, open_(ws, ann))
+        need("rollback", hub)
+        got = second.answer()
+        check("opened by somebody who is not in the workspace: refused, and does not wait for it", (where, got) == ("idle", "ERROR 42501 you are not in this workspace"), (where, got))
         need(join(ws, bob))
 
         need("begin", first)
@@ -224,9 +232,9 @@ def main():
         check("... and nothing can be written to them any more", got.startswith("ERROR 42501"), got)
         gone.append(bob)
         need(f"delete from auth.users where id = '{bob}'")
-        got = need(f"select (select string_agg(people_key, ' ') from private.dms where channel_id in (select channel_id from public.dm_members where user_id is null and workspace_id = '{ws}')), "
+        got = need(f"select (select string_agg(people_key, ' ') from private.dms where people_count > 2 and channel_id in (select channel_id from public.dm_members where user_id is null and workspace_id = '{ws}')), "
                    f"count(*), count(left_at), count(left_name) from public.dm_members where user_id is null and workspace_id = '{ws}'")
-        check("... with the account the name goes, and nobody finds it by its people", got == "|3|3|0", got)
+        check("... with the account the name goes, and nobody finds a group by its people", got == "|3|3|0", got)
 
         need("begin", first)
         pair = need(open_(ws, cat), first).split("|")[0]
@@ -520,6 +528,26 @@ def main():
             if said != ["1", "1", "", ""]:
                 bad.append((n, said))
         check("20 times two accounts that share three conversations, each having opened one group: deleted at once, no deadlock", not bad, (len(bad), bad[:2]))
+        whole("... every conversation is whole")
+
+        # Three people, each two of them have a conversation, and each opened one. Who is deleted holds the one they opened
+        # and comes to the one the next opened: round in a ring, if they wait for it.
+        ring, bad = (first, second, crowd[0]), []
+        for n in range(20):
+            three = users(3)
+            gone += three
+            for who, s in zip(three, ring):
+                need(join(ws, who))
+                web(s, who)
+            for i, s in enumerate(ring):
+                need(open_(ws, three[(i + 1) % 3]), s)
+            for s in ring:
+                need("reset role", s)
+            said = at_once([(s, delete_account(who)) for who, s in zip(three, ring)])
+            said += at_once([(s, f"delete from auth.users where id = '{who}'") for who, s in zip(three, ring)])
+            if said != ["1"] * 3 + [""] * 3:
+                bad.append((n, said))
+        check("20 times three accounts, each two with a conversation, opened in turn: deleted at once, no deadlock", not bad, (len(bad), bad[:2]))
         whole("... every conversation is whole")
 
         for i, s in enumerate(crowd[:4]):

@@ -36,6 +36,25 @@
 -- supabase/rollbacks/20270102061500_direct_messages.sql, which refuses once there is a direct message. From then on turn it
 -- off instead: what was written can still be read.
 
+-- ---------------------------------------------------------------------------
+-- 0. Tables
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  for try in 1..100 loop
+    begin
+      lock table public.channels, private.push_deliveries in access exclusive mode nowait;
+      lock table public.messages, public.workspaces, public.workspace_members, auth.users in share row exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      if try = 100 then raise; end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end;
+$$;
+
+-- After the locks: nothing can have changed them while this waited.
 do $guard$
 declare
   f record;
@@ -55,24 +74,6 @@ begin
   end loop;
 end
 $guard$;
-
--- ---------------------------------------------------------------------------
--- 0. Tables
--- ---------------------------------------------------------------------------
-do $$
-begin
-  for try in 1..100 loop
-    begin
-      lock table public.channels, private.push_deliveries in access exclusive mode nowait;
-      lock table public.messages, public.workspaces, public.workspace_members, auth.users in share row exclusive mode nowait;
-      exit;
-    exception when lock_not_available then
-      if try = 100 then raise; end if;
-      perform pg_sleep(0.1);
-    end;
-  end loop;
-end;
-$$;
 
 alter table public.channels drop constraint channels_workspace_id_name_key;
 create unique index channels_workspace_id_name_key on public.channels (workspace_id, name) where kind = 'channel';
@@ -173,7 +174,8 @@ $function$;
 create trigger dm_members_not_while_deleting before insert or update of user_id on public.dm_members
   for each row execute function private.not_while_deleting('user_id');
 
--- The account is deleted. Two rows without a person can't be told apart, and the conversation is not found by its people again.
+-- The account is deleted. Nothing in private.dms is changed here: accounts deleted at once would wait for each other's
+-- conversations. people_key can stay: dm_open finds one only by people who are all in the workspace.
 create function private.dm_member_gone()
 returns trigger
 language plpgsql
@@ -183,8 +185,6 @@ as $$
 begin
   new.left_at := coalesce(new.left_at, now());
   new.left_name := null;
-  -- Only if it is still there: two accounts deleted at once would else wait for each other's conversations.
-  update private.dms d set people_key = null where d.channel_id = new.channel_id and d.people_key is not null;
   return new;
 end;
 $$;
@@ -504,7 +504,11 @@ declare
 begin
   perform private.signed_in_now();
   me := auth.uid();
-  -- Somebody who is leaving, or being removed, at this moment is waited for.
+  -- Before the lock: nobody from elsewhere waits for, or holds up, a workspace.
+  if not private.has_workspace_role(me, p_workspace_id, 'member') then
+    raise exception 'you are not in this workspace' using errcode = '42501';
+  end if;
+  -- Again after it. Somebody who is leaving, or being removed, at this moment is waited for.
   perform 1 from public.workspaces w where w.id = p_workspace_id for share;
   if not private.has_workspace_role(me, p_workspace_id, 'member') then
     raise exception 'you are not in this workspace' using errcode = '42501';

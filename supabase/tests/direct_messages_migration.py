@@ -124,6 +124,9 @@ def steps():
     said = dict(line[1:].split("|", 1) for line in r.stdout.splitlines() if line.startswith("@"))
     if r.returncode:
         sys.exit(f"FAIL going back: {said.get('back')}; the migration again: {said.get('again')}; then: {r.stderr.strip()}")
+    for what, text, locks_ in (("the migration", migration, locking), ("going back", rollback, back_locking)):
+        check(f"{what} looks at the functions once it has its locks, before it changes anything",
+              text.index(locks_) < text.index("do $guard$") < min(text.index(x) for x in ("\nalter table", "\ndrop ", "\ncreate ") if x in text))
     others = {k: {tuple(x.split(" ", 1)) for x in v.split(";") if x} for k, v in said.items() if k.endswith("other")}
 
     check("direct messages are off, in every workspace, for two people", said["settings first"] == "f all 2", said["settings first"])

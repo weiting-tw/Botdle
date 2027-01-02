@@ -128,7 +128,7 @@ $$;
 create function pg_temp.people(p_ch text) returns text language sql as $$
   select pg_temp.names(array(select coalesce(m.user_id, m.agent_id) from public.channel_members m where m.channel_id = pg_temp.id(p_ch)));
 $$;
--- Whose conversation it is, who left with which name; and whether it is found by its people.
+-- Whose conversation it is, who left with which name; and whether the same people still have it (people_key).
 create function pg_temp.kept(p_ch text) returns text language sql as $$
   select string_agg(concat_ws('/', coalesce(i.k, '?'), case when m.left_at is not null then 'left' end, m.left_name), ' ' order by i.k)
          || case when (select d.people_key from private.dms d where d.channel_id = pg_temp.id(p_ch)) is null then ', not found' else '' end
@@ -590,8 +590,9 @@ begin
   foreach who in array array['e', 'h'] loop
     perform pg_temp.want('account: gone, ' || who, pg_temp.q('db', format('delete from auth.users where id = ''{%s}''', who)), '1 rows');
   end loop;
-  perform pg_temp.want('account: the name too', pg_temp.people('ef') || '|' || pg_temp.kept('ef') || '|' || pg_temp.kept('efg'), 'f|f ?/left, not found|f g ?/left, not found');
-  perform pg_temp.want('account: also of who had left before', pg_temp.kept('gh') || '|' || (select (left_at < now())::text from public.dm_members where channel_id = pg_temp.id('gh') and user_id is null), 'g ?/left, not found|true');
+  perform pg_temp.want('account: the name too', pg_temp.people('ef') || '|' || pg_temp.kept('ef') || '|' || pg_temp.kept('efg'), 'f|f ?/left|f g ?/left, not found');
+  perform pg_temp.refused('account: nobody finds it by who is gone', pg_temp.open('f', array['e']), 'P0002 member not found');
+  perform pg_temp.want('account: also of who had left before', pg_temp.kept('gh') || '|' || (select (left_at < now())::text from public.dm_members where channel_id = pg_temp.id('gh') and user_id is null), 'g ?/left|true');
   perform pg_temp.want('account: others are found as before', pg_temp.kept('ab') || '|' || pg_temp.kept('abd'), 'a b|a b d');
   perform pg_temp.want('account: f still reads it', pg_temp.q('f', 'select public.body_text(m) from public.messages m where m.id = ''{m10}'''), 'from e');
   perform pg_temp.want('account: and sees nobody', pg_temp.q('f', 'select d->>''people'' || (d->>''can_post'') || (d->>''unread'') from jsonb_array_elements(public.my_dms(''{ws}'')->''dms'') d where d->>''channel_id'' = ''{ef}'''), '[{"left": true}]false1');
@@ -599,8 +600,8 @@ begin
   perform pg_temp.want('account: the group goes on', pg_temp.people('efg') || '|' || pg_temp.post('g', 'efg', 'x'), 'f g|sent');
   -- Without hub_delete_account.
   perform pg_temp.want('account: c, at once', pg_temp.q('db', 'delete from auth.users where id = ''{c}'''), '1 rows');
-  perform pg_temp.want('account: left, without a name', concat_ws('|', pg_temp.people('cd'), pg_temp.kept('cd'), pg_temp.people('abc2'), pg_temp.kept('abc2')), 'd|d ?/left, not found||a/left/A b/left ?/left, not found');
-  perform pg_temp.want('account: both gone', pg_temp.q('db', 'delete from auth.users where id = ''{f}''') || '|' || pg_temp.kept('ef') || '|' || (select count(*) from public.messages where id = pg_temp.id('m10')), '1 rows|?/left ?/left, not found|1');
+  perform pg_temp.want('account: left, without a name', concat_ws('|', pg_temp.people('cd'), pg_temp.kept('cd'), pg_temp.people('abc2'), pg_temp.kept('abc2')), 'd|d ?/left||a/left/A b/left ?/left, not found');
+  perform pg_temp.want('account: both gone', pg_temp.q('db', 'delete from auth.users where id = ''{f}''') || '|' || pg_temp.kept('ef') || '|' || (select count(*) from public.messages where id = pg_temp.id('m10')), '1 rows|?/left ?/left|1');
   perform pg_temp.want('account: no name of theirs is left', (select count(*)::text from public.dm_members where left_name in ('C', 'E', 'F', 'H')), '0');
   delete from public.channels where id = pg_temp.id('cd');
   perform pg_temp.want('a channel that is deleted: nothing is kept', (select count(*) from private.dms where channel_id = pg_temp.id('cd')) || '/' || (select count(*) from public.dm_members where channel_id = pg_temp.id('cd')), '0/0');
