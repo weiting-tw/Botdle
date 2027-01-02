@@ -34,6 +34,7 @@ const db = supabase(T, {
 });
 const heard = { messages: (x) => db.tell("messages", x) }; // null: the page is told of nothing
 let toHub = null; // why the hub refuses a file that it is to encrypt itself; "": it takes it
+let hubFile = null; // what else it answers then
 const server = hub({ id: WS, name: "W", owner_id: U }, async (at, f) => {
   if (at === "/owner/attachments/urls") return { expires_in: 3600, urls: {} };
   if (at !== "/owner/attachments") return;
@@ -42,7 +43,7 @@ const server = hub({ id: WS, name: "W", owner_id: U }, async (at, f) => {
   if (noSlot) return [400, { message: noSlot }];
   return { path: `p${slots.length}`, ...(toHub === null ? { token: "t" } : { upload_url: "hub-file", method: "PUT", headers: {} }), attachment: { name: f.name, mime: f.mime, size: f.size, path: `p${slots.length}` } };
 });
-globalThis.fetch = async (url, o) => url === "hub-file" ? new Response(JSON.stringify({ message: toHub }), { status: toHub ? 422 : 200 }) : server(url, o);
+globalThis.fetch = async (url, o) => url === "hub-file" ? hubFile?.() ?? new Response(JSON.stringify({ message: toHub }), { status: toHub ? 422 : 200 }) : server(url, o);
 // The page waits 30 s for an answer, and for a file 60 and longer the bigger it is: here 0.7 s, and longer by as much.
 const { setTimeout: later } = globalThis;
 globalThis.setTimeout = (f, ms, ...x) => later(f, ms === 30000 ? 700 : ms >= 60000 ? ms - 59300 : ms, ...x);
@@ -173,6 +174,23 @@ const say = async (text, how) => { if (how) next.push(how); type(text); await su
     w.document.querySelector("#attach-list .x").click(); await submit(); await wait(300);
     check(`refused ${what}: and it goes without the file`, real(text) && !inserts.at(-1).attachments, show(text));
   }
+}
+{
+  toHub = "";
+  const json = (x, status = 422) => () => Response.json(x, { status }), type_ = "沒送出：這種檔案不能傳", unfinished = "沒送出：附件沒有上傳完成，請再送一次";
+  for (const [what, text, answer, says] of [
+    ["only the code says why", "只有代碼", json({ error: "refused", message: "boom", reason: "file_type" }), type_],
+    ["a code that the page doesn't know, and a sentence that it does", "不認得的代碼", json({ message: "file type x/y is not allowed", reason: "nobody_knows" }), type_],
+    ["no readable answer", "讀不懂", () => new Response("<html>", { status: 502 }), unfinished],
+    ["an answer that says nothing", "沒說原因", json({}, 500), unfinished],
+    ["an empty answer", "空的回答", json(null, 500), unfinished],
+  ]) {
+    hubFile = answer; pick("c.pdf"); await say(text); await failed(text);
+    check(`the hub refuses the file, ${what}: its words`, one(text)?.textContent.includes(says) && !keys(text).length, show(text));
+    hubFile = null; await press(text, "重送"); await until(() => real(text));
+    check(`the hub refuses the file, ${what}: it can be sent again`, real(text), show(text));
+  }
+  toHub = null;
 }
 // ---- another channel ----
 {

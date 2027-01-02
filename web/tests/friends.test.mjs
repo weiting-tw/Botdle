@@ -167,6 +167,13 @@ for (const [reason, word] of [["invite_invalid", /No such invite code/], ["invit
   check("a code that the page doesn't know: the sentence decides that the link is used up", /If that was you, just sign in/.test(box(T).textContent) && !stored(T).includes("ABCD"), box(T).textContent);
 }
 {
+  const T = tab(world(), { hash: "#code=ABCD-1" }); T.hub[LOOK] = because("invite_rate_limited", "invite_expired: refused");
+  await until(() => T.did(LOOK).length); await wait();
+  check("the code says too many tries, the sentence that the link is over: the code counts, and the link is kept", !box(T).classList.contains("warn") && stored(T).includes("ABCD-1"), box(T).textContent);
+  T.hub[OPEN] = because("invite_full", "invite_email: refused"); await asks(T, "old@example.com");
+  check("nor is the address called wrong when only the sentence says so: the mail is asked for", T.mails.join() === "old@example.com", `${T.mails} ${says(T)}`);
+}
+{
   const T = tab(world(), { hash: "#code=ABCD-1" }); T.hub[LOOK] = () => ({ status: "ok" }); T.hub[OPEN] = because("invite_email");
   await wait(); await asks(T, "ben@example");
   check("only the code says that it is no email address: no mail is asked for, and the link is kept", /email address/.test(says(T)) && !T.mails.length && stored(T).includes("ABCD-1"), `${T.mails} ${says(T)}`);
@@ -201,6 +208,11 @@ for (const [reason, word] of [["invite_invalid", /No such invite code/], ["invit
   check("only the codes say that an invite is needed, and that none was kept: the question for one, and no error", await until(() => T.$("invite-form")) && T.$("app").hidden && !T.$("invite-form").querySelector(".error").textContent, T.$("loading").textContent);
   T.type(T.$("invite-code"), "WXYZ"); T.submit(T.$("invite-form"));
   check("... and typing one works", await T.at("from my place"));
+}
+{
+  const T = tab(world(), { session: BEN }); T.hub["/owner/bootstrap"] = because("account_deleting", "invite_required: enter an invite code");
+  await until(() => T.$("invite-form") || /Couldn't load/.test(T.$("loading").textContent));
+  check("another code that the page knows, and a sentence that asks for an invite: no question for one", !T.$("invite-form") && /Couldn't load/.test(T.$("loading").textContent), T.$("loading").textContent);
 }
 {
   const B = world(), T = tab(B, { session: BEN }); newcomer(T, B); T.hub[REDEEM] = refuse("invite_revoked");

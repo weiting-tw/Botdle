@@ -513,7 +513,9 @@ await (async () => {
     const before = hubSays; hubSays = () => ({ error: "boom", reason: "task_limit", limit: 2, plan: "Free" }); now = await full();
     check("only the code says that it is full: the same words", now === same.replace(FULL, LESS), now);
     hubSays = () => ({ error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", reason: "nobody_knows" }); now = await full();
-    check("a code that the page doesn't know: the sentence decides", now === same.replace(FULL, LESS), now); hubSays = before;
+    check("a code that the page doesn't know: the sentence decides", now === same.replace(FULL, LESS), now);
+    hubSays = () => ({ error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", reason: "message_gone" }); now = await full();
+    check("another code that the page knows: not that the list is full", now === same.replace(FULL, "沒有加入：找不到，可能剛被移除或收回了。請重新整理頁面"), now); hubSays = before;
   }
   // The answer about how many never comes: only so long is it waited for.
   const stuck = async (f) => {
