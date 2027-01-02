@@ -114,6 +114,41 @@ Deno.test("without names: neither who nor which channel, also when they are give
   for (const kind of ["reply", "mention", "mixed"] as const) equal(read(payload({ ...reply, kind, who: null })).notification.body, "有新訊息", `a ${kind} of nobody known`);
 });
 
+Deno.test("a direct message: who sent it, to you or to your group, and never a channel's name", () => {
+  const dm: Item = { kind: "dm", site, lang: "zh-Hant", who: "Ann", channel: null, channel_id, count: 1 };
+  const says = [
+    ["zh-Hant", false, 1, "Ann 傳了私訊給你"], ["zh-Hant", false, 3, "Ann 傳了 3 則私訊給你"],
+    ["en", false, 1, "Ann sent you a message"], ["en", false, 3, "Ann sent you 3 messages"],
+    ["zh-Hant", true, 1, "Ann 在小群組傳了訊息"], ["zh-Hant", true, 3, "Ann 在小群組傳了 3 則訊息"],
+    ["en", true, 1, "Ann wrote in your group"], ["en", true, 3, "Ann wrote 3 messages in your group"],
+  ] as const;
+  for (const [lang, group, count, body] of says) {
+    const i: Item = { ...dm, lang, group, count }, what = `${lang}, ${group ? "group" : "two people"}, ${count}`;
+    equal(read(payload(i)), {
+      web_push: 8030, notification: { title: "Botdle", body, navigate: `${site}/#c=${channel_id}`, lang, tag: `botdle:dm:${channel_id}` },
+    }, what);
+    const plainly = lang === "en" ? "You have a new message" : "有新訊息";
+    for (const [more, want] of [
+      [{}, body], [{ plain: true }, plainly], [{ who: null }, plainly], [{ who: undefined }, plainly], [{ who: "字".repeat(2000) }, plainly],
+    ] as const) {
+      // With a channel's name that should not be there, too.
+      for (const channel of [null, undefined, "dm-technical"]) {
+        const b = payload({ ...i, ...more, channel }), text = new TextDecoder().decode(b);
+        equal([b.length, JSON.parse(text).notification.body], [SIZE, want], `${what}, ${JSON.stringify(more).slice(0, 40)}, ${channel}`);
+        if (text.includes("technical")) throw new Error("the channel's name in it");
+        if (want === plainly && text.includes("Ann")) throw new Error("a name in it");
+      }
+    }
+    for (const letter of ["a", "字", "👩", '"', "\\", "\u0001"]) {
+      const b = payload({ ...i, who: letter.repeat(40), count: 99 });
+      equal([b.length, read(b).notification.body.split(letter.repeat(40)).length], [SIZE, 2], `${what}: a long name is whole`);
+    }
+  }
+  const { group: _, ...unsaid } = { ...dm, group: true };
+  equal(read(payload(unsaid)).notification.body, "Ann 傳了私訊給你", "a group only when it says so");
+  equal(read(payload({ ...dm, locked: true, channel: "dm-technical" })), { botdle: { v: 1, kind: "new", channel: channel_id, lang: "zh-Hant" } });
+});
+
 Deno.test("🔒: no name, no words, not even the kind, and not the form a browser shows by itself", () => {
   for (const kind of ["reply", "mention", "mixed", "approval"] as const) {
     equal(read(payload({ ...reply, kind, locked: true })), { botdle: { v: 1, kind: "new", channel: channel_id, lang: "zh-Hant" } });
@@ -292,14 +327,15 @@ const CONTACT = "https://botdle.com";
 
 Deno.test("sending what is due: every message has its own outcome, and nothing secret is logged", async () => {
   const keys = await newKeys(), d = await device();
-  const status: Record<string, number> = { "/ok": 201, "/ok2": 201, "/gone": 410, "/busy": 429, "/bad": 403 };
+  const status: Record<string, number> = { "/ok": 201, "/ok2": 201, "/dm": 201, "/gone": 410, "/busy": 429, "/bad": 403 };
   await service(({ path }) => new Response("BadJwtToken", { status: status[path], headers: path === "/busy" ? { "Retry-After": "300" } : {} }), async (seen) => {
     const item = (id: number, endpoint: string, more = {}) => ({
       ...reply, id, attempt: 2, ttl: 100, plain: false, locked: false, subscription: { endpoint, ...d.keys }, ...more,
     });
     const items = [item(1, "https://push.test/ok"), item(2, "https://push.test/gone"), item(3, "https://push.test/busy"), item(4, "https://push.test/bad"),
       item(5, "https://hidden.example/address"), item(6, "https://push.test/ok", { subscription: { endpoint: "https://push.test/ok", p256dh: "broken", auth: "broken" } }),
-      item(7, "https://push.test/ok2", { locked: true, who: null, channel: null })];
+      item(7, "https://push.test/ok2", { locked: true, who: null, channel: null }),
+      item(8, "https://push.test/dm", { kind: "dm", who: "Ann", channel: null, group: true, count: 2 })];
     const rounds = [items, []];
     const db = database({
       hub_push_claim: () => ({ ...keys, contact: CONTACT, signatures: {}, items: rounds.shift() }),
@@ -309,14 +345,16 @@ Deno.test("sending what is due: every message has its own outcome, and nothing s
     });
     let sum;
     const log = await logged(async () => sum = await sends(db.rpc, "db-key"));
-    equal(sum, { claimed: 7, again: 0 });
+    equal(sum, { claimed: 8, again: 0 });
     equal(db.of("hub_push_result").sort((a, b) => a.p_id - b.p_id).map((r) => [r.p_key, r.p_id, r.p_attempt, r.p_outcome, r.p_error, r.p_retry_after]), [
       ["db-key", 1, 2, "sent", null, null], ["db-key", 2, 2, "gone", "http_410", null], ["db-key", 3, 2, "retry", "http_429", 300], ["db-key", 4, 2, "refused", "http_403", null],
-      ["db-key", 5, 2, "refused", "host", null], ["db-key", 6, 2, "refused", "encrypt", null], ["db-key", 7, 2, "sent", null, null]]);
+      ["db-key", 5, 2, "refused", "host", null], ["db-key", 6, 2, "refused", "encrypt", null], ["db-key", 7, 2, "sent", null, null],
+      ["db-key", 8, 2, "sent", null, null]]);
     const at = (path: string) => seen.filter((s) => s.path === path);
-    equal([at("/ok").length, at("/ok2").length, seen.length], [1, 1, 5]);
+    equal([at("/ok").length, at("/ok2").length, at("/dm").length, seen.length], [1, 1, 1, 6]);
     equal(read(await d.open(at("/ok")[0].body)).notification.body, "@codex 在 #general 回覆了你");
     equal(read(await d.open(at("/ok2")[0].body)).botdle.kind, "new");
+    equal(read(await d.open(at("/dm")[0].body)).notification.body, "Ann 在小群組傳了 2 則訊息", "what the database says about a group gets there");
     equal(new Set(seen.map((s) => s.headers.get("authorization"))).size, 1, "one signature for one service");
     const saved = db.of("hub_push_signature_save");
     equal([saved.length, saved[0].p_key, saved[0].p_host, saved[0].p_header], [1, "db-key", "push.test", seen[0].headers.get("authorization")]);
