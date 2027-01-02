@@ -6,7 +6,8 @@
 -- It refuses, and nothing has changed, when
 --   there is a direct message. The functions from before let a workspace's owner and admins read every channel: they
 --     would see it. From then on only forwards, with a new migration;
---   a later migration changed one of the functions. Go back from that one first;
+--   20270102100000_direct_messages is there, or another later migration changed one of the functions. Go back from that
+--     one first;
 --   it can't get its locks in about 10 seconds: those of the migration, and public.messages against reading too.
 
 do $$
@@ -20,6 +21,9 @@ begin
       perform pg_sleep(0.1);
     end;
   end loop;
+  if to_regclass('private.dms') is not null then
+    raise exception 'go back from 20270102100000_direct_messages first';
+  end if;
   if exists (select 1 from public.channels where kind <> 'channel') then
     raise exception 'there are direct messages: going back would show them to the workspace''s owner and admins';
   end if;
