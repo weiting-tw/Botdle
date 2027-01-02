@@ -209,11 +209,11 @@ for (const [reason, says, message] of [["join_invalid", /not found/], ["join_rev
   const said = T.$("join")?.textContent ?? "";
   check("the code says too many tries, the sentence that the link is over: the code counts, and the link stays", /Try again/.test(said) && /10 minutes/.test(said) && !!T.w.localStorage.getItem("botdle.invite"), said);
 }
-for (const reason of [["bot_gone"], { toString: "bot_gone" }, 7, null, true]) {
+for (const reason of [["bot_gone"], { toString: "bot_gone" }, "constructor", 7, null, true]) {
   const T = tab(world(), { hash: "#invite=tok-4", session: BEN }); T.hub[LOOK] = () => because(reason, "join_expired: refused");
   await until(() => T.$("join"));
   const said = T.$("join")?.textContent ?? "";
-  check(`a code that is no text, ${JSON.stringify(reason)}: the sentence decides that the link is over`, /has expired/.test(said) && !/Try again/.test(said) && !T.w.localStorage.getItem("botdle.invite"), said);
+  check(`a code that ${typeof reason === "string" ? "the page doesn't know" : "is no text"}, ${JSON.stringify(reason)}: the sentence decides that the link is over`, /has expired/.test(said) && !/Try again/.test(said) && !T.w.localStorage.getItem("botdle.invite"), said);
 }
 {
   const T = tab(world({ benIn: {} }), { hash: "#invite=tok-6", session: BEN }); T.hub[LOOK] = () => ({ status: "already_member", workspace_id: "wa" });

@@ -116,6 +116,7 @@ function newPane() {
     at: null, // reading around this time instead of the latest messages
     shown: null, // the channel these messages are of; not the open one while its first read runs
     stale: false, // the open channel could not be read since it was opened: what is shown may be old
+    turn: 0, done: 0, // its reads are counted: the last one that began, and the last one that was shown
     filling: false, // the messages are here, how far they are and their emoji not yet
     swiped: 0, // when the last swipe in it ended: the click that may still come of it presses nothing
     found: null, // the message a quote or a search hit led to, marked until it was seen
@@ -4062,7 +4063,7 @@ async function tellSeen(pane) {
   readAgain(pane).then(redraw, console.error); // its message was deleted this moment, or that answer: the read says which
 }
 const later = (m, than) => m.created_at > than.created_at || (m.created_at === than.created_at && m.id > than.id);
-function lookUnread(from, pane = S) { Object.assign(pane.unread, { from, id: null, looking: !!from, go: true, on: false, turn: readChannel.turn ?? 0 }); }
+function lookUnread(from, pane = S) { Object.assign(pane.unread, { from, id: null, looking: !!from, go: true, on: false, turn: S.turn }); }
 function findUnread(pane = S) {
   if (!pane.unread.looking || pane.at || pane.shown !== pane.channelId) return;
   const mine = (m) => m.sender_kind === "human" && m.sender_user_id === S.session?.user.id;
@@ -5283,7 +5284,7 @@ function keepChannel() {
 function takeChannel() {
   const had = S.at ? null : kept.get(S.channelId);
   Object.assign(S, NOTHING(), had, { shown: had ? S.channelId : null, filling: false, stale: false });
-  takeChannel.turn = readChannel.turn ?? 0;
+  takeChannel.turn = S.turn;
   if (!had) startWait(SOON);
   Object.assign(news, { ids: new Set(), log: [], deliveries: [] }); news.coming.clear(); // they were for the one before
   Object.assign(threadNews, { roots: new Set(), said: [] });
@@ -5303,17 +5304,47 @@ const threadsHere = (ch = S.channelId) => !!S.threadsOn && !!ch && !isLocked(ch)
 const channelThreads = (ch, messages) => readThreads(ch, messages.filter((m) => m.sender_kind !== "system").map((m) => m.id))
   .catch((e) => { console.error(e); return S.shown === ch ? S.threads : null; }); // the messages show without it, with what was known
 const isAnswer = (m) => m.sender_kind !== "system"; // what the database counts
+// ---- what a read of a channel and one of a thread have in common ----
+// What each asks for besides, and what it does with it, is in readChannel() and readThread().
+// at: around when it reads; showFirst() may change it. began, up: see noteArrivals(). turn: which read of this pane it is.
+// gone: something else was opened meanwhile (a closed pane is of no channel), or a later read was faster.
+function startRead(pane) {
+  const ch = pane.channelId, turn = pane.turn += 1, read = { ch, at: pane.at, began: Date.now(), up: !S.downSince, turn };
+  read.gone = () => pane.channelId !== ch || pane.at !== read.at || turn < pane.done;
+  return read;
+}
+// Opened for the first time: the messages at once, the rest when it is here.
+function showFirst(pane, read, at, messages, more) {
+  Object.assign(pane, more, { shown: read.ch, filling: true, at, messages });
+  read.at = at; // too few newer ones for a view of older messages: these are the latest
+  pane.first = !at;
+  findUnread(pane); emptyOutbox(); redraw(); ensureUrls();
+}
+// What belongs to the messages. log: how far they are, asked for already.
+async function readRest(pane, ch, messages, log) {
+  const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
+  const [quoted, steps, reactions, approvals, admin] = await Promise.all([readQuoted(messages, pane), log, readReactions(ch, messages, pane), readApprovals(asks), asks.length > 0 && mayDecide()]);
+  return { quoted, log: steps.sort((a, b) => a.id - b.id), reactions, approvals, admin };
+}
+// All of it is here.
+function showRead(pane, read, at, messages, { admin, ...rest }, more) {
+  const { ch, began, up, turn } = read, { quoted, approvals } = rest;
+  noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin }, pane);
+  pane.done = turn;
+  Object.assign(pane, { at, messages, ...rest, decides: admin && approvals.some((a) => a.status === "pending"), ...more, filling: false, stale: false });
+  // One that was sent before this read and is not in it was deleted again.
+  S.outbox = S.outbox.filter((o) => !(o.state === "sent" && keyOf(o.channel_id, o.thread) === placeOf(pane) && !at && o.sentAt < began));
+  emptyOutbox();
+}
 // One place read again, whichever it is.
 const readAgain = (pane) => pane.thread ? readThread(pane) : loadChannel();
 // The message it is about, then the answers: the latest 200, or those around pane.at.
 async function readThread(pane) {
-  const ch = pane.channelId, root = pane.thread, began = Date.now(), up = !S.downSince, turn = pane.turn = (pane.turn ?? 0) + 1;
-  let wanted = pane.at;
-  const gone = () => !panes.has(pane) || pane.at !== wanted || turn < (pane.done ?? 0);
+  const root = pane.thread, read = startRead(pane), { ch, gone } = read;
   try {
     const [[start], { at, messages: answers }, about] = await Promise.all([
       askMessages((q) => q.eq("channel_id", ch).eq("id", root).is("thread_root_id", null)),
-      readMessages(ch, wanted, null, root),
+      readMessages(ch, read.at, null, root),
       readThreads(ch, [root]).catch((e) => { console.error(e); }),
     ]);
     if (gone()) return;
@@ -5327,27 +5358,13 @@ async function readThread(pane) {
       const seen = [seenTo.get(placeOf(pane)), told?.seen_at && { created_at: told.seen_at, id: "\uffff" }].filter(Boolean).reduce((a, b) => (a && later(a, b) ? a : b), null);
       lookUnread(seen, pane);
       pane.told = told?.seen_at ?? null;
-      Object.assign(pane, { shown: ch, filling: true, stale: false, at, messages, rootGone: !start, total: told?.replies ?? answers.filter(isAnswer).length });
-      wanted = at; pane.first = !at;
-      findUnread(pane); emptyOutbox(); redraw(); ensureUrls();
+      showFirst(pane, read, at, messages, { stale: false /* a channel says that it may be old until the rest is here */, rootGone: !start, total: told?.replies ?? answers.filter(isAnswer).length });
     }
-    const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
-    const [quoted, log, reactions, approvals, admin] = await Promise.all([
-      readQuoted(messages, pane),
-      inParts(messages, (ids) => sb.from("message_state_log").select(LOG).in("message_id", ids).order("id", { ascending: false }).limit(1000)),
-      readReactions(ch, messages, pane),
-      readApprovals(asks),
-      asks.length > 0 && mayDecide(),
-    ]);
+    const rest = await readRest(pane, ch, messages, inParts(messages, (ids) => sb.from("message_state_log").select(LOG).in("message_id", ids).order("id", { ascending: false }).limit(1000)));
     if (gone()) return;
-    noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin }, pane);
-    pane.done = turn;
     const all = !at && answers.length < 200, n = answers.filter(isAnswer).length;
-    Object.assign(pane, { at, messages, quoted, log: log.sort((a, b) => a.id - b.id), approvals, decides: admin && approvals.some((a) => a.status === "pending"), reactions,
-      rootGone: !start, total: all ? n : told?.replies ?? pane.total, filling: false, stale: false });
+    showRead(pane, read, at, messages, rest, { rootGone: !start, total: all ? n : told?.replies ?? pane.total });
     findUnread(pane); pane.unread.looking = false;
-    S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.thread === root && !at && o.sentAt < began));
-    emptyOutbox();
     if (S.shown === ch && about) { // the row in the channel says the same number
       const threads = new Map(S.threads), row = told && { ...told, ...(all ? { replies: n } : {}) };
       if (row?.replies) threads.set(root, row); else threads.delete(root);
@@ -5361,7 +5378,7 @@ async function readThread(pane) {
   }
 }
 // A read failed. If the open channel was not read since it was opened, what is shown may be old.
-function readFailed() { if (!S.opening) S.unread.go = false; /* they read on in what is there */ S.stale = !!S.channelId && (readChannel.done ?? 0) <= (takeChannel.turn ?? 0); redraw(); }
+function readFailed() { if (!S.opening) S.unread.go = false; /* they read on in what is there */ S.stale = !!S.channelId && S.done <= (takeChannel.turn ?? 0); redraw(); }
 let loads = 0; // how many reads of a channel are running
 async function loadChannel() {
   loads++;
@@ -5374,17 +5391,14 @@ const readApprovals = async (asks) => asks.length ? must(await sb.from("approval
 const LOG = "id,message_id,delivery_event_id,connector_id,state,component,attempt,reason_code,detail,at", DELIVERY = "id,message_id,connector_id,state,attempt";
 async function readChannel() {
   if (!S.channelId) { Object.assign(S, NOTHING(), { at: null, shown: null, deliveries: [] }); return; }
-  let wanted = S.at;
-  const ch = S.channelId, began = Date.now(), up = !S.downSince, turn = readChannel.turn = (readChannel.turn ?? 0) + 1;
-  // Something else was opened meanwhile, or a later read was faster.
-  const gone = () => S.channelId !== ch || S.at !== wanted || turn < (readChannel.done ?? 0);
+  const read = startRead(S), { ch, gone } = read;
   // New messages push the oldest out of the latest 100. While you read further up
   // it reads from the oldest one shown, until you are back at the bottom.
   const oldest = S.first || nearBottom() ? null : S.messages[0];
   const { looking, from } = S.unread;
   const [members, { at, messages }] = await Promise.all([
     sb.from("channel_members").select("*").eq("channel_id", ch).then(must),
-    readMessages(ch, wanted, oldest?.channel_id === ch ? oldest.created_at : null)
+    readMessages(ch, read.at, oldest?.channel_id === ch ? oldest.created_at : null)
       // More came than one read gives: from the first of them on, up to 200.
       .then((got) => looking && !got.at && got.messages.length === 100 && later(got.messages[0], from) ? readMessages(ch, null, from.created_at) : got),
     ($("channel-sheet").open || $("bot-sheet").open) && loadAbout().catch(console.error),
@@ -5394,37 +5408,23 @@ async function readChannel() {
   await unseal(ch, messages);
   if (S.shown !== ch) await waitSeen();
   if (gone()) return;
-  if (S.shown !== ch) { // opened for the first time: the messages at once, the rest when it is here
-    Object.assign(S, NOTHING(), { shown: ch, filling: true, at, members, messages });
-    wanted = at; // too few newer ones for a view of older messages: these are the latest
-    S.first = !at;
-    findUnread(); emptyOutbox(); redraw(); ensureUrls();
+  if (S.shown !== ch) { // opened for the first time
+    showFirst(S, read, at, messages, { ...NOTHING(), members });
     if (S.follow.channel) comeIn(); // not when the page has just been loaded
   }
   const since = messages[0]?.created_at ?? new Date().toISOString();
-  const asks = messages.filter((m) => m.type === "approval_request").map((m) => m.id);
-  const [quoted, log, deliveries, assignments, reactions, approvals, admin, threads] = await Promise.all([
-    readQuoted(messages),
-    sb.from("message_state_log").select(LOG)
-      .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must), // too many: the newest count
+  const [rest, deliveries, assignments, threads] = await Promise.all([
+    readRest(S, ch, messages, sb.from("message_state_log").select(LOG)
+      .eq("channel_id", ch).gte("at", since).order("id", { ascending: false }).limit(2000).then(must)), // too many: the newest count
     sb.from("delivery_events").select(DELIVERY).eq("workspace_id", S.workspace.id).eq("state", "dispatched").then(must),
     sb.from("task_assignments").select("id,message_id,agent_id,state,reassigned_to,result_message_id")
       .eq("channel_id", ch).order("id", { ascending: false }).limit(500).then(must),
-    readReactions(ch, messages),
-    readApprovals(asks),
-    asks.length > 0 && mayDecide(),
     channelThreads(ch, messages),
   ]);
-  const decides = admin && approvals.some((a) => a.status === "pending");
   if (gone()) return;
-  noteArrivals(ch, at, messages, began, up, { quoted, approvals, admin });
-  readChannel.done = turn;
   for (const m of members) added.delete(`${ch} ${m.agent_id}`); // a read without it may have begun before it got in
-  Object.assign(S, { at, members, messages, quoted, log: log.reverse(), deliveries, approvals, decides, assignments, reactions, threads: threads ?? new Map(), filling: false, stale: false });
-  if (turn > S.unread.turn) { findUnread(); S.unread.looking = false; } // what comes from now on comes while they are here
-  // One that was sent before this read and is not in it was deleted again.
-  S.outbox = S.outbox.filter((o) => !(o.state === "sent" && o.channel_id === ch && !o.thread && !at && o.sentAt < began));
-  emptyOutbox();
+  showRead(S, read, at, messages, rest, { members, deliveries, assignments, threads: threads ?? new Map() });
+  if (read.turn > S.unread.turn) { findUnread(); S.unread.looking = false; } // what comes from now on comes while they are here
 }
 // The real one is here, whether this or the answer to sending it came first.
 function emptyOutbox() {
