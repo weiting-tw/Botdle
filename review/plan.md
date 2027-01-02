@@ -238,6 +238,7 @@ private.dm_settings   enabled、workspaces（先給誰試）、max_people
 | 擁有者刪掉工作區或自己的帳號 | 整個工作區連同所有私訊一起刪除 | 同左 |
 | 停用 | 產品沒有這個功能。若從後台停掉登入，對話不變、還能傳，只是對方收不到通知 | 同左 |
 
+- 兩人私訊的 `people_key`（成員編號的 SHA-256）在刪除帳號後仍會保留。網頁和 `api` 讀不到，也不能再用它找到那個對話。
 - 離開時把名字抄進 `dm_members.left_name`，否則列表上會有好幾個分不出來的「以前的成員」。刪帳號時清掉，要改 `docs/account-deletion.md` 和 `hub_delete_account`（`M/20261227040000:2896`）。
 - 被檢舉的私訊，管理員看不到，不能照現在的流程處理。`docs/policies/acceptable-use` 要寫明：把訊息截圖寄到聯絡信箱。
 
