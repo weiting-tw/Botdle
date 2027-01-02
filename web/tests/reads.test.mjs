@@ -3,115 +3,7 @@
 // which one it is about. web/app.js with a mocked Supabase client whose answers come when the test lets them, and as in
 // threads.test.mjs a simple layout.
 //   cd web/tests && npm install jsdom@25 && node reads.test.mjs
-import { checks, hub, loadPage, NO_WORK, opening, openWindow, supabase } from "./page.mjs";
-const { check, done } = checks();
-const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-const until = async (f) => { for (const end = Date.now() + 5000; Date.now() < end && !f(); ) await wait(5); return f(); };
-for (const what of ["uncaughtException", "unhandledRejection"]) process.on(what, (e) => { check("nothing goes wrong", false, String(e?.stack ?? e)); process.exit(1); });
-const consoleError = console.error;
-console.error = (e, ...more) => { if (!["🔒", "push"].includes(e) && !String(e?.message ?? e).includes("Failed to fetch")) consoleError(e, ...more); }; // what a test lets fail, and the parts that are not loaded here
-
-const WS = "ws1", U = "u1", start = Date.now() - 20 * 3600e3, time = (minute) => new Date(start + minute * 60000).toISOString();
-const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const LOBBY = id(1), ONE = id(2), TWO = id(3), ROOT = id(10), NEXT = id(11), VIEW = 600, TOP = 100, ROW = 50;
-const NOT_NOW = { error: new Error("Failed to fetch") };
-
-// A page of its own, with the lobby open, or the channel too if it is about a thread in it. `where`: the place that is read.
-async function page(where, before = () => {}) {
-  const threaded = where === "thread";
-  let count = 100;
-  const message = (channel_id, minute, body, more = {}) => ({ id: id(count++), workspace_id: WS, channel_id, thread_root_id: null, reply_to_id: null, idempotency_key: null, sender_kind: "agent", sender_user_id: null, sender_agent_id: "a1", type: "text", body,
-    mentioned_agent_ids: [], mentioned_people: [], attachments: [], meta: {}, hop: 0, created_at: time(minute), ...more });
-  const T = {
-    channels: [[LOBBY, "lobby"], [ONE, "one"], [TWO, "two"]].map(([id, name]) => ({ id, name, workspace_id: WS, hop_limit: 10, archived_at: null, paused_at: null, e2e: false })),
-    agents: [{ id: "a1", handle: "echo", display_name: "echo", workspace_id: WS, created_by: U }], connectors: [],
-    channel_members: [LOBBY, ONE, TWO].map((channel_id) => ({ id: `${channel_id}-a1`, workspace_id: WS, kind: "agent", user_id: null, agent_id: "a1", channel_id, permission: "post" })),
-    workspace_members: [{ user_id: U, workspace_id: WS, role: "owner", display_name: "Ann" }],
-    messages: [message(LOBBY, 0, "in the lobby"), message(ONE, 1, "the root", { id: ROOT }), message(ONE, 2, "the next root", { id: NEXT }), message(ONE, 3, "under the next", { thread_root_id: NEXT }), message(TWO, 1, "in two")],
-    workspaces: [], message_state_log: [], delivery_events: [], approvals: [], task_assignments: [], message_reactions: [],
-  };
-  // gates: where reads wait. asked: every read, with what it was asked by. seen: until when the database knows a thread was read.
-  const P = { T, where, threaded, asked: [], gates: [], seen: new Map(), noCount: false };
-  P.say = (minute, body, more = {}) => { const m = message(ONE, minute, body, { thread_root_id: threaded ? ROOT : null, ...more }); T.messages.push(m); return m; };
-  P.many = (n, from = 10) => Array.from({ length: n }, (_, i) => P.say(from + i, `no ${i}.`));
-  P.drop = (m) => { T.messages.splice(T.messages.indexOf(m), 1); };
-  P.status = (m, state = "processing") => T.message_state_log.push({ id: T.message_state_log.length + 1, message_id: m.id, channel_id: ONE, connector_id: null, state, component: "hub", attempt: 1, detail: { agent_id: "a1" }, at: m.created_at });
-  P.emoji = (m, emoji = "👍") => T.message_reactions.push({ message_id: m.id, channel_id: ONE, emoji, user_id: null, agent_id: "a1", created_at: m.created_at });
-  // The reads of this place: its messages, and what is asked for once they are here.
-  P.messages = ({ table, by }) => table === "messages" && !by.id && by.channel_id?.eq === ONE && (threaded ? by.thread_root_id.eq === ROOT : by.thread_root_id.is === null);
-  P.elsewhere = ({ table, by }) => table === "messages" && !by.id && (by.channel_id?.eq === TWO || by.thread_root_id?.eq === NEXT);
-  P.rest = ({ table, by }) => table === "message_state_log" && (threaded ? by.message_id?.in.includes(ROOT) || by.message_id?.in.some((x) => T.messages.find((m) => m.id === x)?.thread_root_id === ROOT) : by.channel_id?.eq === ONE);
-  // Reads that f picks wait from now on. open(answer) lets them go and holds no more; without `answer` they get the rows of when they were asked.
-  P.hold = (f) => {
-    const gate = { f, held: [], stop: () => { gate.f = () => false; }, open: (answer) => { gate.stop(); for (const go of gate.held) go(answer); } };
-    gate.came = () => until(() => gate.held.length);
-    P.gates.push(gate);
-    return gate;
-  };
-  P.fails = (f) => { P.broken = f; };
-  before(P);
-
-  const w = openWindow();
-  for (const k of ["getComputedStyle", "getSelection", "AbortController", "AbortSignal"]) globalThis[k] = w[k];
-  globalThis.innerWidth = w.innerWidth = 1280;
-  w.localStorage.setItem("botdle.lang", "en"); w.localStorage.setItem(`botdle.guide.${U}`, "off");
-  globalThis.matchMedia = w.matchMedia = (q) => ({ matches: q.includes("reduced-motion") || q.includes("min-width"), addEventListener() {}, addListener() {} });
-  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-  // Both lists are 600 high, and every row in them 50.
-  const isList = (n) => n?.id === "messages" || n?.dataset?.part === "messages", tops = new WeakMap(), high = (n) => Math.max(VIEW, n.children.length * ROW);
-  const rect = (y, height) => ({ x: 0, y, top: y, bottom: y + height, height, left: 0, right: 0, width: 0 });
-  Object.defineProperties(w.HTMLElement.prototype, {
-    clientHeight: { configurable: true, get() { return isList(this) ? VIEW : 0; } }, scrollHeight: { configurable: true, get() { return isList(this) ? high(this) : 0; } },
-    scrollTop: { configurable: true, get() { return isList(this) ? Math.max(0, Math.min(tops.get(this) ?? 0, high(this) - VIEW)) : 0; }, set(y) { tops.set(this, y); } },
-  });
-  const places = new WeakMap(); // which row it is, as long as that is still so: looking for each of 200 rows takes long
-  const placeOf = (li) => { const { children } = li.parentNode; if (children[places.get(li)] !== li) [...children].forEach((x, i) => places.set(x, i)); return places.get(li); };
-  w.HTMLElement.prototype.getBoundingClientRect = function () {
-    if (isList(this)) return rect(TOP, VIEW);
-    return isList(this.parentNode) ? rect(TOP - this.parentNode.scrollTop + placeOf(this) * ROW, ROW) : rect(0, 0);
-  };
-
-  const workspace = { id: WS, name: "W", owner_id: U };
-  const counts = ({ p_channel_id: ch, p_root_ids: roots }) => P.noCount ? NOT_NOW : { data: roots.flatMap((root_id) => {
-    const all = T.messages.filter((m) => m.channel_id === ch && m.thread_root_id === root_id), seen_at = P.seen.get(root_id) ?? null;
-    return all.length ? [{ root_id, replies: all.length + (P.more ?? 0), last_at: all.map((m) => m.created_at).sort().at(-1), people: [], seen_at, unread: 0 }] : [];
-  }) };
-  const db = supabase(T, {
-    read: async (asked) => {
-      P.asked.push(asked);
-      const gate = P.gates.findLast((g) => g.f(asked)), broken = P.broken?.(asked);
-      return gate ? new Promise((ok) => gate.held.push(ok)) : broken ? NOT_NOW : undefined;
-    },
-    rpc: (fn, args) => fn === "channel_threads" ? counts(args) : { ...opening(workspace), ...NO_WORK, thread_seen: {} }[fn],
-  });
-  globalThis.fetch = hub(workspace);
-  const app = await loadPage(db, { exports: ["S", "panes", "seenTo", "kept", "openChannel", "openThread", "closeThread", "readAgain", "readNow", "goTo", "redraw"] }), { S, panes } = app;
-  w.addEventListener("botdle:message", () => { P.sounds = (P.sounds ?? 0) + 1; });
-  db.auth.tell("INITIAL_SESSION", { access_token: "jwt", user: { id: U, email: "me@example.com" } });
-  await until(() => S.shown === LOBBY && !S.filling);
-  if (threaded) await app.openChannel(ONE);
-
-  Object.assign(P, app, { w, $: (x) => w.document.getElementById(x) });
-  P.pane = () => threaded ? [...panes].find((p) => p.thread) : S;
-  P.list = () => P.pane().$("messages");
-  P.rows = () => [...P.list().querySelectorAll("li[data-id]")].filter((li) => !threaded || li.dataset.id !== ROOT); // without the message a thread is about
-  P.ids = () => P.rows().map((li) => li.dataset.id);
-  P.li = (m) => P.list().querySelector(`[data-id="${m.id ?? m}"]`);
-  P.y = (m) => P.li(m)?.getBoundingClientRect().top;
-  P.scroll = (y) => { P.list().dispatchEvent(new w.Event("wheel", { bubbles: true })); P.list().scrollTop = y; P.list().dispatchEvent(new w.Event("scroll")); };
-  P.end = () => P.list().scrollTop + VIEW === P.list().scrollHeight;
-  P.line = () => P.list().querySelector(".unread")?.nextElementSibling?.dataset.id ?? null; // the message under the line for what is new
-  P.open = () => threaded ? app.openThread(ROOT) : app.openChannel(ONE).catch(() => {});
-  P.leave = () => threaded ? app.closeThread() : app.openChannel(LOBBY);
-  P.again = async () => { const error = await app.readAgain(P.pane()).then(() => null, (e) => e); app.redraw(); return error; };
-  P.old = (m) => app.goTo(T.messages.find((x) => x.id === m.id), false, P.pane()); // to one from further back
-  P.sent = (key, more = {}) => S.outbox.push({ key, state: "sent", channel_id: ONE, thread: threaded ? ROOT : null, me: U, body: `sent ${key}`, files: [], uploaded: [], mentions: [], at: new Date().toISOString(), sentAt: Date.now() - 1000, ...more });
-  // All that a read could change, in the channel and in the threads that are open, once what was done before has settled.
-  P.all = async () => { await wait(); app.redraw(); await wait(); return JSON.stringify([S.threads.size && [...S.threads], S.outbox.map((o) => o.key), [...panes].map((p) => [p.channelId, p.thread, p.shown, p.at, p.filling, p.stale, p.first, p.unread, p.total, p.rootGone, p.follow.latest, p.messages, p.log, p.reactions, p.approvals, [...p.quoted], p.$("messages").textContent, p.$("messages").scrollTop])]); };
-  return P;
-}
-const both = async (f) => { for (const where of ["channel", "thread"]) await f(where); };
-const of = (list) => list.map((m) => m.id).join();
+import { both, check, done, id, LOBBY, looking, NEXT, NOT_NOW, of, ONE, page, ROOT, ROW, sealed, settled, time, TOP, TWO, U, unsealing, until, wait } from "./reads-page.mjs";
 // How many answers it says there are: under the message in the channel, and in the thread.
 const row = (P) => P.$("messages").querySelector(`[data-id="${ROOT}"] .thread-row`)?.textContent ?? "", counted = (P) => P.list().querySelector(".thread-count")?.textContent ?? "";
 
@@ -430,5 +322,77 @@ await both(async (where) => {
   const P = await page("channel"); await P.open();
   const has = P.S.threads.has(NEXT); P.noCount = true; const m = P.say(10, "late"), error = await P.again();
   check("channel: how many answers there are can't be read: what was known stays, and the messages come", has && !error && P.li(m) && P.S.threads.has(NEXT), [String(error), P.S.threads.size]);
+}
+
+// ---------------------------------------------------------------------------
+// a 🔒 channel: its texts are opened here, which takes its time as well
+// ---------------------------------------------------------------------------
+// The reads of emoji and threads that a 🔒 channel may not ask for.
+const askedOf = (P) => [P.asked.filter((a) => a.table === "message_reactions" && a.by.channel_id?.eq === ONE || a.by.thread_root_id?.eq), P.rpcs.filter(([fn, x]) => fn === "channel_threads" && x.p_channel_id === ONE)];
+const EN = (await import("../locales/en.js")).default.text;
+{
+  const P = await sealed(), far = P.say(10, "from further back"); P.many(100, 20);
+  const m = P.say(200, "the words"), quoting = P.say(201, "as said", { reply_to_id: far.id }); P.emoji(m); P.status(m);
+  const look = P.hold(looking), texts = P.hold(unsealing), opens = P.open(); await look.came(); await settled();
+  const early = texts.held.length; look.open(); await texts.came();
+  check("🔒 channel: the list of who is in is read before any text is opened", early === 0);
+  check("🔒 channel: until its texts are open it says that they are on their way, and no row stands there without words", P.list().querySelector(".wait") && !P.ids().length && P.S.shown === null, P.list().textContent);
+  const further = P.hold(unsealing); texts.open(); await further.came(); P.redraw();
+  check("🔒 channel: then the messages are there with their words, before the rest", P.li(m).textContent.includes("the words") && P.li(quoting) && P.S.filling && P.end() && !P.list().querySelector(".wait"), P.list().textContent.slice(-300));
+  check("🔒 channel: the one from further back that is answered is not told without its words", !P.li(quoting).textContent.includes("from further back") && !P.S.quoted.has(far.id), P.li(quoting).textContent);
+  further.open(); await opens;
+  check("🔒 channel: and then with them, and how far they are", P.li(quoting).textContent.includes("from further back") && !P.ids().includes(far.id) && P.li(m).querySelector(".eyes, .chain") && !P.S.filling, P.li(quoting).textContent);
+  const rows = P.rows(), opened = P.opened.length, late = P.say(202, "one more"); await P.again();
+  check("🔒 channel: read again: the new one has its words, the rows of the others stay", P.li(late).textContent.includes("one more") && rows.slice(-50).every((li) => li.isConnected && li.textContent) && P.end(), P.ids().length);
+  check("🔒 channel: and the one from further back is not opened a second time", P.opened.length === opened + 1 && P.li(quoting).textContent.includes("from further back"), P.opened.length - opened);
+  await P.old(P.T.messages.find((x) => x.e2e?.s === "no 0."));
+  check("🔒 channel: an older part has its words too", P.S.at && P.ids().length === 54 && P.li(far).textContent.includes("from further back"), P.ids().length);
+  P.S.at = null; await P.openThread(ROOT); await P.readNow();
+  check("🔒 channel: none of it asks for emoji or for threads, and it shows none", P.S.threadsOn && !askedOf(P).flat().length && P.S.reactions === null && !P.S.threads.size && !P.list().querySelector(".thread-row") && !P.list().textContent.includes("👍") && ![...P.panes].some((p) => p.thread), [askedOf(P), P.S.threadsOn, P.S.reactions]);
+}
+{ // A later read whose texts are not open yet.
+  const P = await sealed(), m = P.say(10, "the words"); await P.open(); const is = await P.all();
+  const late = P.say(11, "one more"), texts = P.hold(unsealing), one = P.again(); await texts.came(); const same = await P.all() === is;
+  texts.stop(); P.say(12, "the newest"); await P.again(); const then = await P.all(); texts.open(); await one;
+  check("🔒 channel: read again: what is there stays as it is until the texts are open", same && P.li(m) && P.li(late), P.ids());
+  check("🔒 channel: a read that began later and is done first counts, the older one waited for its texts", await P.all() === then && P.ids().length === 5, P.ids());
+}
+for (const first of [true, false]) for (const bad of [false, true]) {
+  const P = await sealed(), m = P.say(10, "the words"); if (!first) await P.open();
+  P.say(11, "late", { reply_to_id: m.id });
+  const texts = P.hold(unsealing), one = first ? P.open() : P.again(); await texts.came(); texts.stop();
+  const next = P.hold(P.elsewhere), two = P.openChannel(TWO); await next.came(); P.sent("k1");
+  const is = await P.all(); texts.open(bad ? NOT_NOW : undefined); await one; const now = await P.all();
+  check(`🔒 channel: another channel was opened while its texts were ${first ? "opened for the first time" : "read again"}: they ${bad ? "could not be opened, which" : "came too late and"} changes nothing`, now === is && P.$("stale-note").hidden, [is, now].map((x) => x.slice(0, 900)));
+  next.open(); await two; P.S.outbox = [];
+  check(`🔒 channel: and the other one shows its own, ${first ? "the first time" : "read again"}${bad ? ", failed" : ""}`, P.ids().length === 1 && P.list().textContent.includes("in two") && !P.list().textContent.includes("the words"), P.list().textContent);
+}
+{ // They can't be opened.
+  const P = await sealed(), far = P.T.messages[0], m = P.say(10, "the words"); P.S.refreshedAt = Date.now();
+  P.fails(unsealing); await P.open();
+  const button = P.list().querySelector(".empty button");
+  check("🔒 channel: its texts can't be opened when it is opened: it says that it can't be read, with a button, and shows none of it", P.S.stale && button && !P.ids().length && soon(P), P.list().textContent);
+  P.fails(null); button?.click(); await until(() => P.li(m) && !P.S.filling);
+  check("🔒 channel: the button reads it", P.li(m)?.textContent.includes("the words") && !P.S.stale);
+  const late = P.say(11, "late"); P.fails(unsealing); const error = await P.again();
+  check("🔒 channel: a later read fails at its texts: what is there stays, and who asked is told", error && P.li(m).textContent.includes("the words") && !P.li(late) && !P.S.stale && P.$("stale-note").hidden, [String(error), P.ids()]);
+  P.fails(looking); const fine = await P.again();
+  check("🔒 channel: only the list of who is in can't be read: the messages come all the same", !fine && P.li(late)?.textContent.includes("late"), String(fine));
+  P.fails(null); far.e2e = { s: "sealed elsewhere" }; const quoting = P.say(12, "as said", { reply_to_id: far.id }); await P.again();
+  check("🔒 channel: a message from another place that is answered is opened as well", P.li(quoting).textContent.includes("sealed elsewhere"), P.li(quoting).textContent);
+}
+{ // One that no key is here for yet, and one that is not sealed at all.
+  const P = await sealed(), m = P.say(10, "the words"); P.keyless.add(m.id); await P.open();
+  check("🔒 channel: no key for one yet: it says so in its place", P.li(m).textContent.includes(EN["e2e.closed.waiting"]) && !P.li(m).textContent.includes("the words"), P.li(m).textContent);
+  check("🔒 channel: one that came in the clear says that, and not what it says", P.li(ROOT).textContent.includes(EN["e2e.closed.plain"]) && !P.list().textContent.includes("the root"), P.li(ROOT).textContent);
+  P.keyless.clear(); await P.again();
+  check("🔒 channel: the key is there by the next read: so are its words", P.li(m).textContent.includes("the words") && !P.li(m).textContent.includes(EN["e2e.closed.waiting"]), P.li(m).textContent);
+}
+for (const keys of [true, false]) { // The code for the keys is still being loaded.
+  const P = await sealed(undefined, false), m = P.say(10, "the words"); let loaded; P.S.secretReady = new Promise((ok) => { loaded = ok; });
+  const opens = P.open(); await settled();
+  const waits = P.list().querySelector(".wait") && !P.ids().length; if (keys) P.S.secret = P.secret; loaded(); await opens;
+  const says = P.li(m).textContent;
+  check(`🔒 channel: opened before the keys are loaded: it waits for them, and ${keys ? "has its words" : "without any it says that there are none"}`, waits && (keys ? says.includes("the words") : says.includes(EN["e2e.closed.nokeys"]) && !says.includes("the words")), says);
 }
 done();
