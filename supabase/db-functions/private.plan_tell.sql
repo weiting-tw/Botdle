@@ -16,7 +16,7 @@ AS $function$
      select coalesce(string_agg('@' || b.handle, ' ' order by b.created_at, b.agent_id), '-') as kept
        from private.bots_with_units(p_user_id) b join public.agents a on a.id = b.agent_id
       where a.workspace_id = w.id and not b.agent_id = any (p_gone)) k
-   where w.owner_id = p_user_id and ch.archived_at is null
+   where w.owner_id = p_user_id and ch.kind = 'channel' and ch.archived_at is null
    order by (select max(m.created_at) from public.messages m
               where m.channel_id = ch.id and m.sender_kind = 'human' and m.sender_user_id = p_user_id) desc nulls last, ch.created_at, ch.id
    limit 1;

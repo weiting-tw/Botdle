@@ -1,6 +1,6 @@
 # 刪除帳號
 
-狀態：**第 1 步已實作**（`20261226115000_account_deletion.sql`、`scripts/delete-account.py`），操作步驟在 [docs/account-deletion.md](../account-deletion.md)。第 2、3 步還沒做。有 🔒 鑰匙的帳號由 `20270102000000_e2e_account_deletion.sql` 補上，見[第 7 節](#7-有--鑰匙的帳號)。第 1、2 節寫的是實作前的情況，依據 2026-12-25 的 `main`（2bafeae）。起因是[政策草稿](https://github.com/weiting-tw/Botdle/pull/190)的待辦 T1。
+狀態：**第 1 步已實作**（`20261226115000_account_deletion.sql`、`scripts/delete-account.py`），操作步驟在 [docs/account-deletion.md](../account-deletion.md)。第 2、3 步還沒做。有 🔒 鑰匙的帳號由 `20270103000000_e2e_account_deletion.sql` 補上，見[第 7 節](#7-有--鑰匙的帳號)。第 1、2 節寫的是實作前的情況，依據 2026-12-25 的 `main`（2bafeae）。起因是[政策草稿](https://github.com/weiting-tw/Botdle/pull/190)的待辦 T1。
 
 **結論**
 

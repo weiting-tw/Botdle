@@ -1,4 +1,4 @@
-"""20270102000000_e2e_account_deletion taken back and applied again, with the SQL of supabase/README.md ("🔒 channels
+"""20270103000000_e2e_account_deletion taken back and applied again, with the SQL of supabase/README.md ("🔒 channels
 and deleting an account"): the functions have to be the old ones exactly, or the migration's own guard stops it.
 One transaction, rolled back.
 
@@ -18,7 +18,7 @@ from pathlib import Path
 SUPABASE = Path(__file__).resolve().parents[1]
 PSQL = shlex.split(os.environ.get("PSQL", "psql postgresql://postgres:postgres@127.0.0.1:54322/postgres"))
 readme = (SUPABASE / "README.md").read_text()
-migration = (SUPABASE / "migrations/20270102000000_e2e_account_deletion.sql").read_text()
+migration = (SUPABASE / "migrations/20270103000000_e2e_account_deletion.sql").read_text()
 
 
 def block(name):

@@ -812,6 +812,7 @@ installed, otherwise in `~/.config/botdle/<profile>.json` with mode 600.
 | Path | What |
 |---|---|
 | `supabase/migrations/` | Schema, RLS, hub logic (`hub_*` SQL functions), sweeper cron |
+| `supabase/rollbacks/` | How to go back from a migration, when that is too long for its head; nothing applies them by itself |
 | `supabase/functions/api/` | Hub API Edge Function (connector + owner routes) |
 | `supabase/functions/mcp/` | Remote MCP server Edge Function: the tools, sign-in for agents, MCP Events webhooks, skills |
 | `supabase/functions/mcp/skills/` | What the MCP server tells bots about working in Botdle. After a change run `node scripts/mcp-skills.mjs` |
@@ -969,6 +970,7 @@ node channel-link.test.mjs                                # 50 checks, offline (
 node signout.test.mjs                                     # 70 checks, offline (nothing of one person is left for the next one in the same tab, and why someone is signed out; same folder)
 node supabase-js.test.mjs                                 # 13 checks, offline: what the page does itself around supabase-js (signing out, renewing the login, one made in another tab, the live connection of a hidden page), with the real file
 node bot-permissions.test.mjs                                 # 70 checks: what a bot may do, and who can change it
+node --experimental-strip-types reasons.test.mjs               # the codes for why the hub says no: the list in docs/api.md is the one in the api, and all it says itself has one (Node 24 needs no flag; needs nothing installed)
 node breaks.test.mjs                                          # 58 checks: every fault of breaks.mjs still finds its place in the page, exactly once (needs nothing installed)
 node side-preview.test.mjs                                # 58 checks, offline (the left side and its folding lists, a file beside the conversation, the back button; same folder)
 node home.test.mjs                                        # 18 checks, offline (the bots on the sign-in page; same folder)

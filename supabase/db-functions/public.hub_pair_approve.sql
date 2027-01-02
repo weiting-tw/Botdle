@@ -59,7 +59,7 @@ begin
 
   -- Least privilege: the bot reaches only the channels picked here.
   foreach ch_id in array coalesce(p_channel_ids, '{}') loop
-    if not exists (select 1 from public.channels c where c.id = ch_id and c.workspace_id = p_workspace_id) then
+    if not exists (select 1 from public.channels c where c.id = ch_id and c.workspace_id = p_workspace_id and c.kind = 'channel') then
       raise exception 'channel not in workspace' using errcode = '22023';
     end if;
     insert into public.channel_members (workspace_id, channel_id, kind, agent_id, permission, added_by)
