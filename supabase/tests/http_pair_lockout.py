@@ -23,9 +23,9 @@ KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 API = BASE + "/functions/v1/api"
 # The code alphabet has no A, so this is never a real code.
 WRONG = "AAAA-AAAA"
-NOT_FOUND = {"error": "not_found", "message": "code not found or expired"}
-LOCKED = {"error": "rate_limited", "message": "too many wrong codes, wait a few minutes"}
-SPENT = {"error": "rate_limited", "message": "too many attempts on this code; start pairing again"}
+NOT_FOUND = {"error": "not_found", "message": "code not found or expired", "reason": "pair_gone"}
+LOCKED = {"error": "rate_limited", "message": "too many wrong codes, wait a few minutes", "reason": "pair_wait"}
+SPENT = {"error": "rate_limited", "message": "too many attempts on this code; start pairing again", "reason": "pair_attempts"}
 results = []
 
 
