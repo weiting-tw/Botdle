@@ -136,6 +136,7 @@ import { attachmentLinks, BUCKET, jwtPayload, serviceKey, URL_TTL } from "../_sh
 import { move } from "../_shared/move.ts";
 import { BadIcon, ICON_MAX, readIcon } from "./icon.ts";
 import { makeKeys, owner as ownerPush, PushError, sendDue } from "./push.ts";
+import { reasonOf } from "./reasons.ts";
 import { isLang, NoSummary, PERSON_LIMIT, settings, summarize, WORKSPACE_LIMIT } from "./summary.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -185,6 +186,9 @@ class HttpError extends Error {
     super(message);
   }
 }
+
+// What a refusal says: in words, and the code for them if they have one (reasons.ts).
+const why = (message: string) => ({ message, reason: reasonOf(message) });
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -1070,10 +1074,10 @@ Deno.serve(async (req) => {
   try {
     return await route(req);
   } catch (e) {
-    if (e instanceof HttpError) return json({ ...e.more, error: e.code, message: e.message }, e.status);
-    if (e instanceof PushError) return json({ error: e.code, message: e.message }, e.status);
+    if (e instanceof HttpError) return json({ ...e.more, error: e.code, ...why(e.message) }, e.status);
+    if (e instanceof PushError) return json({ error: e.code, ...why(e.message) }, e.status);
     console.error(e);
-    if (e instanceof NoFiles) return json({ error: "files_off", message: e.message }, 503);
-    return json({ error: "internal_error", message: "internal error" }, 500);
+    if (e instanceof NoFiles) return json({ error: "files_off", ...why(e.message) }, 503);
+    return json({ error: "internal_error", ...why("internal error") }, 500);
   }
 });
