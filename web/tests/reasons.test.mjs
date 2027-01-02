@@ -48,8 +48,28 @@ same("what somebody wrote into a field does not choose the code", ["unknown fiel
   ["bad_value", "file_upload", "bad_value", "bad_value"]);
 // So that a rule that is lost shows here: otherwise such a sentence ends up as a bad_value.
 same("who has to sign in", ["user required", "missing bearer token", "sign in again", "workspace owner required", "workspace owner or admin required"].map(reasonOf), ["sign_in", "sign_in", "sign_in", "owner_only", "admin_only"]);
+same("each kind of plan_limit has its own, so that a page can say what helps", ["the Free plan has 2 connection units and 2 are in use; this bot needs 1. Stop another bot, or change the plan",
+  "the bot messages of its owner's plan are used up for this month", "this bot is paused, it sent more than 60 messages in an hour; its owner can resume it", "this bot is paused, its owner's plan has no room for it and other bots are kept",
+  "this bot is paused by its owner's plan", "this bot comes back by itself when its plan has room again", "the limits are off, every bot goes on", "the limits are off, there is no plan to leave", "there is nothing to change about this plan", "something new"].map((x) => reasonOf(`plan_limit: ${x}`)),
+["plan_units", "plan_messages", "plan_hourly", "plan_left_out", "plan_paused", "plan_no_resume", "plan_limits_off", "plan_limits_off", "plan_no_change", undefined]);
+same("and why a plan pauses a bot", ["connections", "quota", "rate", "choice", "something new"].map((x) => reasonOf(`plan_paused: the bot is paused by its plan (${x})`)), ["plan_units", "plan_messages", "plan_hourly", "plan_left_out", "plan_paused"]);
+same("a path with other words, or with a line break, does not change the code", ["a is 9 bytes, over the x", 'a has type "b", which is not allowed', "a\nb", "\n"].flatMap((p) =>
+  [`attachment ${p} is not from this workspace`, `attachment ${p} was uploaded for another channel`, `attachment path ${p} was not made by the upload slot`]).filter((x) => reasonOf(x) !== "file_upload"), []);
 same("files", ["file is 30000000 bytes, over the 25 MB limit for text/plain", 'attachment a/b.x has type "x/y", which is not allowed', "attachment a/b.x was not uploaded (or the upload did not finish)", "attachment a/b.x is 5 bytes, over the 25 MB limit for x/y", "attachment a/b.x is 5 bytes, not 6"].map(reasonOf),
   ["file_too_big", "file_type", "file_upload", "file_too_big", "file_upload"]);
+
+// --- long texts. The time is for a slow machine: it takes a few milliseconds, and seconds where a rule goes back over the text again and again.
+const starts = ["", "attachment ", "attachment path ", "the handle \"", "bot @", "plan_limit: the ", "plan_paused: ", "approver ", "message key ", "file is "];
+const bits = [' has type "', " is 9 bytes, over the ", " is 9 bytes, not ", " was uploaded as ", " is not from this workspace", '" is reserved: ', " is still connected; ", " plan has ", " connection units ", " (rate)",
+  " out of range for type ", " must be", " is over the 9 character limit", " required", "9", "a", " ", "\n", '"'];
+const slow = [];
+for (const start of starts) for (const bit of bits) {
+  const text = start + bit.repeat(Math.ceil(400000 / bit.length)) + "!", from = performance.now();
+  reasonOf(text);
+  const ms = performance.now() - from;
+  if (ms > 1000) slow.push([start, bit, Math.round(ms)]);
+}
+same("a long text is done quickly, too", slow, []);
 
 // --- the answer: `error` and `message` as ever, and nothing about a reason where there is none
 const handler = index.slice(index.indexOf("Deno.serve("));

@@ -27,6 +27,10 @@ FUNCTIONS = ROOT / "supabase" / "functions"
 PSQL = shlex.split(os.environ.get("PSQL", "docker exec -i supabase_db_botdle psql -U postgres -d postgres"))
 # What sqlError() in api/index.ts hands on; any other error is "internal error".
 HANDED_ON = {"28000", "42501", "P0002", "22023", "23514", "22003", "55000", "54000"}
+# An errcode can be written by its name, too. One that is not here fails the test: add it, with its SQLSTATE.
+NAMES = {"invalid_authorization_specification": "28000", "insufficient_privilege": "42501", "no_data_found": "P0002", "invalid_parameter_value": "22023",
+         "check_violation": "23514", "numeric_value_out_of_range": "22003", "object_not_in_prerequisite_state": "55000", "program_limit_exceeded": "54000",
+         "unique_violation": "23505"}
 # Not through the api: connectors ask it themselves, and the other is for whoever runs the hub, by hand.
 NOT_BY_API = {"connector_sync", "files_move_check"}
 LITERAL = r"'((?:[^']|'')*)'"
@@ -50,6 +54,8 @@ def sentences():
     words = {w for s in sources for w in re.findall(r"\b[a-z0-9]+_\w+\b", s)}
     todo = [n for n, fs in bodies.items() if n in words or any(t for _, t in fs)
             or any(n.startswith(w) for w in words if w.endswith("_") and w.startswith("hub_"))]
+    plan_blocks = re.findall(r"(?:then|else) '(\w+)'", bodies["plan_blocks"][0][0])  # why a plan pauses a bot
+    check("the reasons of a plan are found", len(plan_blocks) >= 4, plan_blocks)
     seen = set(NOT_BY_API)
     out = set()
     while todo:
@@ -65,12 +71,16 @@ def sentences():
                 state, args = state[1] if state else "P0001", re.split(r"\susing\s+errcode", args, flags=re.I)[0]
                 if state == "p_errcode":  # channel_not_archived(): whoever calls it says which
                     state = "55000"
+                if not re.fullmatch(r"[0-9A-Z]{5}", state):
+                    check(f"the errcode {state} of {name} is known", state.lower() in NAMES)
+                    state = NAMES.get(state.lower())
                 if state not in HANDED_ON:
                     continue
                 form, rest = re.match(LITERAL, args)[1].replace("''", "'"), args[re.match(LITERAL, args).end():]
                 if form == "%":  # the sentence comes from elsewhere: words in the arguments, and in a function named there
                     called = re.findall(r"private\.(\w+)\(", rest) + (["connector_too_old"] if rest.strip(" ,\n") == "old" else [])
                     told = [x for x in literals(rest) if " " in x]
+                    told = [x.replace("%s", why) for x in told for why in (plan_blocks if "(%s)" in x else [""])]
                     told += [x for f in called for b, _ in bodies[f] for x in literals(b) if re.match(r"\w+: ", x)]
                     check(f"the sentences of {name} are found", told, args)
                     out |= {(state, x) for x in told}
@@ -110,7 +120,7 @@ def main():
     texts = sorted({text for _, text in sentences()})
     got = dict(zip(texts, reasons(texts)))
     check("the sentences were found, those of other functions and the two forms with a code in front as well", len(texts) > 240 and all(any(t.startswith(x) for t in texts) for x in (
-        "budget_exceeded: ", "connector_too_old: ", "task_deleted: ", "own_task: ", "code not found", "plan_paused: this bot can't be given", "channel_archived: ")), len(texts))
+        "budget_exceeded: ", "connector_too_old: ", "task_deleted: ", "own_task: ", "code not found", "plan_paused: this bot can't be given", "plan_paused: the bot is paused by its plan (rate)", "channel_archived: ", "7 is append-only")), len(texts))
     check("everything SQL can answer has a code", all(got.values()), [t for t, r in got.items() if not r])
     # Otherwise the code has less to say than the words.
     other = [(t, r) for t, r in got.items() for own in [re.match(r"([a-z][a-z0-9_]*): ", t)] if own and r == "bad_value"]
@@ -122,8 +132,6 @@ def main():
     st, channels = call("GET", f"{BASE}/rest/v1/channels?workspace_id=eq.{ws}&select=id", None, owner, headers={"apikey": KEY})
     ch, nobody = channels[0]["id"], "00000000-0000-4000-8000-000000000000"
     post = lambda path, body=None, token=owner: call("POST", API + path, {} if body is None else body, token)
-    st, task = post("/owner/tasks/add", {"channel_id": ch, "title": "water the plants"})
-    task_id = task.get("task_id") or task.get("id") if st == 200 else None
     # Status, `error` and `message` as they were before there was a `reason`.
     for name, (status, answer), want, fields in [
         ("nobody is signed in", post("/owner/bootstrap", token=None), (401, "unauthorized", "missing bearer token"), {"reason": "sign_in"}),
@@ -147,7 +155,8 @@ def main():
         ok = status == status_ and answer["error"] == error and (message is None or answer["message"] == message)
         check(f"{name}: {status_} {error}, and what it says, as ever", ok, (status, answer))
         check(f"{name}: with the reason, and nothing else", {k: v for k, v in answer.items() if k not in ("error", "message")} == fields, answer)
-    check("an answer that is no refusal has no reason", task_id is None or "reason" not in task, task)
+    st, done = post("/owner/workspaces/rename", {"workspace_id": ws, "name": "Garden"})
+    check("an answer that is no refusal has no reason", st == 200 and "reason" not in done, (st, done))
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

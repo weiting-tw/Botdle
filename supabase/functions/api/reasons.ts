@@ -16,7 +16,7 @@ const NAMED = [
   "invite_no_email", "invite_none_left", "invite_not_ready", "invite_off", "invite_rate_limited", "invite_required", "invite_revoked",
   "invite_trial_used", "invite_used_up",
   "join_expired", "join_invalid", "join_left", "join_rate_limited", "join_revoked", "join_used_up",
-  "last_channel", "name_mismatch", "not_in_channel", "own_task", "plan_choice", "plan_icon", "plan_limit", "plan_paused", "plan_trial",
+  "last_channel", "name_mismatch", "not_in_channel", "own_task", "plan_choice", "plan_icon", "plan_trial",
   "push_channel", "push_gone", "push_host", "push_key", "push_keys", "push_malformed", "push_off", "push_rate", "push_refused",
   "push_session", "push_site", "push_unauthorized", "rate_limited",
   "summary_changed", "summary_e2e", "summary_gone", "summary_off", "summary_person_limit", "summary_refused", "summary_short",
@@ -47,6 +47,15 @@ const WORDS: [RegExp, string][] = [
   [/^task_state: this bot has /, "task_same_bot"],
   [/^task_state: only /, "task_not_returnable"],
   [/^task_state: this task is /, "task_closed"],
+  // "plan_limit" has no code of its own: what helps is another thing each time. The word in brackets is from private.plan_blocks().
+  [/^plan_limit: the .* plan has [\d.]+ connection units |^plan_paused: .* \(connections\)$/, "plan_units"],
+  [/^plan_limit: the bot messages of its owner's plan are used up |^plan_paused: .* \(quota\)$/, "plan_messages"],
+  [/^plan_limit: this bot is paused, it sent more than |^plan_paused: .* \(rate\)$/, "plan_hourly"],
+  [/^plan_limit: this bot is paused, its owner's plan has no room for it |^plan_paused: .* \(choice\)$/, "plan_left_out"],
+  [/^plan_limit: this bot is paused by its owner's plan$|^plan_paused: /, "plan_paused"],
+  [/^plan_limit: this bot comes back by itself /, "plan_no_resume"],
+  [/^plan_limit: the limits are off, /, "plan_limits_off"],
+  [/^plan_limit: there is nothing to change /, "plan_no_change"],
   [/^permission_denied: you may not post |^(you|agent) (cannot|is not allowed to) post in this channel$/, "cannot_post"],
   // what somebody may not do
   [/^only a workspace owner or admin, or an admin of the channel, /, "channel_admin_only"],
@@ -59,7 +68,7 @@ const WORDS: [RegExp, string][] = [
   [/^only the sender of the task /, "task_sender_only"],
   [/^you have no invite codes to give away$/, "invite_not_given"],
   [/^you are not in this workspace$/, "not_a_member"],
-  [/^new row violates row-level security |^permission denied for /, "not_allowed"],
+  [/^new row violates row-level security |^permission denied for |^\S+ is append-only /, "not_allowed"],
   // what is not there (any more)
   [/^channel not (found|in workspace)$/, "channel_gone"],
   [/^(bot|connector) not found$/, "bot_gone"],
@@ -86,12 +95,14 @@ const WORDS: [RegExp, string][] = [
   [/^a name takes /, "name_length"],
   [/^the name must have 1 to /, "goal_name"],
   [/^the title must have 1 to /, "task_title"],
-  // files
-  [/^file is \d+ bytes, over the |^attachment \S* is \d+ bytes, over the /, "file_too_big"],
-  [/^attachment .* has type ".*", which is not allowed$/, "file_type"],
+  // files. The path in a sentence can be anything until it is known to be one of an upload slot (private.attachments_check()),
+  // so the sentences that come before that go by how they end. In the others it has no spaces.
+  [/^attachment [^]* (is not from this workspace|was uploaded for another channel|was not made by the upload slot)$/, "file_upload"],
+  [/^file is \d+ bytes, over the |^attachment \S+ is \d+ bytes, over the /, "file_too_big"],
+  [/^attachment \S+ has type "[^"]*", which is not allowed$/, "file_type"],
   [/^size \(in bytes\) is required$/, "file_empty"],
   [/^at most 10 attachments /, "files_too_many"],
-  [/^attachment .* (was not uploaded|was uploaded (as|for) |is \d+ bytes, not |is not from |was not made by )/, "file_upload"],
+  [/^attachment \S+ (was not uploaded |was uploaded as |is \d+ bytes, not )/, "file_upload"],
   [/^the picture was not uploaded$/, "icon_upload"],
   // as things stand now
   [/^a workspace must keep at least one owner$/, "last_owner"],

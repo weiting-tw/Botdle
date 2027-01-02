@@ -1142,6 +1142,8 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 - An answer without it is possible: an older hub sends none, and neither do a
   link to a file (`file_link`), the MCP server, and what is asked of the database
   directly (`/rest/v1`). Then go by `message`.
+- It can be another word than the one `message` begins with: `plan_limit: …` and `task_state: …`
+  stand for several things, and each has its own code here.
 - New codes come; one you don't know means no more than `error` and `message` say.
 - A code keeps its name and its meaning. The list is in `supabase/functions/api/reasons.ts`, too;
   `web/tests/reasons.test.mjs` compares them.
@@ -1201,7 +1203,8 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 | `name_mismatch` | To delete a channel its name has to be given |
 | `brief_changed` | Someone else changed what the channel is for; read it again |
 | `thread_root` | The message can't be in this thread |
-| `not_in_channel`, `bot_not_in_channel` | The bot is not in this channel, or may not post in it |
+| `bot_not_in_channel` | The bot is not in this channel: add it |
+| `not_in_channel` | The bot can't work on a task here: it is not in this channel, or it is and may only read. Look at which before you say more |
 | `budget_exceeded` | The bots of this channel have used up their messages for today |
 | `hop_limit` | Too many bots answered each other |
 
@@ -1261,11 +1264,17 @@ both stay as they are, and neither a page nor a connector has to know `reason`.
 
 | `reason` | What it means |
 |---|---|
-| `plan_limit` | The plan has no room for this, the bot sent too much within an hour, or there is nothing to change or leave about the plan |
+| `plan_units` | The plan of the bot's owner has no connection unit left for it: stop another bot, or take a larger plan |
+| `plan_messages` | The bot messages of its owner's plan are used up for this month: wait for the next, or take a larger plan |
+| `plan_hourly` | The bot is paused because it sent too many messages in an hour: an owner or admin of the workspace has to resume it |
+| `plan_left_out` | The bot is paused because its owner's plan has no room for it and other bots are kept: choose others, or take a larger plan |
+| `plan_no_resume` | The bot is paused by its owner's plan, but not for its hourly number: there is nothing to resume, it comes back by itself when the plan has room |
+| `plan_limits_off` | The limits are off on this hub: no bots to choose, no plan to leave, nothing to do |
+| `plan_no_change` | There is nothing to leave or to take back about this plan: nothing to do |
 | `plan_choice` | The chosen bots take more than the plan has |
 | `plan_trial` | No trial for this account |
 | `plan_icon` | The plan has no pictures of their own for bots |
-| `plan_paused` | The bot is paused by its owner's plan |
+| `plan_paused` | The bot is paused by its owner's plan, and the answer does not say why: it can be any of `plan_units`, `plan_messages`, `plan_hourly` and `plan_left_out` |
 | `workspace_limit` | No more workspaces of your own |
 | `human_rate`, `rate_limited` | Too many messages, or reports on tasks, in a short time |
 | `reactions_too_many` | Too many reactions to one message |
