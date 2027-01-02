@@ -204,6 +204,18 @@ for (const [reason, says, message] of [["join_invalid", /not found/], ["join_rev
   check("only the code says that it was too many tries: it can be tried again, the link stays", retry && kept && /10 minutes/.test(said) && await until(() => T.$("join")?.querySelector("form")), said);
 }
 {
+  const T = tab(world(), { hash: "#invite=tok-5", session: BEN }); T.hub[LOOK] = () => because("join_rate_limited", "join_expired: refused");
+  await until(() => T.$("join"));
+  const said = T.$("join")?.textContent ?? "";
+  check("the code says too many tries, the sentence that the link is over: the code counts, and the link stays", /Try again/.test(said) && /10 minutes/.test(said) && !!T.w.localStorage.getItem("botdle.invite"), said);
+}
+for (const reason of [["bot_gone"], { toString: "bot_gone" }, 7, null, true]) {
+  const T = tab(world(), { hash: "#invite=tok-4", session: BEN }); T.hub[LOOK] = () => because(reason, "join_expired: refused");
+  await until(() => T.$("join"));
+  const said = T.$("join")?.textContent ?? "";
+  check(`a code that is no text, ${JSON.stringify(reason)}: the sentence decides that the link is over`, /has expired/.test(said) && !/Try again/.test(said) && !T.w.localStorage.getItem("botdle.invite"), said);
+}
+{
   const T = tab(world({ benIn: {} }), { hash: "#invite=tok-6", session: BEN }); T.hub[LOOK] = () => ({ status: "already_member", workspace_id: "wa" });
   check("already a member: that workspace opens and it says so", await T.at("from the lab") && /already in/.test(T.$("toast").textContent) && !T.did(ACCEPT).length, T.$("toast").textContent);
 }
@@ -605,6 +617,12 @@ for (const [reason, message, max, says] of [["workspace_limit", "boom", 4, /at m
   T.hub[CREATE] = () => because(reason, message); M.open(); M.row("add").click(); T.type(T.$("ws-new-name"), "One more"); T.submit(T.$("ws-new"));
   await until(() => T.$("ws-new-msg").textContent);
   check(`refused, the code is ${reason}, the sentence “${message}”: the number of the ${/\d/.test(message) ? "sentence" : "menu"}`, says.test(T.$("ws-new-msg").textContent) && !/Not created/.test(T.$("ws-new-msg").textContent) && T.pages === 1, T.$("ws-new-msg").textContent);
+}
+for (const message of ["workspace_limit: at most 7 workspaces of your own", "invite_required: enter an invite code"]) {
+  const T = tab(world(), { session: BEN }), M = menu(T); await T.at("from my place"); await until(() => reads(T)); await wait();
+  T.hub[CREATE] = () => because("name_length", message); M.open(); M.row("add").click(); T.type(T.$("ws-new-name"), "One more"); T.submit(T.$("ws-new"));
+  await until(() => T.$("ws-new-msg").textContent || T.$("invite-form"));
+  check(`refused, the code is name_length, the sentence “${message}”: the code counts`, /^Not created/.test(T.$("ws-new-msg").textContent) && !/at most 7/.test(T.$("ws-new-msg").textContent) && !T.$("invite-form") && T.$("ws-new-sheet").open, T.$("ws-new-msg").textContent);
 }
 { // how many depends on the plan, while limits are on
   const plans = (own, free, pro) => ({ enforced: true, plan: own, source: "default", expires_at: null, choice: { plan: own, units: 3, bots: [] }, bot_messages: { used: 0 }, light_per_bot: 4,

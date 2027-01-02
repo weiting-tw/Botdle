@@ -126,8 +126,8 @@ const SENTENCES = [
   ["sign_in", "sign in again", "err.session"],
   ["not_allowed", ROW("messages"), "err.nopost"], ["not_allowed", ROW("channels"), "err.denied"],
 ];
-// No code, or none that the page knows. The names are those of things every object has.
-const NO_CODE = [{}, ...["nobody_knows", "constructor", "toString", "__proto__", "", null, 7].map((reason) => ({ reason }))];
+// No code, or none that the page knows. The names are those of things every object has. What is no text is none.
+const NO_CODE = [{}, ...["nobody_knows", "constructor", "toString", "__proto__", "", null, 7, true, ["bot_gone"], { toString: "bot_gone" }].map((reason) => ({ reason }))];
 const KNOWN = [["bot not found", "err.botgone"], ["workspace owner or admin required", "err.admin"], [UNITS, "err.plan"], ["file is 30000000 bytes, over the 25 MB limit for text/plain", "err.toobig", { n: 25 }],
   ["task_taken: @orca has this task already", "err.task.taken", { who: "@orca" }], ["task_limit: at most 5 unfinished tasks at a time, on the plan Small team", "err.task.limit", { n: 5, plan: "Small team" }],
   ["channel_paused: the channel is paused", "err.channel.paused"], ["channel_paused: this bot can't be given the task now", "why.channel_paused"]];
