@@ -211,7 +211,11 @@ def main():
     refused("an id that is none", "x", {"text": "x", "version": 2}, 400, "bad_request", "bad_value", "message id must be an id")
     check("a body that is no object: 400", change(m, ["x"])[0] == 400)
     check("looking at the address changes nothing: 404", call("GET", f"{API}/owner/messages/{m}/edit", None, owner)[0] == 404)
-    refused("a version that no message can have", m, {"text": f"x {MARK}", "version": 3000000000}, 400, "bad_request", "bad_value", "")
+    for name, version in (("a version that no message can have", 32768), ("a version larger than any number of Postgres", 1e30), ("version 0", 0)):
+        refused(name, m, {"text": f"x {MARK}", "version": version}, 400, "bad_request", "bad_value", "version must be a whole number from 1")
+    # Postgres would say no as well, with the text in its log.
+    for name, broken in (("a zero character", "\0"), ("half of a pair", "\ud800")):
+        refused(f"a text with {name}", m, {"text": f"x {MARK} {broken}", "version": 2}, 400, "bad_request", "bad_value", "text must be text")
     refused("nothing but spaces", m, {"text": " \n\t", "version": 2}, 400, "bad_request", "edit_empty", "edit_empty: ")
     refused("32,001 characters", m, {"text": MARK + "字" * (32001 - len(MARK)), "version": 2}, 400, "bad_request", "edit_long", "edit_long: ")
 
