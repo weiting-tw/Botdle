@@ -31,7 +31,7 @@ export const BREAKS = {
   "turn-slow": ["switch", "app.js", "const TURN = 200;", "const TURN = 600;"],
   "turn-gone": ["switch", "app.js", "comeIn.now = calm() ? null :", "comeIn.now = true ? null :"],
   "motion-not-reduced": ["switch", "app.js", "comeIn.now = calm() ? null :", "comeIn.now = false ? null :"],
-  "older-read-wins": ["switch", "app.js", "const gone = () => S.channelId !== ch || S.at !== wanted || turn < (readChannel.done ?? 0);", "const gone = () => false;"],
+  "older-read-wins": ["switch", "app.js", "read.gone = () => pane.channelId !== ch || pane.at !== read.at || turn < pane.done;", "read.gone = () => false;"],
   "nothing-folds": ["bots", "app.js", "? folded(said) : null", "? null : null"],
   "person-folded": ["bots", "app.js", 'm.sender_kind === "agent" && m.type === "text" ? folded(said)', 'm.type === "text" ? folded(said)'],
   "last-paragraph-folded": ["bots", "message-text.js", "last = all.findLastIndex((p) => !p.whole)", "last = -1"],
