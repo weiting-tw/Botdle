@@ -921,7 +921,7 @@ created_at, state_at, also}`.
 (`processing_timeout`); else null. 409 `task_state: …` when the task's state doesn't allow it. The web page reads the list with
 `rpc/task_list`, and with `rpc/waiting_on_me {p_workspace_id}` what else waits for the
 person: approvals they may decide, and messages in which they asked a bot that failed or
-timed out in the last 2 days (the last column of its rows, and of
+timed out in the last 2 days (the web page lists only the approvals; the last column of its rows, and of
 `rpc/search_messages`, is `thread_root_id`: null for a message in the channel),
 `/owner/approvals {channel_id, text, approver_ids?, expires_at?, idempotency_key?}`
 (a person asks; who may write in the channel), `/owner/approvals/{id}` (how it
