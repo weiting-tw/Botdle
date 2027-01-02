@@ -82,7 +82,7 @@ export function pushUrl(raw: unknown): URL | null {
 // What it says
 // ---------------------------------------------------------------------------
 export type Item = {
-  kind: "reply" | "mention" | "mixed" | "approval" | "test"; // mixed: replies and mentions of one sender, together
+  kind: "reply" | "mention" | "mixed" | "approval" | "dm" | "test"; // mixed: replies and mentions of one sender, together; dm: a direct message between people
   site: string;
   lang: Lang;
   plain?: boolean; // the person wants no names in it
@@ -90,14 +90,27 @@ export type Item = {
   who?: string | null; // "@handle", or a person's name
   channel?: string | null;
   channel_id?: string | null;
+  group?: boolean; // dm: in a small group, not between two people
   count?: number;
 };
 
 const NEW = { "zh-Hant": "有新訊息", en: "You have a new message" };
 const WORKS = { "zh-Hant": "通知可以用了。", en: "Notifications work." };
 
-function words({ kind, lang, plain, who, channel, count = 1 }: Item): string {
+function words({ kind, lang, plain, who, channel, group, count = 1 }: Item): string {
   if (kind === "test") return WORKS[lang];
+  // Before the check for a channel's name: a dm has none to show, and one sent by mistake is technical, so it is never read.
+  if (kind === "dm") {
+    if (plain || !who) return NEW[lang];
+    if (group) {
+      return lang === "en"
+        ? `${who} wrote ${count > 1 ? `${count} messages ` : ""}in your group`
+        : `${who} 在小群組傳了${count > 1 ? ` ${count} 則` : ""}訊息`;
+    }
+    return lang === "en"
+      ? `${who} sent you ${count > 1 ? `${count} messages` : "a message"}`
+      : `${who} 傳了${count > 1 ? ` ${count} 則` : ""}私訊給你`;
+  }
   if (plain || !channel || (kind !== "approval" && !who)) return NEW[lang];
   if (kind === "approval") {
     return lang === "en" ? `An approval request in #${channel} is waiting for you` : `#${channel} 有一則核准請求等你決定`;

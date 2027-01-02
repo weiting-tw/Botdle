@@ -19,7 +19,7 @@ const T = {
     { id: "ap2", workspace_id: WS, channel_id: "ch1", request_message_id: "same", action_summary: LONG, payload: {}, status: "pending", created_at: iso(10) }, // the same words, shown once
     { id: "ap3", workspace_id: WS, channel_id: "ch1", request_message_id: "asks", action: "create_channel", action_args: { name: "trip", agent_ids: ["a1"] }, action_summary: null, payload: {}, status: "pending", created_at: iso(10) }],
   messages: [
-    ...["long", "fails", "person", "workspace", "all", "edited", "late", "double"].map((id) => bot(id, LONG)),
+    ...["long", "fails", "person", "workspace", "all", "edited", "late", "double", "code1", "code2", "code3", "unknown"].map((id) => bot(id, LONG)),
     human("mine", LONG), human("theirs", LONG, { sender_user_id: "u2" }),
     bot("card", LONG, { type: "task_result", meta: { status: "ok" } }), bot("ap", LONG, { type: "approval_request" }), bot("same", LONG, { type: "approval_request" }), bot("asks", LONG, { type: "approval_request" }),
     bot("full", LONG, { attachments: [{ path: "ws1/c/a.pdf", name: "a.pdf", mime: "application/pdf", size: 99 }] }), human("quoting", LONG, { reply_to_id: "zh299" }),
@@ -147,6 +147,12 @@ for (const [id, message] of [["person", "summary_person_limit: 20 a day"], ["wor
   await press(id);
   const says = point(id).textContent;
   check(`${message.split(":")[0]}: used up, and from when it works again`, says.startsWith("今天的次數用完了，") && says.includes(`${time(next)} 起可以再用`) && !btn(id) && original(id) === text, says);
+}
+for (const [id, reason, message] of [["code1", "summary_person_limit", "boom"], ["code2", "summary_workspace_limit", "boom"], ["code3", "summary_used_up", "boom"], ["unknown", "nobody_knows", "summary_person_limit: 20 a day"]]) {
+  reply[id] = async () => [429, { error: "rate_limited", reason, message }];
+  await press(id);
+  const says = point(id).textContent;
+  check(`the code is ${reason}, the sentence “${message}”: used up, and no button to try again`, says.startsWith("今天的次數用完了，") && says.includes(`${time(next)} 起可以再用`) && !btn(id), says);
 }
 Date.now = () => next + 1000;
 speak("en"); speak("zh-Hant");
