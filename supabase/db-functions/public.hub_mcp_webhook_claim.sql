@@ -34,7 +34,13 @@ begin
        set state = case when al.id is null then 'abandoned' else 'pending' end,
            last_error = case when al.id is null and d.attempt < 5 then 'not_allowed' else d.last_error end,
            attempt = d.attempt + case when al.id is null then 0 else 1 end,
-           next_attempt_at = now() + make_interval(mins => least(d.attempt + 1, 4))
+           next_attempt_at = now() + make_interval(mins => least(d.attempt + 1, 4)),
+           -- Which text it is, for good: tried again it is the same one, and the bot then gets the whole of that (hub_poll).
+           -- Kept here: a lock on the delivery would make hub_poll pass over it, and its cursor move on.
+           version = case when al.id is null then d.version else coalesce(d.version,
+             (select min(o.version) from private.mcp_webhook_deliveries o where o.event_id = d.event_id),
+             (select e.handed_version from public.delivery_events e where e.id = d.event_id),
+             (select m.version from public.delivery_events e join public.messages m on m.id = e.message_id where e.id = d.event_id)) end
       from due left join allowed al on al.id = due.id
      where d.id = due.id
     returning d.*
@@ -49,13 +55,14 @@ begin
              'event_id', e.id, 'message_id', m.id, 'channel', ch.name, 'approval', private.approval_result(m.id) - 'text' - 'create_channel',
              'from', case when m.sender_kind = 'agent' then '@' || sa.handle
                           else private.hub_sender(m.workspace_id, m.sender_kind, m.sender_user_id, null, null)->>'display_name' end,
-             'text', left(private.message_text(m), 280), 'truncated', char_length(private.message_text(m)) > 280, 'hop', m.hop, 'channel_context', private.channel_context(ch.id)))), '[]'::jsonb)
+             'text', left(said.body, 280), 'truncated', char_length(said.body) > 280, 'hop', m.hop, 'channel_context', private.channel_context(ch.id)))), '[]'::jsonb)
     into items
   from taken t
   join private.mcp_subscriptions s on s.id = t.subscription_id
   join vault.decrypted_secrets v on v.id = s.secret_id
   join public.delivery_events e on e.id = t.event_id
   join public.messages m on m.id = e.message_id
+  cross join lateral (select private.message_text(private.message_at(m, t.version)) as body offset 0) said
   join public.channels ch on ch.id = e.channel_id
   left join public.agents sa on sa.id = m.sender_agent_id
   where t.state = 'pending';

@@ -49,6 +49,10 @@ begin
            handed_at = now(), handed_cursor = cur, handed_session = ses,
            handed_twice = d.handed_twice or d.attempt > 0 and not picked.unreceived,
            leased_until = now() + make_interval(secs => c.lease_seconds),
+           -- Which text it is, for good: handed out again it is the same one (private.message_at).
+           handed_version = coalesce(d.handed_version,
+             (select min(w.version) from private.mcp_webhook_deliveries w where w.event_id = d.id),
+             (select v.version from public.messages v where v.id = d.message_id)),
            next_attempt_at = now() + make_interval(secs => c.lease_seconds)
              + (array[interval '1 second', interval '5 seconds', interval '30 seconds',
                       interval '2 minutes', interval '10 minutes', interval '10 minutes'])[least(d.attempt + 1, 6)]
@@ -110,7 +114,7 @@ begin
            -- Set by the hub: who started the chain of wakes that led here.
            'origin', private.hub_origin(m.id),
            'message', jsonb_build_object(
-             'id', m.id, 'type', m.type, 'body', private.task_event_body(m, l.agent_id), 'hop', m.hop,
+             'id', m.id, 'type', m.type, 'body', private.task_event_body(private.message_at(m, l.handed_version), l.agent_id), 'hop', m.hop,
              'thread_root_id', m.thread_root_id, 'reply_to_id', m.reply_to_id,
              'reply_to', private.replied_to(m),
              'task', private.task_spec(m),
