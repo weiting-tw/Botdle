@@ -31,8 +31,9 @@ HANDED_ON = {"28000", "42501", "P0002", "22023", "23514", "22003", "55000", "540
 NAMES = {"invalid_authorization_specification": "28000", "insufficient_privilege": "42501", "no_data_found": "P0002", "invalid_parameter_value": "22023",
          "check_violation": "23514", "numeric_value_out_of_range": "22003", "object_not_in_prerequisite_state": "55000", "program_limit_exceeded": "54000",
          "unique_violation": "23505"}
-# Not through the api: connectors ask it themselves, and the other is for whoever runs the hub, by hand.
-NOT_BY_API = {"connector_sync", "files_move_check"}
+# Not through the api: connectors ask it themselves, the second is for whoever runs the hub, by hand, and the third is the
+# page's own. hub_edit_message only writes to the table of that name.
+NOT_BY_API = {"connector_sync", "files_move_check", "message_versions"}
 LITERAL = r"'((?:[^']|'')*)'"
 
 

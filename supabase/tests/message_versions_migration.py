@@ -10,6 +10,9 @@
      gives up
   6. how long the locks are held (printed, not judged)
 
+20270102130000_edit_message, which came after it, is gone back from first, and is not what is looked at here: see
+edit_message_migration.py.
+
 Everything happens in transactions that are rolled back. They lock public.messages and public.delivery_events for as
 long as they run. Standard library only.
 
@@ -33,6 +36,8 @@ SUPABASE = Path(__file__).resolve().parents[1]
 NAME = "20270102090000_message_versions"
 migration = (SUPABASE / "migrations" / f"{NAME}.sql").read_text()
 rollback = (SUPABASE / "rollbacks" / f"{NAME}.sql").read_text()
+# The later one that replaced private.message_at: gone back from first.
+later = (SUPABASE / "rollbacks" / "20270102130000_edit_message.sql").read_text()
 
 
 def one(pattern, text, what):
@@ -49,7 +54,7 @@ if len(was) != 7 or list(was) != list(now):
 for text in (migration, rollback):
     if sorted(re.findall(r"(?m)^CREATE OR REPLACE FUNCTION ([\w.]+)\(", text)) != sorted(f.split("(")[0] for f in was):
         sys.exit("one of the files replaces other functions than its guard names")
-LOCKS = r"(?ms)^do \$\$\nbegin\n  for try in .*?^\$\$;\n"
+LOCKS = r"(?ms)^do \$\$\nbegin\n(?:  if to_regprocedure.*?\n  end if;\n)?  for try in .*?^\$\$;\n"  # the rollback first looks for the later one
 locking, back_locking = one(LOCKS, migration, "the locks of the migration"), one(LOCKS, rollback, "the locks of the rollback")
 
 # What the file adds that was not there, in the words of pg_temp.things(). Of the new tables, whatever they have.
@@ -76,10 +81,10 @@ $$;
 """
 SETUP = rf"""
 {APPLY}
-create function pg_temp.stamps() returns text language sql as $$
-  select string_agg(coalesce((select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof))
-                                from pg_proc where oid = to_regprocedure(x.s)), 'missing'), ' ' order by x.n)
-    from unnest(array[{", ".join(f"'{s}'" for s in was)}]) with ordinality x(s, n);
+-- What the guards compare.
+create function pg_temp.stamp(p text) returns text language sql as $$
+  select coalesce((select md5(concat_ws('|', prosrc, prosecdef, provolatile, proisstrict, proconfig::text, proparallel, procost, prorows, proleakproof))
+                     from pg_proc where oid = to_regprocedure(p)), 'missing');
 $$;
 -- Everything in the two schemas that a migration can change, by name.
 create function pg_temp.things() returns table (name text, what text) language sql set search_path = '' as $$
@@ -104,7 +109,10 @@ create function pg_temp.things() returns table (name text, what text) language s
   select 'constraint ' || c.conname || ' on ' || c.conrelid::regclass, pg_catalog.pg_get_constraintdef(c.oid) || c.convalidated
     from pg_catalog.pg_constraint c join r on r.oid = c.conrelid
   union all
-  select 'relation ' || r.oid::regclass, concat_ws('|', r.relkind, r.relrowsecurity, r.relreplident, r.relacl, case when r.relkind = 'i' then pg_catalog.pg_get_indexdef(r.oid) end) from r;
+  select 'relation ' || r.oid::regclass, concat_ws('|', r.relkind, r.relrowsecurity, r.relreplident, r.relacl, case when r.relkind = 'i' then pg_catalog.pg_get_indexdef(r.oid) end) from r
+  union all
+  select 'comment on ' || pg_catalog.pg_describe_object(d.classoid, d.objoid, d.objsubid), d.description from pg_catalog.pg_description d
+   where d.classoid = 'pg_catalog.pg_proc'::regclass and d.objoid in (select oid from f) or d.classoid = 'pg_catalog.pg_class'::regclass and d.objoid in (select oid from r);
 $$;
 create temp table seen (state text, name text, what text);
 create function pg_temp.keep(p_state text) returns void language sql as $$
@@ -135,12 +143,18 @@ HELD = """select coalesce(string_agg(relname || ' ' || mode, ', ' order by relna
    where l.pid = {pid} and l.locktype = 'relation' and l.granted and c.relkind = 'r' and l.mode <> 'AccessShareLock'
      and c.relnamespace in ('public'::regnamespace, 'private'::regnamespace)
    order by c.relname, array_position(array['AccessExclusiveLock', 'ExclusiveLock', 'ShareRowExclusiveLock', 'ShareLock'], l.mode)) x"""
+# What going back from the later one has by then, for its comments: in nobody's way.
+OF_LATER = {f"{t} ShareUpdateExclusiveLock" for t in ("delivery_events", "mcp_webhook_deliveries")}
 
 
 def tampered(signature):
     """The same function with a comment in it."""
     return (f"do $t$ begin execute regexp_replace(pg_get_functiondef('{signature}'::regprocedure), "
             f"E'AS \\\\$function\\\\$', E'AS $function$ -- not as it was\\n'); end $t$;")
+
+
+def stamps_of(functions):
+    return f"""select string_agg(pg_temp.stamp(s), ' ' order by n) from unnest(array[{", ".join(f"'{f}'" for f in functions)}]) with ordinality x(s, n)"""
 
 
 def tell(key, sql):
@@ -160,6 +174,7 @@ def script():
         union all select concat(w.ctid, w.xmin, to_jsonb(w) - 'version') from private.mcp_webhook_deliveries w) y (x)"""
     files = "select concat_ws(' ', pg_relation_filenode('public.messages'), pg_relation_filenode('public.delivery_events'), pg_relation_filenode('private.mcp_webhook_deliveries'))"
     out = [f"""begin;
+{later}
 set local lock_timeout = '5s';
 {SETUP}
 insert into auth.users (id, email, aud, role) values ('{owner}', 'versions-back-{owner}@example.test', 'authenticated', 'authenticated');
@@ -179,11 +194,11 @@ select pg_temp.keep('first');""",
            tell("rows first", rows), tell("files first", files),
            tell("rights first", "select count(*) from seen where state = 'first' and name like 'rights of %'"),
            # 1.
-           tell("back", apply(rollback)), tell("back stamps", "select pg_temp.stamps()"), tell("back other", "select pg_temp.other('first')"),
+           tell("back", apply(rollback)), tell("back stamps", stamps_of(was)), tell("back other", "select pg_temp.other('first')"),
            tell("rows back", rows), tell("files back", files), "select pg_temp.keep('back');",
            tell("back twice", apply(rollback)), tell("back twice other", "select pg_temp.other('back')"), "savepoint reverted;",
            # 2.
-           tell("again", apply(migration)), tell("again stamps", "select pg_temp.stamps()"), tell("again other", "select pg_temp.other('first')"),
+           tell("again", apply(migration)), tell("again stamps", stamps_of(was)), tell("again other", "select pg_temp.other('first')"),
            "select pg_temp.keep('again');", tell("rows again", rows), tell("files again", files),
            tell("defaults", """select (select string_agg(distinct concat_ws(' ', to_jsonb(m) ->> 'version', to_jsonb(m) ->> 'edited_at'), ',') from public.messages m)
                                || ' ' || (select count(to_jsonb(d) ->> 'handed_version') from public.delivery_events d)
@@ -200,7 +215,7 @@ select pg_temp.keep('first');""",
     for state, text, point in (("new", rollback, "applied"), ("old", migration, "reverted")):
         out.append(f"rollback to {point};")
         for i, signature in enumerate(was):
-            out += [tampered(signature), tell(f"{state}{i} before", "select pg_temp.stamps()"), f"select pg_temp.keep('{state}');",
+            out += [tampered(signature), tell(f"{state}{i} before", stamps_of(was)), f"select pg_temp.keep('{state}');",
                     tell(f"{state}{i}", apply(text)), tell(f"{state}{i} other", f"select pg_temp.other('{state}')"), f"rollback to {point};"]
     # 6.
     at, back_at = migration.index(locking), rollback.index(back_locking)
@@ -259,14 +274,24 @@ def steps():
 def locks():
     writer, one_, looks = Session(), Session(), Session()
     one_.run(APPLY)
-    one_.run("set lock_timeout = '5s'")  # a lock that is waited for, and not tried, fails here
     looks.run("set lock_timeout = '2s'")
 
     # A lock is given back with the savepoint it was taken after: only what is in the file counts.
-    def held(text):
+    def begin():
         one_.run("begin")
+        said = one_.run(apply(later))
+        if said != "applied":
+            sys.exit(f"FAIL going back from the later one: {said}")
+        one_.run("set local lock_timeout = '5s'")  # a lock that is waited for, and not tried, fails here
+
+    def has(session):
+        got = session.run(HELD.format(pid=one_.pid))
+        return ", ".join(x for x in got.split(", ") if x not in OF_LATER)
+
+    def held(text):
+        begin()
         said = one_.run(apply(text))
-        got = one_.run(HELD.format(pid=one_.pid))
+        got = has(one_)
         one_.run("rollback")
         # Those it drops are not in the list any more in the end.
         return said, [x for x in got.split(", ") if f"private.{x.split(' ')[0]}" not in TABLES]
@@ -285,17 +310,17 @@ def locks():
         for table in ("messages", "approvals"):
             writer.run("begin")
             writer.run(f"lock table public.{table} in row exclusive mode")
-            one_.run("begin")
+            begin()
             one_.send(apply(text))
             time.sleep(0.5)
             free = looks.run("select (select count(*) from public.messages) + (select count(*) from public.delivery_events) >= 0")
             waits = looks.run(f"select state || ' ' || (select count(*) from pg_locks where pid = {one_.pid} and not granted) from pg_stat_activity where pid = {one_.pid}")
-            in_hand = [looks.run(HELD.format(pid=one_.pid)) for _ in range(20)]
+            in_hand = [has(looks) for _ in range(20)]
             check(f"{what}, while another session writes {table}: still tries, and is in nobody's way", waits == "active 0" and free == "t", (waits, free))
             check("... with no lock in hand between two tries", in_hand.count("") >= 15, in_hand)
             writer.run("rollback")
             said = one_.answer()
-            got = one_.run(HELD.format(pid=one_.pid))
+            got = has(one_)
             check("... and goes on when that one is done", said == "applied" and "messages AccessExclusiveLock" in got, (said, got))
             one_.run("rollback")
 
@@ -303,9 +328,9 @@ def locks():
         check(f"{what} tries 100 times, 0.1 s apart", tries.count("1..3") == tries.count("try = 3") == 1 and text.count("pg_sleep(0.1)") == 1)
         writer.run("begin")
         writer.run("lock table public.messages in row exclusive mode")
-        one_.run("begin")
+        begin()
         said = one_.run(apply(tries))
-        got = one_.run(HELD.format(pid=one_.pid))
+        got = has(one_)
         writer.run("rollback")
         one_.run("rollback")
         check("... then gives up, with no lock left", said.startswith("55P03 ") and got == "", (said, got))
@@ -313,7 +338,8 @@ def locks():
     check("nothing of this is left in the database", left == "0", left)
 
 
-steps()
-locks()
-print(f"\n{sum(results)}/{len(results)} passed")
-sys.exit(0 if all(results) else 1)
+if __name__ == "__main__":  # edit_message_migration.py uses what is above
+    steps()
+    locks()
+    print(f"\n{sum(results)}/{len(results)} passed")
+    sys.exit(0 if all(results) else 1)

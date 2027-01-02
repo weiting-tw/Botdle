@@ -254,7 +254,8 @@ begin
   delete from private.message_versions where message_id = m;
   perform pg_temp.lapse(m);
   select string_agg(e->'message'->>'body', ', ' order by (e->>'seq')::bigint) into got from jsonb_array_elements(pg_temp.events(t_one)) e;
-  perform pg_temp.want('a version that is gone does not hold up the other events', got, '@one @two third text, @one next');
+  perform pg_temp.want('a version that is gone does not hold up the other events, and no other text stands in for it', got,
+    '（這則訊息原本的內容找不到了，請到頻道看現在的內容。The text this was sent with is gone: read the channel for what it says now.）, @one next');
 
   m := pg_temp.say(gen, u, '@one typo');
   perform pg_temp.edit(m, '@one fixed');
