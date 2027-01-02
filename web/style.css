@@ -191,6 +191,7 @@ b, strong { font-weight: 650; }
 .i-archive { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 5h16v4H4zM5.500 9v10h13V9M10 13h4%22/%3E%3C/svg%3E"); }
 .i-look { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 3.5v17M12 8l6.500-2.500M12 12h8.500M12 16l6.500 2.500%22/%3E%3C/svg%3E"); }
 .i-bell { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M6 9.5a6 6 0 0 1 12 0c0 5.500 2 7 2 7H4s2-1.500 2-7M10 20a2.200 2.200 0 0 0 4 0%22/%3E%3C/svg%3E"); }
+.i-bell-off { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 4l16 16M6 9.5a6 6 0 0 1 12 0c0 5.500 2 7 2 7H4s2-1.500 2-7M10 20a2.200 2.200 0 0 0 4 0%22/%3E%3C/svg%3E"); }
 .i-sun { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400%22/%3E%3C/svg%3E"); }
 .i-moon { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z%22/%3E%3C/svg%3E"); }
 .i-device { --i: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 5h16v11H4zM9 20h6M12 16v4%22/%3E%3C/svg%3E"); }
@@ -391,13 +392,14 @@ html[lang="en"] .policies[lang="zh-Hant"], html[lang="zh-Hant"] .policies[lang="
 #sidebar #work-open[aria-current], #sidebar #work-open[aria-current]:hover { background: var(--sidebar-active); color: var(--on-sidebar-active); font-weight: 650; }
 #work-open[aria-current] .i { color: var(--accent-text); } #work-open[aria-current] #work-count { background: var(--on-sidebar-active); color: var(--sidebar-active); }
 #sidebar #work-open[aria-current]:focus-visible { outline-color: var(--on-sidebar-active); }
-/* Channels and bots scroll each on their own. The grid shares the height between the two: a short list takes only
-   its own, the other gets the rest. fitRows in app.js makes that whole rows, --grow higher than the least they are.
-   Both keep a row in sight (177px with their headings): on a screen too low for that the
+/* The channels, the direct messages where there are any, and the bots scroll each on their own. The grid shares the height
+   between them: a short list takes only its own, the others get the rest. fitRows in app.js makes that whole rows, --grow higher than the least they are.
+   Each keeps a row in sight (177px with two headings, 266px with three): on a screen too low for that the
    whole side bar scrolls, wherever the wheel or the finger is, and only the account stays at its foot. */
-#side-scroll { --grow: 0px; --channel-row: 44px; --bot-row: 44px; flex: 1; min-height: 177px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(auto, max-content) auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px; scrollbar-color: var(--on-sidebar-muted) transparent; }
+#side-scroll { --grow: 0px; --channel-row: 44px; --bot-row: 44px; flex: 1; min-height: 177px; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto minmax(auto, max-content); align-content: start; overflow: hidden auto; padding: 0 10px; scrollbar-color: var(--on-sidebar-muted) transparent; }
 @media (pointer: fine) and (min-width: 761px) and (not (any-pointer: coarse)) { #side-scroll { --channel-row: 36px; } } /* not on a laptop that is touched as well */
-#channels { --row: var(--channel-row); } #bots { --row: var(--bot-row); } /* the least; --high is what fitRows measured */
+#side-scroll.three { min-height: 266px; }
+:is(#channels, #dms) { --row: var(--channel-row); } #bots { --row: var(--bot-row); } /* the least; --high is what fitRows measured */
 /* At an edge with more behind it lies a shade, under the rows. The first two move with the rows and cover it at the end.
    position: what only a screen reader has, in a row, would otherwise make the side bar itself scroll where it is a drawer. */
 .side-rows { --shade: color-mix(in srgb, var(--on-sidebar) 20%, var(--bg-sidebar)); position: relative; min-height: var(--channel-row); overflow: hidden auto; scrollbar-color: var(--on-sidebar-muted) transparent; background: linear-gradient(var(--bg-sidebar) 70%, transparent) top / 100% 24px no-repeat local, linear-gradient(transparent, var(--bg-sidebar) 30%) bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, var(--shade), transparent) top / 100% 16px no-repeat, radial-gradient(farthest-side at 50% 100%, var(--shade), transparent) bottom / 100% 16px no-repeat; }
@@ -415,27 +417,45 @@ html[lang="en"] .policies[lang="zh-Hant"], html[lang="zh-Hant"] .policies[lang="
 #sidebar button { border: 0; background: none; color: inherit; }
 #sidebar button:hover, #sidebar li button:hover { background: var(--sidebar-hover); }
 #sidebar :focus-visible { outline-color: var(--on-sidebar); outline-offset: -2px; }
-#channels button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: calc(var(--high, var(--row)) + var(--grow)); padding: 0 12px; font-weight: 450; color: var(--on-sidebar); text-align: left; border-radius: 10px; }
+:is(#channels, #dms) button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: calc(var(--high, var(--row)) + var(--grow)); padding: 0 12px; font-weight: 450; color: var(--on-sidebar); text-align: left; border-radius: 10px; }
 #channels button span:first-child { color: var(--on-sidebar-muted); flex: none; width: 14px; text-align: center; }
-#channels .active button:first-child, #channels .active button:first-child:hover { position: relative; isolation: isolate; background: none; color: var(--on-sidebar-active); font-weight: 650; }
-#channels .active button:first-child::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--sidebar-active); }
+:is(#channels, #dms) .active button:first-child, :is(#channels, #dms) .active button:first-child:hover { position: relative; isolation: isolate; background: none; color: var(--on-sidebar-active); font-weight: 650; }
+:is(#channels, #dms) .active button:first-child::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--sidebar-active); }
 #channels .active button:first-child span:first-child { color: var(--accent-text); }
-#channels .active :focus-visible { outline-color: var(--on-sidebar-active); }
-#channels .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(#channels, #dms) .active :focus-visible { outline-color: var(--on-sidebar-active); }
+:is(#channels, #dms) .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The menu of a row lies over its right end; the name keeps out of its way. */
-#channels li { position: relative; } #channels li > :first-child { padding-right: 46px; }
-#channels .channel-more { position: absolute; right: 2px; top: 50%; translate: 0 -50%; display: grid; place-items: center; gap: 0; width: 40px; min-height: 36px; padding: 0; }
-#channels .channel-more .i, #channels .active .channel-more .i { width: 20px; color: var(--on-sidebar-muted); }
-#channels .active .channel-more, #channels .active .channel-more:hover { background: none; } #channels .active .channel-more .i { color: var(--muted); }
-#channels .channel-more:hover .i, #channels .channel-more[aria-expanded="true"] .i { color: var(--on-sidebar); } #channels .active .channel-more:is(:hover, [aria-expanded="true"]) .i { color: var(--on-sidebar-active); }
-@media (hover: hover) and (min-width: 761px) { #channels li:not(.active, :hover, :focus-within) .channel-more:not([aria-expanded="true"]) { opacity: 0; } }
-#channel-menu, #msg-menu, #account-menu, #ws-menu { position: fixed; z-index: 8; width: min(364px, calc(100vw - 16px)); padding: 6px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-md); }
-#channel-menu > *, #msg-menu > *, #account-menu button, #ws-menu button { display: block; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 15px; font-weight: 400; line-height: 1.4; text-align: left; }
-:is(#channel-menu, #msg-menu, #account-menu, #ws-menu) button:is(:hover, :focus-visible) { background: var(--mist); } :is(#channel-menu, #msg-menu, #account-menu, #ws-menu) :focus-visible { outline-offset: -3px; }
+:is(#channels, #dms) li { position: relative; } :is(#channels, #dms) li > :first-child { padding-right: 46px; }
+:is(#channels, #dms) .channel-more { position: absolute; right: 2px; top: 50%; translate: 0 -50%; display: grid; place-items: center; gap: 0; width: 40px; min-height: 36px; padding: 0; }
+:is(#channels, #dms) .channel-more .i, :is(#channels, #dms) .active .channel-more .i { width: 20px; color: var(--on-sidebar-muted); }
+:is(#channels, #dms) .active .channel-more, :is(#channels, #dms) .active .channel-more:hover { background: none; } :is(#channels, #dms) .active .channel-more .i { color: var(--muted); }
+:is(#channels, #dms) .channel-more:hover .i, :is(#channels, #dms) .channel-more[aria-expanded="true"] .i { color: var(--on-sidebar); } :is(#channels, #dms) .active .channel-more:is(:hover, [aria-expanded="true"]) .i { color: var(--on-sidebar-active); }
+@media (hover: hover) and (min-width: 761px) { :is(#channels, #dms) li:not(.active, :hover, :focus-within) .channel-more:not([aria-expanded="true"]) { opacity: 0; } }
+#channel-menu, #dm-menu, #dm-card, #msg-menu, #account-menu, #ws-menu { position: fixed; z-index: 8; width: min(364px, calc(100vw - 16px)); padding: 6px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-md); }
+#channel-menu > *, #dm-menu > *, #msg-menu > *, #account-menu button, #ws-menu button { display: block; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; font-size: 15px; font-weight: 400; line-height: 1.4; text-align: left; }
+:is(#channel-menu, #dm-menu, #msg-menu, #account-menu, #ws-menu) button:is(:hover, :focus-visible) { background: var(--mist); } :is(#channel-menu, #dm-menu, #msg-menu, #account-menu, #ws-menu) :focus-visible { outline-offset: -3px; }
 #channel-menu > :first-child:not(:last-child) { margin-bottom: 13px; position: relative; } #channel-menu > :first-child:not(:last-child)::after { content: ""; position: absolute; inset: auto 6px -7px; border-top: 1px solid var(--line); }
 #channel-menu [aria-disabled="true"] { color: var(--muted); font-size: 13px; }
 #msg-menu { width: max-content; min-width: 180px; max-width: min(300px, calc(100vw - 16px)); } #msg-menu [hidden], #msg-menu[hidden] { display: none; } #msg-menu .no { cursor: default; } #msg-menu .no b { color: var(--muted); }
-:is(#channel-menu, #msg-menu, #ws-menu, .options) b { display: block; font-weight: 600; } :is(#channel-menu, #msg-menu, #ws-menu, .options) small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+:is(#channel-menu, #dm-menu, #msg-menu, #ws-menu, .options) b { display: block; font-weight: 600; } :is(#channel-menu, #dm-menu, #msg-menu, #ws-menu, .options) small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+/* ---- direct messages (dms.js) ---- */
+#dms .person { width: 24px; height: 24px; font-size: 11px; }
+#dms li > :first-child { padding-left: 8px; }
+#dms .news .cname { font-weight: 700; } #dms .quiet:not(.news, .active) .cname { color: var(--on-sidebar-muted); }
+#dms .dm-count, #dms li button .i-bell-off { flex: none; margin-left: auto; } #dms .i-bell-off { width: 16px; height: 16px; color: var(--on-sidebar-muted); } #dms .active .i-bell-off { color: var(--muted); } #dms .i-bell-off + .dm-count { margin-left: 0; }
+#dms .dm-count { min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--on-sidebar); color: var(--bg-sidebar); font-size: 12px; line-height: 20px; font-weight: 650; text-align: center; font-variant-numeric: tabular-nums; }
+#dms .active .dm-count { background: var(--on-sidebar-active); color: var(--sidebar-active); }
+#dms .dm-left { flex: none; font-size: 12px; font-weight: 400; color: var(--on-sidebar-muted); } #dms .active .dm-left { color: var(--muted); }
+@media (hover: hover) and (min-width: 761px) { #dms li:not(.active, :hover, :focus-within):not(:has([aria-expanded="true"])) > :first-child { padding-right: 12px; } } /* the menu isn't there */
+/* A small group: the first two, one over the other. */
+.person.pair { position: relative; background: none; } .person.pair > span { position: absolute; display: grid; place-items: center; width: 68%; height: 68%; border-radius: 99px; background: var(--chip); font-size: .8em; }
+.person.pair > :first-child { inset: 0 auto auto 0; } .person.pair > :last-child { inset: auto 0 0 auto; box-shadow: 0 0 0 2px var(--paper); } #dms .person.pair > :last-child { box-shadow: 0 0 0 2px var(--bg-sidebar); }
+#channel-face { flex: none; margin-right: 8px; }
+#dm-card { display: grid; justify-items: center; gap: 2px; width: min(260px, calc(100vw - 16px)); padding: 20px 16px 16px; text-align: center; overflow-wrap: anywhere; } #dm-card .person { width: 56px; height: 56px; margin-bottom: 6px; font-size: 22px; } #dm-card button { margin-top: 12px; }
+.find { display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; } .find:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; } .find .i { flex: none; width: 20px; height: 20px; color: var(--muted); } .find input { flex: 1; min-width: 0; min-height: 46px; padding: 0; border: 0; outline: 0; box-shadow: none; background: none; }
+#dm-form { display: grid; gap: 14px; align-content: start; min-height: 260px; } #dm-people { overflow: auto; } #dm-people .row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; } #dm-find-none { margin: 0; } #dm-find-none:empty { display: none; }
+.dm-write { flex: none; } .member-acts .dm-write { min-height: 44px; padding: 0 16px; font-size: inherit; } @media (hover: none) { .dm-write { min-height: 44px; } }
+#messages .dm-start .person { width: 84px; height: 84px; margin-bottom: 8px; font-size: 34px; } #messages .dm-start a { color: var(--accent-text); }
 /* The menu of the workspaces: the one that is open has a check; names are written out, so that long ones can be told apart. */
 #ws-menu { width: min(320px, calc(100vw - 16px)); }
 #ws-menu button { display: flex; align-items: flex-start; gap: 10px; } #ws-menu button > span:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -1451,7 +1471,7 @@ button.hit-view:hover { background: var(--chip); color: var(--text); }
   :is(.small-btn, .btn, .reply-btn, .share-btn, .react-btn, .more-btn, .reaction, .fold-btn, .point-btn, summary)::before, .tile .x::before { content: ""; position: absolute; inset: -5px 0; }
   .btn::before { inset: -2px 0; }
   .eyes::before { content: none; } .eyes > button { position: relative; } .eyes > button::before { content: ""; position: absolute; inset: -6px 0; }
-  #channels .channel-more { width: 44px; min-height: 44px; }
+  :is(#channels, #dms) .channel-more { width: 44px; min-height: 44px; }
   /* A message: its name and face, then what is under it. */
   .msg .name-btn::before { inset: -17px -4px -6px; } .msg .face-btn::before { inset: -12px -4px -4px -12px; }
   :is(.reply-btn, .share-btn, .react-btn, .more-btn)::before { inset: -4px -2px; }

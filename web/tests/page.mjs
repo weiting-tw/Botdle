@@ -88,6 +88,7 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
         if (!write) throw unforeseen(`this test has no write() for ${job.op} on ${table}`);
         return { data: null, error: null, ...await ask(write, { table, ...job, rows: reached() }) };
       }
+      if (table === "dm_members" && !T[table]) return { data: [], error: null }; // asked for a link that is no channel's
       if (!T[table]) throw unforeseen(`this test has no table ${table}`);
       const rows = reached().sort((a, b) => keys.reduce((so, [k, way]) => so || way * compare(a[k], b[k]), 0));
       const found = structuredClone(rows.slice(0, most)), said = await ask(read, { table, columns, by, rows: found });
@@ -169,7 +170,7 @@ export function supabase(T, { read, write, rpc, auth, ...more } = {}) {
 }
 
 // What the database answers to what the page asks when it opens, for someone with nothing special: no 🔒 (which Pro has),
-// no notifications, this one workspace, and nobody answered in a thread. me: who that is, if not the owner; workspace may
+// no notifications, no direct messages, this one workspace, and nobody answered in a thread. me: who that is, if not the owner; workspace may
 // say their role.
 export const opening = (workspace, me = workspace.owner_id) => {
   const mine = workspace.owner_id === me;
@@ -179,6 +180,7 @@ export const opening = (workspace, me = workspace.owner_id) => {
     my_workspaces: { data: { max_owned: 5, owned: +mine, workspaces: [{ role: mine ? "owner" : "member", created_at: "2026-12-01T00:00:00+00:00", ...workspace, mine, news: false }] } },
     workspace_seen: { data: null },
     channel_threads: { data: [] },
+    my_dms: { data: { enabled: false, max_people: 8, dms: [] } },
   };
 };
 // The list of work, which is read after the next look at everything: no task, and nothing that waits for this person.

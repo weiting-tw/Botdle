@@ -3,7 +3,7 @@
 //   SUPABASE_URL=http://127.0.0.1:25421 SUPABASE_ANON_KEY=<publishable key> MAILPIT_URL=http://127.0.0.1:25424 PSQL="docker exec -i supabase_db_botdle-flows psql -U postgres -d postgres" node web/tests/flows.mjs [chromium|webkit]
 // SHOTS=<dir> keeps pictures. BREAK=<name> breaks the served page on purpose, runs the part that must notice, and so
 // must end with 1; BREAK=list prints the names. ONLY=<part> walks through one part: mail, channel, drafts, tabs, menu, switch,
-// threads, phone, bots, rename, password, devices, passkeys, locked (both Chromium), update, limit or pro. Leaves its throwaway users in the scratch database.
+// threads, phone, bots, rename, password, devices, passkeys, locked (both Chromium), update, limit, pro or dm. Leaves its throwaway users in the scratch database.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +25,7 @@ if (broken === "list") { console.log(Object.keys(BREAKS).join("\n")); process.ex
 if (broken && !Object.hasOwn(BREAKS, broken)) stop(`no such BREAK: ${broken} (BREAK=list prints them)`);
 if (!["chromium", "webkit"].includes(engine)) stop("node flows.mjs [chromium|webkit]");
 const only = broken ? BREAKS[broken][0] : process.env.ONLY;
-if (only && !PARTS.includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, tabs, menu, switch, threads, phone, bots, rename, password, devices, passkeys, locked, update, limit or pro)`);
+if (only && !PARTS.includes(only)) stop(`no such ONLY: ${only} (mail, channel, drafts, tabs, menu, switch, threads, phone, bots, rename, password, devices, passkeys, locked, update, limit, pro or dm)`);
 const local = (name) => {
   let url;
   try { url = new URL(process.env[name]); } catch { stop(`set ${name}`); }
@@ -1556,6 +1556,67 @@ async function picture(b, name) {
   b.log.push(...b.log.splice(from).filter((line) => !/Refused to apply a stylesheet|securitypolicyviolation: style-src/.test(line)));
 }
 
+// Two people write to each other, and the owner of the workspace, who isn't one of them, sees nothing of it. Off in the
+// database at first, as it comes: nothing of it is there then.
+const sql = (text) => execFileSync("sh", ["-c", `${process.env.PSQL} -v ON_ERROR_STOP=1 -At`], { input: text, encoding: "utf8" }).trim();
+async function direct(b) {
+  const size = { width: b.width, height: b.height, noTick: true }, small = { width: 390, height: 844, touch: true, noTick: true };
+  const f = await ready(b, `flows-dm-owner-${run}@example.test`), two = await open(size), three = await open(small);
+  try {
+    const join = async (who, name) => {
+      const m = await ready(who, `flows-dm-${name}-${run}@example.test`);
+      const { token } = await api(f.token, "POST", "/functions/v1/api/owner/workspace-invites/create", { workspace_id: f.ws, role: "member", channel_ids: [f.general], max_uses: 1, valid_days: 1 });
+      await api(m.token, "POST", "/functions/v1/api/owner/workspace-invites/accept", { token });
+      await who.page.evaluate(([uid, ws]) => { for (const kept of [sessionStorage, localStorage]) kept.setItem(`botdle.workspace.${uid}`, ws); localStorage.setItem(`botdle.guide.member.${uid}`, "off"); history.replaceState(null, "", location.pathname); }, [m.uid, f.ws]);
+      const called = word(name); await api(m.token, "POST", "/functions/v1/api/owner/me/name", { workspace_id: f.ws, name: called });
+      return { ...m, name: called };
+    };
+    const ann = await join(two, "Ann"), ben = await join(three, "Ben");
+    await loadAgain(b); await loadAgain(two); await loadAgain(three);
+    const hidden = (who) => who.page.evaluate(() => ["dms-head", "dms-rows", "dm-open", "channel-face"].every((id) => !document.getElementById(id).checkVisibility()) && !document.querySelector(".dm-name, .dm-write"));
+    check("dm: turned off, as it comes: nothing of it is there", await hidden(b) && await hidden(two) && await hidden(three));
+    sql(`update private.dm_settings set enabled = true, workspaces = array['${f.ws}']::uuid[];`);
+    await loadAgain(b); await loadAgain(two); await loadAgain(three);
+
+    // Ann finds Ben with the +, and writes.
+    await two.$("#dm-open").click(); await two.$("#dm-find").fill(ben.name); await two.page.keyboard.press("Enter");
+    check("dm: a new conversation, with the name of the other one", await until(async () => await two.$("#channel-title").innerText() === ben.name, 10000), await two.$("#channel-title").innerText());
+    const first = word("only for you "), answer = word("got it "), id = two.page.url().split("#c=")[1];
+    await two.$("#body").fill(first); await two.page.keyboard.press("Enter");
+    check("dm: sent", await until(() => two.$("#messages .msg", { hasText: first }).isVisible(), 10000));
+    // Ben hears of it by the live connection alone, and a second page of his too.
+    const row = three.$(`#dms li[data-id="${id}"]`);
+    check("dm: the other one has it in the list, with 1 new, without reading the page again", await until(async () => (await row.count()) === 1 && (await row.locator(".dm-count").textContent())?.startsWith("1"), 15000), await three.$("#dms").innerHTML());
+    const other = await three.context.newPage();
+    await other.goto(home); await other.locator("#app").waitFor();
+    const there = other.locator(`#dms li[data-id="${id}"] .dm-count`);
+    check("dm: also on another page of the same person", await until(async () => await there.count() === 1, 15000));
+    await three.press(three.$("#menu")); await three.press(row.locator("button").first());
+    check("dm: opened, it is there to read", await until(() => three.$("#messages .msg", { hasText: first }).isVisible(), 10000) && await three.$("#channel-title").innerText() === ann.name);
+    await picture(three, "dm-phone");
+    check("dm: read on one page, the number goes on the other", await until(async () => await there.count() === 0, 15000));
+    await other.close();
+    await three.$("#body").fill(answer); await three.press(three.$("#send-btn"));
+    check("dm: the answer comes by itself", await until(() => two.$("#messages .msg", { hasText: answer }).isVisible(), 15000));
+    await picture(two, "dm-desktop");
+
+    // The owner: no row, no message, not by its address either.
+    check("dm: the owner has no row of it, and none of its words", await b.$("#dms li[data-id]:not([data-id=none])").count() === 0 && !(await b.page.content()).includes(first));
+    const seen = await api(f.token, "GET", `/rest/v1/messages?channel_id=eq.${id}&select=id`);
+    await b.page.evaluate((to) => { location.hash = `#c=${to}`; }, id);
+    check("dm: nor by its address", !seen.length && await until(() => b.$("#toast").isVisible(), 10000) && (await b.$("#channel-title").innerText()).startsWith("#") && !(await b.page.content()).includes(first), seen);
+
+    // Ben leaves the workspace: what was written stays, nothing new.
+    await three.page.goto("about:blank"); // put away: what a page says to who was removed is another flow
+    await api(f.token, "POST", `/functions/v1/api/owner/members/${ben.uid}/remove`, { workspace_id: f.ws });
+    check("dm: the other one left: it says so and the box is gone", await until(async () => await two.$("#composer").isHidden() && (await two.$("#archived-note").innerText()).includes(ben.name), 15000), await two.$("#archived-note").innerText());
+    check("dm: what was written is still there", await two.$("#messages .msg", { hasText: answer }).isVisible());
+    await picture(two, "dm-left");
+  } finally {
+    sql("update private.dm_settings set enabled = false, workspaces = null;");
+    for (const who of [two, three]) { check("dm: nothing refused, no error in the console of the others", !who.log.length && !who.strays.length, [...who.log, ...who.strays].join("\n  ")); await who.context.close(); }
+  }
+}
 async function rename(b) {
   const { page, $, press } = b;
   const f = await ready(b, `flows-owner-${run}@example.test`);
@@ -2325,6 +2386,7 @@ if (engine === "chromium" && (!only || only === "passkeys")) await part("passkey
 if (engine === "chromium" && (!only || only === "locked")) await part("locked", { width: 1280, height: 800 }, locked);
 if (!only || only === "pro") await part("pro", { width: 1280, height: 800 }, pro);
 if (!only || only === "update") await part("update", { width: 1280, height: 800 }, update);
+if (!only || only === "dm") await part("dm", { width: 1280, height: 800, noTick: true }, direct);
 if (!only || only === "limit") await part("limit", { width: 1280, height: 800 }, limit);
 for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]]) {
   if (!only || only === "threads") await part(`threads ${width}`, { width, height, touch, noTick: true }, threads);

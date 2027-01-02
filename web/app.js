@@ -8,6 +8,7 @@ import { t, parts, say, word, time, date, lang, onLang, textFor, setLang, LOCALE
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 import { el } from "./el.js";
 import { rich, folded, foldedOf, isRule, pipeCells, signs } from "./message-text.js";
+import { directMessages } from "./dms.js";
 import { STEPS, atWork, botOf, lastState, notedBot, progress, taskStep } from "./progress.js";
 
 // What early.js has asked for already, once, for the same person: the answer, or undefined.
@@ -241,7 +242,8 @@ const BY_REASON = {
   bot_gone: "err.botgone", bot_not_in_channel: "err.notinchannel", bot_owner_only: "err.botowner", bot_taken: "err.bottaken",
   channel_admin_only: "err.channel.manage", channel_archived: "err.channel.archived", channel_asker_gone: "chan.ask.err.gone",
   channel_asker_off: "chan.ask.err.off", channel_exists: "chan.ask.err.exists", channel_gone: "err.channel.gone",
-  channel_paused: "err.channel.paused", default_channel: "err.channel.default", duty_owner_only: "err.duty",
+  channel_paused: "err.channel.paused", default_channel: "err.channel.default",
+  dm_members: "err.dm.members", dm_not_here: "err.dm.nothere", dm_off: "err.dm.off", dm_text_only: "err.dm.textonly", duty_owner_only: "err.duty",
   e2e_connector: "e2e.why.other", e2e_create: "e2e.why.other", e2e_fixed: "e2e.why.other", e2e_limit: "err.e2e.limit",
   e2e_malformed: "e2e.why.other", e2e_members: "err.e2e.member", e2e_mention: "e2e.why.other", e2e_not_here: "e2e.why.other",
   e2e_not_yet: "err.e2e.notyet", e2e_off: "err.e2e.off", e2e_required: "err.e2e.notyet", e2e_row_mismatch: "e2e.why.other",
@@ -255,7 +257,7 @@ const BY_REASON = {
   invite_invalid: "err.invite.unknown", invite_no_email: "err.invite.email", invite_none_left: "err.friend.none", invite_not_ready: "friends.wait",
   invite_off: "err.friend.off", invite_rate_limited: "err.invite.wait", invite_required: "invite.needed", invite_revoked: "err.invite.over",
   invite_too_many: "err.friend.many", invite_trial_used: "err.invite.had", invite_used_up: "err.invite.over",
-  join_expired: "err.join.expired", join_invalid: "err.join.invalid", join_left: "err.join.left", join_rate_limited: "err.invite.wait",
+  kind_fixed: "err.dm.kind", join_expired: "err.join.expired", join_invalid: "err.join.invalid", join_left: "err.join.left", join_rate_limited: "err.invite.wait",
   join_revoked: "err.join.revoked", join_used_up: "err.join.used", last_channel: "err.channel.last", last_owner: "err.lastowner",
   link_gone: "err.gone", links_too_many: "err.links", member_gone: "err.gone", message_gone: "err.gone",
   name_kept: "err.namekept", name_length: "err.namelength", name_mismatch: "err.channel.name", name_taken: "err.nametaken",
@@ -267,12 +269,20 @@ const BY_REASON = {
   reactions_too_many: "err.reactions", sees_all_channels: "err.seesall", task_closed: "err.task.done", task_deleted: "work.gone",
   task_e2e: "err.task.e2e", task_from_notice: "err.task.notice", task_gone: "work.gone", task_not_returnable: "err.task.return",
   task_not_yours: "err.task.notyours", task_same_bot: "err.task.has", task_title: "err.task.title", thread_root: "err.thread",
-  too_long: "err.toolong", workspace_limit: "err.wslimit",
+  summary_dm: "err.summarydm", too_long: "err.toolong", workspace_limit: "err.wslimit",
 };
 // The same from the sentence, where there is no such code: what Supabase says itself, an older hub, and the codes not above.
 // They come in English, for programs.
 const ERRORS = [
   [/^signed_out/, "err.signedout"],
+  [/^dm_members/, "err.dm.members"],
+  [/^dm_not_here/, "err.dm.nothere"],
+  [/^dm_off/, "err.dm.off"],
+  [/^dm_people/, "err.dm.people"],
+  [/^dm_rate/, "err.dm.rate"],
+  [/^dm_text_only/, "err.dm.textonly"],
+  [/^kind_fixed/, "err.dm.kind"],
+  [/^summary_dm/, "err.summarydm"],
   [/^captcha protection/, "err.human"],
   [/^captcha verification/, "err.server"], // Cloudflare did not answer it
   [/^confirm_first/, "err.confirmfirst"],
@@ -625,7 +635,7 @@ const mayAddIt = (agent, pane = S, id = pane.channelId) => !isArchived(id) && (!
   : !neverIn(agent, id) && S.secret?.status(id).state === "ready" && S.secret.rooms.manages(id));
 const neverIn = (agent, id) => isLocked(id) && notInLocked(agent) === "e2e.add.mcp";
 // How a bot gets into this channel, for whoever may add it; undefined in an archived one.
-const addItHint = (agent, pane = S) => isArchived(pane.channelId) ? undefined : neverIn(agent, pane.channelId) ? t("e2e.add.mcp") : !mayAddIt(agent, pane) ? t(isLocked(pane.channelId) ? "chain.addit.ask.locked" : "chain.addit.ask")
+const addItHint = (agent, pane = S) => dmIn(pane.channelId) ? t("dm.bot.hint") : isArchived(pane.channelId) ? undefined : neverIn(agent, pane.channelId) ? t("e2e.add.mcp") : !mayAddIt(agent, pane) ? t(isLocked(pane.channelId) ? "chain.addit.ask.locked" : "chain.addit.ask")
   : el("span", {}, t("chain.addit"), addItButton(agent, undefined, pane));
 let joining = false, joinedAt = 0;
 const added = new Set(); // "channel bot": it is in, and no read has shown it there yet, so its button is still up
@@ -952,7 +962,7 @@ async function loadIcon(path) {
   clearTimeout(loadIcon.t); // several come at once when the page opens
   loadIcon.t = setTimeout(() => { if (S.session && S.workspace) renderAll(); }, 60);
 }
-// The channels and the bots can each be folded under their heading, which then
+// The channels, the direct messages and the bots can each be folded under their heading, which then
 // says how many there are. Remembered on this device.
 const FOLDED = "botdle.folded"; // the ids of the folded lists
 const foldedLists = new Set();
@@ -966,11 +976,19 @@ function showFold(id, count, trouble = 0) {
 function toggleFold(id) {
   if (!foldedLists.delete(id)) foldedLists.add(id);
   try { if (foldedLists.size) localStorage.setItem(FOLDED, [...foldedLists].join(" ")); else localStorage.removeItem(FOLDED); } catch { /* kept until the page closes */ }
-  if (id === "channels") renderChannels(); else renderBots();
+  if (id === "channels") renderChannels(); else if (id === "dms") { dms.draw(); fitRows(); } else renderBots();
 }
 // Any channel this person can read. S.channels has only the ones in use, for
 // everything that leads somewhere; one that is archived can still be open.
-const channelById = (id = S.channelId) => S.channels.find((c) => c.id === id) ?? S.archived.find((c) => c.id === id);
+// A direct message is neither: what dms.js gives in place of its row has `dm`.
+const channelById = (id = S.channelId) => S.channels.find((c) => c.id === id) ?? S.archived.find((c) => c.id === id) ?? dms.channel(id);
+const dmIn = (id = S.channelId) => channelById(id)?.dm;
+const dms = directMessages({ sb, toast, friendly, openSheet, closeSheet, fold: showFold, rows: (ul, lis) => putRows(ul, lis), place: placeMenu, keys: menuKey,
+  me: () => S.session?.user.id, workspace: () => S.session && S.workspace?.id, person: (id) => person(id), people: () => S.people, role: (role) => roleName(role), push: () => S.push,
+  open: () => S.channelId, covered: () => work.open, seen: () => !document.hidden && !work.open && !threadOver() && S.atEnd && S.shown === S.channelId,
+  show: (id) => openChannel(id), home: () => homeChannel() && openChannel(homeChannel().id), draw: () => redraw(), again: () => refreshSoon(true), look: () => { for (const p of panes) noteSeen(p); },
+  closeMenus: () => { closeChannelMenu(); closeWsMenu(); closeAccountMenu(); closeMsgMenu(); closeEmoji(); }, closeDrawer: () => closeMenu(),
+  closeAll: () => { for (const d of document.querySelectorAll("dialog:not(#viewer)")) closeSheet(d.id); }, write: () => { if (!touch) $("body").focus({ preventScroll: true }); } });
 const isArchived = (id = S.channelId) => !!channelById(id)?.archived_at;
 // Paused: its bots get nothing and no new one comes in, while people go on writing. Archived says more.
 const isPaused = (c = channelById()) => !!c?.paused_at && !c.archived_at;
@@ -978,7 +996,7 @@ const pausedPill = (c) => isPaused(c) ? [" ", el("span", { class: "pill paused" 
 function setChannels(all) {
   S.channels = all.filter((c) => !c.archived_at);
   S.archived = all.filter((c) => c.archived_at).sort((a, b) => new Date(b.archived_at) - new Date(a.archived_at));
-  if (removed.length) { removed = removed.filter((x) => S.channels.some((c) => c.id === channelOf(x.key))); offerUndo(); } // nowhere to put it back
+  if (removed.length) { removed = removed.filter((x) => S.channels.some((c) => c.id === channelOf(x.key)) || dmIn(channelOf(x.key))); offerUndo(); } // nowhere to put it back
 }
 const homeChannel = () => S.channels.find((c) => c.is_default) ?? S.channels.find((c) => c.name === "general") ?? S.channels[0];
 // The channel just made here: its row slides in, and its empty conversation
@@ -994,7 +1012,7 @@ const isLocked = (id) => !!id && (!!channelById(id)?.e2e || Object.hasOwn(locked
 const keysLocked = () => !!S.secret && !S.secret.failed && S.secret.vault.state === "locked"; // set up on another device, not open here
 const maySay = (id) => !isLocked(id) || S.secret?.status(id).state === "ready";
 const channelMark = (id) => isLocked(id) ? el("span", { class: "i i-lock", role: "img", "aria-label": t("e2e.channel") }) : el("span", {}, "#");
-const hashName = (c) => [channelMark(c.id), ` ${c.name}`];
+const hashName = (c) => c.dm ? [c.name] : [channelMark(c.id), ` ${c.name}`];
 // Opened on this device: what the search can find. In memory only.
 const unsealed = new Map();
 async function unseal(ch, messages) {
@@ -1038,6 +1056,7 @@ function renderLocked() {
 }
 
 function renderChannels() {
+  dms.draw();
   const ul = $("channels"), had = ul.contains(document.activeElement) && document.activeElement;
   const back = had && [had.closest("li").dataset.id, had.className];
   const rows = [], folded = showFold("channels", S.channels.length);
@@ -1058,12 +1077,12 @@ function renderChannels() {
   keepChannelMenu();
   fitRows();
 }
-// The two lists share the height of the side bar, each of them in whole rows: a short one takes what it needs, two long ones
-// about half each. What is left over goes to the rows (--grow in style.css). When all fits, nothing is set.
+// The lists share the height of the side bar, each of them in whole rows: a short one takes what it needs, long ones
+// about the same each. What is left over goes to the rows (--grow in style.css). When all fits, nothing is set.
 function fitRows() {
   const box = $("side-scroll");
   if (!box.clientHeight) return; // the side bar is put away
-  const lists = ["channels", "bots"].map((id) => {
+  const lists = ["channels", "dms", "bots"].filter((id) => !$(`${id}-rows`).hidden).map((id) => {
     const ul = $(id), rows = [...ul.children], box = $(`${id}-rows`), note = ul.querySelector(".side-note"), top = box.scrollTop;
     if (note) note.style.minHeight = "0";
     // As high as the highest needs to be. With large letters that is more than the least, and not the same for each.
@@ -1073,17 +1092,19 @@ function fitRows() {
     return { id, box, count: rows.length, high, top };
   });
   for (const x of lists) $(x.id).style.setProperty("--high", `${x.high}px`);
-  const [c, b] = lists, all = (x) => x.count * x.high, room = [...box.children].reduce((left, n) => n.matches(".side-rows") ? left : left - n.offsetHeight, box.clientHeight);
+  const all = (x) => x.count * x.high, sum = (f, but) => lists.reduce((n, x) => x === but ? n : n + f(x), 0), room = [...box.children].reduce((left, n) => n.matches(".side-rows") ? left : left - n.offsetHeight, box.clientHeight);
   const fit = (x, high) => Math.min(x.count, Math.max(1, Math.floor(high / x.high)));
-  const long = all(c) + all(b) > room;
+  const long = sum(all) > room;
   let grow = 0, rest = 0;
   if (long) {
-    c.shown = fit(c, Math.max(room / 2, room - all(b)));
-    b.shown = fit(b, room - c.shown * c.high);
-    c.shown = fit(c, room - b.shown * b.high);
-    rest = Math.max(0, room - c.shown * c.high - b.shown * b.high);
-    grow = Math.floor(rest / (c.shown + b.shown));
-    rest -= grow * (c.shown + b.shown);
+    // Each its share, and what the short ones leave goes to the others; then whole rows, and what that leaves from the top on.
+    let left = room, n = lists.length;
+    for (const x of [...lists].sort((a, b) => all(a) - all(b))) { x.shown = fit(x, Math.min(all(x), left / n)); left -= Math.min(all(x), left / n); n--; }
+    for (const x of [lists.at(-1), ...lists]) x.shown = fit(x, room - sum((y) => y.shown * y.high, x));
+    const shown = sum((x) => x.shown);
+    rest = Math.max(0, room - sum((x) => x.shown * x.high));
+    grow = Math.floor(rest / shown);
+    rest -= grow * shown;
   }
   box.style.setProperty("--grow", `${grow}px`);
   box.style.paddingTop = `${rest}px`; // the last few pixels are above, where nothing ends
@@ -1092,7 +1113,7 @@ function fitRows() {
     const was = fitRows.high?.[x.id] ?? x.high + grow;
     if (!x.top || was === x.high + grow) return;
     x.box.scrollTop = x.top / was * (x.high + grow); // at the same row
-    if (x === c && showRow.top === x.top) showRow.top = x.box.scrollTop;
+    if (x.box === showRow.box && showRow.top === x.top) showRow.top = x.box.scrollTop;
   });
   fitRows.high = Object.fromEntries(lists.map((x) => [x.id, x.high + grow]));
 }
@@ -1102,7 +1123,7 @@ if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(() => 
 // A long list is brought to the row just made, and to the channel that was opened: each once, then it is the person's to
 // scroll. After all of the side bar is drawn, as the bots take from the height of the channels.
 function showRow() {
-  const box = $("channels-rows"), view = box.getBoundingClientRect(), made = created && !created.shown && box.querySelector(".arriving");
+  const box = showRow.box = $(dmIn() ? "dms-rows" : "channels-rows"), view = box.getBoundingClientRect(), made = created && !created.shown && box.querySelector(".arriving");
   const li = made || (showRow.at !== S.channelId && box.querySelector("li.active"));
   if (made) created.shown = true;
   if (!li || !view.height) return; // the side bar is put away: when it is back
@@ -1112,7 +1133,7 @@ function showRow() {
   showRow.top = box.scrollTop;
 }
 // A phone is turned, a note comes: the list got lower, and the row stays in sight unless the person scrolled.
-if (window.ResizeObserver) new ResizeObserver(() => { if (S.session && $("channels-rows").scrollTop === showRow.top) { showRow.at = null; showRow(); } }).observe($("channels-rows"));
+if (window.ResizeObserver) for (const id of ["channels-rows", "dms-rows"]) new ResizeObserver(() => { if (S.session && showRow.box === $(id) && $(id).scrollTop === showRow.top) { showRow.at = null; showRow(); } }).observe($(id));
 // ---- pausing, archiving and deleting a channel ----
 // The first two are in the menu of a channel's row and near the end of its
 // settings, each with the sentence that tells it apart ("option.<id>.what"); the
@@ -1206,7 +1227,7 @@ async function deleteChannel(e) {
 const channelMenu = { id: null, drawn: "" };
 const moreButton = (id) => [...$("channels").children].find((li) => li.dataset.id === id)?.querySelector(".channel-more");
 function openChannelMenu(id) {
-  closeChannelMenu(); closeWsMenu();
+  closeChannelMenu(); closeWsMenu(); dms.close();
   channelMenu.id = id;
   drawChannelMenu();
   $("channel-menu").firstChild.focus({ preventScroll: true });
@@ -1461,10 +1482,10 @@ function renderReadOnly(ch, pane = S) {
   pane.$("composer").hidden = off || !S.channelId || (!!pane.rootGone && !pane.$("body").value.trim() && !pane.files.length);
   box.hidden = !off;
   if (pane.thread) $("thread-copy").hidden = pane.rootGone; // its link would open nothing
-  const says = off ? JSON.stringify([lang, ch.id, mayArchive(ch)]) : "";
+  const says = off ? JSON.stringify([lang, ch.id, ch.dm ? ch.name : mayArchive(ch)]) : "";
   if (says === pane.saysOff) return;
   pane.saysOff = says;
-  box.replaceChildren(...(off ? [el("span", {}, t("archived.note")), mayArchive(ch) ? el("button", { type: "button", onclick: () => restoreChannel(channelById(ch.id) ?? ch) }, t("option.restore")) : ""] : []));
+  box.replaceChildren(...(off && ch.dm ? [el("span", {}, t(ch.dm.group ? "dm.left.group" : "dm.left.note", { name: ch.name }))] : off ? [el("span", {}, t("archived.note")), mayArchive(ch) ? el("button", { type: "button", onclick: () => restoreChannel(channelById(ch.id) ?? ch) }, t("option.restore")) : ""] : []));
 }
 // Over the message box for as long as the channel is paused, to everyone; who may, resumes it here.
 function renderPaused(ch, pane = S) {
@@ -2726,12 +2747,17 @@ function renderChannelHead() {
   const inIds = new Set(S.members.filter((m) => m.kind === "agent").map((m) => m.agent_id));
   const inBots = S.agents.filter((a) => inIds.has(a.id));
   $("channel-title").replaceChildren(...(work.open ? [t("work.title")] : ch ? hashName(ch) : []));
-  const bots = ch ? whoCount(ch) : "";
-  $("channel-sub-text").textContent = !ch ? "" : S.shown !== ch.id ? "\u00a0" : ch.archived_at ? t("archived.sub") : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
+  const bots = !ch ? "" : ch.dm ? dms.sub(ch.dm) : whoCount(ch), dm = !work.open && ch?.dm;
+  $("channel-sub-text").textContent = !ch ? "" : S.shown !== ch.id ? "\u00a0" : ch.dm ? bots : ch.archived_at ? t("archived.sub") : ch.paused_at ? t("limits.paused.sub", { bots }) : bots;
   $("channel-faces").replaceChildren(...inBots.slice(0, 4).map((a) => face(a.handle, botHealth(a))),
     ...(inBots.length > 2 ? [el("span", { class: "more" }, `+${inBots.length - 2}`)] : [])); // a phone has room for two
   $("channel-sub").hidden = work.open || !ch;
   $("channel-gear").hidden = !ch || work.open;
+  // A direct message has a face, and a menu in place of the settings.
+  fill($("channel-face"), dm ? [dms.face(dm)] : []); $("channel-face").hidden = !dm;
+  $("channel-gear").setAttribute("aria-haspopup", dm ? "menu" : "dialog"); $("channel-sub").setAttribute("aria-haspopup", dm ? "menu" : "dialog");
+  $("channel-gear").querySelector(":scope > .i").className = `i i-${dm ? "more" : "tune"}`;
+  for (const [n, attr] of [[$("channel-sub"), "data-i18n-title"], [$("channel-gear").querySelector(".sr"), "data-i18n"]]) { const key = dm ? "dm.options" : "channel.settings"; n.setAttribute(attr, key); if (attr === "data-i18n") n.textContent = t(key); else n.title = t(key); }
   for (const p of panes) { renderReadOnly(ch, p); renderPaused(ch, p); }
   if (threadPane()) $("thread-where").replaceChildren(...[ch ? hashName(ch) : []].flat());
   renderChannelPanel(ch);
@@ -2895,6 +2921,7 @@ function drawRoomRows(ch) {
 }
 // Draws the first page and the bots. The page that is open stays, unless what it is about is gone.
 function renderRoom(ch) {
+  if (ch?.dm) ch = undefined;
   panelFor(ch);
   renderChannelBots(ch); drawRoomRows(ch);
   if (!ch) return;
@@ -2937,7 +2964,7 @@ function backInRoom() {
 }
 async function openRoom(page = null) {
   const ch = channelById();
-  if (!ch) return;
+  if (!ch || ch.dm) return;
   for (const x of $("channel-panel").querySelectorAll("details")) x.open = false;
   aboutWhy = null; unfolded.clear();
   Object.assign(room, { page: isLocked(ch.id) ? "people" : "bots", scroll: 0 });
@@ -2991,7 +3018,7 @@ function renderChannelBots(ch) {
   const row = (a) => { const h = botHealth(a); return rowNext({ "data-row": a.id, "aria-haspopup": "dialog", onclick: (e) => { e.currentTarget.focus(); openBot(a.id); } }, // Safari doesn't by itself, and the browser goes back to it
     whoText(a, h, el("span", { class: "row-sub" }, stateText(h), " · ", seat(a)?.duty || a.duty || t("duty.none")), flagsOf(a, cantDo(ch, a)))); };
   const human = (p) => el("div", { class: "member", "data-row": p.user_id }, el("span", { class: "person", "aria-hidden": "true" }, personLetter(p.user_id)),
-    el("span", { class: "row-text" }, el("span", {}, el("b", {}, p.display_name || personName(p.user_id)), isMe(p.user_id) && p.display_name && [" ", el("span", { class: "muted" }, t("you"))])), p.role !== "member" && el("span", { class: "pill" }, roleName(p.role)));
+    el("span", { class: "row-text" }, el("span", {}, el("b", {}, p.display_name || personName(p.user_id)), isMe(p.user_id) && p.display_name && [" ", el("span", { class: "muted" }, t("you"))])), p.role !== "member" && el("span", { class: "pill" }, roleName(p.role)), dms.writeTo(p.user_id, personName(p.user_id)));
   fill($("channel-bots"), [el("h3", { "data-row": "people-title" }, t("members.people")),
     el("div", { class: "rows", "data-row": "people" }, shortList("people", readersHere(), human), mayInvite() && rowNext({ id: "channel-manage-people", "data-row": "manage", onclick: (e) => { e.currentTarget.focus(); openSet("people"); } }, el("span", { class: "row-plus" }, icon("people")), el("b", { class: "row-text" }, t("members.manage")))),
     el("h3", { "data-row": "bots-title" }, t("members.bots")), !ch.archived_at && inBots.length > 0 && S.guard?.failed && guardFailed(), !inBots.length && el("p", { class: "muted small" }, t("members.none")),
@@ -3002,6 +3029,7 @@ function renderChannelBots(ch) {
       el("button", { type: "button", class: "small-btn add-bot", "aria-label": t("members.add.label", { handle: a.handle, channel: ch.name }), disabled: paused, "aria-describedby": paused && "others-paused", onclick: () => addBot(a.id) }, t("members.add"))); }))]);
 }
 function renderChannelPanel(ch) {
+  if (ch?.dm) ch = undefined; // it has no settings
   panelFor(ch);
   renderBrief(isLocked(ch?.id) ? null : ch); // the server would read it
   renderOptions(ch);
@@ -3049,8 +3077,9 @@ function limitRow(ch) {
 // Typing @ on a phone takes a second keyboard, so there is a button for it, where the box keeps room to write.
 function renderAtBtn(pane = S) {
   if (pane.channelId && pane.shown !== pane.channelId) return; // its bots aren't read yet: as it was, so that the box doesn't jump
-  const btn = pane.$("at-btn"), box = pane.$("body"), on = touch && matchMedia("(min-width: 360px)").matches && botsHere(pane).length + peopleHere(pane).length > 0, says = pane.thread ? botsHere(pane).length && !isPaused(channelById(pane.channelId)) ? "thread.body.at" : "thread.body" : on ? "body.placeholder.short" : "body.placeholder";
+  const btn = pane.$("at-btn"), box = pane.$("body"), dm = dmIn(pane.channelId), on = !(dm && !dm.group) && touch && matchMedia("(min-width: 360px)").matches && botsHere(pane).length + peopleHere(pane).length > 0, says = pane.thread ? botsHere(pane).length && !isPaused(channelById(pane.channelId)) ? "thread.body.at" : "thread.body" : on ? "body.placeholder.short" : "body.placeholder";
   btn.hidden = !on;
+  if (dm && !pane.thread) { box.removeAttribute("data-i18n-placeholder"); box.placeholder = t("dm.body", { name: dms.title(dm) }); return; }
   box.setAttribute("data-i18n-placeholder", says); box.placeholder = t(says); // the words about @ have no room beside it
 }
 // "@all" as the hub reads it. It wakes every bot here but the human-only ones;
@@ -3062,6 +3091,12 @@ const boxWords = (pane = S) => cutPlaces(pane.$("body").value, pane.inBox.people
 const wordsOf = (m) => cutPlaces(m.body ?? "", placesOf(m));
 const botsHere = (pane = S) => S.agents.filter((a) => pane.members.some((m) => m.kind === "agent" && m.agent_id === a.id));
 function renderAllNote(pane = S) {
+  if (dmIn(pane.channelId)) { // no bot gets anything of it, and everyone in it hears of each message
+    const note = pane.$("all-note"), text = halfWidthAt(boxWords(pane), pane), bots = S.agents.filter((a) => names(text, literal(a.handle))).map((a) => `@${a.handle}`), says = bots.length ? t("dm.bot", { at: bots.join(t("list.comma")) }) : "";
+    note.classList.toggle("warn", bots.length > 0); note.hidden = !bots.length;
+    if (note.textContent !== says) note.textContent = says;
+    return;
+  }
   const note = pane.$("all-note"), here = botsHere(pane), only = here.filter((a) => a.human_only), text = halfWidthAt(boxWords(pane), pane), all = names(text, "all"), told = toldWho(pane);
   const deaf = !isPaused(channelById(pane.channelId)) ? [] : all ? ["@all"] : here.filter((a) => names(text, literal(a.handle))).map((a) => `@${a.handle}`);
   note.classList.toggle("warn", deaf.length > 0);
@@ -3144,7 +3179,8 @@ const atPerson = (id) => `@${(person(id)?.display_name ?? t("member")).replaceAl
 // Who can read this channel, but for you. Not in a 🔒 one: there the hub can't call anyone.
 function peopleHere(pane = S) {
   if (pane.shown !== pane.channelId || isLocked(pane.channelId)) return [];
-  const inside = new Set(pane.members.filter((m) => m.kind === "human").map((m) => m.user_id));
+  const dm = dmIn(pane.channelId), inside = dm ? dms.inside(dm) : new Set(pane.members.filter((m) => m.kind === "human").map((m) => m.user_id));
+  if (dm) return S.people.filter((p) => p.user_id !== S.session.user.id && inside.has(p.user_id));
   return S.people.filter((p) => p.user_id !== S.session.user.id && (["owner", "admin"].includes(p.role) || inside.has(p.user_id)));
 }
 // Two that read the same, most of all without a name: the day they came tells them apart.
@@ -3188,7 +3224,7 @@ async function onlyReaders(out) {
   const [people, inside] = await within(10000, Promise.all([
     sb.from("workspace_members").select("user_id,role").eq("workspace_id", out.workspace_id).in("user_id", ids).then(must),
     sb.from("channel_members").select("user_id").eq("channel_id", out.channel_id).eq("kind", "human").in("user_id", ids).then(must)]));
-  const reads = new Set(people.filter((p) => ["owner", "admin"].includes(p.role) || inside.some((m) => m.user_id === p.user_id)).map((p) => p.user_id));
+  const reads = new Set(people.filter((p) => (!out.dm && ["owner", "admin"].includes(p.role)) || inside.some((m) => m.user_id === p.user_id)).map((p) => p.user_id));
   for (const p of out.people) {
     if (reads.has(p.id)) continue;
     const says = out.body.slice(p.at, p.at + p.len);
@@ -3348,8 +3384,9 @@ const approvalStatus = (a) => a?.status === "pending" && a.expires_at && new Dat
 const taskPill = (status) => [t(`task.${status}`), TASK_CLASS[status]];
 const pill = ([label, cls], who) => el("span", { class: `pill ${cls}` }, who ? `${who} ${label}` : label);
 const person = (userId) => S.people.find((p) => p.user_id === userId);
-const personName = (userId) => userId === S.session.user.id ? t("you") : person(userId)?.display_name ?? t("member");
-const personLetter = (userId) => [...(person(userId)?.display_name ?? "")][0]?.toUpperCase() ?? t("member.letter");
+const personName = (userId) => userId === S.session.user.id ? t("you") : person(userId)?.display_name ?? leftName(userId) ?? t("member");
+const leftName = (userId) => { const dm = dmIn(); return dm && !person(userId) ? dms.nameOf(dm, userId) : undefined; }; // in a direct message, who has left it
+const personLetter = (userId) => [...(person(userId)?.display_name ?? leftName(userId) ?? "")][0]?.toUpperCase() ?? t("member.letter");
 function botName(id) {
   const a = S.agents.find((x) => x.id === id);
   if (a) return `@${a.handle}`;
@@ -3670,7 +3707,7 @@ function pointOf(m) {
   return S.points.of.get(key);
 }
 function mayPoint(m) {
-  if (!m.body || m.out || m.closed || !isLong(m.body) || isLocked(m.channel_id)) return false;
+  if (!m.body || m.out || m.closed || !isLong(m.body) || isLocked(m.channel_id) || !channelById(m.channel_id) || dmIn(m.channel_id)) return false;
   if (!S.points.on) lookForPoints();
   return S.points.on === true;
 }
@@ -3683,7 +3720,7 @@ function pointView(m, pane = S) {
     got.state === "done" ? [el("b", {}, t("point.by")), el("p", {}, got.text)] : el("p", {}, pointSays(got)),
     got.state === "failed" ? el("button", { type: "button", class: "small-btn", onclick: () => askPoint(m.id, pane) }, t("retry")) : null);
 }
-const pointSays = ({ state, text, until }) => state === "busy" ? t("point.busy") : state === "failed" ? t("point.failed")
+const pointSays = ({ state, text, until }) => state === "busy" ? t("point.busy") : state === "failed" ? t("point.failed") : state === "not" ? t("err.summarydm")
   : state === "used" ? t("point.used", { time: dayTime(until) }) : t("arrived.one", { who: t("point.by"), text });
 async function lookForPoints() {
   const mine = S.points;
@@ -3707,7 +3744,7 @@ async function askPoint(id, pane = S) {
     if (typeof summary !== "string" || !summary.trim()) throw new Error("no summary");
     got = { body, state: "done", text: summary };
   } catch (e) {
-    got = refusedFor(e, "summary_person_limit", "summary_workspace_limit", "summary_used_up") ? { body, state: "used", until: new Date().setUTCHours(24, 0, 0, 0) } : { body, state: "failed" };
+    got = refusedFor(e, "summary_person_limit", "summary_workspace_limit", "summary_used_up") ? { body, state: "used", until: new Date().setUTCHours(24, 0, 0, 0) } : refusedFor(e, "summary_dm") ? { body, state: "not" } : { body, state: "failed" };
   }
   if (S.points === mine && mine.of.get(key) === asked) put(got); // not signed out, and the text is still the same
 }
@@ -3747,6 +3784,7 @@ function dayLabel(iso) {
   return date(iso, { month: "long", day: "numeric", weekday: "short" });
 }
 function emptyView(pane = S) {
+  if (dmIn(pane.channelId)) return dms.empty(dmIn(pane.channelId));
   if (isArchived(pane.channelId)) return el("li", { class: "empty" }, el("p", {}, t("archived.empty")));
   if (isLocked(pane.channelId) && keysLocked()) return el("li", { class: "empty" }, el("span", { class: "empty-lock" }, icon("lock")), el("b", {}, t("e2e.empty.locked")),
     el("button", { type: "button", class: "primary", onclick: () => S.secret.open() }, t("e2e.locked.go")));
@@ -3840,6 +3878,7 @@ function noteArrivals(ch, at, messages, began, up, known, pane = S) {
 // Whether the server notifies this person of a message from someone else: it calls them, answers one of theirs, or asks for a decision they can make.
 function notified(m, messages, { quoted, approvals, admin }) {
   const me = S.session.user.id;
+  if (dmIn(m.channel_id)) return true;
   if (m.type === "approval_request") {
     const a = approvals.find((x) => x.request_message_id === m.id);
     return a?.status === "pending" && (a.approver_ids?.length ? a.approver_ids.includes(me) : !!admin);
@@ -4043,6 +4082,8 @@ function noteSeen(pane = S) {
   }
   seenTo.set(placeOf(pane), { id: m.id, created_at: m.created_at });
   if (pane.thread) tellSeen(pane);
+  // An answer in a thread is newer than what stands in the conversation: that it was read says so of both, so both have to be.
+  if (dmIn(pane.channelId) && pane.atEnd && (!pane.thread || seenTo.get(pane.channelId)?.id === S.messages.at(-1)?.id)) dms.saw(pane.channelId, m);
 }
 // How far this person has read a thread is kept by the database, so that their other devices know. One at a time, and only forward.
 async function tellSeen(pane) {
@@ -4243,7 +4284,7 @@ function renderMessages(pane = S) {
       me ? null : el("span", { class: "avatar" }, cont && !talk ? null : m.sender_kind === "human" ? el("span", { class: "person", "aria-hidden": "true" }, personLetter(m.sender_user_id)) : agent ? faceButton(agent) : face(gone?.display_name, { cls: "", online: false, still: true })),
       el("div", { class: "msg-head" },
         agent ? pressBot(agent, "name-btn", el("span", { class: "who" }, agent.display_name), " ", el("span", { class: "at" }, `@${agent.handle}`))
-          : el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
+          : (!me && m.sender_kind === "human" && dms.who(m, personName(m.sender_user_id))) || el("span", { class: "who" }, m.sender_kind === "human" ? personName(m.sender_user_id) : gone ? t("bot.gone", { name: gone.display_name }) : "bot"),
         el("span", { class: "when", title: fmtTime(m.created_at) }, hhmm(m.created_at) + (m.hop > 1 ? t("msg.hop", { n: m.hop }) : "")),
         m.out ? el("span", { class: "out-now" }, outNow(m.out)) : me ? el("span", { class: "acts" }, shareButton(m, pane), reactButton(m, pane), replyButton(m, pane), moreOnMessage(m, pane)) : null),
       quote,
@@ -5076,7 +5117,7 @@ function dropNote(on, pane = S) {
   dropNote.pane = pane;
   if (on) {
     (pane === S ? $("channel") : pane.root.parentNode).append(note); // over the one it would go to
-    $("drop-text").textContent = pane.thread ? t("thread.drop") : t("drop.note", { channel: channelName(pane.channelId) });
+    $("drop-text").textContent = pane.thread ? t("thread.drop") : dmIn(pane.channelId) ? t("dm.drop") : t("drop.note", { channel: channelName(pane.channelId) });
   }
   note.hidden = !on;
 }
@@ -5181,7 +5222,7 @@ const readManages = () => sb.from("channel_members").select("channel_id").eq("ki
 // `had`: what pickWorkspace() has read already.
 async function loadWorkspace(had = {}) {
   const ws = S.workspace.id, called = S.workspace.name;
-  const [channels, agents, people, connectors, manages, name] = await Promise.all([
+  const [channels, agents, people, connectors, manages, name, direct] = await Promise.all([
     had.channels ?? sb.from("channels").select("*").eq("workspace_id", ws).order("name").then(must),
     // All bots, deleted ones too: those only name the sender of old messages.
     had.agents ?? loadAgents(ws),
@@ -5191,6 +5232,7 @@ async function loadWorkspace(had = {}) {
     had.manages ?? readManages(),
     // For a rename that no live event told of. Unread, the one the page has stays.
     had.channels ? called : readWsName(ws).catch((e) => { console.error(e); }),
+    dms.read(ws),
   ]);
   if (!S.session) throw new Error("signed out meanwhile");
   stillIn(people);
@@ -5198,6 +5240,7 @@ async function loadWorkspace(had = {}) {
   Object.assign(S, { people, manages: new Set(manages.map((m) => m.channel_id)),
     agents: agents.filter((a) => !a.archived_at), goneAgents: agents.filter((a) => a.archived_at) });
   setConnectors(connectors);
+  dms.put(direct);
   // A name that came while this was read, live or saved here, is the newer one.
   if (name && S.workspace.name === called) setWsName(name);
   // One that was archived meanwhile stays open, to read.
@@ -5434,6 +5477,7 @@ function emptyOutbox() {
 // The brief and the roster: only read while the channel's settings or a bot's window are open.
 async function loadAbout() {
   const channel = S.channelId;
+  if (dmIn(channel)) { S.about = { channel, brief: null, roster: [], admin: false, usage: null }; cardWhy = null; return; } // it has none
   const [[brief], roster, admin, usage] = await Promise.all([
     sb.from("channel_briefs").select("*").eq("channel_id", channel).then(must),
     sb.rpc("channel_roster", { p_channel_id: channel }).then(must),
@@ -5652,7 +5696,7 @@ function redraw() {
   const atWork = [...panes].flatMap((p) => botsAtWork(p)).map((a) => a.id).join();
   if (atWork !== redraw.atWork) { redraw.atWork = atWork; S.sig = ""; }
   const conns = S.connectors.map((c) => [c.id, c.status, c.self_status, c.paired_at, c.observed_poll_interval_seconds, c.version, c.capabilities, health(c).label]);
-  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.about, S.threadsOn,
+  const sig = JSON.stringify([S.channelId, Math.floor(Date.now() / 60000), liveLost(), S.channels, dms.sig(), S.archived, [...S.manages], S.agents, S.people, conns, S.outbox.map((o) => o.key), S.about, S.threadsOn,
     [...panes].map((p) => [p.channelId, [...p.unfolded], [...p.quotesOpen], p.members, p.at, p.shown, p.filling, p.stale, p.unread.id, p.messages, p.messages.filter(notListed).length, [...p.quoted], p.log, p.deliveries, p.approvals, p.decides, p.assignments, p.reactions, [...p.threads], p.rootGone, p.total, S.secret?.status(p.channelId)])]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
 }
@@ -5869,7 +5913,7 @@ async function openChannel(id, at = null) {
     if (!toUnread()) toBottom(true);
     return;
   }
-  const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = $("channels").querySelector(".active button")?.getBoundingClientRect();
+  const turn = openChannel.turn = (openChannel.turn ?? 0) + 1, other = id !== S.channelId, was = openRow(), wasAt = was?.getBoundingClientRect(), wasIn = was?.closest("ul");
   if (other) { awaited = null; closePanes(); keepDraft(); shutViewer(); S.quotesOpen.clear(); keepChannel(); } // what was typed stays in its channel, and so does a file
   S.channelId = id; S.opening = true;
   lookUnread(at ? null : seenTo.get(id) ?? null);
@@ -5884,7 +5928,7 @@ async function openChannel(id, at = null) {
   closeEmoji(); closeMsgMenu();
   redraw(); // what is in the box goes there, also while it is still being read
   S.push?.looks();
-  if (other) { slideTo(was); if (S.shown) comeIn(); }
+  if (other) { if (openRow()?.closest("ul") === wasIn) slideTo(wasAt); if (S.shown) comeIn(); }
   if (S.shown && !at) { if (!toUnread()) toBottom(true); ensureUrls(); }
   try { await loadChannel(); } catch (e) {
     if (turn === openChannel.turn) { readFailed(); S.refreshedAt = Date.now() - 45000; subscribe(); } // both read again
@@ -5903,8 +5947,9 @@ function comeIn() {
   comeIn.now = calm() ? null : $("messages").animate?.([{ opacity: .4, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: TURN, easing: OUT });
 }
 // The mark of the open channel in the list goes from the one before to this one.
+const openRow = () => $("side-scroll").querySelector(":is(#channels, #dms) .active button");
 function slideTo(was) {
-  const btn = $("channels").querySelector(".active button"), now = btn?.getBoundingClientRect();
+  const btn = openRow(), now = btn?.getBoundingClientRect();
   if (!was?.height || !now?.height || was.top === now.top || calm() || !btn.animate) return;
   btn.animate([{ transform: `translateY(${was.top - now.top}px)` }, { transform: "none" }], { duration: TURN, easing: OUT, pseudoElement: "::before" });
   btn.animate([{ color: "var(--on-sidebar)" }, {}], { duration: TURN, easing: OUT });
@@ -6481,13 +6526,13 @@ function focusBack(row, message) {
 let msgMenuFor = null, msgMenuIn = S; // the message it is open for, and in which list
 const msgMenuButton = (id, pane = S) => [...pane.$("messages").children].find((x) => x.dataset.id === id)?.querySelector(".more-btn");
 const mayThread = (pane) => !pane.thread && threadsHere(pane.channelId); // open one from its messages
-const moreOnMessage = (m, pane = S) => (!work.off || mayThread(pane)) && !isArchived(pane.channelId) && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id && msgMenuIn === pane),
+const moreOnMessage = (m, pane = S) => ((!work.off && !dmIn(pane.channelId)) || mayThread(pane)) && !isArchived(pane.channelId) && m.type !== "approval_request" && el("button", { type: "button", class: "more-btn", "aria-haspopup": "menu", "aria-expanded": String(msgMenuFor === m.id && msgMenuIn === pane),
   "aria-label": t("msg.more", { who: senderName(m) }), title: t("msg.more.short"), onclick: () => openMsgMenu(m, pane) }, icon("more"));
 // A press on the words of a message opens its thread; the keyboard has the menu and the row for that. Not a press on
 // something in them that does something itself, one that only puts away what is open or a selection, or one that became
 // something else: a drag, a selection, a finger held down.
 const TWICE = 400, HELD = 500; // ms. TWICE: a finger says nothing of a second press, so that is one soon after, near the first
-const OPENED = ["emoji-pick", "msg-menu", "channel-menu", "ws-menu", "account-menu"];
+const OPENED = ["emoji-pick", "msg-menu", "channel-menu", "dm-menu", "dm-card", "ws-menu", "account-menu"];
 let pressed = null; // the press that is down
 // The button for the main point goes away as it is pressed, and what stands there then is no aim of a second press.
 const GONE = 1500; // ms
@@ -6563,8 +6608,8 @@ function pressMoved(e) {
   const now = wordAt(e, openedByText()); if (!now) return;
   select(Math.min(openedBy.from, now.from), Math.max(openedBy.to, now.to), now.from < openedBy.from);
 }
-// Why a message can't be made a task, for the menu and for a swipe: its channel is 🔒, or it is one already.
-const noTask = (m) => isLocked(m.channel_id) ? "sealed" : taskOf(m.id) ? "had" : null;
+// Why a message can't be made a task, for the menu and for a swipe: it is a direct message, its channel is 🔒, or it is one already.
+const noTask = (m) => dmIn(m.channel_id) ? "dm" : isLocked(m.channel_id) ? "sealed" : taskOf(m.id) ? "had" : null;
 function openMsgMenu(m, pane = S) {
   const again = msgMenuFor === m.id && msgMenuIn === pane, box = $("msg-menu"), no = noTask(m), sealed = no === "sealed";
   closeMsgMenu(again); closeEmoji();
@@ -6573,7 +6618,7 @@ function openMsgMenu(m, pane = S) {
   // In a 🔒 channel it can be reached and says why, and does nothing.
   const thread = mayThread(pane) && el("button", { type: "button", role: "menuitem", tabindex: "-1", onclick: () => { closeMsgMenu(true); openThread(m.id); } }, el("b", {}, t("thread.open")));
   const link = mayThread(pane) && el("button", { type: "button", role: "menuitem", tabindex: "-1", onclick: () => { closeMsgMenu(true); copyThreadLink(m.channel_id, m.id); } }, el("b", {}, t("thread.copy")));
-  box.replaceChildren(...[thread, link, !work.off && el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
+  box.replaceChildren(...[thread, link, !work.off && no !== "dm" && el("button", { type: "button", role: "menuitem", tabindex: "-1", class: sealed ? "no" : "", "aria-disabled": sealed && "true", "aria-labelledby": "msg-menu-task", "aria-describedby": sealed && "msg-menu-why",
     onclick: () => { if (sealed) return; closeMsgMenu(true); openAddTask(m); } }, el("b", { id: "msg-menu-task" }, t(no === "had" ? "work.show" : "work.add")), sealed ? el("small", { id: "msg-menu-why" }, t("err.task.e2e")) : null)].filter(Boolean));
   box.setAttribute("aria-label", t("msg.more", { who: senderName(m) }));
   box.hidden = false;
@@ -6683,6 +6728,8 @@ const touch = !!globalThis.matchMedia?.("(hover: none)").matches;
 // was typed for one is not kept for another channel, where the server would get it.
 function openSearch() {
   if (!search.keep || (search.at !== S.channelId && isLocked(search.at))) { clearSearch(); search.here = isLocked(S.channelId); }
+  $("search-scope").hidden = !!dmIn(); // only the channels are looked through
+  if (dmIn()) search.here = false;
   Object.assign(search, { keep: false, at: S.channelId });
   const box = $("body");
   search.caret = document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
@@ -6781,7 +6828,7 @@ function foundBots() {
   const bots = S.agents.filter((a) => hasAll(`${a.display_name} @${a.handle}`)).map((a) => ({ a, h: botHealth(a) }));
   return bots.sort((x, y) => readiness(x.h) - readiness(y.h)).slice(0, S.words.length ? 6 : 4);
 }
-const foundActions = () => ACTIONS.filter((x) => !(x.button ? $(x.button).hidden : x.hidden())
+const foundActions = () => ACTIONS.filter((x) => !(x.id === "settings" && dmIn()) && !(x.button ? $(x.button).hidden : x.hidden())
   && (S.words.length ? S.words.every((w) => hasWord(x.words(), w)) : x.common));
 
 // ---- drawing it ----
@@ -6959,7 +7006,7 @@ function send(e, pane = S) {
   if (locked && !maySay(channel_id)) { toast(t("err.e2e.stopped")); S.secret?.openRoom(channel_id); return; } // the text stays in the box
   if (locked && files.length) { toast(t("err.e2e.notyet")); return; }
   guide.sent = cutPlaces(body, people);
-  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, thread, channel: channelName(pane.channelId), body, people, files, replyTo, locked, at: new Date().toISOString(),
+  const out = { key: crypto.randomUUID(), me: S.session.user.id, channel_id, thread, channel: channelName(pane.channelId), dm: !!dmIn(channel_id), body, people, files, replyTo, locked, at: new Date().toISOString(),
     workspace_id: S.workspace.id, uploaded: [], state: "sending", doing: null, tried: false, why: null, sentAt: 0 };
   S.outbox.push(out);
   fillBox("", undefined, pane); pane.replyTo = null; renderReplyTo(pane); bodyChanged(pane); pane.files = []; renderFiles(pane);
@@ -7050,7 +7097,7 @@ async function carry(out) {
       Object.assign(out, { state: "failed", doing: null, why: err });
       guide.sent = ""; renderGuide(); renderLists();
       const here = paneWith(keyOf(out.channel_id, out.thread));
-      toast(t(here ? "send.failed" : "send.failed.there", { channel: out.channel, why: friendly(err) }), here ? 3500 : 8000);
+      toast(t(here ? "send.failed" : out.dm ? "dm.failed.there" : "send.failed.there", { channel: out.channel, why: friendly(err) }), here ? 3500 : 8000);
       return;
     }
   }
@@ -7768,7 +7815,7 @@ function guideHead(mark, waiting, title, away, skip) {
 function renderGuide() {
   const box = $("guide");
   if (guide.on && S.session && S.workspace && guide.member !== onlyMember()) { guide.on = false; startGuide(); } // their role changed: the other one is theirs now
-  if (!guide.on || !S.session || !S.workspace || isArchived()) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
+  if (!guide.on || !S.session || !S.workspace || isArchived() || dmIn()) { box.hidden = true; box.replaceChildren(); guide.drawn = ""; $("channel").classList.remove("welcome"); return; }
   if (guide.member) { renderMemberGuide(box); return; }
   const { step, bot, how, when } = guideAt(), handle = bot?.handle ?? "";
   if (step === 3 && !guide.again) { // the answer they were waiting for: nothing is left to do here
@@ -8048,9 +8095,8 @@ function renderWs() {
     el("p", { class: "help" }, el("span", {}, t("ws.switch")), " ", el("button", { type: "button", class: "link-btn to-spaces" }, t("ws.switch.go"))));
   $("people-body").replaceChildren(
     el("div", { class: "section", id: "ws-people" }, others.map((p) => {
-      const name = nameOf(p.user_id), line = row(first(name), name, roleName(p.role));
-      const acts = memberActs(p, name);
-      return acts ? el("details", { "data-user": p.user_id, open: open === p.user_id }, el("summary", { id: `person-${p.user_id}`, "aria-label": t("people.manage", { name }) }, line), el("div", { class: "member-acts" }, acts)) : line;
+      const name = nameOf(p.user_id), acts = memberActs(p, name), line = row(first(name), name, roleName(p.role), ...acts ? [] : [dms.writeTo(p.user_id, name) || null]);
+      return acts ? el("details", { "data-user": p.user_id, open: open === p.user_id }, el("summary", { id: `person-${p.user_id}`, "aria-label": t("people.manage", { name }) }, line), el("div", { class: "member-acts" }, dms.writeTo(p.user_id, name) || null, acts)) : line;
     })),
     ...(mayInvite() ? [linkSection()] : []));
   for (const [id, was] of half) { const n = $(id); if (n) n[value(n)] = was; } // a link that is being filled in stays as it is
@@ -8093,7 +8139,7 @@ function memberActs(p, name) {
   if (isOwner()) {
     const to = p.role === "admin" ? "member" : "admin";
     acts.push(el("button", { type: "button", onclick: async () => {
-      if (to === "admin" && !await ask(t("people.admin.ask", { name }), t("people.admin.text"), t("people.admin"), false)) return;
+      if (to === "admin" && !await ask(t("people.admin.ask", { name }), t(dms.on() ? "people.admin.text.dm" : "people.admin.text"), t("people.admin"), false)) return;
       wsChange(() => hub(`/owner/members/${p.user_id}/role`, { workspace_id: ws, role: to }), () => t("people.role.saved", { name, role: roleName(to) }));
     } }, t(to === "admin" ? "people.admin" : "people.member")));
   }
@@ -8103,7 +8149,7 @@ function memberActs(p, name) {
     const box = el("fieldset", {}, el("legend", {}, t("people.channels")), channelPicks(p.user_id, [...S.channels, ...S.archived.filter(sees)].filter(pickable), sees,
       (inp) => { box.disabled = true; wsChange(() => seeChannel(p.user_id, inp.value, inp.checked), () => t("people.channels.saved", { name })); }));
     acts.unshift(box);
-  } else acts.unshift(el("p", { class: "help" }, t("people.channels.all")));
+  } else acts.unshift(el("p", { class: "help" }, t(dms.on() ? "people.channels.all.dm" : "people.channels.all")));
   acts.push(el("button", { type: "button", class: "danger", onclick: async () => {
     if (await ask(t("people.remove.ask", { name }), [t("people.remove.text"), learnMore(el("p", {}, t("ask.files")))], t("people.remove"))) wsChange(() => hub(`/owner/members/${p.user_id}/remove`, { workspace_id: ws }), () => t("people.removed", { name }));
   } }, t("people.remove")));
@@ -8132,7 +8178,7 @@ function linkSection() {
   const role = el("select", { id: "link-role" }, el("option", { value: "member" }, roleName("member")), el("option", { value: "admin" }, roleName("admin")));
   const uses = el("input", { type: "number", id: "link-uses", min: 1, max: 100, value: 1, required: true, inputmode: "numeric" }), days = el("input", { type: "number", id: "link-days", min: 1, max: 30, value: 7, required: true, inputmode: "numeric" });
   const which = el("fieldset", {}, el("legend", {}, t("link.channels")), channelPicks("link", S.channels.filter(pickable), (c) => c.id === S.channelId));
-  const all = el("p", { class: "help", hidden: true }, t("people.channels.all"));
+  const all = el("p", { class: "help", hidden: true }, t(dms.on() ? "people.channels.all.dm" : "people.channels.all"));
   role.onchange = () => { which.hidden = role.value === "admin"; all.hidden = !which.hidden; };
   const msg = el("p", { class: "error", role: "alert" }), make = el("button", { class: "primary" }, t("link.make"));
   const form = el("form", { id: "link-form" }, isOwner() && el("label", { class: "set-row" }, el("span", {}, t("link.role")), role), which, all,
@@ -8370,7 +8416,8 @@ function useLink() {
   if (linked?.user && linked.user !== S.session.user.id) { linked = null; setAddress(null); } // where somebody else was
   if (linked) setAddress(linked.id, linked.thread, linked.told);
 }
-const findChannel = async (id) => must(await sb.from("channels").select("id,workspace_id").eq("id", id))[0];
+// A direct message is not among the channels: whoever is in it has a row of it. An older database has no such table.
+const findChannel = async (id) => must(await sb.from("channels").select("id,workspace_id").eq("id", id))[0] ?? (await sb.from("dm_members").select("workspace_id").eq("channel_id", id)).data?.[0];
 // With the page open. Whatever they open themselves meanwhile counts more.
 async function openLink() {
   const link = linked, { id, thread, told } = link, run = ++linking, turn = openChannel.turn;
@@ -8633,9 +8680,9 @@ async function loadPush(session) {
     if (gone()) return;
     const made = await openPush({ state, user, sb, hub, el, toast, friendly, openSheet, openSettings: () => openSet("push"),
       around: () => ({ channel: work.open ? null : S.channelId, thread: threadPane()?.thread ?? null, over: threadOver(), token: S.session?.access_token, guide: ["guide", "passkey-tip", "locked-tip"].some((id) => !$(id).hidden) }),
-      go: goToChannel, has: (id) => !!channelById(id), changed: () => renderChannelPanel(channelById()) });
+      go: goToChannel, has: (id) => !!channelById(id), changed: () => { renderChannelPanel(channelById()); dms.draw(); fitRows(); } });
     if (gone()) return made.stop();
-    S.push = made; renderSetNav(); renderChannelPanel(channelById());
+    S.push = made; renderSetNav(); renderChannelPanel(channelById()); dms.draw(); fitRows();
   } catch (e) { console.warn("push", e?.code ?? e?.name); } // the rest of the page works without it
 }
 // The same address as in a link to it. A window that is open stays in front only of the channel it is about.
@@ -8676,7 +8723,7 @@ function signedOut() {
   wsMenu.run++; wsMenu.known = null; wsMenu.failed = false; $("ws-menu").replaceChildren(); newWs = freshWs(); $("ws-new-go").disabled = false; say($("ws-new-go"), () => t("ws.new.go"));
   closePanes(); $("messages").replaceChildren(); $("e2e-note").hidden = $("passkey-tip").hidden = $("locked-tip").hidden = true;
   seenTo.clear(); lookUnread(null); kept.clear(); Object.assign(S, NOTHING(), { shown: null, stale: false, reactions: null, deliveries: [] }); S.unfolded.clear(); S.quotesOpen.clear(); foldedOf.clear(); S.points = NO_POINTS(); $("arrived").textContent = "";
-  S.archived = []; S.guard = S.guardFor = null; S.guardRun++; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
+  S.archived = []; dms.clear(); S.guard = S.guardFor = null; S.guardRun++; S.friends = S.newFriend = null; S.manages.clear(); S.drafts.clear(); S.outbox = []; S.files = []; renderFiles(); forgetRemoved(); fillBox("");
   S.reasons.clear(); S.deciding.clear();
   endReply(); clearSearch(); clearAudit(); clearWork(); // nothing of theirs is left for the next person
   if (mailed && !mailLink && !byPassword && !$("login-msg").textContent) saySent();
@@ -9121,10 +9168,10 @@ document.addEventListener("click", (e) => {
 }, true);
 // Zoomed in, a finger moves the page over the messages too (style.css).
 globalThis.visualViewport?.addEventListener?.("resize", () => document.body.classList.toggle("zoomed", visualViewport.scale > 1.01));
-window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); closeChannelMenu(); placeAccountMenu(); placeWsMenu(); for (const p of panes) renderAtBtn(p); });
+window.addEventListener("resize", () => { if (emojiFor) closeEmoji(); closeMsgMenu(); closeChannelMenu(); dms.close(); placeAccountMenu(); placeWsMenu(); for (const p of panes) renderAtBtn(p); });
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#channel-menu, .channel-more")) closeChannelMenu(); });
 $("channel-menu").addEventListener("keydown", channelMenuKey);
-$("sidebar").addEventListener("scroll", () => closeChannelMenu(), { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
+$("sidebar").addEventListener("scroll", () => { closeChannelMenu(); dms.close(); }, { capture: true, passive: true }); // the lists in it scroll, and "scroll" doesn't bubble
 $("delete-form").addEventListener("submit", deleteChannel);
 $("delete-name").addEventListener("input", renderDelete);
 // Enter held down on the copy button goes on in the box: it must not delete.
@@ -9145,7 +9192,7 @@ $("connect-done").addEventListener("click", () => { if ($("connect-again").hidde
 $("connect-other").addEventListener("click", forgetConnect);
 $("connect-cancel").addEventListener("click", () => { const a = S.agents.find((x) => x.handle === S.connect?.handle); if (a) deleteBot(a); });
 $("add-sheet").addEventListener("close", () => { if (S.connect?.online) forgetConnect(); });
-for (const id of ["channel-gear", "channel-sub"]) $(id).addEventListener("click", () => openRoom());
+for (const id of ["channel-gear", "channel-sub"]) $(id).addEventListener("click", (e) => { if (dmIn()) dms.toggleMenu(S.channelId, false, e.currentTarget); else openRoom(); });
 $("channel-back").addEventListener("click", backInRoom);
 $("channel-sheet").addEventListener("cancel", (e) => { if (e.target === e.currentTarget && narrow.matches && UNDER[room.page]) { e.preventDefault(); backInRoom(); } });
 $("channel-sheet").addEventListener("close", keepSteps);
@@ -9163,9 +9210,9 @@ for (const id of ["kind", "person", "from", "to"]) $(`audit-${id}`).addEventList
 // Before the box opens or closes: only a press is the person's own choice.
 $("audit-filter-box").querySelector("summary").addEventListener("click", () => { auditFiltersOpen = !$("audit-filter-box").open; });
 $("audit-more").addEventListener("click", () => loadAudit(true));
-for (const id of ["channels", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
+for (const id of ["channels", "dms", "bots"]) $(`${id}-fold`).addEventListener("click", () => toggleFold(id));
 $("new-open").addEventListener("click", openNewChannel);
-$("guide-open").addEventListener("click", () => { closeSheet("settings-sheet"); closeMenu(); leaveWork(); if (isArchived()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
+$("guide-open").addEventListener("click", () => { closeSheet("settings-sheet"); closeMenu(); leaveWork(); if (isArchived() || dmIn()) openChannel(homeChannel().id).catch(console.error); openGuide(); });
 $("add-open").addEventListener("click", openAdd);
 $("set-open").addEventListener("click", () => openSet());
 $("me").addEventListener("click", () => { if (accountOpen()) closeAccountMenu(true); else openAccountMenu(); });

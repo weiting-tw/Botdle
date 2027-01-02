@@ -1,5 +1,5 @@
 // The faults that flows.mjs can put in the served page (BREAK=<name>), to show that a part notices them.
-export const PARTS = ["mail", "channel", "drafts", "tabs", "menu", "switch", "threads", "phone", "bots", "rename", "password", "devices", "passkeys", "locked", "update", "limit", "pro"];
+export const PARTS = ["mail", "channel", "drafts", "tabs", "menu", "switch", "threads", "phone", "bots", "rename", "password", "devices", "passkeys", "locked", "update", "limit", "pro", "dm"];
 // name: the part that must notice, and what is replaced in which served file. Each `find` is there exactly once.
 export const BREAKS = {
   "mail-language-lost": ["mail", "app.js", "?mail=${lang}", ""],
@@ -65,6 +65,9 @@ export const BREAKS = {
   "out-not-told": ["update", "app.js", 'await sb.auth.admin.signOut(data.session.access_token, "local")', "{}"],
   "link-without-thread": ["threads", "app.js", "#c=${channel}&t=${thread}`;", "#c=${channel}`;"],
   "kept-link-without-thread": ["threads", "app.js", "localStorage.setItem(LINK, JSON.stringify(linked))", "localStorage.setItem(LINK, JSON.stringify({ ...linked, thread: null }))"],
+  "dm-not-live": ["dm", "dms.js", "if (now.on) hear(); else deaf();", ""],
+  "dm-never-read": ["dm", "dms.js", 'if (!x || telling || ', "if (x || "],
+  "dm-shown-while-off": ["dm", "dms.js", "data?.enabled ?", "data ?"],
   "rename-not-live": ["rename", "app.js", "if (row?.name) setWsName(row.name);", ";"],
 };
 

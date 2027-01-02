@@ -7160,6 +7160,117 @@ async function sideRoom(b, where) {
 }
 await Promise.all([part("side bar, rows, desktop", { locale: "en-US" }, (b) => sideRoom(b, "desktop")), part("side bar, rows, phone", PHONE, (b) => sideRoom(b, "phone"))]);
 
+// ---- direct messages: a third list in the side bar, and a conversation of two ----
+function directs(p, { rooms = 6 } = {}) {
+  const who = { mei: ["p-mei", "陳怡君"], joe: ["p-joe", "林志豪"], amy: ["p-amy", "Amy Wu"], ken: ["p-ken", "張家瑋"], lin: ["p-lin", "王小琳"], old: ["p-old", "許育誠"] };
+  const T = p.tables, dm = (channel_id, one, ago, more) => ({ channel_id, group: false, people: [{ user_id: who[one][0] }], at: iso(ago), seen_at: iso(0), hidden: false, unread: 0, can_post: true, ...more });
+  T.channels = ["general", "design", "release", "support", "data", "random"].slice(0, rooms).map((name, i) => ({ ...T.channels[0], id: i ? `c-${i}` : CH, name }));
+  T.agents.push(...["writer", "tester", "planner", "helper"].map((handle, i) => ({ ...T.agents[1], id: `b${i}`, handle, display_name: handle[0].toUpperCase() + handle.slice(1) })));
+  T.connectors.push(...T.agents.slice(2).map((a) => ({ ...T.connectors[0], id: `k-${a.id}`, agent_id: a.id })));
+  T.workspace_members.push(...Object.entries(who).filter(([one]) => one !== "old").map(([one, [user_id, display_name]]) => ({ user_id, workspace_id: WS, role: one === "ken" ? "admin" : "member", display_name })));
+  T.dm_members = ["d-mei", "d-joe", "d-amy", "d-old", "d-three"].map((channel_id) => ({ channel_id, workspace_id: WS }));
+  const said = (id, channel_id, from, ago, body) => ({ id, workspace_id: WS, channel_id, type: "text", hop: 0, sender_kind: "human", sender_user_id: from, body, created_at: iso(ago), attachments: [] });
+  T.messages = T.messages.slice(0, 1);
+  T.messages.push(said("g1", CH, "p-mei", 60, "下週的時程我放在文件裡了。"),
+    said("x1", "d-mei", "p-mei", 900, "早安，昨天說的那份報價單你有空看一下嗎？"), said("x2", "d-mei", U, 840, "看了，第三項的數字要再確認。"), said("x3", "d-mei", "p-mei", 800, "好，我問一下廠商，下午回你。"),
+    said("x4", "d-old", "p-old", 90000, "交接的檔案都放好了。"), said("x5", "d-joe", "p-joe", 300, "會議改到三點。"));
+  p.dms = [dm("d-joe", "joe", 300, { unread: 2 }), dm("d-mei", "mei", 800), dm("d-three", "amy", 2000, { group: true, people: [{ user_id: "p-amy" }, { user_id: "p-lin" }] }), dm("d-amy", "amy", 5000), dm("d-old", "old", 90000, { people: [{ user_id: "p-old", left: true, name: who.old[1] }], can_post: false })];
+  p.rpc.my_dms = () => [200, { enabled: !p.dmsOff, max_people: 8, dms: p.dmsOff ? [] : p.dms }];
+  p.rpc.dm_open = ({ p_people: [id] }) => { const has = p.dms.find((x) => !x.group && x.people[0].user_id === id), made = has ?? { ...dm(`d-${id}`, "mei", 0), people: [{ user_id: id }] }; if (!has) p.dms.unshift(made); made.hidden = false; return [200, { channel_id: made.channel_id, made: !has }]; };
+  p.rpc.dm_seen = ({ p_channel_id: id }) => { p.dms.find((x) => x.channel_id === id).unread = 0; return [200, null]; };
+  p.rpc.dm_hide = ({ p_channel_id: id }) => { p.dms.find((x) => x.channel_id === id).hidden = true; return [200, null]; };
+  p.rpc.push_state = { offered: true, site: origin, public_key: Buffer.alloc(65, 4).toString("base64url"), hide_names: false, muted: ["d-amy"], devices: 0 };
+}
+const dmRow = ({ $ }, id) => $(`#dms li[data-id="${id}"] > button:first-child`);
+async function directRoom(b, { phone, lang }) {
+  const { page, $, p } = b, say = (what, ok, detail) => check(`direct messages, ${phone ? "phone" : "desktop"}, ${lang}: ${what}`, ok, detail);
+  const text = (lang === "en" ? en : zhHant).text, name = `dm-${phone ? "phone" : "desktop"}-${lang}${b.dark ? "-dark" : ""}`;
+  directs(p, { rooms: 6 });
+  await enter(b); await $("#dms li").nth(4).waitFor({ state: "attached" });
+  const side = async () => { if (phone && !await $("body.menu-open").count()) { await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0)); } };
+  await side();
+  // Three lists share the height, each in whole rows.
+  const now = () => page.evaluate(() => Object.fromEntries(["channels", "dms", "bots"].map((id) => {
+    const v = document.getElementById(`${id}-rows`).getBoundingClientRect(), rows = [...document.querySelectorAll(`#${id} > li`)].map((li) => { const r = li.getBoundingClientRect(); return [r.height, Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top)]; });
+    return [id, { whole: rows.filter(([h, x]) => x >= h - 1).length, part: rows.filter(([h, x]) => x > 1 && x < h - 1).length, high: Math.min(...rows.map(([h]) => h)) }];
+  }).concat([["over", document.getElementById("sidebar").scrollHeight - document.getElementById("sidebar").clientHeight], ["foot", document.getElementById("side-foot").getBoundingClientRect().bottom <= innerHeight + 1]])));
+  for (const [width, height, least] of phone ? [[390, 844, 4], [360, 740, 3], [360, 640, 2]] : [[1440, 600, 2], [1440, 720, 3], [1440, 900, 5]]) {
+    await page.setViewportSize({ width, height });
+    let s; const ok = await until(async () => { s = await now(); return ["channels", "dms", "bots"].every((id) => !s[id].part && s[id].whole >= Math.min(least, 5)) && s.over <= 1 && s.foot; }, 2500);
+    say(`${width} by ${height}: ${least} or more of each of the three, none in part`, ok, s);
+  }
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  say("what can be pressed is 44px with a finger", !phone || await $("#dms button").evaluateAll((all) => all.every((n) => n.offsetHeight >= 43.5 && n.offsetWidth >= 43.5)));
+  await shot(b, `${name}-1-list`);
+
+  // From a name in a channel.
+  if (phone) await $("#channels li.active > button:first-child").click();
+  await $('#messages .dm-name').first().click();
+  const fits = (id) => $(id).evaluate((n) => { const r = n.getBoundingClientRect(); return r.width > 100 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
+  say("the card of a person is in the window, and the keyboard is on its button", await fits("#dm-card") && await page.evaluate(() => document.activeElement === document.querySelector("#dm-card button")));
+  await shot(b, `${name}-2-card`);
+  await $("#dm-card button").click();
+  await $("#messages .msg", { hasText: "報價單" }).waitFor();
+  say("it leads to the conversation there is with them", await $("#channel-title").textContent() === "陳怡君" && await $("#channel-sub").textContent() === text["dm.two"] && !p.calls.some((r) => r.url().endsWith("/dm_open")));
+  say("with a mouse one can write at once", phone || await $("#body").evaluate((n) => n === document.activeElement));
+  say("the box says to whom", await $("#body").getAttribute("placeholder") === text["dm.body"].replace("{name}", "陳怡君"));
+  const head = await page.evaluate(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(); return { wide: document.documentElement.scrollWidth <= innerWidth, title: r("channel-title").width > 20, gear: r("channel-gear").right <= innerWidth && r("channel-gear").width >= 30, apart: r("channel-sub").right <= r("channel-gear").left + 1 }; });
+  say("the head of it fits", Object.values(head).every(Boolean), head);
+  await shot(b, `${name}-3-open`);
+  await $("#channel-gear").click();
+  say("its menu is in the window", await fits("#dm-menu") && await $("#dm-menu button").count() === 2);
+  await shot(b, `${name}-4-menu`);
+  await page.keyboard.press("Escape");
+  say("Escape closes it, and the keyboard is back on the button", await $("#dm-menu").isHidden() && await $("#channel-gear").evaluate((n) => n === document.activeElement));
+
+  // Someone new, from the +.
+  await side(); await $("#dm-open").click();
+  say("the field to find people has the keyboard", await $("#dm-find").evaluate((n) => n === document.activeElement));
+  say("everyone else of the workspace is there, and no bot", await $("#dm-people button").count() === 5);
+  await shot(b, `${name}-5-new`);
+  await $("#dm-find").fill("小琳"); await page.keyboard.press("Enter");
+  await until(async () => await $("#channel-title").textContent() === "王小琳");
+  say("Enter on the only one left opens a new conversation, and says who can see it", await $("#channel-title").textContent() === "王小琳" && await until(() => $("#messages .dm-start").isVisible(), 3000) && (await $("#messages .dm-start").textContent()).includes(text["dm.start.two"]) && !await $("#dm-sheet").isVisible());
+  await $("#body").fill("@scout 幫我看一下");
+  say("a bot that is asked there is not reached, and that is said", await until(() => $("#all-note").isVisible(), 2000) && (await $("#all-note").textContent()) === text["dm.bot"].replace("{at}", "@scout"));
+  await shot(b, `${name}-6-start`);
+  await $("#body").fill("");
+
+  // Someone who has left.
+  await side(); await dmRow(b, "d-old").click(); await $("#messages .msg", { hasText: "交接" }).waitFor();
+  say("with someone who left nothing can be written, and it says why", await $("#composer").isHidden() && (await $("#archived-note").textContent()).trim() === text["dm.left.note"].replace("{name}", "許育誠"));
+  await shot(b, `${name}-7-left`);
+  // The members, in the settings of the workspace.
+  await side(); await $("#ws-name").click(); await $('#ws-menu [data-key="settings"]').click();
+  await $("#people-open").evaluate((n) => n.click());
+  const write = $('#set-people .dm-write[data-dm="p-ken"]'); await $("#set-people summary", { hasText: "張家瑋" }).click(); await write.waitFor();
+  say("each of the others has a button there, oneself has none", await $("#set-people .dm-write").count() === 5 && await write.evaluate((n) => { const r = n.getBoundingClientRect(); return r.right <= innerWidth && r.height >= 30; }), await $("#set-people .dm-write").count());
+  await shot(b, `${name}-8-people`);
+  await write.click();
+  say("it closes the settings and opens the conversation", await until(async () => await $("#channel-title").textContent() === "張家瑋" && !await page.evaluate(() => !!document.querySelector("dialog[open]"))));
+  // A small group is shown, where there is one.
+  await side(); await dmRow(b, "d-three").click();
+  say("a small group has the names of all", await until(async () => await $("#channel-title").textContent() === ["Amy Wu", "王小琳"].join(text["list.comma"])));
+}
+await Promise.all([
+  part("direct messages, desktop", SHARP, (b) => directRoom(b, { lang: "zh-Hant" })), part("direct messages, desktop, English and dark", { ...SHARP, locale: "en-US", colorScheme: "dark" }, (b) => directRoom(Object.assign(b, { dark: true }), { lang: "en" })),
+]);
+await Promise.all([
+  part("direct messages, phone", { ...PHONE, ...SHARP, viewport: { width: 390, height: 844 } }, (b) => directRoom(b, { phone: true, lang: "zh-Hant" })),
+  part("direct messages, phone, English and dark", { ...PHONE, ...SHARP, viewport: { width: 390, height: 844 }, locale: "en-US", colorScheme: "dark" }, (b) => directRoom(Object.assign(b, { dark: true }), { phone: true, lang: "en" })),
+]);
+await part("direct messages, off", SHARP, async (b) => {
+  const { $, p } = b;
+  directs(p); p.dmsOff = true;
+  await enter(b);
+  const inSight = await b.page.evaluate(() => [...document.querySelectorAll("[id^=dm], .dm-name, .dm-write, #channel-face")].filter((n) => n.checkVisibility()).map((n) => n.id || n.className));
+  check("direct messages, off: nothing of them is in sight", !inSight.length, inSight);
+  check("direct messages, off: no live connection of them", !p.sockets.some((s) => s.joined.some((j) => "dm_members" in j.ids)));
+  await shot(b, "dm-off");
+  await b.page.setViewportSize({ width: 390, height: 844 }); await $("#menu").click(); await until(() => $("#sidebar").evaluate((n) => n.getBoundingClientRect().x === 0));
+  await shot(b, "dm-off-phone");
+});
+
 // The CSP has to refuse what does not belong here, or the checks above prove nothing.
 await part("refusals", { realSocket: true, fine: /websocket|can.t establish a connection/i }, async (b) => {
   const { page, log } = b, hub = new URL(SUPABASE_URL).host;
