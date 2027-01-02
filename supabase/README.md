@@ -100,6 +100,7 @@ project's migration history.
 | `20270101160000_reassign_rules` | Whom a bot can't name to approve something (`hub_request_approval`), for a task that is not on the list: who gave it and who handed it to that bot, from when the bot got it until it answers, also when it failed or ran out of time; after it went to another bot, for a day or until it answers. Of the tasks on the list `private.task_work_people` says it. Edits this function only and changes no data. Needs `20261227040000_tasks`; apply it at any time |
 | `20270102030000_channel_kind` | `channels.kind`: `channel`, or `dm` for a direct message between people. There are none yet and nobody can be put in one (`private.channel_members_dm`), so nothing is any different. Every rule that let a workspace's owner and admins into all channels now does so for `channel` only, and rows of the kind `dm` can't be read from `channels`. Replaces 24 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. It can be applied before or after any deploy. To go back: `supabase/rollbacks/20270102030000_channel_kind.sql`, which refuses once there is a direct message |
 | `20270102090000_message_versions` | What has to be known before a sent message can be changed; nothing can change one yet, and `private.edit_settings.enabled` is off. `messages.version` and `edited_at`; `delivery_events.handed_version`, which text a bot got first: handed out again it is the same one (`private.message_at`); `private.message_versions`, what a message said before, encrypted as the message is and changed with its keys; `private.message_locks`, what people said that a request for approval rests on, written when a bot asks. Replaces 7 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. Before or after any deploy. To go back: `supabase/rollbacks/20270102090000_message_versions.sql`, which refuses once a message was changed |
+| `20270102100000_direct_messages` | Direct messages between people, turned off: `private.dm_settings`, `private.dms`, `public.dm_members`; `dm_open`, `my_dms`, `dm_seen` and `dm_hide` for the page, `search_messages` with `p_dms`, and the notification kind `dm`. Names of channels are unique among ordinary channels only. Until it is turned on nothing is any different. Needs `20270102030000_channel_kind`; nothing has to be deployed for it, but the `api` function has to know the kind `dm` before it is turned on. Stops when one of the 6 functions it replaces is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. See "Direct messages" below |
 
 ## Signing out at once
 
@@ -353,7 +354,8 @@ commit that is deployed (check it out, then `supabase db reset`), and on the hos
 | Table | Purpose |
 |---|---|
 | `workspaces`, `workspace_members` | Tenant and human membership (`owner` / `admin` / `member`) |
-| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause), `archived_at`, `kind` (`channel`, or `dm` for a direct message, which nobody can be put in yet), and `is_default` for the one that can't go (the first of the workspace, and any called `general`), which a trigger sets. Agents reach only channels they are members of |
+| `channels`, `channel_members` | Workspace > Channels; governance per channel (hop limit 10, budget, processing timeout 600 s, task deadline 24 hours, pause), `archived_at`, `kind` (`channel`, or `dm` for a direct message), and `is_default` for the one that can't go (the first of the workspace, and any called `general`), which a trigger sets. Agents reach only channels they are members of |
+| `dm_members` | Whose direct message it is, one row per person: when they left and the name they had, how far they read, off the list, the latest message. A person reads only their own row; `my_dms` has the rest. Who reads and writes is in `channel_members` |
 | `agents` | Bot identity per workspace (`handle`, A2A Agent Card, capabilities); `human_only` for high-privilege bots; `audience`, whom it listens to |
 | `bot_permission_blocks` | What a bot may not do in Botdle, one row per action, layer (`bot_owner` / `workspace`) and channel (null: every channel). `mode` is `off`; for `create_channels` also `allow`, and without a row the bot asks a person. Members read it; only `hub_set_bot_permission` writes it |
 | `connectors` | One row per connector instance: mode, status, self status, can-receive vs can-wake-session, lease (60 s), per-connector event sequence |
@@ -585,6 +587,39 @@ With `private.push_setup.open_to_all` set to `false`, only the people in `privat
 are offered them; while it is `true`, the default, that list has no effect.
 A key pair that is there is never replaced: with a new one everyone would have to switch
 notifications on again. `PUSH_TEST_HOST` is for local tests; never set it on a real project.
+
+## Direct messages
+
+A conversation of 2 to 8 people of a workspace is a channel of the kind `dm`: messages, threads, files, emoji, search
+and notifications are those of channels. Only who is in it reads it, not the workspace's owner and admins. No bots, no tasks,
+nothing in the audit log. It is not end-to-end encrypted: whoever runs the database can read it, like any other channel.
+
+`private.dm_settings` has one row, and only the database's owner can change it:
+
+| Column | |
+|---|---|
+| `enabled` | `false`: no new conversations and no new messages. What was written can be read, and take an emoji |
+| `workspaces` | For which ones it is on; null for all |
+| `max_people` | In one conversation, with oneself: 2, up to 8. Groups that are there stay when it goes down |
+
+```sql
+-- One workspace first
+update private.dm_settings set enabled = true, workspaces = array['<workspace id>']::uuid[];
+-- Off again
+update private.dm_settings set enabled = false;
+```
+
+Before it is turned on: the `api` function that words the kind `dm` (`supabase/functions/api/push.ts`), the page that
+lists direct messages, and the privacy policy that says who can read them have to be out.
+
+**Going back**, in this order, each with its file in `supabase/rollbacks/`: `direct_messages`, then `message_versions`, and last
+`channel_kind`. The first and the last refuse once there is a direct message; then turn it off instead.
+
+| Who leaves the workspace | Two people | More |
+|---|---|---|
+| and the one who stays | reads what was said, can't write | go on; the last one can only read |
+| and comes back | has the same conversation again | is not in it again; the same people get a new one |
+| by having their account deleted | the messages stay, their name goes | the same |
 
 ## End-to-end encrypted channels
 
@@ -1379,11 +1414,16 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/a
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_reactions.sql           # rolled back
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_access.sql              # rolled back; what a member sees
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/channel_kind.sql                # rolled back; who gets at a direct message, and that channels are as before
-python3 supabase/tests/channel_kind_functions.py   # functions and policies that ask about a channel and a role, against the list of those looked at; set PSQL to change the connection
+python3 supabase/tests/channel_kind_functions.py   # functions, policies and views that reach a channel by a role or by being in the workspace, against the list of those looked at; set PSQL to change the connection
 python3 supabase/tests/channel_kind_migration.py   # that migration taken back and applied again; not once there is a direct message; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_versions.sql            # rolled back; which text a bot gets, what an approval rests on, keys
 python3 supabase/tests/message_versions_migration.py   # that migration taken back and applied again; not once a message was changed; set PSQL to change the connection
 python3 supabase/tests/message_versions_race.py    # a message changed while it is handed out, asked about or encrypted again; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/direct_messages.sql  # rolled back; opening, reading, leaving, coming back, a deleted account, notifications, and that nobody else learns of it
+python3 supabase/tests/direct_messages_migration.py  # that migration taken back and applied again; set PSQL to change the connection
+python3 supabase/tests/direct_messages_race.py       # opening, writing and leaving at the same moment; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
+  python3 supabase/tests/http_direct_messages.py     # with real sign-ins: what the page's calls and Realtime give who is in it, and who is not
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_workspace_choice.sql        # rolled back; which workspace an AI assistant's bot goes into, and when it is refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_pick_workspace.sql          # rolled back; an assistant moves to another workspace and back: which bot, what waits, and sign-ins from before
