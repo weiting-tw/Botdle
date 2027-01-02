@@ -200,15 +200,15 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
   });
 
   // ---- one channel, in its settings ----
+  async function mute(id, want) {
+    const set = (yes) => { if (yes) muted.add(id); else muted.delete(id); changed(); };
+    set(want);
+    try { await hub("/owner/push/mute", { channel_id: id, muted: want }); }
+    catch (e) { set(!want); unsaved(e); }
+  }
   function muteRow(ch) {
     const box = el("input", { type: "checkbox", role: "switch", class: "toggle", id: "channel-mute", checked: muted.has(ch.id) });
-    box.addEventListener("change", async () => {
-      const want = box.checked, set = (yes) => { if (yes) muted.add(ch.id); else muted.delete(ch.id); };
-      set(want);
-      try { await hub("/owner/push/mute", { channel_id: ch.id, muted: want }); }
-      catch (e) { set(!want); unsaved(e); }
-      changed();
-    });
+    box.addEventListener("change", () => mute(ch.id, box.checked));
     return el("label", { class: "limit" }, el("span", {}, el("b", {}, t("push.mute")), el("span", { class: "help" }, t("push.mute.help"))), box);
   }
 
@@ -291,7 +291,8 @@ export async function openPush({ state, user, sb, hub, el, toast, friendly, open
       return on && (document.hidden || !shows) && !muted.has(channel) && forThem.every(Boolean);
     },
     looks, // another channel was opened, or something lies over it
-    muteRow,
+    muteRow, mute, isMuted: (id) => muted.has(id),
+    offer, // a direct message came, in one that isn't open
     open() { draw(); },
     // Before signing out. True when they were on: they stay off if that fails.
     async leave() {

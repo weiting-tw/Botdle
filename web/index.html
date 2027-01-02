@@ -29,6 +29,7 @@
 <link rel="modulepreload" href="sound.js">
 <link rel="modulepreload" href="faces.js">
 <link rel="modulepreload" href="el.js">
+<link rel="modulepreload" href="dms.js">
 <link rel="modulepreload" href="message-text.js">
 <link rel="modulepreload" href="progress.js">
 <link rel="modulepreload" href="supabase.js">
@@ -120,6 +121,13 @@
       <div id="channels-rows" class="side-rows">
         <ul id="channels"></ul>
       </div>
+      <div id="dms-head" class="side-list" hidden>
+        <h2><button id="dms-fold" type="button" class="fold" aria-expanded="true" aria-controls="dms"><span data-i18n="side.dms"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
+        <button id="dm-open" type="button" class="side-add" aria-haspopup="dialog" data-i18n-label="dm.new" data-i18n-title="dm.new"><span class="i i-plus" aria-hidden="true"></span></button>
+      </div>
+      <div id="dms-rows" class="side-rows" hidden>
+        <ul id="dms"></ul>
+      </div>
       <div class="side-list">
         <h2><button id="bots-fold" type="button" class="fold" aria-expanded="true" aria-controls="bots"><span data-i18n="side.bots"></span><span class="fold-note"></span><span class="i i-fold" aria-hidden="true"></span></button></h2>
         <button id="add-open" type="button" class="side-add" data-i18n-label="add.title" data-i18n-title="add.title"><span class="i i-plus" aria-hidden="true"></span></button>
@@ -141,6 +149,7 @@
   <section id="channel">
     <div id="channel-head">
       <button id="menu" type="button" class="icon-btn" aria-controls="sidebar" aria-expanded="false" data-i18n-label="menu.open" data-i18n-title="menu.open" aria-describedby="menu-waits" hidden><span class="i i-menu"></span><span id="menu-count" aria-hidden="true" hidden></span></button><span id="menu-waits" hidden></span>
+      <span id="channel-face" hidden></span>
       <div id="channel-name">
         <h1 id="channel-title"></h1>
         <button id="channel-sub" type="button" aria-haspopup="dialog" data-i18n-title="channel.settings"><span id="channel-sub-text"></span><span class="i i-next" aria-hidden="true"></span></button>
@@ -272,6 +281,15 @@
 </dialog>
 
 <!-- 新增 bot：先選接法，再照那條路走 -->
+<dialog id="dm-sheet" class="sheet" aria-labelledby="dm-title">
+  <div class="sheet-head"><h2 id="dm-title" data-i18n="dm.new"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close" data-i18n-title="close"><span class="i i-x"></span></button></div>
+  <form id="dm-form" class="sheet-body" novalidate>
+    <label class="find"><span class="i i-search" aria-hidden="true"></span><input id="dm-find" type="text" maxlength="80" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-placeholder="dm.find" data-i18n-label="dm.find"></label>
+    <div id="dm-people" class="rows"></div>
+    <p id="dm-find-none" class="help" role="status"></p>
+  </form>
+</dialog>
+
 <dialog id="add-sheet" class="sheet" aria-labelledby="add-title">
   <div class="sheet-head"><button id="add-back" type="button" class="icon-btn" data-i18n-label="add.back" data-i18n-title="add.back" hidden><span class="i i-back"></span></button><h2 id="add-title"></h2><button type="button" class="icon-btn sheet-close" data-i18n-label="close"><span class="i i-x"></span></button></div>
   <div class="sheet-body">
@@ -536,6 +554,9 @@
 
 <!-- 一個頻道的選單，從左邊那一列打開（app.js 決定位置） -->
 <div id="channel-menu" role="menu" hidden></div>
+<!-- 一個私訊的選單，和按了人名打開的小卡片（dms.js） -->
+<div id="dm-menu" role="menu" hidden></div>
+<div id="dm-card" role="dialog" aria-labelledby="dm-card-name" hidden></div>
 <!-- 一則訊息的選單，從它的 ⋯ 打開 -->
 <div id="msg-menu" role="menu" hidden></div>
 <div id="emoji-pick" role="group" data-i18n-label="react.pick" hidden></div>
