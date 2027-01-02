@@ -10,7 +10,8 @@
      gives up
   6. how long the locks are held (printed, not judged)
 
-Everything happens in transactions that are rolled back. They lock public.messages and public.delivery_events for as
+Everything happens in transactions that are rolled back. In each, a later migration that changed one of the 7 functions
+is taken back first. They lock public.messages and public.delivery_events for as
 long as they run. Standard library only.
 
     PSQL='docker exec -i supabase_db_botdle psql -U postgres -d postgres' python3 supabase/tests/message_versions_migration.py
@@ -33,6 +34,8 @@ SUPABASE = Path(__file__).resolve().parents[1]
 NAME = "20270102090000_message_versions"
 migration = (SUPABASE / "migrations" / f"{NAME}.sql").read_text()
 rollback = (SUPABASE / "rollbacks" / f"{NAME}.sql").read_text()
+# Later ones that replaced one of the 7 functions: gone back from first, the last one first.
+BEGIN = "begin;\n" + "".join((SUPABASE / "rollbacks" / f"{f}.sql").read_text() for f in ("20270102110000_plan_limits_once",))
 
 
 def one(pattern, text, what):
@@ -159,7 +162,7 @@ def script():
         union all select concat(d.ctid, d.xmin, to_jsonb(d) - 'handed_version') from public.delivery_events d
         union all select concat(w.ctid, w.xmin, to_jsonb(w) - 'version') from private.mcp_webhook_deliveries w) y (x)"""
     files = "select concat_ws(' ', pg_relation_filenode('public.messages'), pg_relation_filenode('public.delivery_events'), pg_relation_filenode('private.mcp_webhook_deliveries'))"
-    out = [f"""begin;
+    out = [f"""{BEGIN}
 set local lock_timeout = '5s';
 {SETUP}
 insert into auth.users (id, email, aud, role) values ('{owner}', 'versions-back-{owner}@example.test', 'authenticated', 'authenticated');
@@ -264,7 +267,7 @@ def locks():
 
     # A lock is given back with the savepoint it was taken after: only what is in the file counts.
     def held(text):
-        one_.run("begin")
+        one_.run(BEGIN)
         said = one_.run(apply(text))
         got = one_.run(HELD.format(pid=one_.pid))
         one_.run("rollback")
@@ -285,7 +288,7 @@ def locks():
         for table in ("messages", "approvals"):
             writer.run("begin")
             writer.run(f"lock table public.{table} in row exclusive mode")
-            one_.run("begin")
+            one_.run(BEGIN)
             one_.send(apply(text))
             time.sleep(0.5)
             free = looks.run("select (select count(*) from public.messages) + (select count(*) from public.delivery_events) >= 0")
@@ -303,7 +306,7 @@ def locks():
         check(f"{what} tries 100 times, 0.1 s apart", tries.count("1..3") == tries.count("try = 3") == 1 and text.count("pg_sleep(0.1)") == 1)
         writer.run("begin")
         writer.run("lock table public.messages in row exclusive mode")
-        one_.run("begin")
+        one_.run(BEGIN)
         said = one_.run(apply(tries))
         got = one_.run(HELD.format(pid=one_.pid))
         writer.run("rollback")
