@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import * as playwright from "playwright";
 import { site, server, origin, home, png, check, results, until } from "./site.mjs";
 import { CHECK_HOSTS, standIn } from "./turnstile.mjs";
+import { RESIZES, watchResizes } from "./resizes.mjs";
 import { BREAKS, PARTS, breakIt, once } from "./breaks.mjs";
 import { SUPABASE_URL as HOSTED, SUPABASE_PUBLISHABLE_KEY as HOSTED_KEY } from "../config.js";
 
@@ -126,10 +127,10 @@ function errorIn(e) {
 
 // A person's browser of its own, and a new person for it. noTick: without the page's own timed re-read.
 async function open({ width, height, touch = false, noTick = false, motion = "reduce", locale = "zh-TW", userAgent }) {
-  const log = [], strays = [], live = new Set(); // live: the channels whose live connection the server says is up
+  const log = [], strays = [], resizes = [], answered = [], live = new Set(); // live: the channels whose live connection the server says is up
   const context = await browser.newContext({ locale, userAgent, reducedMotion: motion, viewport: { width, height }, isMobile: touch, hasTouch: touch });
   context.setDefaultTimeout(15000);
-  const b = { context, log, strays, live, touch, width, height, leaving: false };
+  const b = { context, log, strays, resizes, live, touch, width, height, leaving: false };
   // While a page is loaded again, what it was still reading is cut off; that is not a fault. Nor is it one that a
   // read under way while signing out is refused, with 401 or 403: the session is gone before the page is.
   // where: for the reader of the log, without the query: that can have a token in it.
@@ -137,6 +138,10 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
   // The record of a task that is gone: the database says so with P0002, which comes here as a 500, and the page tells it.
   context.on("console", (m) => { if (b.taskGone && /status of 500/.test(m.text()) && /\/rpc\/task_history$/.test(m.location().url)) return; if (m.type() === "error" || /content.security.policy|refused to/i.test(m.text())) note(`${m.type()}: ${m.text()}`, m.location().url); });
   context.on("response", (r) => { if (r.status() >= 500) broke.push(`${new Date().toISOString()} ${r.request().method()} ${r.url().split(/[?#]/)[0]}: ${r.status()}`); });
+  // Only told next to a check that failed: what a ResizeObserver missed, and where in the run that was.
+  context.on("console", (m) => { if (m.text().startsWith(RESIZES)) resizes.push(`${new Date().toISOString()} after ${results.length} checks, ${m.text()}\n    answered before:\n    ${answered.join("\n    ")}`); });
+  context.on("response", (r) => { answered.push(`${new Date().toISOString()} ${r.request().method()} ${r.url().split(/[?#]/)[0]}: ${r.status()}`); if (answered.length > 12) answered.shift(); });
+  await context.addInitScript(watchResizes, RESIZES);
   context.on("weberror", (e) => note(`pageerror: ${errorIn(e)}`, e.page()?.url()));
   await context.addInitScript(([name, off]) => {
     addEventListener(name, (e) => console.error(`${name}: ${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber}`), true);
@@ -171,8 +176,8 @@ async function open({ width, height, touch = false, noTick = false, motion = "re
 }
 async function part(name, options, walk) {
   const b = await open(options), before = results.length;
-  try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays].join("\n  ")}`); }
-  check(`${name}: nothing refused, no error in the console, no other host`, !b.log.length && !b.strays.length, [...b.log, ...b.strays].join("\n  "));
+  try { await walk(b); } catch (e) { check(`${name}: walked to the end`, false, `${e.message}\n  ${[...b.log, ...b.strays, ...b.resizes].join("\n  ")}`); }
+  check(`${name}: nothing refused, no error in the console, no other host`, !b.log.length && !b.strays.length, [...b.log, ...b.strays, ...b.resizes].join("\n  "));
   const failed = results.slice(before).includes(false);
   if (SHOTS) await b.page.screenshot({ path: join(SHOTS, `${engine}-${name.replace(/\W+/g, "-")}${failed ? "-failed" : ""}.png`) }).catch((e) => console.log(`no picture: ${e.message}`));
   await b.context.close();
@@ -2322,6 +2327,16 @@ async function locked(b) {
   await b.page.goto(`${at}?code=123456#token_hash=abc123`);
   await until(() => b.log.length);
   check("an error in a page: its name, its message and where, without a code or a token", b.log.length === 1 && ["AbortError", `cut off at ${origin}/verify(1)`, `(${at})`].every((x) => b.log[0].includes(x)) && !/abc123|123456/.test(b.log[0]), b.log);
+  await b.context.close();
+}
+{ // a size that no ResizeObserver was told of: which element, from what to what, and whose observer
+  const b = await open({ width: 390, height: 844 }), at = `${origin}/resizes`;
+  await b.context.route(`${at}*`, (route) => route.fulfill({ contentType: "text/html", body: '<div id="grows" class="a b" style="height:10px;padding:5px"></div><p id="stays">.</p><script>const o = new ResizeObserver(() => { document.getElementById("grows").style.height = "30px"; }); for (const n of document.querySelectorAll("[id]")) o.observe(n);</script>' }));
+  await b.page.goto(`${at}?code=123456#token_hash=abc123`);
+  await until(() => b.resizes.length);
+  const said = b.resizes[0]?.split("told before")[0] ?? "";
+  check("a resize that was not told: the element, its sizes and the observer, and no other element", b.resizes.length === 1 && /a script in the page: div#grows\.a\.b was told [\d.]+x10 in [\d.]+x20, is [\d.]+x30 in [\d.]+x40/.test(said) && !said.includes("p#stays"), b.resizes);
+  check("a resize that was not told: what was told and answered before, without a code or a token", /ms a script in the page: div#grows\.a\.b .*p#stays/.test(b.resizes[0]) && b.resizes[0].includes(`GET ${at}: 200`) && !/abc123|123456/.test(b.resizes[0]), b.resizes);
   await b.context.close();
 }
 for (const locale of Object.keys(MAILS)) if (!only || only === "mail") await part(`mail ${locale}`, { width: 390, height: 844, touch: true, noTick: true, locale }, mail(locale));
