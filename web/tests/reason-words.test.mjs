@@ -67,7 +67,7 @@ let answer = null;
 globalThis.fetch = hub(HERE, (at) => at === "/owner/me/name" ? [418, answer] : undefined);
 const log = [], realError = console.error;
 console.error = (...x) => { log.push(x.map(String).join(" ")); };
-const { S, BY_REASON } = await loadPage(db, { exports: ["S", "BY_REASON"] });
+const { S, BY_REASON, knows } = await loadPage(db, { exports: ["S", "BY_REASON", "knows"] });
 const { LOCALES, setLang } = await part("i18n.js");
 const $ = (id) => w.document.getElementById(id);
 const LANGS = ["zh-Hant", "en"];
@@ -102,6 +102,10 @@ const all = async (lang, rows) => {
 const BOOM = "boom";
 
 // --- the two lists and the hub's own
+// What the page does next also goes by codes. One that knows() leaves out would only count by its sentence.
+const ASKED = [...fs.readFileSync(new URL("../app.js", import.meta.url), "utf8").matchAll(/\brefusedFor\((\w+), ([^()]*)\)/g)].filter((m) => m[2] !== "...reasons").map((m) => [...m[2].matchAll(/"(\w+)"/g)].map((x) => x[1]));
+check("the codes that refusedFor() is asked for are found", ASKED.length >= 11 && ASKED.every((x) => x.length), ASKED);
+list("the page knows every code that refusedFor() is asked for", ASKED.flat().filter((x) => !knows(x)));
 list("every code that app.js has words for is in this test", Object.keys(BY_REASON).filter((x) => !Object.hasOwn(WORDS, x)));
 list("the hub has every code of this test", [...Object.keys(WORDS), ...CANT.map((x) => `cant_${x}`)].filter((x) => !REASONS.includes(x)));
 list("this test has every code for why a bot can't be given a task", REASONS.filter((x) => x.startsWith("cant_") && x !== "cant_other" && !CANT.includes(x.slice(5))));
