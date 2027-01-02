@@ -24,8 +24,8 @@
 -- private.message_at, which says so when a version is missing instead of giving another text for it.
 --
 -- Needs 20270102090000_message_versions. Apply it before the api that has /owner/messages/:id/edit. It stops, and nothing
--- has changed, when one of the two functions is not as it was when this was written. It keeps no message waiting. Apply the
--- whole file in one transaction.
+-- has changed, when one of the two functions is not as it was when this was written. It keeps no message waiting. A vacuum of
+-- delivery_events can stop it after 0.8 seconds: run it again. Apply the whole file in one transaction.
 --
 -- To go back: supabase/rollbacks/20270102130000_edit_message.sql, in one transaction, after the api, and before
 -- supabase/rollbacks/20270102090000_message_versions.sql.
@@ -122,7 +122,7 @@ declare
   parts text[];  -- the text around them
   called jsonb;  -- "@Name" of whom it called before, as it stands there
   names jsonb;   -- and of the others who can read the channel
-  body text := '';
+  says text := '';
   places jsonb[] := '{}';
   say text;
 begin
@@ -187,23 +187,23 @@ begin
     from public.workspace_members wm
    where wm.workspace_id = m.workspace_id and wm.user_id = any (tokens::uuid[]) and private.person_in_channel(wm.user_id, m.channel_id, false);
   for i in 1..cardinality(tokens) loop
-    body := body || parts[i];
+    says := says || parts[i];
     say := coalesce(called->>lower(tokens[i]), names->>lower(tokens[i]), '<@' || tokens[i] || '>');
     if called ? lower(tokens[i]) and cardinality(places) < max_places then
-      places := places || jsonb_build_object('id', lower(tokens[i]), 'at', char_length(body), 'len', char_length(say));
+      places := places || jsonb_build_object('id', lower(tokens[i]), 'at', char_length(says), 'len', char_length(say));
     end if;
-    body := body || say;
+    says := says || say;
   end loop;
-  body := body || parts[cardinality(parts)];
+  says := says || parts[cardinality(parts)];
 
   -- Nothing to do, also when the answer to the same call was lost.
-  if body = was then
+  if says = was then
     return jsonb_build_object('version', m.version, 'edited_at', m.edited_at);
   elsif m.version is distinct from p_version then
     raise exception 'edit_conflict: this message was changed meanwhile' using errcode = '55000';
-  elsif body !~ '\S' and jsonb_array_length(m.attachments) = 0 then
+  elsif says !~ '\S' and jsonb_array_length(m.attachments) = 0 then
     raise exception 'edit_empty: the message would be empty' using errcode = '22023';
-  elsif char_length(body) > 32000 then
+  elsif char_length(says) > 32000 then
     raise exception 'edit_long: a message has at most 32000 characters' using errcode = '22023';
   end if;
   now_ := clock_timestamp();
@@ -222,12 +222,12 @@ begin
   values (m.id, m.version, m.body, m.body_enc, m.body_key, m.mentioned_people, coalesce(m.edited_at, m.created_at));
   -- As private.messages_seal_body: with a key in use and no way to read it, nothing is stored.
   select x.id into k from private.message_keys x where x.active;
-  if body = '' then
+  if says = '' then
     k := null;
   end if;
   update public.messages x
-     set body = case when k is null then hub_edit_message.body else '' end,
-         body_enc = case when k is not null then private.message_seal(hub_edit_message.body, k) end,
+     set body = case when k is null then says else '' end,
+         body_enc = case when k is not null then private.message_seal(says, k) end,
          body_key = k, mentioned_people = to_jsonb(places), version = m.version + 1, edited_at = now_
    where x.id = m.id;
   perform private.hub_audit(m.workspace_id, 'human', p_user_id, null, null, 'message.edited', 'message', m.id::text,

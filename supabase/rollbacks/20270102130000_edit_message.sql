@@ -12,7 +12,7 @@
 -- any more once a message was changed.
 --
 -- It stops, and nothing has changed, when a later migration changed one of the functions: go back from that one first.
--- Locks no table.
+-- It keeps no message waiting. A vacuum of delivery_events can stop it after 0.8 seconds: run it again.
 
 set local lock_timeout = '800ms';
 
@@ -23,7 +23,7 @@ begin
   for f in select * from (values
     ('public.hub_task_add(uuid,uuid,text,uuid,uuid,timestamptz)', '279131dd8a2cabf3b97cd02d3b7cfb24'),
     ('private.message_at(public.messages,smallint)', 'b517937e146b45e068ac64201a51ff10'),
-    ('public.hub_edit_message(uuid,uuid,text,integer)', 'cfbc57eab8774f0ca25f65bc79757100'),
+    ('public.hub_edit_message(uuid,uuid,text,integer)', 'af230d2770344819b90b6da11de3a679'),
     ('public.message_edits(uuid[])', '7e60c2604516435a43de19e23cc918bf'),
     ('public.message_versions(uuid)', '550558505186f840e315d35fce22db07'),
     ('private.edit_block(public.messages,uuid)', 'c6fbb5b2a0f1c9521ccb0d996e7d3857')

@@ -1022,10 +1022,16 @@ async function route(req: Request): Promise<Response> {
     const em = path.match(/^\/owner\/messages\/([^/]+)\/edit$/);
     if (em) {
       // Left out, neither is a guess: no text would empty a message that has files.
-      if (typeof b.text !== "string") throw new HttpError(400, "bad_request", "text must be text");
-      if (!Number.isInteger(b.version)) throw new HttpError(400, "bad_request", "version must be a whole number");
+      // Postgres can't store a zero character or half of a pair, and would write the text to its log when it says so.
+      if (typeof b.text !== "string" || b.text.includes("\0") || !b.text.isWellFormed()) {
+        throw new HttpError(400, "bad_request", "text must be text");
+      }
+      const version = b.version;
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > 32767) {
+        throw new HttpError(400, "bad_request", "version must be a whole number from 1 to 32767");
+      }
       return json(await rpc("hub_edit_message", {
-        p_user_id: uid, p_message_id: uuid(em[1], "message id"), p_text: b.text, p_version: b.version,
+        p_user_id: uid, p_message_id: uuid(em[1], "message id"), p_text: b.text, p_version: version,
       }));
     }
     if (path === "/owner/workspaces/own") {
