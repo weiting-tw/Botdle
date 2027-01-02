@@ -101,7 +101,7 @@ Deno.test("api: a token with a client_id is an assistant's, not a person's; one 
   await during({ ...user, hub_mcp_workspaces: { ok: 1 } }, async () => {
     for (const client_id of clients) {
       equal(await http(api, "POST", "/api/owner/mcp/workspaces", jwt({ client_id, x: "ÿ?~" }), {}),
-        { status: 403, body: { error: "forbidden", message: "OAuth clients cannot use owner actions" } }, client_id);
+        { status: 403, body: { error: "forbidden", message: "OAuth clients cannot use owner actions", reason: "person_only" } }, client_id);
     }
     for (const token of [jwt({ session_id: "s" }), jwt({ client_id: "" }), "no-dots", "a.!!!.c", `e30.${btoa("{")}.x`]) {
       equal(await http(api, "POST", "/api/owner/mcp/workspaces", token, {}), { status: 200, body: { ok: 1 } }, token);
@@ -244,7 +244,7 @@ Deno.test("an error while files are looked up is said as each function says erro
         const says = () => ({ hub_poll: poll(), hub_message_attachments: { m1: [file("ch/a.png")] }, [fn]: fails(code, "no") });
         const logs = code === "XX000" ? [fn] : [];
         await during(says(), async () => {
-          equal(await ways[0][1](), { status, body: { error, message } }, `api, ${fn}`);
+          equal(await ways[0][1](), { status, body: { error, message, ...(code === "XX000" && { reason: "server_error" }) } }, `api, ${fn}`);
           equal(logged.map(([what]) => what), logs, "the api's log");
         });
         await during(says(), async () => {

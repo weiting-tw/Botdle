@@ -1456,6 +1456,7 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> \
   python3 supabase/tests/http_connector_min_version.py  # old connectors from the git history are refused, updated and let in again; sets the line while it runs, so run it alone; set PSQL to change the connection
   python3 supabase/tests/http_invite_friends.py      # an invite code opens an account, with sign-up closed for that moment; switches invite codes on while it runs, so run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/bot_join_notices.sql           # rolled back
+python3 supabase/tests/http_reasons.py                 # everything SQL can answer the api with has a code (`reason`), and the other fields are as before; needs Node 24, set PSQL to change the connection
 python3 supabase/tests/http_mcp_events.py              # MCP Events webhooks to a receiver on this machine; needs `setup` first, see its header
 python3 supabase/tests/http_message_summaries.py       # main points against a stand-in for Workers AI; needs the same `setup` first
 python3 supabase/tests/http_push.py                    # Web Push against a stand-in push service; needs the same `setup` first, and Node
