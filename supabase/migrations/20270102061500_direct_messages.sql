@@ -467,8 +467,8 @@ begin
   if not exists (select 1 from private.dms d where d.channel_id = new.channel_id) then
     return null;
   end if;
-  -- In the order of the ids: two messages at once wait, and never for each other.
-  perform 1 from public.dm_members x where x.channel_id = new.channel_id and x.left_at is null order by x.id for no key update;
+  -- In the order of the ids: two messages at once wait, and never for each other. Also who left: they can be back by the update.
+  perform 1 from public.dm_members x where x.channel_id = new.channel_id order by x.id for no key update;
   update public.dm_members x
      set last_message_at = greatest(x.last_message_at, new.created_at), hidden_at = null
    where x.channel_id = new.channel_id and x.left_at is null;
