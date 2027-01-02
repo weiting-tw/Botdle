@@ -52,6 +52,7 @@ for (const [what, log, want, open] of [
   ["the same, in the other order", "1r 2p", `${WORKS} | 已回覆 | sent`, "處理中"],
   ["one has failed, the other waits", "1f 2d", "now | - | 待處理 | sent", "待處理"],
   ["one works, the other has failed", "2p 1f", `${WORKS} | 處理中 | failed`, "處理中"],
+  ["one works, the other still waits", "1p 2d", `${WORKS} | 處理中 | sent`, "處理中"],
   ["one is out of time, the other has failed", "1t 2f", "fail | - | 失敗 | failed", "失敗"],
   // The hub itself: no computer got it.
   ["the hub doesn't pass it on", "hf", "fail | - | 失敗 | failed", "失敗"],
@@ -66,11 +67,13 @@ check("the line says what came last, the time-out or the failure", late.includes
 const of = (x, bot) => ({ ...rows(x)[0], detail: { agent_id: bot } });
 S.log = [of("1d", "a1"), of("3d", "a2"), of("3g", "a2"), of("1g", "a1"), of("3p", "a2")].map((l, i) => ({ ...l, id: i + 1 }));
 same("the dots: who took it first stands first", botsAtWork().map((a) => a.id), ["a2", "a1"]);
-// The bot of a row whose computer now belongs to another one. Differs: the task goes by the note, the rest by the computer.
-S.assignments = []; S.log = [of("3r", "a1")];
-same("a row that names another bot than its computer's", [taskStatus(m, "a1")[0], taskStatus(m, "a2")[0], chainFor(m).chain.querySelector("b").textContent], ["已回覆", "待處理", "@coder"]);
-S.log = [{ ...of("1r", "a1"), message_id: "m2" }, { ...of("1a", "a1"), id: 2 }];
-same("what came of another message says nothing of this one", [taskStatus(m, "a1")[0], chainFor(m).eyes?.badge.className, memberAt().how], ["處理中", "badge busy", "sent"]);
+// The bot of a row whose computer now belongs to another one. Differs: the task goes by the note, the rest (the line, the steps for a new member) by the computer.
+// @coder is the first of the list, so the steps would name it if they didn't look whose row it is.
+S.assignments = []; S.log = [of("1r", "a2")];
+same("a row that names another bot than its computer's", [S.agents[0].id, taskStatus(m, "a1")[0], taskStatus(m, "a2")[0], chainFor(m).chain.querySelector("b").textContent, memberAt().answered?.handle], ["a2", "待處理", "已回覆", "@scout", "scout"]);
+// The other one's row stands last: the steps go by the last row.
+S.log = [of("1a", "a1"), { ...of("1r", "a1"), id: 2, message_id: "m2" }];
+same("what came of another message says nothing of this one", [taskStatus(m, "a1")[0], chainFor(m).eyes?.badge.className, memberAt().how, memberAt().answered?.handle ?? null], ["處理中", "badge busy", "sent", null]);
 S.log = [{ ...of("1a", "a1"), message_id: "m2" }];
 same("no dots for work in a thread, which isn't shown here", botsAtWork(), []);
 S.log = [{ ...of("1r", "a1"), detail: { agent_id: "a1", no_reply: true, reaction: "👀" } }];

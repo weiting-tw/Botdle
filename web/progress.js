@@ -12,8 +12,9 @@ export const botOf = (l, connectors) => ofComputer(l, connectors) ?? l.detail?.a
 export const notedBot = (l, connectors) => l.detail?.agent_id ?? ofComputer(l, connectors);
 
 // One message on one computer.
-//   state     "replied", "failed", "timeout", "work" (it has the message) or "wait" (it hasn't got it yet). An answer
-//             takes back a failure before it; one after the answer counts, and so does one before more work.
+//   state     "replied", "failed", "timeout", "work" (it has the message) or "wait" (it hasn't got it yet).
+//             Once it is "failed" or "timeout", only an answer takes that back; work that begins again does not.
+//             A failure or a time-out after the answer counts as well.
 //   step      the furthest of STEPS, whatever went wrong; null without any
 //   reached   each state but a failure, with the first row that says so
 //   ended     the failure or time-out that counts, or null
