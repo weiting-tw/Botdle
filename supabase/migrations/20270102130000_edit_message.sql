@@ -14,7 +14,7 @@
 -- changed, and what it said before can be read there. Taking in every channel would lock, for good, all that a busy bot
 -- has not answered anywhere, each time it asks for something.
 --
--- Locks, in this order: the workspace and the channel (share), the person's changes (one at a time), the turns of the
+-- Locks, in this order: the workspace and the channel (share), the person, the person's changes (one at a time), the turns of the
 -- accounts whose bots were sent the message, those bots (share), and last the row of the message, for update. Nothing is
 -- waited for after that. A bot's answer takes its account's turn and its bot first and then the message it answers, so
 -- with the message first the two could wait for each other. Never a row of delivery_events: hub_poll passes over one that
@@ -136,13 +136,14 @@ begin
 
   perform 1 from public.workspaces w where w.id = m.workspace_id for share;
   perform 1 from public.channels c where c.id = m.channel_id for share;
+  -- The log refers to the person. An account that ends is taken before its messages.
+  perform 1 from auth.users u where u.id = p_user_id for key share;
   perform pg_advisory_xact_lock(hashtextextended('botdle.edits.' || p_user_id, 0));
   bots := array(select distinct d.agent_id from public.delivery_events d where d.workspace_id = m.workspace_id and d.message_id = m.id);
-  if private.plan_enforced() then -- as in private.bots_in_turn
-    for who in select distinct private.agent_owner(b.id) as o from unnest(bots) b (id) order by o loop
-      perform pg_advisory_xact_lock(hashtextextended('botdle.bot_messages.' || who, 0));
-    end loop;
-  end if;
+  -- As in private.bots_in_turn, but also while the limits are off: they can be switched on before this is through.
+  for who in select distinct private.agent_owner(b.id) as o from unnest(bots) b (id) order by o loop
+    perform pg_advisory_xact_lock(hashtextextended('botdle.bot_messages.' || who, 0));
+  end loop;
   perform 1 from public.agents a where a.id = any (bots) order by a.id for share;
   select * into m from public.messages where id = p_message_id for update;
   -- Each query from here on sees what was committed while this waited.
@@ -230,8 +231,11 @@ begin
          body_enc = case when k is not null then private.message_seal(says, k) end,
          body_key = k, mentioned_people = to_jsonb(places), version = m.version + 1, edited_at = now_
    where x.id = m.id;
-  perform private.hub_audit(m.workspace_id, 'human', p_user_id, null, null, 'message.edited', 'message', m.id::text,
-                            jsonb_build_object('version', m.version + 1));
+  -- The workspace's owner and admins read that log, and are not in a direct message.
+  if not private.is_dm(m.channel_id) then
+    perform private.hub_audit(m.workspace_id, 'human', p_user_id, null, null, 'message.edited', 'message', m.id::text,
+                              jsonb_build_object('version', m.version + 1));
+  end if;
   return jsonb_build_object('version', m.version + 1, 'edited_at', now_);
 end;
 $$;
@@ -269,7 +273,7 @@ begin
                       where g.v is not null), '[]')
       from public.messages m
       cross join lateral (select private.edit_block(m, me) as why offset 0) b
-     where m.id = any (p_message_ids[1:200]) and private.can_read_channel(m.channel_id);
+     where m.id = any (array(select x.id from unnest(p_message_ids) x (id) limit 200)) and private.can_read_channel(m.channel_id);
 end;
 $$;
 

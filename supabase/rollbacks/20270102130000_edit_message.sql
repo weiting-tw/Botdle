@@ -23,8 +23,8 @@ begin
   for f in select * from (values
     ('public.hub_task_add(uuid,uuid,text,uuid,uuid,timestamptz)', '279131dd8a2cabf3b97cd02d3b7cfb24'),
     ('private.message_at(public.messages,smallint)', 'b517937e146b45e068ac64201a51ff10'),
-    ('public.hub_edit_message(uuid,uuid,text,integer)', 'af230d2770344819b90b6da11de3a679'),
-    ('public.message_edits(uuid[])', '7e60c2604516435a43de19e23cc918bf'),
+    ('public.hub_edit_message(uuid,uuid,text,integer)', '4156d34c417aabbb0978c19b3a171ef8'),
+    ('public.message_edits(uuid[])', '2990c470448fe3b1bc6b60d4813cd8f1'),
     ('public.message_versions(uuid)', '550558505186f840e315d35fce22db07'),
     ('private.edit_block(public.messages,uuid)', 'c6fbb5b2a0f1c9521ccb0d996e7d3857')
   ) x (signature, stamp) loop

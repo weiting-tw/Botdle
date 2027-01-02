@@ -293,6 +293,8 @@ begin
   m2 := pg_temp.say(dm, 'amy', 'for bob only');
   perform pg_temp.want('a direct message is changed like any other', pg_temp.edit('amy', m2, 'for you, <@' || pg_temp.u('bob') || '>, and not <@' || pg_temp.u('admin') || '>'), 'v2');
   perform pg_temp.want('... and who is not in it gets no name there', pg_temp.says(m2), 'for you, @Bob, and not <@' || pg_temp.u('admin') || '> | nobody');
+  perform pg_temp.want('... and the log of the workspace, which its owner and admins read, does not say so',
+    (select count(*)::text from public.audit_log where target_id = m2::text), '0');
   perform pg_temp.refused('... not by the other one', 'bob', m2, 'x', '42501 edit_not_yours');
   perform pg_temp.refused('... and the owner does not hear that it is there', 'owner', m2, 'x', 'P0002 message not found');
   perform pg_temp.want('... who is in it reads what it said', pg_temp.versions('bob', m2), '1 for bob only; 2 for you, @Bob, and not <@' || pg_temp.u('admin') || '>');
@@ -432,6 +434,8 @@ begin
   select array_agg(id order by created_at desc) into ids from public.messages where channel_id = gen and body like 'many %';
   perform pg_temp.want('at most 200, the first of those asked for', pg_temp.as_role('authenticated', format(
     'select count(*) || '' '' || bool_or(message_id = %L) || '' '' || bool_or(message_id = %L) from public.message_edits(%L)', ids[200], ids[201], ids), 'amy'), '200 true false');
+  perform pg_temp.want('... also when they come in rows', pg_temp.as_role('authenticated', format(
+    'select count(*)::text from public.message_edits(array[%L::uuid[], %L::uuid[], %L::uuid[]])', ids[1:100], ids[101:200], ids[102:201]), 'amy'), '200');
   perform pg_temp.want('nothing asked, nothing told', coalesce(pg_temp.edits('amy', '{}'), 'nothing') || ' ' || coalesce(pg_temp.edits('amy', null), 'nothing'), 'nothing nothing');
 
   perform pg_temp.want('who reads the channel reads every text, the last one with them', pg_temp.as_role('authenticated', format(

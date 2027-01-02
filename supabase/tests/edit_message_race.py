@@ -145,7 +145,7 @@ def main():
         if len(events(m)) != 2 or editor.run(edit(m, 1)) != "2":
             raise SystemExit(f"FAIL the workspace for this: {events(m)} {editor.run(edit(m, 2))}")
 
-        # 1. What is taken, one after the other. Somebody has one of them, the change waits for that one: it has all
+        # 1. What is taken, one after the other, whether the limits are on or off. Somebody has one of them, the change waits for that one: it has all
         # that come before, and none that come after. Who owns the bots: both accounts, in the order of their ids.
         def advisory(key):
             return (f"select count(*) from pg_locks where pid = {editor.pid} and locktype = 'advisory' and granted "
@@ -154,13 +154,14 @@ def main():
         def row(table, id_, lock="no key update"):
             return f"select 1 - count(*) from (select 1 from {table} where id = '{id_}' for {lock} skip locked) x"
 
-        def order(m, limits):
+        def order(m):
             turns = [(f"turn {n}", f"select pg_advisory_xact_lock(hashtextextended('botdle.bot_messages.{u}', 0))", advisory(f"botdle.bot_messages.{u}"))
                      for n, u in enumerate((owner, amy), 1)]
             return [("workspace", f"select 1 from public.workspaces where id = '{w.ws}' for no key update", row("public.workspaces", w.ws)),
                     ("channel", f"select 1 from public.channels where id = '{w.ch}' for no key update", row("public.channels", w.ch)),
+                    ("account", f"select 1 from auth.users where id = '{amy}' for update", row("auth.users", amy, "update")),
                     ("amy", f"select pg_advisory_xact_lock(hashtextextended('botdle.edits.{amy}', 0))", advisory(f"botdle.edits.{amy}")),
-                    *(turns if limits else []),
+                    *turns,
                     ("b1", f"select 1 from public.agents where id = '{w.b1}' for no key update", row("public.agents", w.b1)),
                     ("b2", f"select 1 from public.agents where id = '{w.b2}' for no key update", row("public.agents", w.b2)),
                     ("message", f"select 1 from public.messages where id = '{m}' for key share", row("public.messages", m, "key share"))], turns
@@ -168,7 +169,7 @@ def main():
         for limits in (False, True):
             admin.run(f"update private.plan_settings set enforce = {limits}")
             m = w.say()
-            steps, turns = order(m, limits)
+            steps, turns = order(m)
             wrong = []
             for n, (name, take, _) in enumerate(steps):
                 holder.run("begin")
@@ -186,11 +187,11 @@ def main():
                     wrong.append((name, ok, kind, has, r))
             check(f"1. {'limits on' if limits else 'limits off'}: taken in this order, {', '.join(x for x, _, _ in steps)}", not wrong, wrong)
             editor.run("begin")
-            r = editor.run(edit(m, 1)), not limits or [admin.run(x) for _, _, x in turns]
+            r = editor.run(edit(m, 1)), [admin.run(x) for _, _, x in turns]
             free = admin.run(f"select (select count(*) from (select 1 from public.delivery_events where message_id = '{m}' for update skip locked) x) || ' ' || "
                              f"(select count(*) from (select 1 from public.connectors where workspace_id = '{w.ws}' for update skip locked) x)")
             editor.run("rollback")
-            check("... and kept to the end; no delivery or connector is", r == ("2", ["1", "1"] if limits else True) and free == "2 2", (r, free))
+            check("... and kept to the end; no delivery or connector is", r == ("2", ["1", "1"]) and free == "2 2", (r, free))
         admin.run("update private.plan_settings set enforce = false")
         holder.run("begin")
         n = holder.run(f"select count(*) from (select 1 from public.delivery_events where message_id = '{m}' for update) x")
@@ -198,7 +199,7 @@ def main():
         holder.run("commit")
         check("... nor is a delivery that is in use waited for", r == ("2", "2"), r)
         holder.run("begin")
-        holder.run(order(m, False)[0][0][1])
+        holder.run(order(m)[0][0][1])
         r = editor.run(edit(m, 2, who=stranger))
         holder.run("commit")
         check("... and who can't read the message waits for nobody", r == "ERROR P0002 message not found", r)
@@ -410,8 +411,8 @@ def main():
             return [x for x in got if x.startswith("ERROR 40P01")]
 
         def soup(name, rounds, extra, before=lambda: None, flips=False):
-            """Changes, two answers that wake the other bot and a person who answers in the thread, and something more. flips: a
-            change that began while the limits were off has no turn, and can meet a bot that began after: one of them is ended."""
+            """Changes, two answers that wake the other bot and a person who answers in the thread, and something more. flips:
+            bots that began while the limits were off have no turn, and can meet those that began after, without the change."""
             wrong = []
             for i in range(rounds):
                 before()
@@ -426,7 +427,7 @@ def main():
                 reply = (f"insert into public.messages (workspace_id, channel_id, thread_root_id, reply_to_id, sender_kind, sender_user_id, body) "
                          f"values ('{w.ws}', '{w.ch}', '{m}', '{m}', 'human', '{owner}', '{w.both} me too') returning 1")
                 r = together((editor, edit(m, 1)), *bots, (third, reply), (fourth, extra(i, m)), turn=i)
-                if text_of(m) != f"{'2' if r[0] == '2' else '1'} {w.both} v{'2' if r[0] == '2' else '1'}" or (r[0] != "2" or dead(*r)) and not (flips and dead(*r)):
+                if text_of(m) != f"{'2' if r[0] == '2' else '1'} {w.both} v{'2' if r[0] == '2' else '1'}" or r[0] != "2" or dead(*r) and not flips:
                     wrong.append(r)
                 calm()
             check(name, not wrong, wrong[:3])
@@ -449,7 +450,7 @@ def main():
         soup("... 40 times, and each answer pauses its bot", 40, lambda i, m: "select private.plan_sweep()", nearly)
         n = int(admin.run(f"select count(*) from public.audit_log where workspace_id = '{w.ws}' and action = 'agent.plan_paused'")) - int(n)
         check("... they were paused", n >= 40, n)
-        soup("... 40 times, while the limits go off and on: every change is through, or comes to nothing", 40, lambda i, m: f"update private.plan_settings set enforce = {i % 2 == 1}", nearly, flips=True)
+        soup("... 40 times, while the limits go off and on: every change is through", 40, lambda i, m: f"update private.plan_settings set enforce = {i % 2 == 1}", nearly, flips=True)
         admin.run(f"update private.plan_settings set ({plan_columns}) = ({was_plan})")
         admin.run("update private.plan_settings set enforce = false")
         unpause()
