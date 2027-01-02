@@ -8,6 +8,7 @@ import { t, parts, say, word, time, date, lang, onLang, textFor, setLang, LOCALE
 import { hash, drawFace, drawStill, hop, smile, lookAgain, liven, looks, readFace, faceText, fit, anyLook, PARTS } from "./faces.js";
 import { el } from "./el.js";
 import { rich, folded, foldedOf, isRule, pipeCells, signs } from "./message-text.js";
+import { STEPS, atWork, botOf, lastState, notedBot, progress, taskStep } from "./progress.js";
 
 // What early.js has asked for already, once, for the same person: the answer, or undefined.
 async function askedEarly(url, { headers } = {}) {
@@ -500,7 +501,6 @@ function fixFor(c, handle) {
   if (h.authFailed) return { wait: "chain.wait.auth", text: t("fix.auth") };
   return null;
 }
-const STEPS = ["dispatched", "delivered", "accepted", "processing", "replied"];
 const stepLabel = (state) => t(`step.${state}`);
 // Why a delivery ended: "why.<code>" says what happened, "why.<code>.fix" what
 // to do about it. These have nothing to do about them.
@@ -536,7 +536,7 @@ const NO_FIX = ["task_overdue", "reassigned", "session_reset", "lease_expired"];
 const EYES = "👀", SEEN = ["work", "later", "done"], ASKED = { asks: "user", rejected: "x", expired: "clock" };
 const isEyes = (emoji) => !!emoji?.startsWith(EYES);
 const saidLater = (m, agentId, pane = S) => pane.log.some((l) => l.message_id === m.id && l.state === "replied" && isEyes(l.detail?.reaction)
-  && (l.detail.agent_id ?? S.connectors.find((c) => c.id === l.connector_id)?.agent_id) === agentId);
+  && notedBot(l, S.connectors) === agentId);
 // What came of a message that a bot ended without words, which the log has no line for: its first answer in
 // words, and its request for approval if no words came after that. Once a person has decided, it answers the decision.
 function cameBack(msg, agentId, since, pane = S) {
@@ -625,12 +625,11 @@ const taskDeleted = (rows) => !!rows.findLast((l) => l.detail?.task_done || l.de
 function chainFor(msg, pane = S) {
   const entries = pane.log.filter((l) => l.message_id === msg.id).sort((a, b) => a.id - b.id).concat(leftOut(msg, pane));
   if (!entries.length) return null;
-  const connAgent = Object.fromEntries(S.connectors.map((c) => [c.id, c.agent_id]));
   const groups = new Map();
   for (const l of entries) {
     if (l.state === "published") continue;
     const key = l.connector_id || `agent:${l.detail?.agent_id}`;
-    if (!groups.has(key)) groups.set(key, { connectorId: l.connector_id, agentId: l.connector_id ? connAgent[l.connector_id] ?? l.detail?.agent_id : l.detail?.agent_id, entries: [] });
+    if (!groups.has(key)) groups.set(key, { connectorId: l.connector_id, agentId: botOf(l, S.connectors), entries: [] });
     groups.get(key).entries.push(l);
   }
   if (!groups.size) return null;
@@ -640,19 +639,7 @@ function chainFor(msg, pane = S) {
     const agent = S.agents.find((a) => a.id === g.agentId);
     const conn = S.connectors.find((c) => c.id === g.connectorId);
     const who = agent ? `@${agent.handle}` : "bot";
-    const reached = new Map();
-    let terminal = null;
-    let redeliveries = 0;
-    for (const l of g.entries) {
-      if (l.state === "failed" || l.state === "timeout") terminal = l;
-      else {
-        if (l.state === "replied") terminal = null; // it came after the time-out
-        if (!reached.has(l.state)) reached.set(l.state, l);
-      }
-      if (l.reason_code === "lease_expired") redeliveries++;
-    }
-    let current = null;
-    for (const s of STEPS) if (reached.has(s)) current = s;
+    const { state, step: current, reached, ended: terminal, resent: redeliveries } = progress(g.entries);
     const ended = reached.get("replied"), after = ended?.detail?.no_reply ? cameBack(msg, g.agentId, ended.at, pane) : null;
     const asks = after?.asked === "pending";
     if (after?.answer && !asks) reached.set("replied", { state: "replied", at: after.answer.created_at });
@@ -672,7 +659,7 @@ function chainFor(msg, pane = S) {
         hint = t("chain.nowhere");
       } else if (terminal.reason_code === "not_in_channel" && agent) { hint = addItHint(agent, pane) ?? hint; out = true; }
       else if (code === "processing_timeout" && conn && health(conn).away) hint = t("chain.away.again"); // nothing comes late from there
-    } else if (current === "replied") {
+    } else if (state === "replied") {
       const secs = Math.round((new Date(reached.get("replied").at) - new Date(entries[0].at)) / 1000);
       const how = reached.get("replied").detail;
       if (how?.no_reply) {
@@ -683,7 +670,7 @@ function chainFor(msg, pane = S) {
         // A person ended the task before the bot got it.
         if (how.task_done && !asks) { seen = null; cls = "ok"; icon = "✓"; summary = t(deleted ? "chain.deleted" : "chain.over"); }
       } else { cls = "ok"; icon = "✓"; summary = secs >= 0 ? t("chain.replied.in", { took: secs < 60 ? t("secs", { n: secs }) : t("mins", { n: Math.round(secs / 60) }) }) : t("chain.replied"); }
-    } else if (TAKEN.includes(current)) seen = "work";
+    } else if (state === "work") seen = "work";
     else {
       cls = "now"; icon = ""; summary = t(`now.${current ?? "published"}`);
       if (current === "dispatched") {
@@ -816,20 +803,12 @@ function eyesOf(msg, seen, pane = S) {
 // connector checks in every 30 seconds while it works), so it is left out: the
 // sign must not promise an answer that is not coming.
 const WORK_QUIET = 180000;
-const TAKEN = ["delivered", "accepted", "processing"], ENDED = ["replied", "failed", "timeout"];
 function botsAtWork(pane = S) {
   if (pane.at) return []; // looking at old messages
-  const work = new Map();
   const here = new Set(pane.messages.map((m) => m.id)); // the rest works in a thread, which says so itself
-  for (const l of pane.log) {
-    if (!here.has(l.message_id)) continue;
-    const key = `${l.message_id}|${l.connector_id}`;
-    if (ENDED.includes(l.state)) work.set(key, null);
-    else if (TAKEN.includes(l.state) && work.get(key) !== null) work.set(key, l);
-  }
   const ids = new Set();
-  for (const l of work.values()) {
-    const c = l && S.connectors.find((x) => x.id === l.connector_id);
+  for (const l of atWork(pane.log.filter((l) => here.has(l.message_id)))) {
+    const c = S.connectors.find((x) => x.id === l.connector_id);
     if (!c || !health(c).online || leftOff(c, S.agents.find((a) => a.id === c.agent_id), true, pane)) continue; // the line under the message says why
     const heard = Math.max(...[l.at, c.last_heartbeat_at, c.last_poll_at].filter(Boolean).map((x) => new Date(x).getTime()));
     if (Date.now() - heard < WORK_QUIET) ids.add(c.agent_id);
@@ -3468,15 +3447,7 @@ function taskStatus(m, agentId, pane = S) {
     return [to?.agent_id === agentId ? t("task.again") : to ? t("task.reassigned.to", { who: botName(to.agent_id) }) : t("task.reassigned"), ""];
   }
   if (pane.messages.some((r) => r.type === "task_result" && r.reply_to_id === m.id && r.sender_agent_id === agentId)) return taskPill("result");
-  const perConnector = new Map();
-  for (const l of pane.log) {
-    if (l.message_id !== m.id || (l.detail?.agent_id ?? S.connectors.find((c) => c.id === l.connector_id)?.agent_id) !== agentId) continue;
-    perConnector.set(l.connector_id, (perConnector.get(l.connector_id) ?? new Set()).add(l.state));
-  }
-  const reached = [...perConnector.values()].map((s) => s.has("replied") ? "replied" : s.has("failed") ? "failed" : s.has("timeout") ? "timeout"
-    : s.has("processing") || s.has("accepted") ? "working" : "waiting");
-  // A bot may run on several machines: the one that got furthest counts.
-  const status = ["replied", "working", "waiting", "failed", "timeout"].find((s) => reached.includes(s)) ?? "waiting";
+  const status = taskStep(pane.log.filter((l) => l.message_id === m.id && notedBot(l, S.connectors) === agentId));
   // Open: a reply so far was only a status, and a time-out only one delivery's.
   return taskPill(a ? { replied: "working", timeout: "stalled" }[status] ?? status : status);
 }
@@ -7701,7 +7672,7 @@ function memberAt() {
   const can = here.filter((a) => hears(a) && answers(a)).sort((x, y) => slow(x) - slow(y) || readiness(botHealth(x)) - readiness(botHealth(y)));
   const bots = [...can, ...here.filter((a) => !can.includes(a))].map((a) => ({ a, why: can.includes(a) ? null : !hears(a) ? t("guide.member.owner") : a.plan_pause ? t("task.plan_paused") : liveConnector(a.id) && isMcp(liveConnector(a.id)) && !botHealth(a).away ? t("health.mcp") : botHealth(a).label }));
   const mine = S.messages.filter((m) => fromMe(m) && sentAt(m) > guide.since);
-  const stepOf = (m, a) => S.log.findLast((l) => l.message_id === m.id && (S.connectors.find((c) => c.id === l.connector_id)?.agent_id ?? l.detail?.agent_id) === a.id)?.state;
+  const stepOf = (m, a) => lastState(S.log.filter((l) => l.message_id === m.id && botOf(l, S.connectors) === a.id));
   const everyone = [...S.agents, ...S.goneAgents];
   // An answer says what it answers; without that, it is the next thing said by a bot they called.
   const answered = everyone.find((a) => mine.some((m) => stepOf(m, a) === "replied"

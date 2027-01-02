@@ -27,7 +27,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new w.Event("close")); } };
 fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-for (const f of ["i18n.js", "faces.js", "el.js", "message-text.js", "secret.js", "secret-rooms.js", "secret-share.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
+for (const f of ["i18n.js", "faces.js", "el.js", "message-text.js", "progress.js", "secret.js", "secret-rooms.js", "secret-share.js", "locales", "e2e", "vendor/hpke-1.1.10"]) fs.cpSync(dir + f, path.join(tmp, f), { recursive: true });
 const kept = globalThis.__kept = { keys: new Map(), rooms: new Map(), left: new Map(), n: 0 };
 fs.writeFileSync(path.join(tmp, "e2e/store.js"), `const k = globalThis.__kept, of = (u) => [...k.rooms].filter(([key]) => key.startsWith(u + "/"));
 export class StaleError extends Error { constructor() { super("elsewhere"); this.name = "StaleError"; } }
