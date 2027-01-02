@@ -75,7 +75,7 @@ def array(items):
 
 
 # Later ones that replaced one of the three functions: gone back from first, the last one first.
-later = [(MIGRATIONS.parent / "rollbacks" / f"{f}.sql").read_text() for f in ("20270102090000_message_versions",)]
+later = [(MIGRATIONS.parent / "rollbacks" / f"{f}.sql").read_text() for f in ("20270102130000_edit_message", "20270102090000_message_versions")]
 
 owner, ws, ch, root, reply, mid, deep = (str(uuid.uuid4()) for _ in range(7))
 locked_from = migration.index("create trigger messages_a_thread_root")

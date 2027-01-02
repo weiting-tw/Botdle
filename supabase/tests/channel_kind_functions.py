@@ -114,6 +114,7 @@ REVIEWED = {
         "not told"),
     "public.hub_delete_agent": (1, 0, "takes a bot out of its channels; no bot is in a direct message"),
     "public.hub_delete_channel": (2, 0, "P0002 for a direct message, from channel_to_manage"),
+    "public.hub_edit_message": (0, 1, "only who wrote the message, and only where person_in_channel lets them; a direct message is not in the workspace's log"),
     "public.hub_pair_approve": (3, 1, "a direct message is refused as not in the workspace"),
     "public.hub_plan_status": (1, 0, "one's own plan and how many tasks are open; names no channel"),
     "public.hub_reassign_task": (1, 0, "can_reassign_task leaves the owner and admins out of a direct message; there is no task in one either"),

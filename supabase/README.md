@@ -99,7 +99,8 @@ project's migration history.
 | `20270101150000_pro_trial` | A person on Free can start the trial of the invite codes themselves, once, without a code: `hub_plan_trial`, `private.trial_open`, and `trial` in `hub_plan_status`. Uses `invite_settings.trial_plan` and `trial_days`; a trial is a row in `invite_redemptions`, whose `code_id` can now be null. Nothing to start while limits are off. Also makes the gift 30 days instead of 90 (`plan_settings.gift_days`), and stops when `charging_from` is set or the number is not 90. Needs `20270101140000_poll_interval_by_plan`. Apply it, then deploy `api`, then publish the web page. What to look at, and how to go back, is at its end |
 | `20270101160000_reassign_rules` | Whom a bot can't name to approve something (`hub_request_approval`), for a task that is not on the list: who gave it and who handed it to that bot, from when the bot got it until it answers, also when it failed or ran out of time; after it went to another bot, for a day or until it answers. Of the tasks on the list `private.task_work_people` says it. Edits this function only and changes no data. Needs `20261227040000_tasks`; apply it at any time |
 | `20270102030000_channel_kind` | `channels.kind`: `channel`, or `dm` for a direct message between people. There are none yet and nobody can be put in one (`private.channel_members_dm`), so nothing is any different. Every rule that let a workspace's owner and admins into all channels now does so for `channel` only, and rows of the kind `dm` can't be read from `channels`. Replaces 24 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. It can be applied before or after any deploy. To go back: `supabase/rollbacks/20270102030000_channel_kind.sql`, which refuses once there is a direct message |
-| `20270102090000_message_versions` | What has to be known before a sent message can be changed; nothing can change one yet, and `private.edit_settings.enabled` is off. `messages.version` and `edited_at`; `delivery_events.handed_version`, which text a bot got first: handed out again it is the same one (`private.message_at`); `private.message_versions`, what a message said before, encrypted as the message is and changed with its keys; `private.message_locks`, what people said that a request for approval rests on, written when a bot asks. Replaces 7 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. Before or after any deploy. To go back: `supabase/rollbacks/20270102090000_message_versions.sql`, which refuses once a message was changed |
+| `20270102090000_message_versions` | What has to be known before a sent message can be changed; nothing can change one yet, and `private.edit_settings.enabled` is off. `messages.version` and `edited_at`; `delivery_events.handed_version`, which text a bot got first: handed out again it is the same one (`private.message_at`); `private.message_versions`, what a message said before, encrypted as the message is and changed with its keys; `private.message_locks`, what people said that a request for approval rests on, written when a bot asks. Replaces 7 functions; stops when one of them is not as expected, or after about 10 seconds without its locks: apply the whole file in one transaction. Before or after any deploy. To go back: `supabase/rollbacks/20270102090000_message_versions.sql`, which refuses while `hub_edit_message` is there and once a message was changed |
+| `20270102130000_edit_message` | A person changes what a message of theirs says; still off (`private.edit_settings.enabled`), and without the row in that table nobody can. `hub_edit_message`, for the api only, is the one way; `private.edit_block` has every reason why not. `message_edits` and `message_versions` are for the page: what can be changed, which text each bot was given, and every text a message had, for whoever can read the channel. Locks the accounts' turns and the bots that were sent the message first and the message last, never `delivery_events`. Replaces `hub_task_add`, which reads the message again when it was changed just before it became a task, and `private.message_at`, which says so when a version is missing. See "Changing a message". Stops when one of the two is not as expected: apply the whole file in one transaction. Needs `20270102090000_message_versions`; apply it before deploying `api`. To go back: the page and `api` first, then `supabase/rollbacks/20270102130000_edit_message.sql`, and only then that of `20270102090000_message_versions` |
 
 ## Signing out at once
 
@@ -545,6 +546,28 @@ in the connectors, with a way to recover them; @mentions sent by the client;
 search on the device; and a decision about MCP bots and webhooks, which get
 their text from the server. Messages from before stay readable to the server
 unless a client encrypts them again.
+
+## Changing a message
+
+Off. To switch it on or off for everyone, at once:
+`update private.edit_settings set enabled = true;`. What was sent before
+`since` in that row can never be changed.
+
+- Who wrote a plain text message can change it for 24 hours, 20 times at most, and
+  make 20 changes a minute. Nobody else can, whatever their role.
+- Not when it is a task, or when a request for approval rests on it. That is looked for
+  in the channel of the request only: the messages the request answers, and what the bot
+  was still working on there. What the bot was told in another channel can still be
+  changed. Nothing is hidden by that: what it said before stays, and whoever can read
+  that channel can read it. To lock that too, a busy bot would lock, for good, all it
+  has not answered anywhere, each time it asks. An approval that depends on a message in
+  another channel should say so in its own words.
+- `delivery_events.handed_version` says which text a bot saw. The one in
+  `private.mcp_webhook_deliveries` is from the webhook's start; when they differ, because
+  the message was changed while the webhook was being claimed, the first one counts.
+- A bot whose version is missing is told that the text is gone, not given another one.
+  The database's log has a warning, `message … has no version …`. That should never
+  happen: look for who deleted from `private.message_versions`.
 
 ## Files in R2
 
@@ -1383,7 +1406,12 @@ python3 supabase/tests/channel_kind_functions.py   # functions and policies that
 python3 supabase/tests/channel_kind_migration.py   # that migration taken back and applied again; not once there is a direct message; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/message_versions.sql            # rolled back; which text a bot gets, what an approval rests on, keys
 python3 supabase/tests/message_versions_migration.py   # that migration taken back and applied again; not once a message was changed; set PSQL to change the connection
+python3 supabase/tests/edit_message_migration.py   # the next one taken back and applied again, in which order, with changed messages too; locks no table; set PSQL to change the connection
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> SUPABASE_JWT_SECRET=<JWT secret> \
+  python3 supabase/tests/http_edit_message.py        # changing a message over HTTP, every way it is refused, what the page reads and which text a bot gets; switches it on for the whole database, run it alone; set PSQL to change the connection
 python3 supabase/tests/message_versions_race.py    # a message changed while it is handed out, asked about or encrypted again; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/edit_message.sql                # rolled back; who can change a message and when not, what stays, who is called, what the page is told
+python3 supabase/tests/edit_message_race.py         # a message changed while bots fetch and answer it, it becomes a task, or its channel goes; switches changing, limits and a message key on for the whole database, run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_workspace_choice.sql        # rolled back; which workspace an AI assistant's bot goes into, and when it is refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_pick_workspace.sql          # rolled back; an assistant moves to another workspace and back: which bot, what waits, and sign-ins from before
