@@ -99,6 +99,20 @@ for (const lang of ["zh-Hant", "en"]) {
   await press("approve", [429, { ...BLOCKED[1], reason: "nobody_knows" }]);
   check(`${lang}: a code that the page doesn't know: the sentence decides`, msg() === blocked[lang], msg());
 
+  // ---- a code that the page knows decides, whatever the sentence ----
+  const GONE = [404, { ...BLOCKED[1], reason: "pair_gone" }];
+  $("pair-review").hidden = true;
+  await lookup(GONE);
+  check(`${lang}: pair_gone with the sentence of a lockout, lookup: gone, not locked out`, msg() === prefixed("找不到這組配對碼：", "Pairing code not found: ", gone)[lang], msg());
+  for (const [what, says] of [["approve", prefixed("核准失敗：", "Not approved: ", gone)], ["cancel", notDenied(gone)]]) {
+    await fresh();
+    await press(what, GONE);
+    check(`${lang}: pair_gone with the sentence of a lockout, ${what}: gone, not locked out`, msg() === says[lang], msg());
+  }
+  await fresh();
+  await press("approve", [429, { ...BLOCKED[1], reason: ["pair_gone"] }]);
+  check(`${lang}: a code that is no text: the sentence decides`, msg() === blocked[lang], msg());
+
   // ---- reject that fails for another reason ----
   for (const [name, reply, why] of [
     ["offline", "offline", { "zh-Hant": "連不到伺服器，檢查網路後再試一次", en: "Can't reach the server. Check your connection and try again" }],

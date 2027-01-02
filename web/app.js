@@ -392,11 +392,15 @@ const ERRORS = [
   [/^push_refused/, "push.test.refused"],
   [/^push_(key|malformed)\b/, "push.failed"],
 ];
+// The hub's code in an error, "" without one. Anything else than a text is none.
+const reasonIn = (err) => typeof err?.reason === "string" ? err.reason : "";
+// Codes that the page goes by besides those of BY_REASON.
+const ALSO_KNOWN = ["task_limit", "task_taken", "file_too_big", "summary_person_limit", "summary_workspace_limit", "summary_used_up"];
 const noWords = new WeakSet(); // errors that are in the console by now: one can be drawn many times
 function friendly(err) {
   const e2e = S.secret?.why(err);
   if (e2e) return e2e;
-  const reason = err?.reason, given = err?.fields ?? {};
+  const reason = reasonIn(err), given = err?.fields ?? {};
   if (Object.hasOwn(BY_REASON, reason)) return t(BY_REASON[reason]);
   const raw = String(err?.message || err || "");
   const limit = raw.match(/over the (\d+) MB limit/i);
@@ -439,9 +443,10 @@ function ago(iso) {
   return t("ago.days", { n: Math.round(s / 86400) });
 }
 // The answer of a refusal as an error: `reason` is the hub's code for it, `fields` all that came with it.
-const refusal = (r, data) => Object.assign(new Error(data.message || `HTTP ${r.status}`), { status: r.status, reason: data.reason, fields: data });
-// Whether it was refused for this reason. Without the code, the sentence begins with it.
-const refusedFor = (err, ...reasons) => reasons.some((x) => err.reason === x || new RegExp(`^${x}`).test(err.message));
+const refusal = (r, data, without = `HTTP ${r.status}`) => Object.assign(new Error(data?.message || without), { status: r.status, reason: data?.reason, fields: data });
+// Whether it was refused for one of these. A code that the page knows decides alone; without one, or with another, the sentence begins with it.
+const knows = (reason) => Object.hasOwn(BY_REASON, reason) || ALSO_KNOWN.includes(reason) || reason.startsWith("cant_");
+const refusedFor = (err, ...reasons) => knows(reasonIn(err)) ? reasons.includes(err.reason) : reasons.some((x) => new RegExp(`^${x}`).test(err.message));
 async function hub(path, body = {}) {
   const init = { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.session.access_token}` }, body: JSON.stringify(body) };
   const r = await askedEarly(HUB_API + path, init) ?? await fetch(HUB_API + path, init);
@@ -7016,7 +7021,7 @@ function deliver(out) {
 async function uploadToHub(slot, f) {
   const r = await fetch(slot.upload_url, { method: slot.method, headers: slot.headers, body: f });
   if (r.ok) return {};
-  throw Object.assign(new Error((await r.json().catch(() => null))?.message ?? `upload did not finish: ${r.status}`), { status: r.status });
+  throw refusal(r, await r.json().catch(() => null), `upload did not finish: ${r.status}`);
 }
 async function carry(out) {
   if (!waits(out)) return;
@@ -7520,7 +7525,7 @@ async function copyThreadLink(channel, thread) {
 function slug(s) { return (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot"; }
 // Why looking up, approving or rejecting a pairing code failed. After too many
 // wrong codes the hub refuses all three, right code or not.
-const pairWhy = (err, key, why = friendly(err)) => err.reason === "pair_wait" || /too many wrong codes/i.test(err.message) ? t("pair.blocked") : t(key, { why });
+const pairWhy = (err, key, why = friendly(err)) => (knows(reasonIn(err)) ? err.reason === "pair_wait" : /too many wrong codes/i.test(err.message)) ? t("pair.blocked") : t(key, { why });
 async function pairLookup(e) {
   e?.preventDefault();
   const code = $("pair-code").value.trim();
@@ -7898,7 +7903,7 @@ function leaveTexts(all) {
     if (!texts.length && !out.length && !back.length) return;
     const page = crypto.randomUUID();
     sessionStorage.setItem(DRAFTS, JSON.stringify({ user: S.session.user.id, page, at: Date.now(), texts,
-      out: out.map((o) => ({ ...o, state: o.why ? "failed" : o.state, files: [], again: true, doing: null, replyTo: o.replyTo && { m: { id: o.replyTo.m.id } }, why: o.why && { message: o.why.message, code: o.why.code } })) }));
+      out: out.map((o) => ({ ...o, state: o.why ? "failed" : o.state, files: [], again: true, doing: null, replyTo: o.replyTo && { m: { id: o.replyTo.m.id } }, why: o.why && { message: o.why.message, code: o.why.code, reason: o.why.reason } })) }));
     leftMark = page;
   } catch { /* storage may be blocked */ }
 }
