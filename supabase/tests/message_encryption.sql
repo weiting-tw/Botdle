@@ -132,8 +132,8 @@ begin
 
   checks := checks + 1;
   if has_function_privilege('service_role', 'public.body_text(public.messages)', 'execute')
-     or has_function_privilege('service_role', 'public.search_messages(uuid, text[], uuid, integer)', 'execute')
-     or has_function_privilege('anon', 'public.search_messages(uuid, text[], uuid, integer)', 'execute') then
+     or has_function_privilege('service_role', 'public.search_messages(uuid, text[], uuid, integer, boolean)', 'execute')
+     or has_function_privilege('anon', 'public.search_messages(uuid, text[], uuid, integer, boolean)', 'execute') then
     failures := failures || 'the page''s functions are open to others'::text; end if;
 
   -- 5. Search -------------------------------------------------------------------------

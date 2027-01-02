@@ -344,7 +344,7 @@ begin
   delete from public.channel_members where user_id = ann and channel_id = g;
   perform pg_temp.want('waiting: nothing of a channel one left', pg_temp.as_user('ann', format('select count(*) from public.waiting_on_me(%L) where channel_id = %L', w, g)), '0');
   insert into public.channel_members (workspace_id, channel_id, kind, user_id) values (w, g, 'human', ann);
-  perform pg_temp.want('search: the columns, the new one last', pg_get_function_result('public.search_messages(uuid,text[],uuid,integer)'::regprocedure),
+  perform pg_temp.want('search: the columns, the new one last', pg_get_function_result('public.search_messages(uuid,text[],uuid,integer,boolean)'::regprocedure),
     'TABLE(id uuid, channel_id uuid, sender_kind sender_kind, sender_user_id uuid, sender_agent_id uuid, body text, created_at timestamp with time zone, thread_root_id uuid)');
   perform pg_temp.want('waiting: the columns, the new one last', pg_get_function_result('public.waiting_on_me(uuid)'::regprocedure),
     'TABLE(kind text, message_id uuid, channel_id uuid, created_at timestamp with time zone, at timestamp with time zone, body text, files jsonb, bots jsonb, thread_root_id uuid)');
@@ -390,7 +390,7 @@ declare
 begin
   for f in select * from (values
     ('public.push_seen(uuid,uuid)', 'authenticated', true),
-    ('public.search_messages(uuid,text[],uuid,integer)', 'authenticated', false),
+    ('public.search_messages(uuid,text[],uuid,integer,boolean)', 'authenticated', false),
     ('public.waiting_on_me(uuid)', 'authenticated', false),
     ('private.push_on_message()', '', true),
     ('private.push_why_not(private.push_deliveries)', '', true)) v (sig, callers, definer)
