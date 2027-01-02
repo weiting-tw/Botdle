@@ -8,7 +8,7 @@
 const NAMED = [
   "account_deleting", "agent_not_running", "bot_audience", "bot_permission", "bot_taken", "budget_exceeded",
   "channel_archived", "channel_asker_gone", "channel_asker_off", "channel_exists", "channel_paused", "connector_too_old",
-  "default_channel", "dm_members", "dm_not_here", "dm_text_only", "e2e_connector", "e2e_create", "e2e_fixed", "e2e_limit", "e2e_malformed", "e2e_members", "e2e_mention",
+  "default_channel", "dm_members", "dm_not_here", "dm_off", "dm_text_only", "e2e_connector", "e2e_create", "e2e_fixed", "e2e_limit", "e2e_malformed", "e2e_members", "e2e_mention",
   "e2e_not_here", "e2e_not_yet", "e2e_off", "e2e_required", "e2e_row_mismatch", "e2e_sender", "e2e_stale_epoch", "e2e_too_large",
   "e2e_unsupported_version", "file_blocked", "files_key", "files_off", "hop_limit", "human_only", "human_rate",
   "icon_bad", "icon_big", "icon_moving", "icon_size", "icon_type",
