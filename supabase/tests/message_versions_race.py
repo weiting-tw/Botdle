@@ -7,8 +7,9 @@
   3. a bot asks for an approval that rests on it: either the change is over first, or it is refused
   4. messages change keys (private.messages_seal): both finish, and so does a request for approval meanwhile
 
-Nothing can change a message yet. pg_temp.edit below does what the function will have to do: it takes the message for
-update and no delivery, then looks in private.message_locks, then keeps the old text.
+pg_temp.edit below is the part of hub_edit_message that matters here: it takes the message for update and no delivery, then
+looks in private.message_locks, then keeps the old text. It also changes messages that hub_edit_message finds too old. That
+one has its own test, edit_message_race.py.
 
 Two sessions need committed rows, so this makes a throwaway workspace and deletes it at the end. What is said to wait was
 seen waiting for the other session. Keys are only made in transactions that are rolled back. The job that has

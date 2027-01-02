@@ -1,7 +1,7 @@
 -- Checks for the message_versions migration. Run as the database owner on a
 -- scratch database that has every migration applied (e.g. `supabase start`);
 -- everything is rolled back. Runs every check, then raises if any failed.
--- Nothing in the product can change a message yet, so pg_temp.edit does it here.
+-- pg_temp.edit changes a message without asking whether it may be; hub_edit_message has checks of its own (edit_message.sql).
 begin;
 create temp table results (n serial, name text, ok boolean, detail text);
 
@@ -45,7 +45,7 @@ language sql as $$
     from public.channels c where c.id = p_ch
   returning id;
 $$;
--- The change itself, as it will be done: what the message said goes to message_versions as it is kept, the new text in.
+-- The change itself, as hub_edit_message does it: what the message said goes to message_versions as it is kept, the new text in.
 create function pg_temp.edit(p_msg uuid, p_body text) returns void language plpgsql as $$
 declare k uuid := (select id from private.message_keys where active);
 begin

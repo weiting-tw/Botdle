@@ -1410,6 +1410,8 @@ python3 supabase/tests/edit_message_migration.py   # the next one taken back and
 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<publishable key> SUPABASE_JWT_SECRET=<JWT secret> \
   python3 supabase/tests/http_edit_message.py        # changing a message over HTTP, every way it is refused, what the page reads and which text a bot gets; switches it on for the whole database, run it alone; set PSQL to change the connection
 python3 supabase/tests/message_versions_race.py    # a message changed while it is handed out, asked about or encrypted again; set PSQL to change the connection
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/edit_message.sql                # rolled back; who can change a message and when not, what stays, who is called, what the page is told
+python3 supabase/tests/edit_message_race.py         # a message changed while bots fetch and answer it, it becomes a task, or its channel goes; switches changing, limits and a message key on for the whole database, run it alone; set PSQL to change the connection
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/workspace_invites.sql           # rolled back; invite links, joining, leaving
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_workspace_choice.sql        # rolled back; which workspace an AI assistant's bot goes into, and when it is refused
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/mcp_pick_workspace.sql          # rolled back; an assistant moves to another workspace and back: which bot, what waits, and sign-ins from before
