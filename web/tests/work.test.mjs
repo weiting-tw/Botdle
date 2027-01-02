@@ -128,12 +128,12 @@ await show([task("mine", "review", G1), task("stuck", "blocked", { reason: "缺�
   task("theirs", "review", { confirm_user_id: "u2", ...G1, state_at: iso(550) }), task("waitsbot", "blocked", { reason: "等資料", waiting_agent_id: "a2", ...G1, state_at: iso(560) })],
   [row("ask", [{ agent_id: "a3" }], { kind: "approval", body: "要訂票" }), row("miss", [bot(1, "timeout", { reason: "processing_timeout" }), bot(2, "replied")])]);
 check("what waits for me first, then by goal with the latest change first, without a goal last", heads() === "等你處理,新網站,春遊,舊的,沒有目標", heads());
-check("in the first: to check, blocked on me, late or failed, approvals", ids(0) === "mine,stuck,late,miss,ask", ids(0));
-check("nothing is in it and in its goal's group too", ids(2) === "g1a,theirs,waitsbot" && w.document.querySelectorAll("#work li").length === 12, ids(2));
+check("in the first: to check, blocked on me, late or failed, approvals; not a message that is no task", ids(0) === "mine,stuck,late,ask" && !li("miss"), ids(0));
+check("nothing is in it and in its goal's group too", ids(2) === "g1a,theirs,waitsbot" && w.document.querySelectorAll("#work li").length === 11, ids(2));
 check("what is done is folded behind its group, and how many", doneIds(2) === "g1b" && tidy(groups()[2].querySelector("summary")) === "30 天內完成 1 件" && !groups()[2].querySelector("details").open && !groups()[2].querySelector("details").hidden && groups()[1].querySelector("details").hidden);
-check("the number counts only what waits for me, and is said in words", count() === "5" && $("work-count").querySelector(".sr").textContent === "5 件等你處理", tidy($("work-count")));
-check("with the side bar put away the button for it says so too", $("menu").classList.contains("waits") && $("menu").getAttribute("aria-describedby") === "menu-waits" && $("menu-waits").textContent === "5 件等你處理");
-check("and shows the number, which is not read out a second time", $("menu").contains($("menu-count")) && badge() === "5" && $("menu-count").getAttribute("aria-hidden") === "true", $("menu").outerHTML);
+check("the number counts only what waits for me, and is said in words", count() === "4" && $("work-count").querySelector(".sr").textContent === "4 件等你處理", tidy($("work-count")));
+check("with the side bar put away the button for it says so too", $("menu").classList.contains("waits") && $("menu").getAttribute("aria-describedby") === "menu-waits" && $("menu-waits").textContent === "4 件等你處理");
+check("and shows the number, which is not read out a second time", $("menu").contains($("menu-count")) && badge() === "4" && $("menu-count").getAttribute("aria-hidden") === "true", $("menu").outerHTML);
 check("one read gave both numbers: the button asks for nothing of its own", readsOf().join() === readsBefore.map((n) => n + 1).join(), [readsBefore, readsOf()]);
 const active = w.document.querySelector("#channels .active, #channels [aria-current]");
 check("it is a page, not a window: its name on top, no channel is the current one, the button is", $("channel-title").textContent === "任務" && !active && $("work-open").getAttribute("aria-current") === "true" && $("channel-gear").hidden && !$("work").closest("dialog"));
@@ -147,7 +147,6 @@ check("blocked on a bot: which", reads("waitsbot").includes("等資料 · 在等
 check("someone else checks it: who", reads("theirs").includes("待 阿明 確認"), reads("theirs"));
 check("late: it can be claimed again, and why", reads("late").includes("待認領") && reads("late").includes("放回待認領：") && !reads("late").includes("other"), reads("late"));
 check("in progress, unclaimed, done", reads("g1a").includes("進行中") && reads("g2a").includes("待認領") && reads("g1b").includes("完成"));
-check("an @ that failed: only the bot that did, in the words under a message", /✗ @orca 逾時：/.test(reads("miss")) && !reads("miss").includes("muse"), reads("miss"));
 check("an approval: that it waits, and who asks", reads("ask").includes("要訂票") && reads("ask").includes("待核准 @scout"), reads("ask"));
 const why = async (x) => { await show([task("x", "doing", x)]); return reads("x"); };
 check("handed in by a reply: that it may not be done", await (async () => { await show([task("x", "review", { handed_in: "reply" })]); return reads("x").includes("回覆了，請看是不是做完"); })(), reads("x"));
@@ -158,19 +157,42 @@ check("its bot is away: that too", /離線|睡著/.test(await why({ agent_id: "a
 check("a bot that is gone keeps its name", (await why({ agent_id: "a99", agent_handle: "former" })).includes("@former"), reads("x"));
 
 // --- what is not shown
-await show([task("no1", "review", { channel_id: "ch9" }), task("no2", "doing", { channel_id: "ch5" }), task("t1", "doing")], [row("no3", [bot(1, "failed")], { channel_id: "ch9" }), row("src-t1", [bot(1, "failed")])]);
-check("nothing of a channel that can't be read or is archived, and a message that is a task is there once", w.document.querySelectorAll("#work li").length === 1 && count() === "", tidy($("work-groups")));
-await show([], [row("many", Array.from({ length: 7 }, () => bot(1, "failed")))]);
-check("many that failed for the same reason: five names, and how many more", tidy(li("many").querySelector(".work-why b")) === "@orca @orca @orca @orca @orca 和另外 2 個", tidy(li("many")));
-await show([], [row("lock", [bot(1, "failed")], { channel_id: "ch4", body: "祕密的事" })]);
-check("of a 🔒 channel no word is shown, and it can't be added from there", reads("lock").startsWith("🔒 頻道的訊息") && !tidy($("work")).includes("祕密") && acts("lock") === "", reads("lock"));
-await show([], ["owner_off", "removed", "fork"].map((sealed) => row(`lock-${sealed}`, [bot(1, "failed", { reason: "other", sealed })], { channel_id: "ch4" })));
-check("what the bot's computer said of a 🔒 message: in the words under it", reads("lock-owner_off").includes("主人還沒有允許") && reads("lock-removed").includes("還沒有重新加入") && reads("lock-fork").includes("檢查沒有通過"), ["lock-owner_off", "lock-removed", "lock-fork"].map(reads));
+await show([task("no1", "review", { channel_id: "ch9" }), task("no2", "doing", { channel_id: "ch5" }), task("t1", "doing")], [row("no3", [{ agent_id: "a3" }], { kind: "approval", channel_id: "ch9" })]);
+check("nothing of a channel that can't be read or is archived", w.document.querySelectorAll("#work li").length === 1 && count() === "", tidy($("work-groups")));
+await show([], [row("lock", [{ agent_id: "a3" }], { kind: "approval", channel_id: "ch4", body: "祕密的事" })]);
+check("of a 🔒 channel no word is shown", reads("lock").startsWith("🔒 頻道的訊息") && !tidy($("work")).includes("祕密"), reads("lock"));
+
+// --- a message that is no task, and that a bot failed: not in the list, whatever became of the bot
+await show([], [row("here", [bot(1, "failed")], { body: "@orca 修好登入" }), row("miss", [bot(99, "failed", { reason: "connector_revoked" }), bot(98, "timeout", { reason: "processing_timeout" })]), row("lock", [bot(1, "failed")], { channel_id: "ch4" })]);
+check("failed messages that are no task: no row, no number here or on the menu's button", !w.document.querySelector("#work li") && !groups().length && count() === "" && badge() === "" && !$("menu").classList.contains("waits") && !$("work-none").hidden, tidy($("work")));
+
+// --- what only a person can do is there though it is no task, and is done at its message
+T.messages.push(msg("ok1", "ch1", 2, "要訂票嗎", { type: "approval_request", sender_kind: "agent", sender_user_id: null, sender_agent_id: "a3" }));
+T.approvals.push({ id: "ap-ok1", request_message_id: "ok1", action_summary: "訂票", payload: {}, status: "pending", decided_by: null, decided_at: null, note: null, expires_at: iso(-3600), approver_ids: [U] });
+main().heard.messages({ eventType: "INSERT", new: {}, old: {}, errors: null });
+await show([], [row("ok1", [{ agent_id: "a3" }], { kind: "approval", body: "要訂票嗎" }), row("miss", [bot(1, "failed")])]);
+check("an approval that is no task waits for me, and counts", heads() === "等你處理" && ids(0) === "ok1" && count() === "1" && badge() === "1", tidy($("work-groups")));
+press("ok1", "go"); await until(() => $("messages").querySelector('[data-id="ok1"] .card-decide button'));
+check("pressing it leads to its card, where it is approved or refused", !listed() && [...$("messages").querySelectorAll('[data-id="ok1"] .card-decide button')].map(tidy).join() === "核准,拒絕", tidy($("messages").querySelector('[data-id="ok1"]')));
+T.messages.splice(T.messages.findIndex((m) => m.id === "ok1"), 1); T.approvals.length = 0; $("work-open").click();
+
+// --- a task that failed stays, with its ⋯, also when every bot of it is deleted
+const NOBODY = [task("lost1", "open", { reason_code: "removed", agent_id: null, agent_handle: null }), task("lost2", "doing", { reason_code: "processing_timeout", agent_id: "a99", agent_handle: "former" })];
+await show(NOBODY, [row("miss", [bot(99, "failed")])]);
+check("failed tasks whose bots are all deleted: listed, counted, each with its ⋯", ids(0).split(",").sort().join() === "lost1,lost2" && count() === "2" && ["lost1", "lost2"].every((id) => !!li(id).querySelector(".work-more")), tidy($("work-groups")));
+for (const id of ["lost1", "lost2"]) {
+  press(id, "more"); await wait(60);
+  check(`its window, ${id}: it can be marked done, given to another and deleted`, sheet("task-sheet") && ["done", "delete"].every((what) => !!$("task-acts").querySelector(`[data-do="${what}"]`)) && !$("task-give").hidden, tidy($("task-acts")));
+  $("task-sheet").close();
+}
+press("lost2", "more"); await wait(60); hub.length = 0; hubSays = () => { TASKS = [NOBODY[0]]; return { task_id: "lost2", deleted: true }; };
+$("task-acts").querySelector('[data-do="delete"]').click(); await wait(30); $("ask-yes").click(); await until(() => !li("lost2"));
+check("and deleting it takes it out of the list and the number", hub[0]?.[0] === "/owner/tasks/lost2/delete" && !li("lost2") && count() === "1", hub);
 await show(Array.from({ length: 120 }, (_, i) => task(`r${i}`, "review")));
 check("more than 99: 99+", count() === "99+" && badge() === "99+" && $("work-count").querySelector(".sr").textContent === "超過 99 件等你處理");
 check("below the limits nothing is said of them", !tidy($("work-most")));
-await show([...Array.from({ length: 500 }, (_, i) => task(`o${i}`, "open")), ...Array.from({ length: 200 }, (_, i) => task(`d${i}`, "done"))], Array.from({ length: 101 }, (_, i) => row(`w${i}`, [bot(1, "failed")])));
-check("at the limits: that only the latest are here", tidy($("work-most")) === "等你核准的，和你叫了 bot 但它沒做成的，只列最近 100 則未完成的只列最近 500 件完成的只列最近 200 件" && ids(0).split(",").length === 100, tidy($("work-most")));
+await show([...Array.from({ length: 500 }, (_, i) => task(`o${i}`, "open")), ...Array.from({ length: 200 }, (_, i) => task(`d${i}`, "done"))], Array.from({ length: 101 }, (_, i) => row(`w${i}`, [{ agent_id: "a3" }], { kind: "approval" })));
+check("at the limits: that only the latest are here", tidy($("work-most")) === "較早的核准請求可能沒列出未完成的只列最近 500 件完成的只列最近 200 件" && ids(0).split(",").length === 101, tidy($("work-most")));
 
 // --- drawn again, it stays the same nodes, and the keyboard where it was
 await show([task("a", "doing"), task("b", "doing", { state_at: iso(700) }), task("c", "done")]);
@@ -183,8 +205,8 @@ check("when it is gone the keyboard is on the one in its place, not lost", $("wo
 
 // --- what can be done in the row
 const ORIGIN = [task("mine", "review", G1), task("stuck", "blocked", { reason: "缺帳號", waiting_user_id: U }), task("fail", "doing", { reason_code: "processing_timeout", also: [{ agent_id: "a5", agent_handle: "away", state: "done", replied: true }, { agent_id: "a3", agent_handle: "scout", state: "open", replied: false }, { agent_id: "a2", agent_handle: "muse", state: "done", replied: true }] }), task("alone", "doing", { reason_code: "processing_timeout" })];
-await show(ORIGIN, [row("here", [bot(1, "failed")], { body: "@orca 修好登入" })]);
-check("the buttons: done and send back; answer; give to a bot that was given it, has answered and is there; or pick one; add", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")].join("|") === "完成,退回|回答|改交給 @muse|改交給別的 bot|加入任務", [acts("mine"), acts("stuck"), acts("fail"), acts("alone"), acts("here")]);
+await show(ORIGIN);
+check("the buttons: done and send back; answer; give to a bot that was given it, has answered and is there; or pick one", [acts("mine"), acts("stuck"), acts("fail"), acts("alone")].join("|") === "完成,退回|回答|改交給 @muse|改交給別的 bot", [acts("mine"), acts("stuck"), acts("fail"), acts("alone")]);
 press("stuck", "answer"); await wait(60);
 check("answer: its window, with the keyboard where the answer goes, and the button that sends it", sheet("task-sheet") && w.document.activeElement === $("task-note") && tidy($("task-acts")) === "完成回答並請它繼續刪除", tidy($("task-acts"))); $("task-sheet").close();
 press("alone", "pick"); await until(() => $("task-bot").options.length > 1);
@@ -193,7 +215,7 @@ let hold; hubSays = () => new Promise((ok) => { hold = ok; });
 hub.length = 0; press("mine", "done"); press("mine", "done"); await wait(30);
 check("pressed twice it is sent once, and says that it can't be pressed now", hub.length === 1 && hub[0][0] === "/owner/tasks/mine/decide" && hub[0][1].decision === "done" && li("mine").querySelector('[data-do="done"]').getAttribute("aria-disabled") === "true", hub);
 TASKS = [{ ...ORIGIN[0], state: "done" }, ...ORIGIN.slice(1)]; hold({ ...ORIGIN[0], state: "done" }); await until(() => !li("mine")?.querySelector(".work-acts"));
-check("done: it goes to what is done of its goal, and the number is one less", heads().includes("春遊") && doneIds(1) === "mine" && count() === "4", { heads: heads(), n: count() });
+check("done: it goes to what is done of its goal, and the number is one less", heads().includes("春遊") && doneIds(1) === "mine" && count() === "3", { heads: heads(), n: count() });
 { const had = TASKS, id = "00000000-0000-4000-8000-0000000000ab"; await show([task("asks", "blocked", { title: `問 <@${id}>`, reason: `等 <@${id}> 給帳號`, waiting_user_id: U })]);
   check("a person that a bot names in its reason is a name, not an id", tidy(li("asks")).includes("等 @成員 給帳號") && tidy(li("asks")).includes("問 @成員") && !tidy(li("asks")).includes(id), tidy(li("asks"))); await show(had); }
 { const at = (id, x, y) => li(id).querySelector('[data-do="done"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1, clientX: x, clientY: y })), had = TASKS, two = [task("one", "review"), task("two", "review")];
@@ -477,9 +499,9 @@ await (async () => {
   hub.length = 0; set("task-add-goal", "new", "change"); set("task-add-goal-name", "新的"); now = await full();
   check("nor is a goal made for nothing", now === same && !hub.some(([at]) => at === "/owner/goals") && $("task-add-goal-name").value === "新的", hub);
   $("task-add-sheet").close();
-  QUOTA.used = 1; await show([two[1]], [row("here", [bot(1, "failed")], { body: "@orca 修好登入" })]); $("work-open").click(); press("here", "add"); await wait(30);
+  QUOTA.used = 1; await show([two[1]]); $("work-open").click(); menuOf("here").click(); item().click(); await wait(30);
   check("room as far as this page knows", $("task-add-full").hidden); QUOTA.used = 2; now = await full();
-  check("someone else took it meanwhile, here from an @ that failed: the same words", now === same, now); $("task-add-sheet").close(); await wait(60);
+  check("someone else took it meanwhile, here from another message: the same words", now === same, now); $("task-add-sheet").close(); await wait(60);
   check("and the list shows that it is full", quota().includes("2 / 2") && note() === FULL, quota());
   menuOf("plain").click(); item().click();
   hubSays = () => { QUOTA.used = 7; return { error: "task_limit: at most 2 unfinished tasks at a time, on the plan Free", limit: 2, plan: "Free" }; };
